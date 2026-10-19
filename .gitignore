@@ -1,0 +1,16 @@
+# 비밀값
+.env
+.env.*
+!.env.example
+
+# 도구
+.aider*
+.claude/
+
+# Node / Cloudflare Workers
+node_modules/
+.wrangler/
+
+# OS
+Thumbs.db
+.DS_Store

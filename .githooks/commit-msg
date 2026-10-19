@@ -1,0 +1,33 @@
+#!/bin/sh
+# 커밋 메시지에 Jira 이슈키 강제. 없으면 브랜치명에서 꺼내 자동으로 붙여줌.
+# 설치(각자 1회): git config core.hooksPath .githooks
+KEY_RE='S15P31B104-[0-9]\+'
+MSG="$1"
+first=$(head -n1 "$MSG")
+
+# merge / revert / fixup 커밋은 통과
+case "$first" in
+  Merge*|Revert*|fixup!*|squash!*) exit 0 ;;
+esac
+
+# 이미 이슈키가 있으면 통과
+echo "$first" | grep -q "$KEY_RE" && exit 0
+
+# 브랜치명에서 자동 추출 (feature/S15P31B104-123-mqtt → S15P31B104-123)
+key=$(git symbolic-ref --short HEAD 2>/dev/null | grep -o "$KEY_RE")
+if [ -n "$key" ]; then
+  { printf '[%s] ' "$key"; cat "$MSG"; } > "$MSG.tmp" && mv "$MSG.tmp" "$MSG"
+  echo "ℹ️  브랜치명에서 $key 를 붙였습니다."
+  exit 0
+fi
+
+cat >&2 <<'HELP'
+❌ 커밋 메시지에 Jira 이슈키가 없습니다.
+
+  형식:  [S15P31B104-123] feat: MQTT 퍼블리셔 구현
+  타입:  feat | fix | refactor | docs | test | chore
+
+브랜치명에 이슈키를 넣으면 자동으로 붙습니다:
+  git switch -c feature/S15P31B104-123-mqtt-publisher
+HELP
+exit 1
