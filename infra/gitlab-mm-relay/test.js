@@ -67,3 +67,19 @@ assert.strictEqual(linkText("docs: 이슈키 없는 제목"), "docs: 이슈키 �
 assert.strictEqual(linkText("fix: 괄호 (주의) 가 본문에 있음"), "fix: 괄호 (주의) 가 본문에 있음");
 assert.strictEqual(linkText(""), "");
 console.log("ok linkText");
+
+// --- 봇 코멘트는 알림을 보내지 않는다 (되먹임 차단) ---
+import { isBot } from "./index.js";
+assert.strictEqual(isBot({ username: "project_1455636_bot_b23148fed4e36e6118cdf4218956f0a5" }), true);
+assert.strictEqual(isBot({ username: "heau0105" }), false);
+assert.strictEqual(isBot(undefined), false);
+assert.strictEqual(
+  render({
+    object_kind: "note",
+    user: { name: "ham-mr", username: "project_1455636_bot_abc" },
+    merge_request: { title: "x", author_id: 1 },
+    object_attributes: { noteable_type: "MergeRequest", note: "리뷰 내용", url: "u" },
+  }),
+  null,
+);
+console.log("ok isBot");

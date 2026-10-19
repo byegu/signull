@@ -13,6 +13,8 @@ const MM = {
 
 const at = (id) => (MM[id] ? `@${MM[id]}` : `(gitlab:${id})`);
 
+export const isBot = (u) => /^project_\d+_bot_/.test(u?.username || "");
+
 const KEY_RE = /S15P31B104-\d+/;
 
 // ---------- Mattermost ----------
@@ -38,11 +40,15 @@ export function render(p) {
       `🔀 **새 MR** [${a.title}](${a.url})`,
       `\`${a.source_branch}\` → \`${a.target_branch}\` · 작성자 ${p.user.name}`,
       `리뷰어: ${who}`,
+      `리뷰하려면: \`/mr-review ${a.iid}\``,
     ].join("\n");
   }
 
   // 2) MR 코멘트 (코드 리뷰)
   if (p.object_kind === "note" && a.noteable_type === "MergeRequest") {
+    // 봇이 올린 리뷰는 되먹임이다. 첫 5줄 인용이 "## 🔴 위험 / 없음" 머리말이라
+    // 정보가 0인 알림만 남는다. GitLab 프로젝트 토큰 계정이 project_<id>_bot_<hash>.
+    if (isBot(p.user)) return null;
     const mr = p.merge_request || {};
     const file = a.position?.new_path ? ` \`${a.position.new_path}\`` : "";
     const lines = a.note.split("\n");
@@ -132,6 +138,9 @@ export default {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ text }),
+        }).then((r) => {
+          // 웹훅이 폐기되거나 채널이 지워지면 알림이 조용히 끊긴다. 로그라도 남긴다.
+          if (!r.ok) console.error("mattermost", r.status);
         })
       : null;
 
