@@ -47,8 +47,8 @@ MR로만 머지합니다.
 
 ```
 브랜치:  feature/S15P31B104-123-mqtt-publisher
-커밋:    [S15P31B104-123] feat: MQTT 퍼블리셔 구현
-MR 제목: [S15P31B104-123] MQTT 퍼블리셔 구현
+커밋:    feat: MQTT 퍼블리셔 구현 (S15P31B104-123)
+MR 제목: MQTT 퍼블리셔 구현 (S15P31B104-123)
 ```
 
 타입: `feat` / `fix` / `refactor` / `docs` / `test` / `chore`
@@ -73,7 +73,7 @@ sh .githooks/setup.sh
 
 ```bash
 git feat 123 mqtt-publisher      # develop 기준 브랜치 생성
-git commit -m "feat: 재연결 로직"   # 훅이 [S15P31B104-123] 자동으로 붙임
+git commit -m "feat: 재연결 로직"   # 훅이 끝에 (S15P31B104-123) 자동으로 붙임
 git push                          # 업스트림 등록 + MR 자동 생성
 ```
 
@@ -81,8 +81,8 @@ git push                          # 업스트림 등록 + MR 자동 생성
 
 | 상황 | 결과 |
 |---|---|
-| 메시지에 이슈키 있음 | 통과 |
-| 없고 브랜치명에 있음 | `[S15P31B104-123] ` 자동 prepend |
+| 메시지 첫 줄에 이슈키 있음 | 통과 |
+| 없고 브랜치명에 있음 | 제목 끝에 ` (S15P31B104-123)` 자동으로 붙음 |
 | 둘 다 없음 | 거부 + 형식 안내 |
 | `Merge` / `Revert` / `fixup!` | 통과 |
 
@@ -128,7 +128,7 @@ GitLab 내장 Mattermost 통합은 메시지 형식이 고정이라 **@멘션을
 MR이 열리면 Jira 카드에 코멘트가 달리고 상태가 전이됩니다.
 
 ```
-🔀 MR 생성: [S15P31B104-123] MQTT 퍼블리셔
+🔀 MR 생성: MQTT 퍼블리셔
 브랜치: feature/S15P31B104-123-mqtt → develop
 작성자: 양해미
 ```

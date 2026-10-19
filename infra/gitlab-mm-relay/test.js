@@ -8,7 +8,7 @@ const mr = render({
   reviewers: [{ id: 7 }],
   object_attributes: {
     action: "open",
-    title: "[S15P31B104-123] MQTT 퍼블리셔",
+    title: "MQTT 퍼블리셔 (S15P31B104-123)",
     url: "https://lab.ssafy.com/x/-/merge_requests/1",
     source_branch: "feature/S15P31B104-123-mqtt",
     target_branch: "develop",
@@ -46,7 +46,7 @@ import { issueKey } from "./index.js";
 
 // 제목에서
 assert.strictEqual(
-  issueKey({ object_attributes: { title: "[S15P31B104-123] MQTT", source_branch: "x" } }),
+  issueKey({ object_attributes: { title: "feat: MQTT (S15P31B104-123)", source_branch: "x" } }),
   "S15P31B104-123",
 );
 // 제목에 없으면 브랜치명에서
@@ -62,7 +62,8 @@ console.log("ok jira");
 
 // --- Jira 링크 텍스트: 제목 앞 [이슈키] 제거 ---
 import { linkText } from "./index.js";
-assert.strictEqual(linkText("[S15P31B104-46] docs: README 수정"), "docs: README 수정");
+assert.strictEqual(linkText("docs: README 수정 (S15P31B104-46)"), "docs: README 수정");
 assert.strictEqual(linkText("docs: 이슈키 없는 제목"), "docs: 이슈키 없는 제목");
+assert.strictEqual(linkText("fix: 괄호 (주의) 가 본문에 있음"), "fix: 괄호 (주의) 가 본문에 있음");
 assert.strictEqual(linkText(""), "");
 console.log("ok linkText");

@@ -56,10 +56,11 @@ export function render(p) {
 
 // ---------- Jira ----------
 
-// 카드에 다는 링크의 텍스트. 제목 앞의 [이슈키]를 떼어낸다.
-// Jira 위키 문법이 [텍스트|링크]라, 제목이 "["로 시작하면 대괄호가 겹쳐 보인다.
+// 카드에 다는 링크의 텍스트. 제목 끝의 (이슈키)를 떼어낸다.
+// 카드 본인 번호라 중복이고, 링크가 길어지기만 한다.
+const TRAILING_KEY_RE = /\s*\(S15P31B104-\d+\)\s*$/;
 export function linkText(title) {
-  return (title || "").replace(/^\[[A-Za-z0-9-]+\]\s*/, "");
+  return (title || "").replace(TRAILING_KEY_RE, "");
 }
 
 // MR 제목이나 브랜치명에서 이슈키를 뽑는다. 둘 중 하나만 있어도 됨.
