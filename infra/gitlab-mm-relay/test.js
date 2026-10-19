@@ -59,3 +59,10 @@ assert.strictEqual(issueKey({ object_attributes: { title: "오타 수정", sourc
 assert.strictEqual(issueKey({}), null);
 
 console.log("ok jira");
+
+// --- Jira 링크 텍스트: 제목 앞 [이슈키] 제거 ---
+import { linkText } from "./index.js";
+assert.strictEqual(linkText("[S15P31B104-46] docs: README 수정"), "docs: README 수정");
+assert.strictEqual(linkText("docs: 이슈키 없는 제목"), "docs: 이슈키 없는 제목");
+assert.strictEqual(linkText(""), "");
+console.log("ok linkText");

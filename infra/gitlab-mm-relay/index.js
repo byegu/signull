@@ -56,6 +56,12 @@ export function render(p) {
 
 // ---------- Jira ----------
 
+// 카드에 다는 링크의 텍스트. 제목 앞의 [이슈키]를 떼어낸다.
+// Jira 위키 문법이 [텍스트|링크]라, 제목이 "["로 시작하면 대괄호가 겹쳐 보인다.
+export function linkText(title) {
+  return (title || "").replace(/^\[[A-Za-z0-9-]+\]\s*/, "");
+}
+
 // MR 제목이나 브랜치명에서 이슈키를 뽑는다. 둘 중 하나만 있어도 됨.
 export function issueKey(p) {
   const a = p.object_attributes || {};
@@ -93,14 +99,14 @@ async function syncJira(env, p) {
   if (a.action === "open" || a.action === "reopen") {
     await jira(env, `/issue/${key}/comment`, {
       body: [
-        `🔀 MR 생성: [${a.title}|${a.url}]`,
+        `🔀 MR 생성: [${linkText(a.title)}|${a.url}]`,
         `브랜치: {{${a.source_branch}}} → {{${a.target_branch}}}`,
         `작성자: ${p.user.name}`,
       ].join("\n"),
     });
     await transition(env, key, env.STATUS_IN_REVIEW);
   } else if (a.action === "merge") {
-    await jira(env, `/issue/${key}/comment`, { body: `✅ 머지됨: [${a.title}|${a.url}]` });
+    await jira(env, `/issue/${key}/comment`, { body: `✅ 머지됨: [${linkText(a.title)}|${a.url}]` });
     await transition(env, key, env.STATUS_DONE);
   }
 }
