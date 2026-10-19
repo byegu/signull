@@ -189,11 +189,3 @@ GitLab 웹훅은 UTF-8 JSON을 HTTP로 직접 보내므로 실제 동작에는 �
 **GitLab 웹훅 Test는 Push events로 한다**
 → MR이 하나도 없는 프로젝트에서 Merge request events 테스트는 에러가 납니다.
 Push events는 인증과 도달 여부만 깔끔하게 확인됩니다 (워커가 무시하고 `ok`만 반환).
-
-## 8. 비밀값 관리
-
-`.gitignore`는 **커밋되는 파일**입니다. 비밀값을 넣는 곳이 아닙니다.
-
-- 로컬 비밀값 → `.env` (`.gitignore`가 `.env`, `.env.*` 차단)
-- 중계기 비밀값 → Cloudflare Workers secrets
-- 레포에는 어떤 토큰도 들어가지 않습니다
