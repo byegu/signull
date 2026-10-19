@@ -3,7 +3,12 @@
 // ponytail: GitLab user id → Mattermost username 수동 맵. 6명짜리 팀이라 API 조회 불필요.
 // 맵에 없으면 메시지에 "(gitlab:123)"으로 찍히니, 그 숫자를 여기 채워 넣으면 됨.
 const MM = {
-  // 12345: "haemi.yang",
+  30464: "taengjerine",  // 김태은
+  30469: "sharon_lee",   // 이가영
+  30476: "jminsik",      // 장민식
+  30485: "rkdqudrn07",   // 강병구
+  30487: "will6867",     // 김민석
+  30495: "heau0105",     // 양해미
 };
 
 const at = (id) => (MM[id] ? `@${MM[id]}` : `(gitlab:${id})`);
