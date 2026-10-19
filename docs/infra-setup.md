@@ -189,3 +189,42 @@ GitLab 웹훅은 UTF-8 JSON을 HTTP로 직접 보내므로 실제 동작에는 �
 **GitLab 웹훅 Test는 Push events로 한다**
 → MR이 하나도 없는 프로젝트에서 Merge request events 테스트는 에러가 납니다.
 Push events는 인증과 도달 여부만 깔끔하게 확인됩니다 (워커가 무시하고 `ok`만 반환).
+
+## 8. 나중에: 서버 받으면 CI 자동 리뷰
+
+지금 코드 리뷰는 `/mr-review <번호>` 를 사람이 치는 수동 방식입니다.
+EC2를 받으면 자동으로 올릴 수 있습니다.
+
+**왜 지금 안 했나:** 프로젝트에 GitLab Runner가 0개입니다. CI는 켜져 있지만
+일을 받아줄 머신이 없어서 파이프라인을 만들어도 `pending`으로 멈춥니다.
+
+**서버 받으면 할 일:**
+
+1. EC2에 GitLab Runner 설치 후 프로젝트에 등록
+   (배포에도 어차피 필요하므로 버리는 작업이 아닙니다)
+2. 러너에 Claude Code 설치
+3. `.gitlab-ci.yml`에 `review` 잡 추가. **빌드·테스트 잡 뒤에 둔다** —
+   컴파일도 안 되는 코드를 리뷰할 이유가 없고, 러너가 체크아웃을 이미 들고 있어
+   클론을 다시 하지 않는다. 파이프라인이 끝나면 트리거되므로 폴링이 필요 없다.
+
+   ```yaml
+   review:
+     stage: review          # build, test 다음
+     rules:
+       - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+     script:
+       - claude -p "/mr-review $CI_MERGE_REQUEST_IID"
+     variables:
+       GITLAB_TOKEN: $REVIEW_BOT_TOKEN   # CI/CD Variables에 등록
+   ```
+
+   `/mr-review`는 `$CI_MERGE_REQUEST_IID`가 있으면 확인 없이 코멘트를 올린다.
+   사람이 로컬에서 돌릴 땐 토큰이 없어도 되고, 그때는 출력만 한다.
+
+**먼저 확인해야 할 것:** CI 환경에서 Claude Code가 **구독으로 인증되는지**,
+아니면 `ANTHROPIC_API_KEY`가 필요한지. 후자라면 API 크레딧을 사야 하고,
+그러면 러너를 쓸 이유가 없어집니다 (이미 만들어둔 워커 쪽이 간단함).
+러너 설치 전에 이것부터 확인하세요.
+
+워커에서 API를 직접 호출하던 자동 리뷰 코드는 커밋 `982a360`에 남아 있습니다.
+크레딧을 사기로 하면 그걸 되살리는 게 가장 빠릅니다.
