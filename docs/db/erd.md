@@ -52,6 +52,28 @@ erDiagram
     app_user ||--o{ audit_log : "감사 추적"
 ```
 
+## ERD Cloud 색 규칙
+
+색은 DDL로 넘어가지 않습니다. ERD Cloud에서 테이블을 선택해 직접 지정하세요.
+`schema.sql`의 주석 구획과 1:1로 맞춰뒀습니다.
+
+| 기능 영역 | 색 | 테이블 |
+|---|---|---|
+| 1. 계정과 조직 | `#94A3B8` 회색 | `organization` `app_user` |
+| 2. 고사실과 배치 | `#3B82F6` 파랑 | `exam_room` `room_photo` `room_layout` `seat` `zone` |
+| 3. 센서 | `#14B8A6` 청록 | `sensor_node` `sensor_placement` |
+| 4. 시험과 세션 | `#8B5CF6` 보라 | `exam` `exam_room_session` |
+| 5. 기준선과 예외 | `#F59E0B` 주황 | `baseline` `baseline_signal` `allowed_device` |
+| 6. 관측과 분석 | `#22C55E` 초록 | `observation` `device_track` `location_model` `analysis_window` `position_candidate` |
+| 7. 사건과 조치 | `#EF4444` 빨강 | `detection_event` `event_evidence` `event_action` `sensor_fault` |
+| 8. 리포트와 감사 | `#A16207` 갈색 | `exam_report` `audit_log` |
+
+색을 고른 기준은 **데이터의 수명**입니다. 왼쪽 회색·파랑·청록은 시험 전에 세팅하고 거의 안 변하는 것,
+가운데 보라·주황은 시험 단위로 생기는 것, 초록·빨강은 시험 중에 초 단위로 쌓이는 것,
+갈색은 끝나고 남는 것입니다. 색만 봐도 "이건 얼마나 자주 쓰이나"가 보입니다.
+
+`exam_room_session`(보라)이 가운데 허브입니다. 초록·빨강 계열 테이블은 거의 전부 여기에 매달립니다.
+
 ## 설계가 명세서에서 온 지점
 
 명세서 2.4 "공통 처리 원칙"이 스키마 모양을 거의 다 결정했습니다.
