@@ -407,3 +407,258 @@ CREATE TABLE audit_log (
     occurred_at    TIMESTAMPTZ  NOT NULL DEFAULT now(),
     CONSTRAINT fk_audit_user FOREIGN KEY (actor_id) REFERENCES app_user (user_id)
 );
+
+-- ============================================================
+-- 논리명 (ERD Cloud / DB 도구에서 한글 이름으로 보인다)
+--
+-- ERD Cloud 의 DDL Import 가 COMMENT ON 구문에서 멈추면,
+-- 이 줄부터 끝까지 지우고 다시 붙여넣으면 된다. 테이블 구조에는 영향이 없다.
+-- ============================================================
+COMMENT ON TABLE organization IS '소속기관';
+COMMENT ON COLUMN organization.organization_id IS '소속기관 ID';
+COMMENT ON COLUMN organization.name IS '기관명';
+COMMENT ON COLUMN organization.created_at IS '생성 일시';
+
+COMMENT ON TABLE app_user IS '사용자';
+COMMENT ON COLUMN app_user.user_id IS '사용자 ID';
+COMMENT ON COLUMN app_user.organization_id IS '소속기관 ID';
+COMMENT ON COLUMN app_user.login_id IS '로그인 아이디';
+COMMENT ON COLUMN app_user.password_hash IS '비밀번호 해시';
+COMMENT ON COLUMN app_user.name IS '이름';
+COMMENT ON COLUMN app_user.email IS '이메일';
+COMMENT ON COLUMN app_user.role IS '역할';
+COMMENT ON COLUMN app_user.approval_status IS '승인 상태';
+COMMENT ON COLUMN app_user.created_at IS '생성 일시';
+COMMENT ON COLUMN app_user.updated_at IS '수정 일시';
+
+COMMENT ON TABLE exam_room IS '고사실';
+COMMENT ON COLUMN exam_room.exam_room_id IS '고사실 ID';
+COMMENT ON COLUMN exam_room.organization_id IS '소속기관 ID';
+COMMENT ON COLUMN exam_room.name IS '고사실명';
+COMMENT ON COLUMN exam_room.width_m IS '가로(m)';
+COMMENT ON COLUMN exam_room.depth_m IS '세로(m)';
+COMMENT ON COLUMN exam_room.heading_deg IS '방향(도)';
+COMMENT ON COLUMN exam_room.created_at IS '생성 일시';
+
+COMMENT ON TABLE room_photo IS '고사실 사진';
+COMMENT ON COLUMN room_photo.room_photo_id IS '사진 ID';
+COMMENT ON COLUMN room_photo.exam_room_id IS '고사실 ID';
+COMMENT ON COLUMN room_photo.shot_type IS '촬영 구분';
+COMMENT ON COLUMN room_photo.file_key IS '파일 키';
+COMMENT ON COLUMN room_photo.content_type IS '파일 형식';
+COMMENT ON COLUMN room_photo.byte_size IS '파일 크기(byte)';
+COMMENT ON COLUMN room_photo.analysis_status IS '분석 상태';
+COMMENT ON COLUMN room_photo.failure_reason IS '실패 사유';
+COMMENT ON COLUMN room_photo.uploaded_by IS '업로드 사용자';
+COMMENT ON COLUMN room_photo.uploaded_at IS '업로드 일시';
+
+COMMENT ON TABLE room_layout IS '좌석 배치 버전';
+COMMENT ON COLUMN room_layout.room_layout_id IS '배치 버전 ID';
+COMMENT ON COLUMN room_layout.exam_room_id IS '고사실 ID';
+COMMENT ON COLUMN room_layout.version_no IS '버전 번호';
+COMMENT ON COLUMN room_layout.status IS '상태';
+COMMENT ON COLUMN room_layout.source IS '생성 방식';
+COMMENT ON COLUMN room_layout.created_by IS '생성자';
+COMMENT ON COLUMN room_layout.created_at IS '생성 일시';
+
+COMMENT ON TABLE seat IS '좌석';
+COMMENT ON COLUMN seat.seat_id IS '좌석 ID';
+COMMENT ON COLUMN seat.room_layout_id IS '배치 버전 ID';
+COMMENT ON COLUMN seat.label IS '표시명';
+COMMENT ON COLUMN seat.pos_x_m IS 'X 좌표(m)';
+COMMENT ON COLUMN seat.pos_y_m IS 'Y 좌표(m)';
+COMMENT ON COLUMN seat.row_no IS '행 번호';
+COMMENT ON COLUMN seat.col_no IS '열 번호';
+
+COMMENT ON TABLE zone IS '구역';
+COMMENT ON COLUMN zone.zone_id IS '구역 ID';
+COMMENT ON COLUMN zone.room_layout_id IS '배치 버전 ID';
+COMMENT ON COLUMN zone.zone_type IS '구역 유형';
+COMMENT ON COLUMN zone.label IS '표시명';
+COMMENT ON COLUMN zone.polygon_json IS '경계 좌표';
+
+COMMENT ON TABLE sensor_node IS '수신 노드';
+COMMENT ON COLUMN sensor_node.sensor_node_id IS '수신 노드 ID';
+COMMENT ON COLUMN sensor_node.node_uid IS '노드 고유 ID';
+COMMENT ON COLUMN sensor_node.model IS '모델';
+COMMENT ON COLUMN sensor_node.firmware_version IS '펌웨어 버전';
+COMMENT ON COLUMN sensor_node.boot_id IS '부팅 ID';
+COMMENT ON COLUMN sensor_node.capability_json IS '지원 기능';
+COMMENT ON COLUMN sensor_node.status IS '상태';
+COMMENT ON COLUMN sensor_node.last_seen_at IS '마지막 수신 일시';
+
+COMMENT ON TABLE sensor_placement IS '센서 설치 위치';
+COMMENT ON COLUMN sensor_placement.sensor_placement_id IS '센서 설치 ID';
+COMMENT ON COLUMN sensor_placement.room_layout_id IS '배치 버전 ID';
+COMMENT ON COLUMN sensor_placement.sensor_node_id IS '수신 노드 ID';
+COMMENT ON COLUMN sensor_placement.anchor_no IS '수신점 번호';
+COMMENT ON COLUMN sensor_placement.pos_x_m IS 'X 좌표(m)';
+COMMENT ON COLUMN sensor_placement.pos_y_m IS 'Y 좌표(m)';
+COMMENT ON COLUMN sensor_placement.height_m IS '설치 높이(m)';
+
+COMMENT ON TABLE exam IS '시험';
+COMMENT ON COLUMN exam.exam_id IS '시험 ID';
+COMMENT ON COLUMN exam.organization_id IS '소속기관 ID';
+COMMENT ON COLUMN exam.name IS '시험명';
+COMMENT ON COLUMN exam.exam_date IS '시험일';
+COMMENT ON COLUMN exam.scheduled_start IS '예정 시작 일시';
+COMMENT ON COLUMN exam.scheduled_end IS '예정 종료 일시';
+COMMENT ON COLUMN exam.status IS '상태';
+COMMENT ON COLUMN exam.created_by IS '생성자';
+COMMENT ON COLUMN exam.created_at IS '생성 일시';
+
+COMMENT ON TABLE exam_room_session IS '시험 고사실 세션';
+COMMENT ON COLUMN exam_room_session.session_id IS '세션 ID';
+COMMENT ON COLUMN exam_room_session.exam_id IS '시험 ID';
+COMMENT ON COLUMN exam_room_session.exam_room_id IS '고사실 ID';
+COMMENT ON COLUMN exam_room_session.room_layout_id IS '배치 버전 ID';
+COMMENT ON COLUMN exam_room_session.proctor_display_name IS '감독관 표시명';
+COMMENT ON COLUMN exam_room_session.proctor_extension IS '감독관 내선';
+COMMENT ON COLUMN exam_room_session.proctor_radio_channel IS '감독관 무전 채널';
+COMMENT ON COLUMN exam_room_session.readiness_status IS '준비 상태';
+COMMENT ON COLUMN exam_room_session.detection_started_at IS '탐지 시작 일시';
+COMMENT ON COLUMN exam_room_session.detection_ended_at IS '탐지 종료 일시';
+
+COMMENT ON TABLE baseline IS '기준선 측정';
+COMMENT ON COLUMN baseline.baseline_id IS '기준선 ID';
+COMMENT ON COLUMN baseline.session_id IS '세션 ID';
+COMMENT ON COLUMN baseline.baseline_type IS '기준선 유형';
+COMMENT ON COLUMN baseline.measured_from IS '측정 시작 일시';
+COMMENT ON COLUMN baseline.measured_to IS '측정 종료 일시';
+COMMENT ON COLUMN baseline.anchor_count IS '참여 수신점 수';
+COMMENT ON COLUMN baseline.capture_config IS '수집 설정 버전';
+COMMENT ON COLUMN baseline.observation_count IS '관측 수';
+COMMENT ON COLUMN baseline.status IS '상태';
+COMMENT ON COLUMN baseline.approved_by IS '승인자';
+COMMENT ON COLUMN baseline.approved_at IS '승인 일시';
+
+COMMENT ON TABLE baseline_signal IS '기준선 신규 신호';
+COMMENT ON COLUMN baseline_signal.baseline_signal_id IS '기준선 신호 ID';
+COMMENT ON COLUMN baseline_signal.baseline_id IS '기준선 ID';
+COMMENT ON COLUMN baseline_signal.short_identifier IS '단기 식별자';
+COMMENT ON COLUMN baseline_signal.signal_type IS '신호 유형';
+COMMENT ON COLUMN baseline_signal.rssi_avg IS '평균 RSSI';
+COMMENT ON COLUMN baseline_signal.observed_count IS '관측 횟수';
+COMMENT ON COLUMN baseline_signal.review_status IS '검토 상태';
+
+COMMENT ON TABLE allowed_device IS '허용 기기';
+COMMENT ON COLUMN allowed_device.allowed_device_id IS '허용 기기 ID';
+COMMENT ON COLUMN allowed_device.exam_id IS '시험 ID';
+COMMENT ON COLUMN allowed_device.short_identifier IS '단기 식별자';
+COMMENT ON COLUMN allowed_device.label IS '표시명';
+COMMENT ON COLUMN allowed_device.reason IS '사유';
+COMMENT ON COLUMN allowed_device.valid_from IS '유효 시작 일시';
+COMMENT ON COLUMN allowed_device.valid_to IS '유효 종료 일시';
+COMMENT ON COLUMN allowed_device.registered_by IS '등록자';
+COMMENT ON COLUMN allowed_device.registered_at IS '등록 일시';
+COMMENT ON COLUMN allowed_device.revoked_at IS '해제 일시';
+
+COMMENT ON TABLE observation IS '무선 관측';
+COMMENT ON COLUMN observation.observation_id IS '관측 ID';
+COMMENT ON COLUMN observation.session_id IS '세션 ID';
+COMMENT ON COLUMN observation.sensor_node_id IS '수신 노드 ID';
+COMMENT ON COLUMN observation.message_id IS '메시지 ID';
+COMMENT ON COLUMN observation.signal_type IS '신호 유형';
+COMMENT ON COLUMN observation.short_identifier IS '단기 식별자';
+COMMENT ON COLUMN observation.observed_at IS '노드 관측 일시';
+COMMENT ON COLUMN observation.received_at IS '서버 수신 일시';
+COMMENT ON COLUMN observation.rssi IS 'RSSI';
+COMMENT ON COLUMN observation.band IS '주파수 대역';
+COMMENT ON COLUMN observation.channel IS '채널';
+COMMENT ON COLUMN observation.boot_id IS '부팅 ID';
+
+COMMENT ON TABLE device_track IS '추정 기기 묶음';
+COMMENT ON COLUMN device_track.device_track_id IS '추정 기기 묶음 ID';
+COMMENT ON COLUMN device_track.session_id IS '세션 ID';
+COMMENT ON COLUMN device_track.first_seen_at IS '최초 관측 일시';
+COMMENT ON COLUMN device_track.last_seen_at IS '마지막 수신 일시';
+COMMENT ON COLUMN device_track.grouping_reason IS '묶음 근거';
+COMMENT ON COLUMN device_track.confidence IS '신뢰도 점수';
+
+COMMENT ON TABLE location_model IS '위치 추정 모델';
+COMMENT ON COLUMN location_model.location_model_id IS '위치 모델 ID';
+COMMENT ON COLUMN location_model.exam_room_id IS '고사실 ID';
+COMMENT ON COLUMN location_model.room_layout_id IS '배치 버전 ID';
+COMMENT ON COLUMN location_model.version IS '버전';
+COMMENT ON COLUMN location_model.algorithm IS '알고리즘';
+COMMENT ON COLUMN location_model.trained_at IS '학습 일시';
+
+COMMENT ON TABLE analysis_window IS '분석 시간 창';
+COMMENT ON COLUMN analysis_window.analysis_window_id IS '분석 창 ID';
+COMMENT ON COLUMN analysis_window.session_id IS '세션 ID';
+COMMENT ON COLUMN analysis_window.device_track_id IS '추정 기기 묶음 ID';
+COMMENT ON COLUMN analysis_window.location_model_id IS '위치 모델 ID';
+COMMENT ON COLUMN analysis_window.window_from IS '분석 창 시작';
+COMMENT ON COLUMN analysis_window.window_to IS '분석 창 종료';
+COMMENT ON COLUMN analysis_window.anchor_used IS '참여 수신점 수';
+COMMENT ON COLUMN analysis_window.anchor_missing IS '누락 수신점 수';
+COMMENT ON COLUMN analysis_window.quality IS '품질';
+COMMENT ON COLUMN analysis_window.unresolved_reason IS '미추정 사유';
+
+COMMENT ON TABLE position_candidate IS '위치 후보';
+COMMENT ON COLUMN position_candidate.position_candidate_id IS '위치 후보 ID';
+COMMENT ON COLUMN position_candidate.analysis_window_id IS '분석 창 ID';
+COMMENT ON COLUMN position_candidate.rank_no IS '순위';
+COMMENT ON COLUMN position_candidate.seat_id IS '좌석 ID';
+COMMENT ON COLUMN position_candidate.zone_id IS '구역 ID';
+COMMENT ON COLUMN position_candidate.score IS '점수';
+
+COMMENT ON TABLE detection_event IS '탐지 사건';
+COMMENT ON COLUMN detection_event.detection_event_id IS '탐지 사건 ID';
+COMMENT ON COLUMN detection_event.session_id IS '세션 ID';
+COMMENT ON COLUMN detection_event.device_track_id IS '추정 기기 묶음 ID';
+COMMENT ON COLUMN detection_event.severity IS '등급';
+COMMENT ON COLUMN detection_event.rule_version IS '판정 규칙 버전';
+COMMENT ON COLUMN detection_event.first_observed_at IS '최초 관측 일시';
+COMMENT ON COLUMN detection_event.last_observed_at IS '최종 관측 일시';
+COMMENT ON COLUMN detection_event.status IS '상태';
+COMMENT ON COLUMN detection_event.field_result IS '현장 확인 결과';
+
+COMMENT ON TABLE event_evidence IS '사건 근거';
+COMMENT ON COLUMN event_evidence.event_evidence_id IS '사건 근거 ID';
+COMMENT ON COLUMN event_evidence.detection_event_id IS '탐지 사건 ID';
+COMMENT ON COLUMN event_evidence.analysis_window_id IS '분석 창 ID';
+
+COMMENT ON TABLE event_action IS '조치 이력';
+COMMENT ON COLUMN event_action.event_action_id IS '조치 ID';
+COMMENT ON COLUMN event_action.detection_event_id IS '탐지 사건 ID';
+COMMENT ON COLUMN event_action.action_type IS '조치 유형';
+COMMENT ON COLUMN event_action.actor_id IS '행위자';
+COMMENT ON COLUMN event_action.acted_at IS '조치 일시';
+COMMENT ON COLUMN event_action.relay_channel IS '전달 수단';
+COMMENT ON COLUMN event_action.result_value IS '결과 값';
+COMMENT ON COLUMN event_action.reason IS '사유';
+COMMENT ON COLUMN event_action.memo IS '메모';
+
+COMMENT ON TABLE sensor_fault IS '센서 장애';
+COMMENT ON COLUMN sensor_fault.sensor_fault_id IS '센서 장애 ID';
+COMMENT ON COLUMN sensor_fault.session_id IS '세션 ID';
+COMMENT ON COLUMN sensor_fault.sensor_node_id IS '수신 노드 ID';
+COMMENT ON COLUMN sensor_fault.fault_type IS '장애 유형';
+COMMENT ON COLUMN sensor_fault.started_at IS '발생 일시';
+COMMENT ON COLUMN sensor_fault.recovered_at IS '복구 일시';
+COMMENT ON COLUMN sensor_fault.acknowledged_by IS '확인자';
+COMMENT ON COLUMN sensor_fault.acknowledged_at IS '확인 일시';
+
+COMMENT ON TABLE exam_report IS '종료 요약 리포트';
+COMMENT ON COLUMN exam_report.exam_report_id IS '리포트 ID';
+COMMENT ON COLUMN exam_report.session_id IS '세션 ID';
+COMMENT ON COLUMN exam_report.revision_no IS '개정 번호';
+COMMENT ON COLUMN exam_report.closed_at IS '종료 일시';
+COMMENT ON COLUMN exam_report.event_total IS '전체 사건 수';
+COMMENT ON COLUMN exam_report.event_confirmed IS '확인 사건 수';
+COMMENT ON COLUMN exam_report.event_cleared IS '오탐 사건 수';
+COMMENT ON COLUMN exam_report.event_unhandled IS '미처리 사건 수';
+COMMENT ON COLUMN exam_report.fault_total IS '센서 장애 수';
+COMMENT ON COLUMN exam_report.condition_json IS '측정 조건';
+COMMENT ON COLUMN exam_report.generated_at IS '생성 일시';
+
+COMMENT ON TABLE audit_log IS '감사 로그';
+COMMENT ON COLUMN audit_log.audit_log_id IS '감사 로그 ID';
+COMMENT ON COLUMN audit_log.actor_id IS '행위자';
+COMMENT ON COLUMN audit_log.action IS '행위';
+COMMENT ON COLUMN audit_log.entity_type IS '대상 유형';
+COMMENT ON COLUMN audit_log.entity_id IS '대상 ID';
+COMMENT ON COLUMN audit_log.reason IS '사유';
+COMMENT ON COLUMN audit_log.detail_json IS '상세';
+COMMENT ON COLUMN audit_log.occurred_at IS '발생 일시';
