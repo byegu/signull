@@ -1,11 +1,28 @@
 # Signull 데이터 모델
 
-요구사항 명세서 v0.9 기준. DDL은 [`schema.sql`](./schema.sql) — ERD Cloud의 DDL Import에 그대로 붙여넣으면 됩니다.
+요구사항 명세서 v0.9 기준. 테이블 24개, 컬럼 191개.
 
-파일 뒷부분에 `COMMENT ON` 구문으로 한글 논리명이 붙어 있습니다(테이블 25 + 컬럼 199).
-ERD Cloud가 이걸 논리명으로 읽어주면 그대로 쓰면 되고, **임포트가 그 구문에서 멈추면
-`-- 논리명` 주석 줄부터 끝까지 지우고 다시 붙여넣으세요.** 테이블 구조에는 영향이 없습니다.
-지워도 PostgreSQL에는 그대로 적용할 수 있으니 DB 도구에서는 한글 이름이 보입니다.
+| 파일 | 용도 |
+|---|---|
+| [`schema.sql`](./schema.sql) | **실제 DB에 적용할 것.** PostgreSQL. Flyway 마이그레이션의 원본 |
+| [`erdcloud-import.sql`](./erdcloud-import.sql) | **ERD Cloud에 붙여넣을 것.** 생성 파일이므로 직접 고치지 않는다 |
+| [`generate.py`](./generate.py) | 한글 논리명 매핑 + 위 파일 생성기 |
+
+스키마를 고쳤으면 `python docs/db/generate.py` 를 돌려 두 파일을 다시 만드세요.
+매핑에 없는 컬럼이 하나라도 있으면 실패합니다.
+
+### 왜 파일이 두 개인가
+
+ERD Cloud는 **MySQL 파서**입니다. PostgreSQL DDL을 그대로 넣었더니
+컬럼 정의만 남고 **PK·FK·UNIQUE·COMMENT가 전부 버려졌습니다**(관계선 0개).
+
+`erdcloud-import.sql`은 같은 내용을 ERD Cloud가 읽는 형태로 바꾼 것입니다.
+
+- 논리명을 `COMMENT ON` 대신 컬럼 뒤 인라인 `COMMENT '좌석 표시명'` 으로
+- PK·UNIQUE·FK를 `CREATE TABLE` 밖 `ALTER TABLE` 로 분리
+- `CHECK` 제약은 제외 (ERD Cloud가 쓰지 않음)
+
+두 파일의 제약 75개가 이름까지 일치하는지는 생성 때마다 대조합니다.
 
 ## 관계도
 
@@ -54,7 +71,6 @@ erDiagram
     sensor_node ||--o{ sensor_fault : "대상"
 
     exam_room_session ||--o{ exam_report : "종료 요약"
-    app_user ||--o{ audit_log : "감사 추적"
 ```
 
 ## ERD Cloud 색 규칙
@@ -71,7 +87,7 @@ erDiagram
 | 5. 기준선과 예외 | `#F59E0B` 주황 | `baseline` `baseline_signal` `allowed_device` |
 | 6. 관측과 분석 | `#22C55E` 초록 | `observation` `device_track` `location_model` `analysis_window` `position_candidate` |
 | 7. 사건과 조치 | `#EF4444` 빨강 | `detection_event` `event_evidence` `event_action` `sensor_fault` |
-| 8. 리포트와 감사 | `#A16207` 갈색 | `exam_report` `audit_log` |
+| 8. 리포트 | `#A16207` 갈색 | `exam_report` |
 
 색을 고른 기준은 **데이터의 수명**입니다. 왼쪽 회색·파랑·청록은 시험 전에 세팅하고 거의 안 변하는 것,
 가운데 보라·주황은 시험 단위로 생기는 것, 초록·빨강은 시험 중에 초 단위로 쌓이는 것,
@@ -129,6 +145,16 @@ erDiagram
 | D10 종료 경계 | 늦게 도착한 `observation`의 처리 |
 
 `severity` 같은 걸 지금 PostgreSQL ENUM으로 박으면 등급이 바뀔 때 마이그레이션이 필요합니다. 값이 확정되면 그때 `CHECK` 제약으로 조이면 됩니다.
+
+## 뺀 것
+
+**`audit_log`** — 명세서 NFR-09(감사 추적)에서 왔지만 중복이 컸습니다.
+시험 시작·종료는 `exam_room_session`에, 예외 등록·해제는 `allowed_device`에,
+기준선 승인은 `baseline`에, 결과 정정은 `event_action`에 이미 남습니다.
+
+`audit_log`만 커버하던 건 **권한 변경**과 **삭제처럼 흔적이 안 남는 변경** 둘입니다.
+D09(데이터 보존)가 미결정이라 보존 기간도 못 정하는 상태라 일단 뺐습니다.
+필요해지면 다시 넣되, 그때는 위 두 가지로 범위를 좁혀야 커지지 않습니다.
 
 ## 아직 안 넣은 것
 
