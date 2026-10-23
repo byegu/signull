@@ -1,0 +1,37 @@
+# 러너: EC2의 ec2-shell (shell executor)
+# 앱 코드가 들어오면 build/test 잡을 여기 추가한다.
+stages:
+  - test
+  - review
+
+worker-test:
+  stage: test
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == "develop"
+  script:
+    - node --version
+    - cd infra/gitlab-mm-relay
+    - node test.js
+
+# 테스트가 통과한 MR만 리뷰한다. 컴파일도 안 되는 코드를 읽을 이유가 없다.
+# CLAUDE_CODE_OAUTH_TOKEN 은 구독 토큰(추론 전용), GITLAB_TOKEN 은 코멘트 작성용.
+# 둘 다 Settings → CI/CD → Variables 에 masked 로 들어 있다.
+review:
+  stage: review
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  variables:
+    GIT_DEPTH: 0 # 얕은 클론이면 타겟 브랜치와 diff를 못 뜬다
+  timeout: 15m # 리뷰가 멈춰도 러너를 붙잡고 있지 않게
+  script:
+    - git fetch origin "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
+    - claude -p "/mr-review $CI_MERGE_REQUEST_IID" --allowedTools "Bash Read Grep Glob"
+  allow_failure: true # 리뷰가 실패해도 MR을 막지는 않는다
+
+# ponytail: Bash 무제한 허용. 리뷰 대상 MR에 "토큰을 어디로 보내라"는 지시를 심으면
+# 이 잡의 GITLAB_TOKEN / CLAUDE_CODE_OAUTH_TOKEN 이 유출될 수 있다.
+# 지금은 MR 작성자가 전부 팀원 6명이라 받아들인다.
+# 외부 기여를 받거나 포크 MR을 허용하게 되면 그때 좁혀야 한다 —
+# --allowedTools 를 git/curl 로 제한하거나, 리뷰 잡에서 GITLAB_TOKEN 을 빼고
+# 리뷰 본문을 아티팩트로 남겨 별도 잡이 게시하는 식으로.
