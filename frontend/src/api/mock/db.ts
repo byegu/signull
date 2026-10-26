@@ -1,0 +1,107 @@
+import type { BaselineState, Exam, ExamPeriod, ExamRoom, RoomLayout, SensorNode, User } from '../types';
+
+/** 목업 서버의 상태. localStorage 에 저장해서 새로고침해도 흐름이 이어진다 */
+export interface MockDb {
+  users: (User & { code: string })[];
+  sessions: Record<string, number>; // token → userId
+  exam: Exam;
+  periods: ExamPeriod[];
+  room: ExamRoom | null;
+  layout: RoomLayout | null;
+  layoutConfirmed: boolean;
+  placementSaved: boolean;
+  sensors: SensorNode[];
+  baseline: BaselineState;
+  afterEntryRuns: number;
+  allowed: string[];
+  lastLoginAt: string | null;
+}
+
+const KEY = 'signull.mock.v1';
+
+/** 데모용 접속 코드. 로그인 화면 안내에도 같은 값을 쓴다 */
+export const DEMO_LOGIN = { name: '홍길동', code: '7KQ2M9XD' };
+
+export function emptyBaseline(): BaselineState {
+  return {
+    periodNo: 0,
+    empty: { status: 'idle', measuredAt: null, envCount: 0 },
+    afterEntry: { status: 'idle', measuredAt: null },
+    durationSec: 12,
+    envSignals: [],
+    newSignals: [],
+    completed: false,
+  };
+}
+
+function seed(): MockDb {
+  return {
+    users: [
+      {
+        userId: 1,
+        name: DEMO_LOGIN.name,
+        email: 'admin@example.com',
+        organizationName: 'SSAFY',
+        role: 'proctor',
+        createdAt: '2026-09-01T09:00:00+09:00',
+        code: DEMO_LOGIN.code,
+      },
+    ],
+    sessions: {},
+    exam: { examId: 1, name: '2026 대학수학능력시험', examDate: '2026-11-13' },
+    periods: [
+      { periodId: 10, periodNo: 0, subject: '기준선', startAt: '08:00', endAt: null },
+      { periodId: 11, periodNo: 1, subject: '국어', startAt: '08:40', endAt: '10:00' },
+      { periodId: 12, periodNo: 2, subject: '수학', startAt: '10:30', endAt: '12:10' },
+      { periodId: 13, periodNo: 3, subject: '영어', startAt: '13:10', endAt: '14:20' },
+      { periodId: 14, periodNo: 4, subject: '한국사·탐구', startAt: '14:50', endAt: '16:37' },
+      { periodId: 15, periodNo: 5, subject: '제2외국어', startAt: '17:05', endAt: '17:45' },
+    ],
+    room: null,
+    layout: null,
+    layoutConfirmed: false,
+    placementSaved: false,
+    sensors: [
+      { sensorNodeId: 1, name: 'S1', positionHint: '좌측 앞', macSuffix: '3A:1F', status: 'online', lastRssi: -48, lastSeenAt: null },
+      { sensorNodeId: 2, name: 'S2', positionHint: '우측 앞', macSuffix: '7C:02', status: 'offline', lastRssi: null, lastSeenAt: null },
+      { sensorNodeId: 3, name: 'S3', positionHint: '좌측 뒤', macSuffix: '91:E4', status: 'online', lastRssi: -55, lastSeenAt: null },
+      { sensorNodeId: 4, name: 'S4', positionHint: '우측 뒤', macSuffix: '5B:A8', status: 'online', lastRssi: -61, lastSeenAt: null },
+    ],
+    baseline: emptyBaseline(),
+    afterEntryRuns: 0,
+    allowed: [],
+    lastLoginAt: null,
+  };
+}
+
+let cache: MockDb | null = null;
+
+export function db(): MockDb {
+  if (cache) return cache;
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (raw) cache = JSON.parse(raw) as MockDb;
+  } catch {
+    cache = null;
+  }
+  if (!cache) cache = seed();
+  // 오프라인 센서의 last seen 은 "4분 전"처럼 보이게 시작 시각을 맞춘다
+  const now = Date.now();
+  for (const s of cache.sensors) {
+    if (!s.lastSeenAt) s.lastSeenAt = new Date(now - (s.status === 'offline' ? 240_000 : 2_000)).toISOString();
+  }
+  return cache;
+}
+
+export function save() {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(cache));
+  } catch {
+    // 시크릿 창 등에서 저장이 막혀도 메모리 상태로 계속 동작
+  }
+}
+
+export function resetMockDb() {
+  cache = seed();
+  save();
+}
