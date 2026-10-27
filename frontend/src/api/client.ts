@@ -7,6 +7,7 @@ import type {
   ProctorHome,
   RoomInfoInput,
   RoomLayout,
+  ScanLayoutInput,
   SensorNode,
   SensorPlacement,
   Session,
@@ -37,6 +38,8 @@ export interface Api {
 
   getHome(): Promise<ProctorHome>;
   saveRoomInfo(input: RoomInfoInput): Promise<RoomLayout>;
+  /** 스캔으로 고사실 크기와 배치를 한 번에 만든다 (source: scan) */
+  importScanLayout(input: ScanLayoutInput): Promise<RoomLayout>;
   getLayout(): Promise<RoomLayout | null>;
   saveLayout(layout: RoomLayout): Promise<RoomLayout>;
 

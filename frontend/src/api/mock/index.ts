@@ -212,6 +212,31 @@ export const mockApi: Api = {
     return delay(d.layout);
   },
 
+  async importScanLayout(input) {
+    currentUser();
+    const d = db();
+    if (!input.name.trim()) throw new ApiError(400, '고사실 이름을 입력해 주세요');
+    if (!(input.widthM >= 3 && input.widthM <= 30 && input.depthM >= 3 && input.depthM <= 30))
+      throw new ApiError(400, '스캔한 교실 크기가 3~30 m 범위를 벗어나요. 다시 스캔해 주세요');
+    if (input.seats.length === 0) throw new ApiError(400, '좌석이 하나 이상 있어야 해요');
+    d.room = { examRoomId: 1, name: input.name.trim(), building: d.room?.building ?? '내선 202', widthM: input.widthM, depthM: input.depthM };
+    d.layout = {
+      roomLayoutId: 1,
+      versionNo: (d.layout?.versionNo ?? 0) + 1,
+      source: 'scan',
+      rows: Math.max(...input.seats.map((s) => s.rowNo ?? 0)),
+      cols: Math.max(...input.seats.map((s) => s.colNo ?? 0)),
+      seats: input.seats,
+      // 수거함·감독관은 다음 단계에서 옮긴다. 센서는 새 교실 모서리로 다시 잡는다
+      zones: [...input.zones, ...defaultZones(input.widthM)],
+      sensors: defaultSensorPlacements(input.widthM, input.depthM, d.sensors.map((s) => s.sensorNodeId)),
+    };
+    d.layoutConfirmed = false;
+    d.placementSaved = false;
+    save();
+    return delay(d.layout);
+  },
+
   async getLayout() {
     currentUser();
     return delay(db().layout);

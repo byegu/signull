@@ -22,6 +22,7 @@ npm test           # 단위 테스트 (vitest)
 | `/account`, `/account/edit` | A-03 마이페이지, A-04 내 정보 수정 |
 | `/` | B-01 감독관 홈 (준비 5단계, 고사실 요약, 교시 일정) |
 | `/setup/room` | B-04' 고사실 정보 (크기 + 행·열 → 격자 생성). 사진 등록 대체 |
+| `/setup/scan` | 스캔 가져오기 (RoomPlan ZIP·room.json 업로드 → 칠판 방향·물체 수정 → 배치 확정) |
 | `/setup/layout` | B-06 배치 편집 (이동·추가·삭제, 행·열 재생성, 번호 정렬) |
 | `/setup/sensors` | B-07 센서 연결 (heartbeat 실시간, 재연결) |
 | `/setup/placement` | B-08 센서·구역 지정 (센서·수거함·감독관 드래그, 센서 높이) |

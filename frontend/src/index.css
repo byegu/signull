@@ -70,8 +70,8 @@ a { color: inherit; }
 .grid-main { display: grid; grid-template-columns: 1fr 320px; gap: 20px; align-items: start; }
 .grid-editor { display: grid; grid-template-columns: 200px 1fr 280px; gap: 20px; align-items: start; }
 .field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--muted); }
-.field input { padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: #fff; font-size: 15px; color: var(--ink); width: 100%; min-width: 0; }
-.field input:focus { outline: 2px solid var(--ink); outline-offset: -1px; }
+.field input, .field select { padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: #fff; font-size: 15px; color: var(--ink); width: 100%; min-width: 0; }
+.field input:focus, .field select:focus { outline: 2px solid var(--ink); outline-offset: -1px; }
 .field .help { color: var(--soft); font-size: 12px; }
 .fields { display: flex; flex-direction: column; gap: 16px; }
 .row-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: 10px; }
@@ -231,4 +231,43 @@ a { color: inherit; }
   .sidebar { position: static; height: auto; }
   .login { grid-template-columns: 1fr; }
   .page, .topbar { padding-left: 16px; padding-right: 16px; }
+}
+
+/* ---------- 스캔 확인 ---------- */
+.grid-scan { grid-template-columns: 1fr 340px; }
+.dropzone { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; min-height: 260px; border: 1.5px dashed #c9ccd3; border-radius: 14px; background: #fafafa; cursor: pointer; text-align: center; padding: 24px; }
+.dropzone.over { border-color: var(--blue); background: var(--blue-soft); }
+.dropzone b { font-size: 17px; }
+.dropzone input { display: none; }
+.guide { margin: 0; padding-left: 18px; font-size: 13px; color: var(--muted); line-height: 1.8; }
+.seg { display: flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.seg button { flex: 1; padding: 9px 6px; border: 0; background: #fff; cursor: pointer; font-size: 13px; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button.on { background: var(--ink); color: #fff; font-weight: 600; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; color: var(--muted); margin-top: 12px; }
+.legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -2px; margin-right: 5px; border: 1px solid; }
+.warn-box { background: var(--orange-soft); color: #7a3f12; border-radius: 10px; padding: 10px 12px; font-size: 13px; line-height: 1.5; margin: 0; }
+.scan-plan .front-label { font-size: 0.2px; fill: var(--red); font-weight: 700; pointer-events: none; }
+.scan-plan .wall { stroke: var(--ink); stroke-width: 0.09; stroke-linecap: round; cursor: pointer; }
+.scan-plan .wall:hover { stroke: var(--blue); }
+.scan-plan .wall.front { stroke: var(--red); }
+.scan-plan .window { stroke: var(--blue); stroke-width: 0.12; pointer-events: none; }
+.scan-plan .door { stroke: var(--orange); stroke-width: 0.14; pointer-events: none; }
+.scan-plan .fixed-zone { fill: rgba(229, 72, 77, .06); stroke: var(--red); stroke-width: 0.025; stroke-dasharray: 0.1 0.07; pointer-events: none; }
+.scan-plan .obj { cursor: pointer; }
+.scan-plan .obj polygon { stroke-width: 0.025; }
+.scan-plan .obj text { font-size: 0.18px; font-weight: 700; pointer-events: none; }
+.scan-plan .obj.role-seat polygon { fill: var(--ink); stroke: #fff; }
+.scan-plan .obj.role-seat text { fill: #fff; }
+.scan-plan .obj.role-fixed polygon { fill: #f6d9da; stroke: var(--red); }
+.scan-plan .obj.role-obstacle polygon { fill: #e4e4e0; stroke: #8a8d96; }
+.scan-plan .obj.role-none polygon { fill: #fff; stroke: #b9bcc4; }
+.scan-plan .obj.chair.role-none polygon { fill: var(--blue-soft); stroke: #9db5e6; }
+.scan-plan .obj.low polygon { stroke: var(--orange); stroke-width: 0.04; stroke-dasharray: 0.07 0.05; }
+.scan-plan .obj .low-mark { fill: var(--orange); }
+.scan-plan .obj.selected polygon { stroke: var(--blue); stroke-width: 0.06; stroke-dasharray: none; }
+.scan-plan .obj:hover polygon { filter: brightness(.94); }
+.scan-plan.adding, .scan-plan.adding * { cursor: crosshair; }
+@media (max-width: 1100px) {
+  .grid-scan { grid-template-columns: 1fr; }
 }

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../../api';
 import { FloorPlan } from '../../components/FloorPlan';
 import { Page } from '../../components/Shell';
@@ -109,9 +109,9 @@ export function RoomInfoPage() {
                   </button>
                 ))}
               </div>
-              <button type="button" className="btn btn-sm btn-block" disabled style={{ marginTop: 14 }} title="AI 배치 추천은 추후 지원 예정">
-                사진으로 행·열 추천받기 (준비 중)
-              </button>
+              <Link to="/setup/scan" className="btn btn-sm btn-block" style={{ marginTop: 14 }}>
+                LiDAR 스캔 파일로 가져오기 →
+              </Link>
             </section>
           </div>
 

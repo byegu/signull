@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { api, USE_MOCK, type Exam } from '../api';
 import { resetMockDb } from '../api/mock/db';
+import { saveDraft } from '../lib/scan/draftStore';
 import { useAuth } from '../app/authContext';
 import { Logo } from './Logo';
 
@@ -89,6 +90,7 @@ export function Shell() {
           onClick={() => {
             if (confirm('목업 데이터를 초기화할까요? (로그아웃됩니다)')) {
               resetMockDb();
+              saveDraft(null);
               localStorage.removeItem('signull.token');
               location.href = '/login';
             }
