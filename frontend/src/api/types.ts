@@ -68,10 +68,16 @@ export interface Seat {
   posYM: number;
   rowNo: number | null;
   colNo: number | null;
+  /** 책상 회전 (도). 스캔에서 잰 각도 그대로, 0 이면 교실 축과 나란함 */
+  rotDeg: number;
 }
 
-/** zone.zone_type. fixed 는 스캔에서 나온 건드릴 수 없는 큰 테이블 묶음 */
-export type ZoneType = 'collection' | 'proctor' | 'lectern' | 'door' | 'fixed';
+/**
+ * zone.zone_type.
+ * collection·proctor 는 감독관이 지정, 나머지는 스캔에서 나온다.
+ * door·window 는 벽 위의 선분(wM 또는 hM 이 0에 가까움), fixed 는 건드릴 수 없는 큰 테이블 묶음, obstacle 은 사물함·교탁·TV 등
+ */
+export type ZoneType = 'collection' | 'proctor' | 'lectern' | 'door' | 'window' | 'fixed' | 'obstacle';
 
 /** zone — polygon 대신 지금은 사각형만 쓴다 */
 export interface Zone {
@@ -96,13 +102,24 @@ export interface SensorPlacement {
 /** scan: LiDAR 스캔(RoomPlan 등)에서 만든 배치 */
 export type LayoutSource = 'manual' | 'photo' | 'scan';
 
+/** 벽 선분 (m) */
+export interface WallSegment {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+}
+
 /** room_layout + 하위 seat·zone·sensor_placement 를 한 번에 주고받는다 */
 export interface RoomLayout {
   roomLayoutId: number;
   versionNo: number;
   source: LayoutSource;
-  rows: number;
-  cols: number;
+  /** 좌석 책상 표시 크기 (m). 스캔한 좌석 책상들의 중앙값 */
+  deskWM: number;
+  deskDM: number;
+  /** 스캔한 벽 윤곽. 비어 있으면 교실 사각형으로 그린다 */
+  walls: WallSegment[];
   seats: Seat[];
   zones: Zone[];
   sensors: SensorPlacement[];
@@ -147,17 +164,12 @@ export interface ScanLayoutInput {
   name: string;
   widthM: number;
   depthM: number;
+  deskWM: number;
+  deskDM: number;
+  walls: WallSegment[];
   seats: Seat[];
-  /** 스캔에서 나온 문·고정 구역 */
+  /** 스캔에서 나온 문·창문·고정 구역·장애물 */
   zones: Zone[];
-}
-
-export interface RoomInfoInput {
-  name: string;
-  widthM: number;
-  depthM: number;
-  rows: number;
-  cols: number;
 }
 
 export type SignalType = 'ble' | 'wifi';

@@ -1,11 +1,11 @@
 import { Link, useNavigate } from 'react-router-dom';
 import { api, type SetupStep, type SetupStepKey } from '../api';
-import { FloorPlan } from '../components/FloorPlan';
+import { FloorPlan, layoutPlanProps } from '../components/FloorPlan';
 import { Page } from '../components/Shell';
 import { useAsync } from '../lib/useAsync';
 
 const STEP_META: Record<SetupStepKey, { no: string; title: string; path: string; doneLink: string; todoLink: string }> = {
-  room: { no: '01', title: '고사실 정보', path: '/setup/room', doneLink: '수정', todoLink: '입력하기' },
+  room: { no: '01', title: '고사실 스캔', path: '/setup/room', doneLink: '다시 스캔', todoLink: '가져오기' },
   layout: { no: '02', title: '배치 확인', path: '/setup/layout', doneLink: '배치 편집', todoLink: '배치 확인' },
   sensors: { no: '03', title: '센서 연결', path: '/setup/sensors', doneLink: '보기', todoLink: '센서 연결' },
   placement: { no: '04', title: '센서 · 구역 지정', path: '/setup/placement', doneLink: '보기', todoLink: '지정하기' },
@@ -118,7 +118,7 @@ export function HomePage() {
             <p className="card-label">고사실 정보</p>
             {room && layout ? (
               <>
-                <FloorPlan widthM={room.widthM} depthM={room.depthM} seats={layout.seats} sensors={layout.sensors} sensorNodes={sensors} compact />
+                <FloorPlan widthM={room.widthM} depthM={room.depthM} {...layoutPlanProps(layout)} seats={layout.seats} sensors={layout.sensors} sensorNodes={sensors} compact />
                 <div className="kv">
                   <span>크기</span>
                   <span>
@@ -142,7 +142,7 @@ export function HomePage() {
               </>
             ) : (
               <p className="muted" style={{ margin: 0 }}>
-                아직 고사실 정보가 없어요. 교실 크기와 행·열을 입력하면 배치도가 만들어져요.
+                아직 고사실이 없어요. LiDAR 스캔 파일을 올리면 배치도가 만들어져요.
               </p>
             )}
           </section>

@@ -5,7 +5,6 @@ import type {
   BaselineType,
   LoginHistory,
   ProctorHome,
-  RoomInfoInput,
   RoomLayout,
   ScanLayoutInput,
   SensorNode,
@@ -37,7 +36,6 @@ export interface Api {
   requestCodeReissue(): Promise<void>;
 
   getHome(): Promise<ProctorHome>;
-  saveRoomInfo(input: RoomInfoInput): Promise<RoomLayout>;
   /** 스캔으로 고사실 크기와 배치를 한 번에 만든다 (source: scan) */
   importScanLayout(input: ScanLayoutInput): Promise<RoomLayout>;
   getLayout(): Promise<RoomLayout | null>;

@@ -1,12 +1,14 @@
 import { useRef } from 'react';
-import type { Front, PlanObject, TwinDraft } from '../lib/scan';
-import { round2 } from '../lib/grid';
+import { rectCorners, type Front, type PlanObject, type Pt, type TwinDraft } from '../lib/scan';
+import { CHAIR_D, CHAIR_W, round2, seatParts } from '../lib/grid';
 
 interface Props {
   draft: TwinDraft;
   selectedId?: string | null;
   /** 물체 추가 모드면 배경 클릭이 추가가 된다 */
   adding?: boolean;
+  /** true 면 스캔이 잰 크기·각도 그대로, false 면 좌석 책상을 같은 크기로 그리고 의자를 뒤에 붙인다 */
+  rawSize?: boolean;
   onObjectClick?(id: string): void;
   onWallClick?(side: Front): void;
   onBackgroundClick?(xM: number, yM: number): void;
@@ -16,20 +18,34 @@ const PAD = 0.5;
 /** y 가 이 안쪽인 벽은 칠판 쪽 벽으로 강조 (m) */
 const FRONT_WALL_EPS = 0.2;
 
-const points = (o: PlanObject) => o.corners.map((p) => p.join(',')).join(' ');
+const points = (corners: Pt[]) => corners.map((p) => p.join(',')).join(' ');
+/** 통일 표시에서 이 거리 안의 스캔 의자는 좌석 의자로 보고 숨긴다 (m) */
+const SEAT_CHAIR_RADIUS = 0.9;
 
 /**
  * 스캔 확인용 평면도 (SVG, 단위 m). 원점은 칠판 쪽 왼쪽 모서리.
  * 벽·문·창문과 스캔 물체를 역할별로 그리고, 벽 클릭(칠판 지정)·물체 클릭(선택)·배경 클릭(추가)을 알린다.
  */
-export function ScanPlan({ draft, selectedId, adding, onObjectClick, onWallClick, onBackgroundClick }: Props) {
+export function ScanPlan({ draft, selectedId, adding, rawSize, onObjectClick, onWallClick, onBackgroundClick }: Props) {
   const svgRef = useRef<SVGSVGElement>(null);
   const { widthM, depthM } = draft.room;
   const { walls, doors, windows, objects } = draft.plan;
   const seatLabel = new Map(draft.seats.map((s) => [s.sourceObjectId, s.label]));
+  const seatBySource = new Map(draft.seats.map((s) => [s.sourceObjectId, s]));
+  const { wM: deskW, dM: deskD } = draft.desk;
+
+  /** 좌석이면 통일 크기 책상과 뒤쪽 의자, 아니면 스캔 모양 그대로 */
+  const shape = (o: PlanObject): { desk: Pt[]; chair?: Pt[] } => {
+    const seat = seatBySource.get(o.id);
+    if (rawSize || !seat) return { desk: o.corners };
+    const { rad, desk, chair } = seatParts(seat, deskD);
+    return { desk: rectCorners(...desk, deskW, deskD, rad), chair: rectCorners(...chair, CHAIR_W, CHAIR_D, rad) };
+  };
+  const nearSeat = (o: PlanObject) => draft.seats.some((s) => Math.hypot(s.posXM - o.cx, s.posYM - o.cy) < SEAT_CHAIR_RADIUS);
+  const visible = rawSize ? objects : objects.filter((o) => !(o.category === 'chair' && o.role === 'none' && nearSeat(o)));
   // 의자 → 나머지 → 좌석 순으로 그려서 좌석 번호가 가려지지 않게 한다
   const layer = (o: PlanObject) => (o.role === 'seat' ? 2 : o.category === 'chair' ? 0 : 1);
-  const ordered = [...objects].sort((a, b) => layer(a) - layer(b));
+  const ordered = [...visible].sort((a, b) => layer(a) - layer(b));
 
   const toRoom = (e: { clientX: number; clientY: number }) => {
     const svg = svgRef.current!;
@@ -80,7 +96,8 @@ export function ScanPlan({ draft, selectedId, adding, onObjectClick, onWallClick
             onObjectClick?.(o.id);
           }}
         >
-          <polygon points={points(o)} />
+          {shape(o).chair && <polygon className="seat-chair" points={points(shape(o).chair!)} />}
+          <polygon points={points(shape(o).desk)} />
           {seatLabel.has(o.id) && (
             <text x={o.cx} y={o.cy + 0.06} textAnchor="middle">
               {seatLabel.get(o.id)}

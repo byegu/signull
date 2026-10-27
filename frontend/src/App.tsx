@@ -7,7 +7,6 @@ import { LoginPage } from './pages/LoginPage';
 import { HomePage } from './pages/HomePage';
 import { AccountPage } from './pages/account/AccountPage';
 import { AccountEditPage } from './pages/account/AccountEditPage';
-import { RoomInfoPage } from './pages/setup/RoomInfoPage';
 import { ScanImportPage } from './pages/setup/ScanImportPage';
 import { LayoutEditPage } from './pages/setup/LayoutEditPage';
 import { SensorConnectPage } from './pages/setup/SensorConnectPage';
@@ -38,8 +37,8 @@ export function App() {
             <Route index element={<HomePage />} />
             <Route path="account" element={<AccountPage />} />
             <Route path="account/edit" element={<AccountEditPage />} />
-            <Route path="setup/room" element={<RoomInfoPage />} />
-            <Route path="setup/scan" element={<ScanImportPage />} />
+            <Route path="setup/room" element={<ScanImportPage />} />
+            <Route path="setup/scan" element={<Navigate to="/setup/room" replace />} />
             <Route path="setup/layout" element={<LayoutEditPage />} />
             <Route path="setup/sensors" element={<SensorConnectPage />} />
             <Route path="setup/placement" element={<PlacementPage />} />

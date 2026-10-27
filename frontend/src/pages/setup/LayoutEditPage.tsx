@@ -1,19 +1,18 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api, type RoomLayout, type Seat } from '../../api';
-import { FloorPlan } from '../../components/FloorPlan';
+import { FloorPlan, layoutPlanProps } from '../../components/FloorPlan';
 import { Page } from '../../components/Shell';
 import { SetupHead } from '../../components/Stepper';
-import { generateSeats, renumberSeats, round2 } from '../../lib/grid';
+import { renumberSeats, round2, seatConflicts } from '../../lib/grid';
 import { errorMessage, useAsync } from '../../lib/useAsync';
 
 type Tool = 'select' | 'add' | 'delete';
 
-const TOOLS: { key: Tool | 'grid' | 'renumber'; kbd: string; label: string }[] = [
+const TOOLS: { key: Tool | 'renumber'; kbd: string; label: string }[] = [
   { key: 'select', kbd: 'V', label: '선택' },
   { key: 'add', kbd: 'S', label: '좌석 추가' },
   { key: 'delete', kbd: '⌫', label: '삭제' },
-  { key: 'grid', kbd: 'G', label: '행·열 생성' },
   { key: 'renumber', kbd: 'R', label: '번호 정렬' },
 ];
 
@@ -29,8 +28,6 @@ export function LayoutEditPage() {
   const [layout, setLayout] = useState<RoomLayout | null>(null);
   const [tool, setTool] = useState<Tool>('select');
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [grid, setGrid] = useState({ rows: '4', cols: '4' });
-  const [dirty, setDirty] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -38,7 +35,6 @@ export function LayoutEditPage() {
     const l = home.data?.layout;
     if (!l) return;
     setLayout(l);
-    setGrid({ rows: String(l.rows), cols: String(l.cols) });
   }, [home.data]);
 
   const room = home.data?.room;
@@ -46,31 +42,23 @@ export function LayoutEditPage() {
 
   const updateSeats = (fn: (seats: Seat[]) => Seat[]) => {
     setLayout((l) => (l ? { ...l, seats: fn(l.seats) } : l));
-    setDirty(true);
   };
 
-  const regenerate = () => {
-    if (!room || !layout) return;
-    const rows = Math.trunc(Number(grid.rows));
-    const cols = Math.trunc(Number(grid.cols));
-    if (!(rows >= 1 && rows <= 12 && cols >= 1 && cols <= 12)) return setError('행·열은 1~12 사이로 입력해 주세요');
-    if (dirty && !confirm('지금까지 옮기거나 지운 좌석이 사라져요. 다시 만들까요?')) return;
-    setError(null);
-    setSelectedId(null);
-    setLayout({ ...layout, rows, cols, seats: generateSeats(room.widthM, room.depthM, rows, cols) });
-    setDirty(true);
-  };
+  // 다른 책상이나 고정 구역·장애물과 겹치는 좌석
+  const conflicts = useMemo(
+    () => (layout ? seatConflicts(layout.seats, layout.zones, layout.deskWM, layout.deskDM) : new Set<string>()),
+    [layout],
+  );
 
-  const renumber = () => updateSeats(renumberSeats);
+  const renumber = () => updateSeats((seats) => renumberSeats(seats, layout?.deskDM));
 
-  // 단축키: V S ⌫ G R
+  // 단축키: V S ⌫ R
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement) return;
       const k = e.key.toLowerCase();
       if (k === 'v') setTool('select');
       else if (k === 's') setTool('add');
-      else if (k === 'g') document.getElementById('grid-rows')?.focus();
       else if (k === 'r') renumber();
       else if ((k === 'backspace' || k === 'delete') && selectedId) {
         updateSeats((seats) => seats.filter((s) => s.seatId !== selectedId));
@@ -101,10 +89,10 @@ export function LayoutEditPage() {
       <Page crumbs={['감독관', '고사실']}>
         <SetupHead step={1} title="배치 편집" />
         <div className="card center-msg">
-          고사실 정보를 먼저 입력해 주세요.
+          고사실 스캔을 먼저 올려 주세요.
           <div style={{ marginTop: 16 }}>
             <Link to="/setup/room" className="btn btn-primary">
-              고사실 정보 입력 →
+              고사실 스캔 가져오기 →
             </Link>
           </div>
         </div>
@@ -139,8 +127,7 @@ export function LayoutEditPage() {
                 type="button"
                 className={`tool ${tool === t.key ? 'active' : ''}`}
                 onClick={() => {
-                  if (t.key === 'grid') document.getElementById('grid-rows')?.focus();
-                  else if (t.key === 'renumber') renumber();
+                  if (t.key === 'renumber') renumber();
                   else setTool(t.key);
                 }}
               >
@@ -162,6 +149,10 @@ export function LayoutEditPage() {
           <FloorPlan
             widthM={room.widthM}
             depthM={room.depthM}
+            {...layoutPlanProps(layout)}
+            // 감독관·수거함은 센서처럼 04 센서·구역에서 다룬다. 여기는 스캔 구역(문·창문·고정·장애물)만
+            zones={layout.zones.filter((z) => z.zoneType !== 'collection' && z.zoneType !== 'proctor')}
+            alertSeatIds={conflicts}
             seats={layout.seats}
             selectedSeatId={selectedId}
             draggable={{ seat: tool === 'select' }}
@@ -178,7 +169,7 @@ export function LayoutEditPage() {
             }}
             onBackgroundClick={(x, y) => {
               if (tool === 'add') {
-                const seat: Seat = { seatId: `s-new-${Date.now()}`, label: `N${layout.seats.length + 1}`, posXM: x, posYM: y, rowNo: null, colNo: null };
+                const seat: Seat = { seatId: `s-new-${Date.now()}`, label: `N${layout.seats.length + 1}`, posXM: x, posYM: y, rowNo: null, colNo: null, rotDeg: 0 };
                 updateSeats((seats) => [...seats, seat]);
                 setSelectedId(seat.seatId);
               } else setSelectedId(null);
@@ -212,29 +203,29 @@ export function LayoutEditPage() {
               좌석을 누르면 번호와 위치를 고칠 수 있어요.
             </p>
           )}
+          {conflicts.size > 0 && (
+            <p className="warn-box">
+              좌석 {conflicts.size}개가 다른 책상이나 고정 구역·장애물과 겹쳐요. 빨간 좌석을 옮기거나 지워 주세요.
+            </p>
+          )}
           <hr style={{ border: 0, borderTop: '1px dashed var(--line-dash)', width: '100%', margin: '4px 0' }} />
           <p className="card-label" style={{ margin: 0 }}>
-            GRID
+            SCAN
           </p>
-          <div className="row-fields">
-            <label className="field">
-              행
-              <input id="grid-rows" value={grid.rows} onChange={(e) => setGrid({ ...grid, rows: e.target.value })} inputMode="numeric" />
-            </label>
-            <label className="field">
-              열
-              <input value={grid.cols} onChange={(e) => setGrid({ ...grid, cols: e.target.value })} inputMode="numeric" />
-            </label>
-          </div>
-          <button type="button" className="btn btn-block" onClick={regenerate}>
-            행·열로 다시 생성
-          </button>
+          <p className="muted" style={{ fontSize: 13, margin: 0, lineHeight: 1.6 }}>
+            {room.widthM} × {room.depthM} m · 책상 {layout.deskWM} × {layout.deskDM} m
+            <br />
+            칠판 방향이나 잘못 잡힌 물체는 스캔 확인 화면에서 고쳐요.
+          </p>
+          <Link to="/setup/room" className="btn btn-block">
+            스캔에서 다시 수정
+          </Link>
         </section>
       </div>
 
       <div className="actions">
         <Link to="/setup/room" className="link">
-          고사실 정보 수정
+          스캔 다시 올리기
         </Link>
         <div className="right">
           {error && (

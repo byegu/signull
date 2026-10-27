@@ -1,6 +1,6 @@
 import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import type { Seat, SensorNode, SensorPlacement, Zone } from '../api';
-import { DESK_D, DESK_W, round2 } from '../lib/grid';
+import type { RoomLayout, Seat, SensorNode, SensorPlacement, WallSegment, Zone } from '../api';
+import { CHAIR_D, CHAIR_GAP, CHAIR_W, DESK_D, DESK_FORWARD, DESK_W, round2 } from '../lib/grid';
 
 type DragKind = 'seat' | 'sensor' | 'zone';
 
@@ -14,6 +14,13 @@ interface Props {
   widthM: number;
   depthM: number;
   seats: Seat[];
+  /** 좌석 책상 표시 크기 (배치의 deskWM·deskDM). 없으면 표준 크기 */
+  deskWM?: number;
+  deskDM?: number;
+  /** 스캔한 벽 윤곽. 없으면 교실 사각형 */
+  walls?: WallSegment[];
+  /** 겹침 경고를 띄울 좌석 */
+  alertSeatIds?: Set<string>;
   sensors?: SensorPlacement[];
   sensorNodes?: SensorNode[];
   zones?: Zone[];
@@ -31,12 +38,20 @@ interface Props {
 
 const PAD = 0.45;
 
+/** 배치에서 평면도에 바로 넘길 값 (책상 크기·벽·구역) */
+export const layoutPlanProps = (l: RoomLayout) => ({ deskWM: l.deskWM, deskDM: l.deskDM, walls: l.walls, zones: l.zones });
+/** 감독관이 옮길 수 있는 구역. 나머지(문·창문·고정 구역·장애물)는 스캔 결과라 고정 */
+const MOVABLE_ZONES = new Set(['collection', 'proctor', 'lectern']);
+
 /**
  * 교실 평면도 (SVG, 단위 m). 원점은 칠판 쪽 왼쪽 모서리.
- * 좌석·센서·구역 표시와 드래그 이동, 사각형 그리기를 한 컴포넌트에서 처리한다.
+ * 벽·문·창문·고정 구역·장애물·좌석(책상+의자)·센서 표시와 드래그 이동, 사각형 그리기를 한 컴포넌트에서 처리한다.
+ * 좌석 책상은 모두 같은 크기로 그리고, 위치와 각도는 좌석 값 그대로 둔다.
  */
 export function FloorPlan(props: Props) {
-  const { widthM, depthM, seats, sensors = [], sensorNodes = [], zones = [], hits = [], draggable = {}, compact } = props;
+  const { widthM, depthM, seats, sensors = [], sensorNodes = [], zones = [], hits = [], draggable = {}, compact, walls = [] } = props;
+  const deskW = props.deskWM ?? DESK_W;
+  const deskD = props.deskDM ?? DESK_D;
   const svgRef = useRef<SVGSVGElement>(null);
   const drag = useRef<{ kind: DragKind; id: string; dx: number; dy: number; moved: boolean } | null>(null);
   const [draft, setDraft] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
@@ -120,36 +135,72 @@ export function FloorPlan(props: Props) {
     >
       <rect className="room-bg" x={-PAD} y={-PAD} width={widthM + PAD * 2} height={depthM + PAD * 2} fill="transparent" />
       {dots}
-      <line className="board" x1={widthM * 0.3} x2={widthM * 0.7} y1={0} y2={0} />
+      {walls.length > 0 ? (
+        walls.map((w, i) => <line key={i} className="wall-line" x1={w.x1} y1={w.y1} x2={w.x2} y2={w.y2} />)
+      ) : (
+        <rect x={0} y={0} width={widthM} height={depthM} fill="none" stroke="#d6d8de" strokeWidth={0.02} pointerEvents="none" />
+      )}
+      <line className="board" x1={widthM * 0.3} x2={widthM * 0.7} y1={0.06} y2={0.06} />
 
-      {zones.map((z) =>
-        z.zoneType === 'proctor' ? (
-          <g key={z.zoneId} className={`proctor ${draggable.zone ? 'grab' : ''}`} onPointerDown={startDrag('zone', z.zoneId, z.xM, z.yM)}>
+      {zones.map((z) => {
+        if (z.zoneType === 'door' || z.zoneType === 'window') {
+          // 벽 위의 선분: 긴 쪽 방향으로 선을 긋는다
+          const horizontal = z.wM >= z.hM;
+          return (
+            <line
+              key={z.zoneId}
+              className={z.zoneType}
+              x1={z.xM}
+              y1={z.yM + (horizontal ? z.hM / 2 : 0)}
+              x2={horizontal ? z.xM + z.wM : z.xM + z.wM / 2}
+              y2={horizontal ? z.yM + z.hM / 2 : z.yM + z.hM}
+            />
+          );
+        }
+        if (z.zoneType === 'fixed' || z.zoneType === 'obstacle') {
+          return (
+            <g key={z.zoneId} className={z.zoneType}>
+              <rect x={z.xM} y={z.yM} width={z.wM} height={z.hM} rx={0.04} />
+              {!compact && (
+                <text x={z.xM + z.wM / 2} y={z.yM + z.hM / 2 + 0.05} textAnchor="middle">
+                  {z.zoneType === 'fixed' ? '고정' : z.label}
+                </text>
+              )}
+            </g>
+          );
+        }
+        const grab = draggable.zone && MOVABLE_ZONES.has(z.zoneType);
+        return z.zoneType === 'proctor' ? (
+          <g key={z.zoneId} className={`proctor ${grab ? 'grab' : ''}`} onPointerDown={grab ? startDrag('zone', z.zoneId, z.xM, z.yM) : undefined}>
             <rect x={z.xM} y={z.yM} width={z.wM} height={z.hM} rx={z.hM / 2} />
             <text x={z.xM + z.wM / 2} y={z.yM + z.hM / 2 + 0.045} textAnchor="middle">
               PROCTOR
             </text>
           </g>
         ) : (
-          <g key={z.zoneId} className={`zone ${draggable.zone ? 'grab' : ''}`} onPointerDown={startDrag('zone', z.zoneId, z.xM, z.yM)}>
+          <g key={z.zoneId} className={`zone ${grab ? 'grab' : ''}`} onPointerDown={grab ? startDrag('zone', z.zoneId, z.xM, z.yM) : undefined}>
             <rect x={z.xM} y={z.yM} width={z.wM} height={z.hM} rx={0.06} />
             <text x={z.xM + z.wM / 2} y={z.yM + z.hM / 2 + 0.05} textAnchor="middle">
               {z.label ?? '구역'}
             </text>
           </g>
-        ),
-      )}
+        );
+      })}
 
       {seats.map((s) => (
         <g
           key={s.seatId}
-          className={`seat ${s.seatId === props.selectedSeatId ? 'selected' : ''} ${draggable.seat ? 'draggable' : ''}`}
+          className={`seat ${s.seatId === props.selectedSeatId ? 'selected' : ''} ${props.alertSeatIds?.has(s.seatId) ? 'alert' : ''} ${draggable.seat ? 'draggable' : ''}`}
           onPointerDown={draggable.seat ? startDrag('seat', s.seatId, s.posXM, s.posYM) : undefined}
           onClick={!draggable.seat && props.onSeatClick ? () => props.onSeatClick!(s.seatId) : undefined}
         >
-          <rect x={s.posXM - DESK_W / 2} y={s.posYM - DESK_D / 2} width={DESK_W} height={DESK_D} rx={0.05} />
+          <g transform={s.rotDeg ? `rotate(${s.rotDeg} ${s.posXM} ${s.posYM})` : undefined}>
+            {/* 좌석 좌표는 책상+의자 세트 중심. 책상은 앞쪽, 의자는 뒤쪽(칠판 반대편) */}
+            <rect className="chair" x={s.posXM - CHAIR_W / 2} y={s.posYM - DESK_FORWARD + deskD / 2 + CHAIR_GAP} width={CHAIR_W} height={CHAIR_D} rx={0.06} />
+            <rect className="desk" x={s.posXM - deskW / 2} y={s.posYM - DESK_FORWARD - deskD / 2} width={deskW} height={deskD} rx={0.04} />
+          </g>
           {!compact && (
-            <text x={s.posXM - DESK_W / 2 + 0.08} y={s.posYM - DESK_D / 2 + 0.2}>
+            <text x={s.posXM} y={s.posYM - DESK_FORWARD + 0.06} textAnchor="middle">
               {s.label}
             </text>
           )}
@@ -195,7 +246,7 @@ export function FloorPlan(props: Props) {
           strokeDasharray="0.08 0.06"
         />
       )}
-      <rect x={0} y={0} width={widthM} height={depthM} fill="none" stroke="#d6d8de" strokeWidth={0.02} pointerEvents="none" />
+
     </svg>
   );
 }

@@ -142,10 +142,19 @@ a { color: inherit; }
 .floor { background: #f7f8fa; border: 1px solid var(--line); border-radius: 12px; width: 100%; display: block; user-select: none; touch-action: none; }
 .floor .dots { fill: #d3d6dc; pointer-events: none; }
 .floor .board { stroke: var(--muted); stroke-width: 0.04; pointer-events: none; }
-.floor .seat rect { fill: var(--seat); stroke: var(--seat-line); stroke-width: 0.02; }
-.floor .seat text { font-size: 0.17px; fill: var(--muted); }
-.floor .seat.selected rect { fill: #fdeeb4; stroke: var(--ink); stroke-dasharray: 0.06 0.04; }
-.floor .seat.alert rect { fill: #fff; stroke: var(--red); }
+.floor .seat .desk { fill: var(--seat); stroke: #a9adb7; stroke-width: 0.02; }
+.floor .seat .chair { fill: #eef0f4; stroke: #c3c7cf; stroke-width: 0.015; }
+.floor .seat text { font-size: 0.16px; fill: var(--muted); font-weight: 600; pointer-events: none; }
+.floor .seat.selected .desk { fill: #fdeeb4; stroke: var(--ink); stroke-dasharray: 0.06 0.04; }
+.floor .seat.alert .desk { fill: var(--red-soft); stroke: var(--red); }
+.floor .wall-line { stroke: var(--ink); stroke-width: 0.08; stroke-linecap: round; pointer-events: none; }
+.floor .door { stroke: var(--orange); stroke-width: 0.12; pointer-events: none; }
+.floor .window { stroke: var(--blue); stroke-width: 0.1; pointer-events: none; }
+.floor .fixed rect { fill: rgba(229, 72, 77, .06); stroke: var(--red); stroke-width: 0.025; stroke-dasharray: 0.1 0.07; }
+.floor .obstacle rect { fill: #e4e4e0; stroke: #8a8d96; stroke-width: 0.02; }
+.floor .fixed, .floor .obstacle { pointer-events: none; }
+.floor .fixed text { font-size: 0.15px; fill: var(--red); }
+.floor .obstacle text { font-size: 0.14px; fill: var(--muted); }
 .floor .seat.draggable { cursor: grab; }
 .floor .sensor-ring { fill: #fff; stroke: #c9d6f2; stroke-width: 0.02; }
 .floor .sensor-dot { fill: var(--blue); }
@@ -271,3 +280,4 @@ a { color: inherit; }
 @media (max-width: 1100px) {
   .grid-scan { grid-template-columns: 1fr; }
 }
+.scan-plan .obj polygon.seat-chair { fill: #eef0f4; stroke: #c3c7cf; stroke-width: 0.015; stroke-dasharray: none; }

@@ -1,0 +1,50 @@
+import { describe, expect, it } from 'vitest';
+import classroom from './scan/samples/classroom-3x3.json';
+import { buildTwin, EMPTY_EDITS, parseScan } from './scan';
+import { defaultZones, renumberSeats, seatConflicts } from './grid';
+
+const twin = buildTwin(parseScan(classroom), EMPTY_EDITS);
+const { wM, dM } = twin.desk;
+
+describe('배치 도우미', () => {
+  it('수거함·감독관 기본 위치는 좌석·고정 구역·장애물·문과 겹치지 않는다', () => {
+    const zones = defaultZones(twin.room.widthM, twin.room.depthM, twin.seats, twin.zones, wM, dM);
+    expect(zones.map((z) => z.zoneType)).toEqual(['collection', 'proctor']);
+    // 스캔 그대로의 배치에는 겹침 경고가 없어야 한다
+    expect(seatConflicts(twin.seats, [...twin.zones, ...zones], wM, dM).size).toBe(0);
+    for (const z of zones) {
+      for (const b of twin.zones) {
+        const hit = z.xM < b.xM + b.wM && b.xM < z.xM + z.wM && z.yM < b.yM + b.hM && b.yM < z.yM + z.hM;
+        expect(hit, `${z.zoneType} ↔ ${b.zoneType}`).toBe(false);
+      }
+    }
+  });
+
+  it('고정 구역에 놓인 좌석과 겹친 좌석을 찾는다', () => {
+    const fixed = twin.zones.find((z) => z.zoneType === 'fixed')!;
+    const [a, b] = twin.seats;
+    const seats = [
+      ...twin.seats,
+      { ...a, seatId: 'on-fixed', posXM: fixed.xM + fixed.wM / 2, posYM: fixed.yM + fixed.hM / 2 },
+      { ...b, seatId: 'on-desk', posXM: b.posXM + 0.1 },
+    ];
+    const bad = seatConflicts(seats, twin.zones, wM, dM);
+    expect(bad.has('on-fixed')).toBe(true);
+    expect(bad.has('on-desk')).toBe(true);
+    expect(bad.has(b.seatId)).toBe(true);
+    expect(bad.has(a.seatId)).toBe(false);
+  });
+
+  it('책상이 앞뒤로 조금씩 엇갈려도 같은 행으로 묶는다', () => {
+    const at = (id: string, x: number, y: number) => ({ seatId: id, label: '?', posXM: x, posYM: y, rowNo: null, colNo: null, rotDeg: 0 });
+    // 가운데 줄: 오른쪽 책상이 0.4m 앞으로 나와 있다. 첫 좌석 기준으로 묶으면 가운데 책상이 다음 행으로 밀린다
+    const seats = [at('l1', 1, 1.0), at('m1', 3, 1.05), at('r1', 5, 0.95), at('l2', 1, 2.9), at('m2', 3, 3.1), at('r2', 5, 2.7), at('l3', 1, 4.6), at('m3', 3, 4.6), at('r3', 5, 4.6)];
+    const labels = Object.fromEntries(renumberSeats(seats, 0.8).map((s) => [s.seatId, s.label]));
+    expect(labels).toMatchObject({ l2: 'B1', m2: 'B2', r2: 'B3', l3: 'C1', m3: 'C2', r3: 'C3' });
+  });
+
+  it('번호 정렬은 스캔 변환과 같은 행 기준을 쓴다', () => {
+    const shuffled = [...twin.seats].reverse().map((s) => ({ ...s, label: '?' }));
+    expect(renumberSeats(shuffled, dM).map((s) => s.label).sort()).toEqual(twin.seats.map((s) => s.label).sort());
+  });
+});
