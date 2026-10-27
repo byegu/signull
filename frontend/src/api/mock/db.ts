@@ -17,7 +17,8 @@ export interface MockDb {
   lastLoginAt: string | null;
 }
 
-const KEY = 'signull.mock.v1';
+/** v2: 배치가 스캔 전용(책상 크기·벽 윤곽)으로 바뀜 */
+const KEY = 'signull.mock.v2';
 
 /** 데모용 접속 코드. 로그인 화면 안내에도 같은 값을 쓴다 */
 export const DEMO_LOGIN = { name: '홍길동', code: '7KQ2M9XD' };

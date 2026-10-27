@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, type BaselineState, type BaselineType, type NewSignal, type Unsubscribe } from '../../api';
-import { FloorPlan, type FloorHit } from '../../components/FloorPlan';
+import { FloorPlan, layoutPlanProps, type FloorHit } from '../../components/FloorPlan';
 import { Page } from '../../components/Shell';
 import { SetupHead } from '../../components/Stepper';
 import { errorMessage, useAsync } from '../../lib/useAsync';
@@ -90,7 +90,7 @@ export function BaselinePage() {
     return (
       <Page crumbs={['감독관', '고사실']}>
         <SetupHead step={4} title="기준선 측정" roomName={room?.name} />
-        <p className="muted">{initial.error ?? home.error ?? (home.data && !room ? '고사실 정보를 먼저 입력해 주세요.' : '불러오는 중…')}</p>
+        <p className="muted">{initial.error ?? home.error ?? (home.data && !room ? '고사실 스캔을 먼저 올려 주세요.' : '불러오는 중…')}</p>
       </Page>
     );
 
@@ -207,7 +207,7 @@ export function BaselinePage() {
             <p className="card-label">
               위치 추정 <span>2차 예정 · 목업 표시</span>
             </p>
-            <FloorPlan widthM={room.widthM} depthM={room.depthM} seats={layout.seats} hits={hits} compact />
+            <FloorPlan widthM={room.widthM} depthM={room.depthM} {...layoutPlanProps(layout)} seats={layout.seats} hits={hits} compact />
           </section>
         </div>
       )}

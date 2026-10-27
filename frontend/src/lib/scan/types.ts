@@ -35,6 +35,8 @@ export interface ScanObject {
   confidence: ScanConfidence;
   /** 의자가 딸린 책상 id 등 */
   parentId: string | null;
+  /** 사용자가 붙인 이름 (종류가 기타일 때). 평면도 라벨로만 쓴다 */
+  name?: string;
 }
 
 export interface ScanResult {

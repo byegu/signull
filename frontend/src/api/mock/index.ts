@@ -9,7 +9,7 @@ import {
   type SensorNode,
   type SetupStep,
 } from '../types';
-import { defaultSensorPlacements, defaultZones, generateSeats } from '../../lib/grid';
+import { defaultSensorPlacements, defaultZones } from '../../lib/grid';
 import { db, emptyBaseline, save } from './db';
 import { getToken } from '../token';
 
@@ -43,12 +43,12 @@ function computeSteps(): SetupStep[] {
     {
       key: 'room',
       state: d.room ? 'done' : 'todo',
-      summary: d.room ? `${d.room.name} · ${d.room.widthM.toFixed(1)} × ${d.room.depthM.toFixed(1)} m` : '교실 크기와 행·열 입력',
+      summary: d.room ? `${d.room.name} · 스캔 ${d.room.widthM.toFixed(1)} × ${d.room.depthM.toFixed(1)} m` : 'LiDAR 스캔 파일 올리기',
     },
     {
       key: 'layout',
       state: d.layoutConfirmed ? 'done' : 'todo',
-      summary: d.layoutConfirmed && d.layout ? `${seats}석 · ${d.layout.rows} × ${d.layout.cols}` : '좌석 위치·번호 확인',
+      summary: d.layoutConfirmed && d.layout ? `${seats}석 · ${new Set(d.layout.seats.map((x) => x.rowNo)).size}행` : '좌석 위치·번호 확인',
     },
     {
       key: 'sensors',
@@ -184,34 +184,6 @@ export const mockApi: Api = {
     return delay(home);
   },
 
-  async saveRoomInfo(input) {
-    currentUser();
-    const d = db();
-    if (!input.name.trim()) throw new ApiError(400, '고사실 이름을 입력해 주세요');
-    if (!(input.widthM >= 3 && input.widthM <= 30 && input.depthM >= 3 && input.depthM <= 30))
-      throw new ApiError(400, '가로·세로는 3~30 m 사이로 입력해 주세요');
-    if (!(input.rows >= 1 && input.rows <= 12 && input.cols >= 1 && input.cols <= 12))
-      throw new ApiError(400, '행·열은 1~12 사이로 입력해 주세요');
-    const sizeChanged = !d.room || d.room.widthM !== input.widthM || d.room.depthM !== input.depthM;
-    d.room = { examRoomId: 1, name: input.name.trim(), building: d.room?.building ?? '내선 202', widthM: input.widthM, depthM: input.depthM };
-    const prev = d.layout;
-    d.layout = {
-      roomLayoutId: 1,
-      versionNo: (prev?.versionNo ?? 0) + 1,
-      source: 'manual',
-      rows: input.rows,
-      cols: input.cols,
-      seats: generateSeats(input.widthM, input.depthM, input.rows, input.cols),
-      // 크기가 바뀌면 센서·구역도 새 모서리로 다시 잡는다
-      zones: prev && !sizeChanged ? prev.zones : defaultZones(input.widthM),
-      sensors: prev && !sizeChanged ? prev.sensors : defaultSensorPlacements(input.widthM, input.depthM, d.sensors.map((s) => s.sensorNodeId)),
-    };
-    d.layoutConfirmed = false;
-    if (sizeChanged) d.placementSaved = false;
-    save();
-    return delay(d.layout);
-  },
-
   async importScanLayout(input) {
     currentUser();
     const d = db();
@@ -224,11 +196,12 @@ export const mockApi: Api = {
       roomLayoutId: 1,
       versionNo: (d.layout?.versionNo ?? 0) + 1,
       source: 'scan',
-      rows: Math.max(...input.seats.map((s) => s.rowNo ?? 0)),
-      cols: Math.max(...input.seats.map((s) => s.colNo ?? 0)),
+      deskWM: input.deskWM,
+      deskDM: input.deskDM,
+      walls: input.walls,
       seats: input.seats,
       // 수거함·감독관은 다음 단계에서 옮긴다. 센서는 새 교실 모서리로 다시 잡는다
-      zones: [...input.zones, ...defaultZones(input.widthM)],
+      zones: [...input.zones, ...defaultZones(input.widthM, input.depthM, input.seats, input.zones, input.deskWM, input.deskDM)],
       sensors: defaultSensorPlacements(input.widthM, input.depthM, d.sensors.map((s) => s.sensorNodeId)),
     };
     d.layoutConfirmed = false;

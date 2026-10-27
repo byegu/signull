@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api, type SensorPlacement, type Zone } from '../../api';
-import { FloorPlan } from '../../components/FloorPlan';
+import { FloorPlan, layoutPlanProps } from '../../components/FloorPlan';
 import { Page } from '../../components/Shell';
 import { SetupHead } from '../../components/Stepper';
 import { defaultSensorPlacements, defaultZones, round2 } from '../../lib/grid';
@@ -40,10 +40,10 @@ export function PlacementPage() {
       <Page crumbs={['감독관', '고사실']}>
         <SetupHead step={3} title="센서 · 구역 지정" />
         <div className="card center-msg">
-          고사실 정보를 먼저 입력해 주세요.
+          고사실 스캔을 먼저 올려 주세요.
           <div style={{ marginTop: 16 }}>
             <Link to="/setup/room" className="btn btn-primary">
-              고사실 정보 입력 →
+              고사실 스캔 가져오기 →
             </Link>
           </div>
         </div>
@@ -82,6 +82,7 @@ export function PlacementPage() {
           <FloorPlan
             widthM={room.widthM}
             depthM={room.depthM}
+            {...layoutPlanProps(layout)}
             seats={layout.seats}
             sensors={sensors}
             sensorNodes={nodes}
@@ -161,7 +162,9 @@ export function PlacementPage() {
               className="btn btn-sm"
               onClick={() => {
                 setSensors(defaultSensorPlacements(room.widthM, room.depthM, nodes.map((n) => n.sensorNodeId)));
-                setZones(defaultZones(room.widthM));
+                // 스캔에서 온 문·고정 구역 등은 두고 수거함·감독관만 기본 위치로
+                const scanned = zones.filter((z) => z.zoneType !== 'collection' && z.zoneType !== 'proctor');
+                setZones([...scanned, ...defaultZones(room.widthM, room.depthM, layout.seats, scanned, layout.deskWM, layout.deskDM)]);
               }}
             >
               초기화

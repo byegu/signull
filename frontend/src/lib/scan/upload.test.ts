@@ -2,7 +2,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import meetingRoom from './__fixtures__/meeting-room.json';
-import separatedDesks from './__fixtures__/separated-desks.json';
+import separatedDesks from './samples/classroom-3x3.json';
+import { DESK_FORWARD } from '../grid';
 import { buildTwin, EMPTY_EDITS, hasEdits, loadScanFile, newObject, parseScan, splitTable, type ScanEdits } from '.';
 
 // ZIP 픽스처: meeting-room.json 을 OpenPlan3D Full Dataset 구조(manifest + payload)로 묶은 것과
@@ -70,7 +71,7 @@ describe('수정 기록 적용', () => {
     const [a, b] = base.seats.map((s) => s.sourceObjectId);
     const t = buildTwin(separated, edits({ objects: { [a]: { deleted: true }, [b]: { role: 'obstacle' } } }));
     expect(t.seats).toHaveLength(7);
-    expect(t.obstacles.some((o) => o.sourceObjectId === b)).toBe(true);
+    expect(t.zones.some((z) => z.zoneType === 'obstacle' && z.zoneId === `obstacle-${b}`)).toBe(true);
     expect(t.plan.objects.some((o) => o.id === a)).toBe(false);
   });
 
@@ -81,20 +82,34 @@ describe('수정 기록 적용', () => {
     expect(t.zones.filter((z) => z.zoneType === 'fixed')).toHaveLength(2);
   });
 
-  it('종류를 수납·기타로 바꾸면 장애물이 된다', () => {
+  it('종류를 사물함으로 바꾸면 장애물이 된다', () => {
     const id = buildTwin(separated, EMPTY_EDITS).seats[0].sourceObjectId;
     const t = buildTwin(separated, edits({ objects: { [id]: { category: 'storage' } } }));
     expect(t.seats).toHaveLength(8);
-    expect(t.obstacles.find((o) => o.sourceObjectId === id)?.category).toBe('storage');
+    expect(t.zones.find((z) => z.zoneId === `obstacle-${id}`)?.label).toBe('사물함');
+  });
+
+  it('기타로 바꾸면 붙인 이름이 장애물 라벨이 되고, 비우면 기타', () => {
+    const [a, b] = buildTwin(separated, EMPTY_EDITS).seats.map((s) => s.sourceObjectId);
+    const t = buildTwin(separated, edits({ objects: { [a]: { category: 'other', name: '  정수기  ' }, [b]: { category: 'other', name: '' } } }));
+    expect(t.zones.find((z) => z.zoneId === `obstacle-${a}`)?.label).toBe('정수기');
+    expect(t.zones.find((z) => z.zoneId === `obstacle-${b}`)?.label).toBe('기타');
+    // 다른 종류로 바꾸면 이름은 쓰지 않는다
+    const back = buildTwin(separated, edits({ objects: { [a]: { category: 'storage', name: '정수기' } } }));
+    expect(back.zones.find((z) => z.zoneId === `obstacle-${a}`)?.label).toBe('사물함');
   });
 
   it('교실 좌표에 추가한 책상은 그 위치에 좌석으로 생긴다 (칠판 방향을 바꿔도 같은 자리)', () => {
     const base = buildTwin(separated, edits({ front: 'left' }));
     const desk = newObject(base.frame, 'table', 1.5, 1.2);
     const t = buildTwin(separated, edits({ front: 'left', added: [desk] }));
+    const placed = t.plan.objects.find((o) => o.id === desk.id)!;
+    expect(placed.cx).toBeCloseTo(1.5, 2);
+    expect(placed.cy).toBeCloseTo(1.2, 2);
+    // 좌석 좌표는 그 책상 뒤에 의자를 붙인 세트의 중심
     const seat = t.seats.find((s) => s.sourceObjectId === desk.id)!;
     expect(seat.posXM).toBeCloseTo(1.5, 1);
-    expect(seat.posYM).toBeCloseTo(1.2, 1);
+    expect(seat.posYM).toBeCloseTo(1.2 + DESK_FORWARD, 1);
     // 추가한 책상은 교실 축과 나란하다
     const corners = t.plan.objects.find((o) => o.id === desk.id)!.corners;
     expect(corners[1][0] - corners[0][0]).toBeCloseTo(0.65, 2);

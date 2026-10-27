@@ -1,5 +1,5 @@
-import type { Seat, Zone } from '../../api/types';
-import { round2, seatLabel } from '../grid';
+import type { Seat, WallSegment, Zone } from '../../api/types';
+import { DESK_D, DESK_FORWARD, DESK_W, groupRows, round2, seatLabel } from '../grid';
 import type { ScanConfidence, ScanObject, ScanResult, ScanSurface } from './types';
 
 /** 칠판 쪽 벽이 정렬된 평면도에서 어느 쪽인지 */
@@ -16,8 +16,24 @@ export type SeatBasis = 'desk' | 'chair';
 
 /** 1인용 책상으로 보는 최대 상판 면적 (m²). 학생 책상 ~0.4, 1인 사무용 ~0.7 */
 export const DESK_MAX_AREA = 0.9;
-/** 좌석 y 가 이 안쪽으로 비슷하면 같은 행 (m) */
-const ROW_TOLERANCE = 0.35;
+
+/** 스캔 물체 종류 한글 이름 */
+export const CATEGORY_LABEL: Record<string, string> = {
+  table: '책상',
+  chair: '의자',
+  storage: '사물함',
+  lectern: '교탁',
+  other: '기타',
+  television: 'TV·칠판',
+  refrigerator: '냉장고',
+  sofa: '소파',
+  sink: '싱크대',
+  stove: '난로',
+  oven: '오븐',
+  bed: '침대',
+  fireplace: '벽난로',
+  stairs: '계단',
+};
 
 export type Pt = [number, number];
 
@@ -47,6 +63,8 @@ export interface PlanSegment {
 export interface PlanObject {
   id: string;
   category: string;
+  /** 기타 물체에 사용자가 붙인 이름 */
+  name?: string;
   cx: number;
   cy: number;
   corners: Pt[];
@@ -77,11 +95,11 @@ export interface TwinDraft {
   room: { widthM: number; depthM: number; heightM: number };
   seatBasis: SeatBasis | 'none';
   seats: ScanSeat[];
-  /** 문(door)과 건드릴 수 없는 큰 테이블 묶음(fixed) */
+  /** 좌석 책상 표시 크기. 좌석 책상들의 중앙값을 5cm 단위로 */
+  desk: { wM: number; dM: number };
+  /** 문·창문(door·window), 건드릴 수 없는 큰 테이블 묶음(fixed), 장애물(obstacle) */
   zones: Zone[];
-  windows: TwinRect[];
-  /** 장애물 역할 물체 (수납장, TV 등) */
-  obstacles: (TwinRect & { category: string; sourceObjectId: string })[];
+  walls: WallSegment[];
   /** 화면에 그대로 보여줄 주의 문구 */
   warnings: string[];
   plan: { walls: PlanSegment[]; doors: PlanSegment[]; windows: PlanSegment[]; objects: PlanObject[] };
@@ -98,6 +116,32 @@ export interface ToTwinOptions {
 }
 
 type Placed<T> = T & { cx: number; cy: number; yaw: number };
+
+const median = (v: number[]) => {
+  const s = [...v].sort((a, b) => a - b);
+  return s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2;
+};
+const round05 = (v: number) => Math.round(v * 20) / 20;
+
+/**
+ * 책상 방향을 교실 축 기준 (-45, 45] 도로 정규화한다.
+ * 사각형은 180° 돌려도 같고, 90° 돌리면 가로·세로가 바뀐다. 스캐너가 축을 어느 쪽으로 잡았든 같은 책상이 같은 값이 되게 한다.
+ */
+function normalizeDesk(yaw: number, w: number, d: number): { deg: number; w: number; d: number } {
+  let deg = (((yaw * 180) / Math.PI) % 180 + 180) % 180;
+  if (deg > 90) deg -= 180;
+  if (deg > 45) return { deg: Math.round((deg - 90) * 10) / 10, w: d, d: w };
+  if (deg <= -45) return { deg: Math.round((deg + 90) * 10) / 10, w: d, d: w };
+  return { deg: Math.round(deg * 10) / 10, w, d };
+}
+
+/** 좌석 책상 크기 중앙값. 학생 책상으로 보기 어려운 값이면 표준 크기 */
+function deskSize(desks: { w: number; d: number }[]): { wM: number; dM: number } {
+  if (desks.length === 0) return { wM: DESK_W, dM: DESK_D };
+  const wM = round05(median(desks.map((t) => t.w)));
+  const dM = round05(median(desks.map((t) => t.d)));
+  return wM >= 0.4 && wM <= 1.2 && dM >= 0.3 && dM <= 0.9 ? { wM, dM } : { wM: DESK_W, dM: DESK_D };
+}
 
 export function rectCorners(cx: number, cy: number, w: number, d: number, yaw: number): Pt[] {
   const c = Math.cos(yaw);
@@ -241,6 +285,7 @@ export function scanToTwin(scan: ScanResult, options: ToTwinOptions = {}): TwinD
     return {
       id: o.id,
       category: o.category,
+      name: o.name,
       cx: o.cx,
       cy: o.cy,
       corners: rectCorners(o.cx, o.cy, o.w, o.d, o.yaw),
@@ -257,22 +302,33 @@ export function scanToTwin(scan: ScanResult, options: ToTwinOptions = {}): TwinD
   if (seatBasis === 'none') warnings.push('좌석이 없어요. 책상을 좌석으로 지정하거나 책상을 추가해 주세요');
   else if (seatBasis === 'chair') warnings.push('책상이 붙어 있어 의자 위치로 좌석을 잡았어요. 큰 테이블을 나누거나, 가능하면 책상을 떼고 다시 스캔해 주세요');
 
-  const rows: Placed<ScanObject>[][] = [];
-  for (const p of [...seatPoints].sort((a, b) => a.cy - b.cy)) {
-    const last = rows[rows.length - 1];
-    if (last && Math.abs(last[0].cy - p.cy) < ROW_TOLERANCE) last.push(p);
-    else rows.push([p]);
-  }
+  // 의자로 잡은 좌석은 딸린 테이블 방향을 따른다
+  const tableById = new Map(tables.map((t) => [t.id, t]));
+  const seatDesk = (p: Placed<ScanObject>) => {
+    const t = p.category === 'table' ? p : tableById.get(p.parentId ?? '');
+    return t ? normalizeDesk(t.yaw, t.w, t.d) : { deg: 0, w: DESK_W, d: DESK_D };
+  };
+  const desk = deskSize(seatPoints.filter((p) => p.category === 'table').map(seatDesk));
+  // 좌석 좌표 = 책상+의자 세트 중심. 책상이면 책상 중심에서 뒤로 옮기고, 의자로 잡은 좌석은 의자 위치 그대로
+  const seatPos = new Map(
+    seatPoints.map((p) => {
+      if (p.category !== 'table') return [p.id, { x: p.cx, y: p.cy }];
+      const rad = (seatDesk(p).deg * Math.PI) / 180;
+      return [p.id, { x: p.cx - Math.sin(rad) * DESK_FORWARD, y: p.cy + Math.cos(rad) * DESK_FORWARD }];
+    }),
+  );
+  const rows = groupRows(seatPoints, (p) => seatPos.get(p.id)!.y, desk.dM);
   const seats: ScanSeat[] = rows.flatMap((row, ri) =>
     [...row]
-      .sort((a, b) => a.cx - b.cx)
+      .sort((a, b) => seatPos.get(a.id)!.x - seatPos.get(b.id)!.x)
       .map((p, ci) => ({
         seatId: `scan-${p.id}`,
         label: seatLabel(ri + 1, ci + 1),
-        posXM: round2(p.cx),
-        posYM: round2(p.cy),
+        posXM: round2(seatPos.get(p.id)!.x),
+        posYM: round2(seatPos.get(p.id)!.y),
         rowNo: ri + 1,
         colNo: ci + 1,
+        rotDeg: seatDesk(p).deg,
         sourceObjectId: p.id,
         confidence: p.confidence,
       })),
@@ -292,6 +348,16 @@ export function scanToTwin(scan: ScanResult, options: ToTwinOptions = {}): TwinD
     return boundingRect([seg.a, seg.b]);
   };
   const doorZones: Zone[] = scan.doors.map((d) => ({ zoneId: `door-${d.id}`, zoneType: 'door', label: '문', ...surfaceRect(d) }));
+  const windowZones: Zone[] = scan.windows.map((w) => ({ zoneId: `window-${w.id}`, zoneType: 'window', label: '창문', ...surfaceRect(w) }));
+  const obstacleZones: Zone[] = objects
+    .filter((o) => roleOf.get(o.id) === 'obstacle')
+    .map((o) => ({
+      zoneId: `obstacle-${o.id}`,
+      zoneType: 'obstacle',
+      label: o.name || (CATEGORY_LABEL[o.category] ?? o.category),
+      ...boundingRect(rectCorners(o.cx, o.cy, o.w, o.d, o.yaw)),
+    }));
+  const planWalls = scan.walls.map(segment);
 
   return {
     source: 'scan',
@@ -300,13 +366,11 @@ export function scanToTwin(scan: ScanResult, options: ToTwinOptions = {}): TwinD
     room: { widthM: round2(widthM), depthM: round2(depthM), heightM: round2(Math.max(...scan.walls.map((w) => w.height))) },
     seatBasis,
     seats,
-    zones: [...doorZones, ...fixedZones],
-    windows: scan.windows.map(surfaceRect),
-    obstacles: objects
-      .filter((o) => roleOf.get(o.id) === 'obstacle')
-      .map((o) => ({ category: o.category, sourceObjectId: o.id, ...boundingRect(rectCorners(o.cx, o.cy, o.w, o.d, o.yaw)) })),
+    desk,
+    zones: [...doorZones, ...windowZones, ...fixedZones, ...obstacleZones],
+    walls: planWalls.map((w) => ({ x1: round2(w.a[0]), y1: round2(w.a[1]), x2: round2(w.b[0]), y2: round2(w.b[1]) })),
     warnings,
-    plan: { walls: scan.walls.map(segment), doors: scan.doors.map(segment), windows: scan.windows.map(segment), objects: planObjects },
+    plan: { walls: planWalls, doors: scan.doors.map(segment), windows: scan.windows.map(segment), objects: planObjects },
     frame,
   };
 }

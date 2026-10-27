@@ -6,11 +6,15 @@ import { ScanPlan } from '../../components/ScanPlan';
 import { SetupHead } from '../../components/Stepper';
 import {
   buildTwin,
+  CATEGORY_LABEL,
   EDITABLE_CATEGORIES,
   EMPTY_EDITS,
+  OTHER_NAME_MAX,
+  OTHER_NAME_SUGGESTIONS,
   hasEdits,
   loadScanFile,
   newObject,
+  parseScan,
   type Front,
   type ObjectRole,
   type ScanEdits,
@@ -26,15 +30,6 @@ const ROLES: { value: ObjectRole; label: string }[] = [
   { value: 'obstacle', label: '장애물' },
   { value: 'none', label: '표시만' },
 ];
-const CATEGORY_LABEL: Record<string, string> = {
-  table: '책상',
-  chair: '의자',
-  storage: '수납장',
-  television: 'TV·칠판',
-  refrigerator: '냉장고',
-  sofa: '소파',
-  sink: '싱크대',
-};
 const MB = 1024 * 1024;
 
 export function ScanImportPage() {
@@ -49,6 +44,7 @@ export function ScanImportPage() {
   const [split, setSplit] = useState({ cols: '2', rows: '1' });
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
+  const [rawSize, setRawSize] = useState(false);
 
   useEffect(() => {
     if (home.data) setName((n) => n || home.data!.room?.name || '교육장 A');
@@ -77,6 +73,21 @@ export function ScanImportPage() {
     }
   };
 
+  /** LiDAR 기기가 없을 때 데모용: 책상 9개 분리형 교실 스캔 */
+  const openSample = async () => {
+    setError(null);
+    setLoading('예시 스캔 불러오는 중…');
+    try {
+      const sample = await import('../../lib/scan/samples/classroom-3x3.json');
+      setDraft({ fileName: '예시 스캔 (3×3 교실)', entryName: null, loadedAt: new Date().toISOString(), scan: parseScan(sample.default), edits: EMPTY_EDITS });
+      setSelectedId(null);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setLoading(null);
+    }
+  };
+
   const onDrop = (e: DragEvent) => {
     e.preventDefault();
     setOver(false);
@@ -86,6 +97,7 @@ export function ScanImportPage() {
 
   const confirmLayout = async () => {
     if (!twin) return;
+    if (home.data?.layout && !confirm('지금 배치가 이 스캔 결과로 바뀌어요. 배치 편집에서 옮긴 좌석과 센서·구역 위치도 다시 잡아야 해요. 계속할까요?')) return;
     setBusy(true);
     setError(null);
     try {
@@ -93,7 +105,10 @@ export function ScanImportPage() {
         name,
         widthM: twin.room.widthM,
         depthM: twin.room.depthM,
-        seats: twin.seats.map(({ seatId, label, posXM, posYM, rowNo, colNo }) => ({ seatId, label, posXM, posYM, rowNo, colNo })),
+        deskWM: twin.desk.wM,
+        deskDM: twin.desk.dM,
+        walls: twin.walls,
+        seats: twin.seats.map(({ seatId, label, posXM, posYM, rowNo, colNo, rotDeg }) => ({ seatId, label, posXM, posYM, rowNo, colNo, rotDeg })),
         zones: twin.zones,
       });
       navigate('/setup/layout');
@@ -104,11 +119,12 @@ export function ScanImportPage() {
     }
   };
 
-  const head = <SetupHead step={0} title="스캔 가져오기" roomName={home.data?.room?.name} />;
+  const head = <SetupHead step={0} title="고사실 스캔" roomName={home.data?.room?.name} />;
+  const current = home.data?.room && home.data.layout ? { room: home.data.room, layout: home.data.layout } : null;
 
   if (!draft || !twin) {
     return (
-      <Page crumbs={['감독관', '고사실', '스캔 가져오기']}>
+      <Page crumbs={['감독관', '고사실', '스캔']}>
         {head}
         <div className="grid-main grid-scan">
           <section className="card">
@@ -139,19 +155,41 @@ export function ScanImportPage() {
                 {error}
               </p>
             )}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 16, flexWrap: 'wrap' }}>
+              <button type="button" className="btn btn-sm" onClick={openSample} disabled={!!loading}>
+                예시 스캔으로 시작하기
+              </button>
+              <span className="muted" style={{ fontSize: 12 }}>
+                LiDAR 기기가 없을 때 · 책상 9개 교실을 미리 스캔해 둔 파일
+              </span>
+            </div>
           </section>
-          <section className="card">
-            <p className="card-label">촬영·내보내기 가이드</p>
-            <ol className="guide">
-              <li>LiDAR 있는 기기(iPhone·iPad Pro)에서 OpenPlan3D 등 RoomPlan 앱 실행</li>
-              <li>책상은 서로 20~30cm 떼어 두기 (붙어 있으면 큰 테이블 하나로 잡혀요)</li>
-              <li>칠판(TV)이 보이게, 벽을 따라 천천히 한 바퀴 + 통로 지나가기</li>
-              <li>Export → Full Dataset (ZIP) 또는 ZIP 속 room.json</li>
-            </ol>
-            <Link to="/setup/room" className="link" style={{ display: 'inline-block', marginTop: 16, fontSize: 13, color: 'var(--muted)' }}>
-              스캔 없이 크기·행·열로 만들기 →
-            </Link>
-          </section>
+          <div className="fields" style={{ gap: 16 }}>
+            {current && (
+              <section className="card">
+                <p className="card-label">
+                  현재 배치 <span className="badge badge-green">{current.layout.source === 'scan' ? '스캔' : '직접 입력'}</span>
+                </p>
+                <div style={{ fontSize: 13, lineHeight: 1.8 }}>
+                  <b>{current.room.name}</b> · {current.room.widthM} × {current.room.depthM} m
+                  <br />
+                  좌석 {current.layout.seats.length}석 · 책상 {current.layout.deskWM} × {current.layout.deskDM} m
+                </div>
+                <Link to="/setup/layout" className="btn btn-sm" style={{ marginTop: 12 }}>
+                  배치 편집으로 →
+                </Link>
+              </section>
+            )}
+            <section className="card">
+              <p className="card-label">촬영·내보내기 가이드</p>
+              <ol className="guide">
+                <li>LiDAR 있는 기기(iPhone·iPad Pro)에서 OpenPlan3D 등 RoomPlan 앱 실행</li>
+                <li>책상은 서로 20~30cm 떼어 두기 (붙어 있으면 큰 테이블 하나로 잡혀요)</li>
+                <li>칠판(TV)이 보이게, 벽을 따라 천천히 한 바퀴 + 통로 지나가기</li>
+                <li>Export → Full Dataset (ZIP) 또는 ZIP 속 room.json</li>
+              </ol>
+            </section>
+          </div>
         </div>
       </Page>
     );
@@ -163,7 +201,7 @@ export function ScanImportPage() {
   const pieceParent = isPiece ? selected!.id.split(':')[0] : null;
 
   return (
-    <Page crumbs={['감독관', '고사실', '스캔 가져오기']}>
+    <Page crumbs={['감독관', '고사실', '스캔']}>
       {head}
       <div className="grid-main grid-scan">
         <section className="card">
@@ -177,6 +215,7 @@ export function ScanImportPage() {
             draft={twin}
             selectedId={selectedId}
             adding={!!adding}
+            rawSize={rawSize}
             onObjectClick={setSelectedId}
             onWallClick={(side) => updateEdits((e) => ({ ...e, front: side }))}
             onBackgroundClick={(x, y) => {
@@ -196,6 +235,10 @@ export function ScanImportPage() {
             <span style={{ color: 'var(--orange)' }}>━ 문</span>
             <span style={{ color: 'var(--blue)' }}>━ 창문</span>
             <span style={{ color: 'var(--red)' }}>━ 칠판 쪽 벽</span>
+            <label style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+              <input type="checkbox" checked={rawSize} onChange={(e) => setRawSize(e.target.checked)} />
+              스캔 원본 크기 보기
+            </label>
           </div>
         </section>
 
@@ -208,6 +251,8 @@ export function ScanImportPage() {
               좌석 <b>{twin.seats.length}</b>석 · 고정 구역 {fixedCount} · 문 {twin.plan.doors.length} · 창문 {twin.plan.windows.length}
               <br />
               교실 {twin.room.widthM} × {twin.room.depthM} m, 높이 {twin.room.heightM} m
+              <br />
+              좌석 책상 {twin.desk.wM} × {twin.desk.dM} m로 통일 표시
               {lowCount > 0 && (
                 <>
                   <br />
@@ -257,7 +302,7 @@ export function ScanImportPage() {
 
           <section className="card fields" style={{ gap: 12 }}>
             <p className="card-label" style={{ margin: 0 }}>
-              03 — {selected ? `${CATEGORY_LABEL[selected.category] ?? selected.category} 수정` : '물체 수정'}
+              03 — {selected ? `${selected.name || (CATEGORY_LABEL[selected.category] ?? selected.category)} 수정` : '물체 수정'}
               {selected && <span className={`badge ${selected.confidence === 'low' ? 'badge-orange' : 'badge-gray'}`}>신뢰도 {selected.confidence}</span>}
             </p>
             {selected ? (
@@ -266,9 +311,13 @@ export function ScanImportPage() {
                   종류
                   <select
                     className="select"
-                    value={EDITABLE_CATEGORIES.some((c) => c.value === selected.category) ? selected.category : 'storage'}
-                    onChange={(e) => editObject(selected.id, { category: e.target.value, role: undefined })}
+                    value={selected.category}
+                    onChange={(e) => editObject(selected.id, { category: e.target.value, role: undefined, name: undefined })}
                   >
+                    {/* TV 처럼 스캐너가 준 종류는 목록에 없으면 그대로 보여준다 */}
+                    {!EDITABLE_CATEGORIES.some((c) => c.value === selected.category) && (
+                      <option value={selected.category}>{CATEGORY_LABEL[selected.category] ?? selected.category} (스캔)</option>
+                    )}
                     {EDITABLE_CATEGORIES.map((c) => (
                       <option key={c.value} value={c.value}>
                         {c.label}
@@ -276,6 +325,24 @@ export function ScanImportPage() {
                     ))}
                   </select>
                 </label>
+                {selected.category === 'other' && (
+                  <div className="field">
+                    이름 (선택)
+                    <input
+                      value={draft.edits.objects[selected.id]?.name ?? ''}
+                      onChange={(e) => editObject(selected.id, { name: e.target.value.slice(0, OTHER_NAME_MAX) })}
+                      placeholder="기타"
+                      maxLength={OTHER_NAME_MAX}
+                    />
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      {OTHER_NAME_SUGGESTIONS.map((n) => (
+                        <button key={n} type="button" className="btn btn-sm" style={{ padding: '4px 10px', fontSize: 12 }} onClick={() => editObject(selected.id, { name: n })}>
+                          {n}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 <div className="field">
                   역할
                   <div className="seg" role="group" aria-label="역할">

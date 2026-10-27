@@ -9,7 +9,7 @@ export interface ScanEdits {
   front: Front | 'auto';
   seatBasis: SeatBasis | 'auto';
   /** 물체 id 별 수정 */
-  objects: Record<string, { category?: string; role?: ObjectRole; deleted?: boolean }>;
+  objects: Record<string, { category?: string; role?: ObjectRole; deleted?: boolean; name?: string }>;
   /** 큰 테이블 나누기: 테이블 id → 가로 cols × 세로 rows */
   splits: Record<string, { cols: number; rows: number }>;
   /** 사용자가 추가한 물체 (스캔 원본 좌표) */
@@ -24,12 +24,18 @@ export function hasEdits(e: ScanEdits): boolean {
   );
 }
 
-/** 확인 화면에서 바꿀 수 있는 물체 종류 */
+/** 확인 화면에서 바꿀 수 있는 물체 종류. 기타는 이름을 직접 붙일 수 있다 */
 export const EDITABLE_CATEGORIES: { value: string; label: string }[] = [
   { value: 'table', label: '책상' },
   { value: 'chair', label: '의자' },
-  { value: 'storage', label: '수납·기타' },
+  { value: 'storage', label: '사물함' },
+  { value: 'lectern', label: '교탁' },
+  { value: 'other', label: '기타' },
 ];
+
+/** 기타 이름 빠른 입력 */
+export const OTHER_NAME_SUGGESTIONS = ['정수기', '에어컨', '기둥', '책장'];
+export const OTHER_NAME_MAX = 10;
 
 /** 추가하는 물체 기본 크기 (m) */
 const ADD_SIZE: Record<string, { w: number; d: number; h: number }> = {
@@ -90,7 +96,10 @@ export function applyEdits(scan: ScanResult, edits: ScanEdits): { scan: ScanResu
     // 종류를 바꾸면 자동 역할이 다시 정해지도록 기본 좌석 지정은 지운다
     if (e?.category && e.category !== o.category) delete roles[o.id];
     if (e?.role) roles[o.id] = e.role;
-    result.push(e?.category ? { ...o, category: e.category } : o);
+    const category = e?.category ?? o.category;
+    // 이름은 기타일 때만 쓴다
+    const name = category === 'other' ? e?.name?.trim().slice(0, OTHER_NAME_MAX) || undefined : undefined;
+    result.push(e?.category || name ? { ...o, category, name } : o);
   }
   return { scan: { ...scan, objects: result }, roles };
 }

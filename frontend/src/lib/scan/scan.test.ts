@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import meetingRoom from './__fixtures__/meeting-room.json';
-import separatedDesks from './__fixtures__/separated-desks.json';
+import separatedDesks from './samples/classroom-3x3.json';
 import { parseScan, scanTextToTwin, scanToTwin, ScanParseError } from '.';
+import { DESK_FORWARD } from '../grid';
 
 // 픽스처: OpenPlan3D(RoomPlan) 실제 스캔 room.json 에서 coreModel(바이너리)만 뺀 것
 // - meeting-room: 책상이 붙어 큰 테이블 하나로 잡힌 회의실형
-// - separated-desks: 1인용 책상 9개를 떼어 놓은 분리형
+// - samples/classroom-3x3: 1인용 책상 9개를 떼어 놓은 분리형 (화면의 예시 스캔으로도 쓴다)
 // 기대값은 같은 스캔을 Python 시제품 변환기로 돌린 결과와 맞춘 것
 
 const twin = (raw: unknown, front?: 'auto' | 'top' | 'bottom' | 'left' | 'right') => scanToTwin(parseScan(raw), { front });
@@ -46,6 +47,8 @@ describe('회의실형 스캔 (책상 붙음)', () => {
 
   it('큰 테이블에 딸린 의자로 8석을 만든다', () => {
     expect(t.seatBasis).toBe('chair');
+    // 책상 기준이 아니면 표준 책상 크기
+    expect(t.desk).toEqual({ wM: 0.65, dM: 0.45 });
     expect(t.seats.map((s) => s.label)).toEqual(['A1', 'A2', 'B1', 'B2', 'C1', 'C2', 'D1', 'D2']);
     expect(t.seats[0]).toMatchObject({ posXM: 6.72, posYM: 1.42, rowNo: 1, colNo: 1 });
     expect(t.warnings.some((w) => w.includes('의자 위치로'))).toBe(true);
@@ -67,7 +70,10 @@ describe('분리형 스캔 (책상 9개)', () => {
     expect(t.seatBasis).toBe('desk');
     expect(t.seats.map((s) => s.label)).toEqual(['A1', 'A2', 'A3', 'B1', 'B2', 'B3', 'C1', 'C2', 'C3']);
     expect(Math.max(...t.seats.map((s) => s.rowNo ?? 0))).toBe(3);
-    expect(t.seats.find((s) => s.label === 'B2')).toMatchObject({ posXM: 5.19, posYM: 3.56 });
+    // 좌석 좌표는 책상+의자 세트 중심: 책상 중심(5.19, 3.56)에서 뒤로 0.22m
+    const b2 = t.seats.find((s) => s.label === 'B2')!;
+    expect(b2.posXM).toBeCloseTo(5.19, 1);
+    expect(b2.posYM).toBeCloseTo(3.56 + DESK_FORWARD, 1);
     expect(t.seats.every((s) => s.confidence === 'high')).toBe(true);
   });
 
@@ -76,6 +82,22 @@ describe('분리형 스캔 (책상 9개)', () => {
     expect(fixed).toHaveLength(3);
     expect(fixed[0]).toMatchObject({ xM: 4.28, yM: 6.7, wM: 1.7, hM: 1.27 });
     expect(t.warnings).toEqual([]);
+  });
+
+  it('좌석 책상 크기는 중앙값으로 통일하고, 각도는 스캔 그대로 둔다', () => {
+    expect(t.desk.wM).toBeGreaterThanOrEqual(0.4);
+    expect(t.desk.dM).toBeGreaterThanOrEqual(0.3);
+    expect(Math.round(t.desk.wM * 20)).toBeCloseTo(t.desk.wM * 20, 6);
+    for (const s of t.seats) expect(Math.abs(s.rotDeg)).toBeLessThanOrEqual(90);
+    // 실제 스캔이라 모든 책상이 정확히 0°는 아니다
+    expect(t.seats.some((s) => s.rotDeg !== 0)).toBe(true);
+  });
+
+  it('문·창문·장애물도 구역으로 나오고 벽 윤곽이 있다', () => {
+    expect(t.zones.filter((z) => z.zoneType === 'window')).toHaveLength(3);
+    expect(t.zones.filter((z) => z.zoneType === 'door')).toHaveLength(1);
+    expect(t.zones.some((z) => z.zoneType === 'obstacle')).toBe(true);
+    expect(t.walls).toHaveLength(16);
   });
 
   it('좌석은 모두 교실 안쪽에 있다', () => {
