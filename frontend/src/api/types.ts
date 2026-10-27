@@ -142,6 +142,16 @@ export interface ProctorHome {
   sensors: SensorNode[];
 }
 
+/** LiDAR 스캔 확인 화면에서 확정한 배치 */
+export interface ScanLayoutInput {
+  name: string;
+  widthM: number;
+  depthM: number;
+  seats: Seat[];
+  /** 스캔에서 나온 문·고정 구역 */
+  zones: Zone[];
+}
+
 export interface RoomInfoInput {
   name: string;
   widthM: number;

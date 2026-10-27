@@ -49,6 +49,7 @@ export const httpApi: Api = {
 
   getHome: () => request('GET', '/proctor/home'),
   saveRoomInfo: (input) => request('PUT', '/proctor/room', input),
+  importScanLayout: (input) => request('PUT', '/proctor/room/scan', input),
   getLayout: () => request('GET', '/proctor/room/layout'),
   saveLayout: (layout) => request('PUT', '/proctor/room/layout', layout),
 

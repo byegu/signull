@@ -1,0 +1,403 @@
+import { useEffect, useMemo, useState, type DragEvent } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { api } from '../../api';
+import { Page } from '../../components/Shell';
+import { ScanPlan } from '../../components/ScanPlan';
+import { SetupHead } from '../../components/Stepper';
+import {
+  buildTwin,
+  EDITABLE_CATEGORIES,
+  EMPTY_EDITS,
+  hasEdits,
+  loadScanFile,
+  newObject,
+  type Front,
+  type ObjectRole,
+  type ScanEdits,
+} from '../../lib/scan';
+import { loadDraft, saveDraft, type ScanDraft } from '../../lib/scan/draftStore';
+import { errorMessage, useAsync } from '../../lib/useAsync';
+
+/** 돌리기 버튼: 평면도가 시계 방향으로 90° 돈다 */
+const ROTATE: Record<Front, Front> = { top: 'left', left: 'bottom', bottom: 'right', right: 'top' };
+const ROLES: { value: ObjectRole; label: string }[] = [
+  { value: 'seat', label: '좌석' },
+  { value: 'fixed', label: '고정 구역' },
+  { value: 'obstacle', label: '장애물' },
+  { value: 'none', label: '표시만' },
+];
+const CATEGORY_LABEL: Record<string, string> = {
+  table: '책상',
+  chair: '의자',
+  storage: '수납장',
+  television: 'TV·칠판',
+  refrigerator: '냉장고',
+  sofa: '소파',
+  sink: '싱크대',
+};
+const MB = 1024 * 1024;
+
+export function ScanImportPage() {
+  const navigate = useNavigate();
+  const home = useAsync(() => api.getHome());
+  const [draft, setDraft] = useState<ScanDraft | null>(() => loadDraft());
+  const [loading, setLoading] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [over, setOver] = useState(false);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [adding, setAdding] = useState<'table' | 'chair' | null>(null);
+  const [split, setSplit] = useState({ cols: '2', rows: '1' });
+  const [name, setName] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (home.data) setName((n) => n || home.data!.room?.name || '교육장 A');
+  }, [home.data]);
+
+  useEffect(() => saveDraft(draft), [draft]);
+
+  const twin = useMemo(() => (draft ? buildTwin(draft.scan, draft.edits) : null), [draft]);
+  const selected = twin?.plan.objects.find((o) => o.id === selectedId) ?? null;
+
+  const updateEdits = (fn: (e: ScanEdits) => ScanEdits) => setDraft((d) => (d ? { ...d, edits: fn(d.edits) } : d));
+  const editObject = (id: string, patch: ScanEdits['objects'][string]) =>
+    updateEdits((e) => ({ ...e, objects: { ...e.objects, [id]: { ...e.objects[id], ...patch } } }));
+
+  const openFile = async (file: File) => {
+    setError(null);
+    setLoading(file.size > 5 * MB ? `ZIP 목차에서 room.json 찾는 중… (${Math.round(file.size / MB)}MB, 파일 전체를 올리지 않아요)` : '파일 읽는 중…');
+    try {
+      const { scan, entryName } = await loadScanFile(file);
+      setDraft({ fileName: file.name, entryName, loadedAt: new Date().toISOString(), scan, edits: EMPTY_EDITS });
+      setSelectedId(null);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setLoading(null);
+    }
+  };
+
+  const onDrop = (e: DragEvent) => {
+    e.preventDefault();
+    setOver(false);
+    const file = e.dataTransfer.files[0];
+    if (file) openFile(file);
+  };
+
+  const confirmLayout = async () => {
+    if (!twin) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.importScanLayout({
+        name,
+        widthM: twin.room.widthM,
+        depthM: twin.room.depthM,
+        seats: twin.seats.map(({ seatId, label, posXM, posYM, rowNo, colNo }) => ({ seatId, label, posXM, posYM, rowNo, colNo })),
+        zones: twin.zones,
+      });
+      navigate('/setup/layout');
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const head = <SetupHead step={0} title="스캔 가져오기" roomName={home.data?.room?.name} />;
+
+  if (!draft || !twin) {
+    return (
+      <Page crumbs={['감독관', '고사실', '스캔 가져오기']}>
+        {head}
+        <div className="grid-main grid-scan">
+          <section className="card">
+            <p className="card-label">01 — 스캔 파일</p>
+            <label
+              className={`dropzone ${over ? 'over' : ''}`}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setOver(true);
+              }}
+              onDragLeave={() => setOver(false)}
+              onDrop={onDrop}
+            >
+              <input
+                type="file"
+                accept=".zip,.json,application/zip,application/json"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (file) openFile(file);
+                }}
+              />
+              <b>{loading ?? '스캔 파일을 끌어 놓거나 눌러서 선택'}</b>
+              <span className="muted">Full Dataset ZIP 또는 room.json · ZIP은 이 브라우저에서 room.json만 꺼내 읽어요</span>
+            </label>
+            {error && (
+              <p className="error-text" role="alert" style={{ marginTop: 12 }}>
+                {error}
+              </p>
+            )}
+          </section>
+          <section className="card">
+            <p className="card-label">촬영·내보내기 가이드</p>
+            <ol className="guide">
+              <li>LiDAR 있는 기기(iPhone·iPad Pro)에서 OpenPlan3D 등 RoomPlan 앱 실행</li>
+              <li>책상은 서로 20~30cm 떼어 두기 (붙어 있으면 큰 테이블 하나로 잡혀요)</li>
+              <li>칠판(TV)이 보이게, 벽을 따라 천천히 한 바퀴 + 통로 지나가기</li>
+              <li>Export → Full Dataset (ZIP) 또는 ZIP 속 room.json</li>
+            </ol>
+            <Link to="/setup/room" className="link" style={{ display: 'inline-block', marginTop: 16, fontSize: 13, color: 'var(--muted)' }}>
+              스캔 없이 크기·행·열로 만들기 →
+            </Link>
+          </section>
+        </div>
+      </Page>
+    );
+  }
+
+  const fixedCount = twin.zones.filter((z) => z.zoneType === 'fixed').length;
+  const lowCount = twin.plan.objects.filter((o) => o.confidence === 'low' && (o.category === 'table' || o.category === 'chair')).length;
+  const isPiece = selected?.id.includes(':') ?? false;
+  const pieceParent = isPiece ? selected!.id.split(':')[0] : null;
+
+  return (
+    <Page crumbs={['감독관', '고사실', '스캔 가져오기']}>
+      {head}
+      <div className="grid-main grid-scan">
+        <section className="card">
+          <p className="card-label">
+            SCAN{' '}
+            <span>
+              {twin.room.widthM} × {twin.room.depthM} m · 좌석 {twin.seats.length} · {adding ? '평면도를 눌러 추가' : '물체를 눌러 수정 · 벽을 눌러 칠판 지정'}
+            </span>
+          </p>
+          <ScanPlan
+            draft={twin}
+            selectedId={selectedId}
+            adding={!!adding}
+            onObjectClick={setSelectedId}
+            onWallClick={(side) => updateEdits((e) => ({ ...e, front: side }))}
+            onBackgroundClick={(x, y) => {
+              if (!adding) return setSelectedId(null);
+              const obj = newObject(twin.frame, adding, x, y);
+              updateEdits((e) => ({ ...e, added: [...e.added, obj] }));
+              setSelectedId(obj.id);
+              setAdding(null);
+            }}
+          />
+          <div className="legend">
+            <span><i style={{ background: 'var(--ink)', borderColor: 'var(--ink)' }} />좌석</span>
+            <span><i style={{ background: '#f6d9da', borderColor: 'var(--red)' }} />고정 구역</span>
+            <span><i style={{ background: '#e4e4e0', borderColor: '#8a8d96' }} />장애물</span>
+            <span><i style={{ background: 'var(--blue-soft)', borderColor: '#9db5e6' }} />의자</span>
+            <span><i style={{ background: '#fff', borderColor: 'var(--orange)', borderStyle: 'dashed' }} />신뢰도 낮음</span>
+            <span style={{ color: 'var(--orange)' }}>━ 문</span>
+            <span style={{ color: 'var(--blue)' }}>━ 창문</span>
+            <span style={{ color: 'var(--red)' }}>━ 칠판 쪽 벽</span>
+          </div>
+        </section>
+
+        <div className="fields" style={{ gap: 16 }}>
+          <section className="card fields" style={{ gap: 12 }}>
+            <p className="card-label" style={{ margin: 0 }}>
+              01 — 스캔 요약 <span>{draft.fileName}</span>
+            </p>
+            <div style={{ fontSize: 13, lineHeight: 1.8 }}>
+              좌석 <b>{twin.seats.length}</b>석 · 고정 구역 {fixedCount} · 문 {twin.plan.doors.length} · 창문 {twin.plan.windows.length}
+              <br />
+              교실 {twin.room.widthM} × {twin.room.depthM} m, 높이 {twin.room.heightM} m
+              {lowCount > 0 && (
+                <>
+                  <br />
+                  <span style={{ color: 'var(--orange)' }}>신뢰도 낮은 책상·의자 {lowCount}개 · 점선으로 표시</span>
+                </>
+              )}
+            </div>
+            {twin.warnings.map((w) => (
+              <p key={w} className="warn-box">
+                {w}
+              </p>
+            ))}
+          </section>
+
+          <section className="card fields" style={{ gap: 12 }}>
+            <p className="card-label" style={{ margin: 0 }}>
+              02 — 칠판 방향 <span className={`badge ${draft.edits.front === 'auto' && twin.frontDetected ? 'badge-green' : 'badge-gray'}`}>{draft.edits.front === 'auto' ? (twin.frontDetected ? 'TV로 자동 판별' : '기본값') : '직접 지정'}</span>
+            </p>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button type="button" className="btn btn-sm" onClick={() => updateEdits((e) => ({ ...e, front: ROTATE[twin.front] }))}>
+                ⟳ 평면도 돌리기
+              </button>
+              <button type="button" className="btn btn-sm" disabled={draft.edits.front === 'auto'} onClick={() => updateEdits((e) => ({ ...e, front: 'auto' }))}>
+                자동으로
+              </button>
+            </div>
+            <p className="muted" style={{ fontSize: 12, margin: 0 }}>
+              빨간 벽이 칠판 쪽이에요. 평면도에서 다른 벽을 누르면 그 벽이 칠판 쪽이 돼요.
+            </p>
+            <p className="card-label" style={{ margin: '6px 0 0' }}>
+              좌석 기준
+            </p>
+            <div className="seg" role="group" aria-label="좌석 기준">
+              {(
+                [
+                  ['auto', '자동'],
+                  ['desk', '책상마다 1석'],
+                  ['chair', '의자마다 1석'],
+                ] as const
+              ).map(([v, label]) => (
+                <button key={v} type="button" className={draft.edits.seatBasis === v ? 'on' : ''} onClick={() => updateEdits((e) => ({ ...e, seatBasis: v }))}>
+                  {label}
+                </button>
+              ))}
+            </div>
+          </section>
+
+          <section className="card fields" style={{ gap: 12 }}>
+            <p className="card-label" style={{ margin: 0 }}>
+              03 — {selected ? `${CATEGORY_LABEL[selected.category] ?? selected.category} 수정` : '물체 수정'}
+              {selected && <span className={`badge ${selected.confidence === 'low' ? 'badge-orange' : 'badge-gray'}`}>신뢰도 {selected.confidence}</span>}
+            </p>
+            {selected ? (
+              <>
+                <label className="field">
+                  종류
+                  <select
+                    className="select"
+                    value={EDITABLE_CATEGORIES.some((c) => c.value === selected.category) ? selected.category : 'storage'}
+                    onChange={(e) => editObject(selected.id, { category: e.target.value, role: undefined })}
+                  >
+                    {EDITABLE_CATEGORIES.map((c) => (
+                      <option key={c.value} value={c.value}>
+                        {c.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <div className="field">
+                  역할
+                  <div className="seg" role="group" aria-label="역할">
+                    {ROLES.map((r) => (
+                      <button key={r.value} type="button" className={selected.role === r.value ? 'on' : ''} onClick={() => editObject(selected.id, { role: r.value })}>
+                        {r.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                {selected.category === 'table' && !isPiece && (
+                  <div className="field">
+                    큰 테이블 나누기 (가로 × 세로)
+                    <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                      <input value={split.cols} onChange={(e) => setSplit({ ...split, cols: e.target.value })} inputMode="numeric" aria-label="가로 칸 수" style={{ width: 64 }} />
+                      ×
+                      <input value={split.rows} onChange={(e) => setSplit({ ...split, rows: e.target.value })} inputMode="numeric" aria-label="세로 칸 수" style={{ width: 64 }} />
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() => {
+                          const cols = Math.trunc(Number(split.cols));
+                          const rows = Math.trunc(Number(split.rows));
+                          if (!(cols >= 1 && rows >= 1 && cols * rows >= 2 && cols * rows <= 24)) return setError('나누기는 2~24칸으로 입력해 주세요');
+                          setError(null);
+                          updateEdits((e) => ({ ...e, splits: { ...e.splits, [selected.id]: { cols, rows } } }));
+                          setSelectedId(null);
+                        }}
+                      >
+                        나누기
+                      </button>
+                    </div>
+                  </div>
+                )}
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  {pieceParent && (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => {
+                        updateEdits((e) => {
+                          const splits = { ...e.splits };
+                          delete splits[pieceParent];
+                          return { ...e, splits };
+                        });
+                        setSelectedId(pieceParent);
+                      }}
+                    >
+                      나누기 취소
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-danger"
+                    onClick={() => {
+                      editObject(selected.id, { deleted: true });
+                      setSelectedId(null);
+                    }}
+                  >
+                    삭제
+                  </button>
+                </div>
+              </>
+            ) : (
+              <p className="muted" style={{ fontSize: 12, margin: 0 }}>
+                평면도에서 잘못 잡힌 물체를 눌러 종류·역할을 바꾸거나 지워요. 빠진 책상은 추가해요.
+              </p>
+            )}
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button type="button" className={`btn btn-sm ${adding === 'table' ? 'btn-primary' : ''}`} onClick={() => setAdding(adding === 'table' ? null : 'table')}>
+                + 책상
+              </button>
+              <button type="button" className={`btn btn-sm ${adding === 'chair' ? 'btn-primary' : ''}`} onClick={() => setAdding(adding === 'chair' ? null : 'chair')}>
+                + 의자
+              </button>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <div className="actions">
+        <div style={{ display: 'flex', gap: 8 }}>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              if (hasEdits(draft.edits) && !confirm('수정한 내용이 사라져요. 다른 파일을 올릴까요?')) return;
+              setDraft(null);
+              setSelectedId(null);
+              setAdding(null);
+            }}
+          >
+            다른 파일 올리기
+          </button>
+          <button
+            type="button"
+            className="btn"
+            disabled={!hasEdits(draft.edits)}
+            onClick={() => {
+              if (!confirm('수정한 내용을 모두 지우고 스캔 원본으로 되돌릴까요?')) return;
+              updateEdits(() => EMPTY_EDITS);
+              setSelectedId(null);
+            }}
+          >
+            원본으로 되돌리기
+          </button>
+        </div>
+        <div className="right">
+          {error && (
+            <p className="error-text" role="alert">
+              {error}
+            </p>
+          )}
+          <label className="field" style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            고사실 이름
+            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="교육장 A" style={{ width: 160 }} />
+          </label>
+          <button className="btn btn-primary" disabled={busy || twin.seats.length === 0} onClick={confirmLayout}>
+            {busy ? '만드는 중…' : `${twin.seats.length}석으로 배치 확정 →`}
+          </button>
+        </div>
+      </div>
+    </Page>
+  );
+}
