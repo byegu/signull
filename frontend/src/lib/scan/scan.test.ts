@@ -1,0 +1,116 @@
+import { describe, expect, it } from 'vitest';
+import meetingRoom from './__fixtures__/meeting-room.json';
+import separatedDesks from './__fixtures__/separated-desks.json';
+import { parseScan, scanTextToTwin, scanToTwin, ScanParseError } from '.';
+
+// 픽스처: OpenPlan3D(RoomPlan) 실제 스캔 room.json 에서 coreModel(바이너리)만 뺀 것
+// - meeting-room: 책상이 붙어 큰 테이블 하나로 잡힌 회의실형
+// - separated-desks: 1인용 책상 9개를 떼어 놓은 분리형
+// 기대값은 같은 스캔을 Python 시제품 변환기로 돌린 결과와 맞춘 것
+
+const twin = (raw: unknown, front?: 'auto' | 'top' | 'bottom' | 'left' | 'right') => scanToTwin(parseScan(raw), { front });
+
+describe('RoomPlan 어댑터', () => {
+  it('room.json 을 공통 스캔 결과로 바꾼다', () => {
+    const scan = parseScan(separatedDesks);
+    expect(scan.scanner).toBe('roomplan');
+    expect(scan.walls).toHaveLength(16);
+    expect(scan.doors).toHaveLength(1);
+    expect(scan.windows).toHaveLength(3);
+    expect(scan.objects.filter((o) => o.category === 'table')).toHaveLength(12);
+    expect(scan.objects.filter((o) => o.category === 'chair')).toHaveLength(19);
+  });
+
+  it('room.json 이 아닌 JSON 은 이유를 담아 거부한다', () => {
+    expect(() => parseScan({ hello: 'world' })).toThrow(ScanParseError);
+    expect(() => parseScan({ hello: 'world' })).toThrow(/지원하는 스캔 파일이 아니에요/);
+    expect(() => parseScan([1, 2, 3])).toThrow(ScanParseError);
+    expect(() => scanTextToTwin('not json')).toThrow(/JSON 파일이 아니거나/);
+  });
+
+  it('벽이 없거나 물체 좌표가 깨지면 거부한다', () => {
+    expect(() => parseScan({ walls: [], objects: [] })).toThrow(/벽이 하나도/);
+    const broken = { ...separatedDesks, objects: [{ category: { table: {} }, dimensions: [1, 1, 1] }] };
+    expect(() => parseScan(broken)).toThrow(/objects\[0\]의 위치/);
+  });
+});
+
+describe('회의실형 스캔 (책상 붙음)', () => {
+  const t = twin(meetingRoom);
+
+  it('TV 가 붙은 벽을 칠판 쪽(위)으로 판별한다', () => {
+    expect(t.front).toBe('top');
+    expect(t.frontDetected).toBe(true);
+    expect(t.room).toEqual({ widthM: 8.94, depthM: 7.85, heightM: 2.73 });
+  });
+
+  it('큰 테이블에 딸린 의자로 8석을 만든다', () => {
+    expect(t.seatBasis).toBe('chair');
+    expect(t.seats.map((s) => s.label)).toEqual(['A1', 'A2', 'B1', 'B2', 'C1', 'C2', 'D1', 'D2']);
+    expect(t.seats[0]).toMatchObject({ posXM: 6.72, posYM: 1.42, rowNo: 1, colNo: 1 });
+    expect(t.warnings.some((w) => w.includes('의자 위치로'))).toBe(true);
+  });
+
+  it('나머지 테이블 3개는 고정 구역, 문 1개는 문 구역', () => {
+    expect(t.zones.filter((z) => z.zoneType === 'fixed')).toHaveLength(3);
+    const door = t.zones.find((z) => z.zoneType === 'door')!;
+    expect(door.xM).toBeCloseTo(0.2);
+    expect(door.wM).toBeCloseTo(0.84);
+  });
+});
+
+describe('분리형 스캔 (책상 9개)', () => {
+  const t = twin(separatedDesks);
+
+  it('책상 하나를 좌석 하나로 3×3 배치를 만든다', () => {
+    expect(t.front).toBe('top');
+    expect(t.seatBasis).toBe('desk');
+    expect(t.seats.map((s) => s.label)).toEqual(['A1', 'A2', 'A3', 'B1', 'B2', 'B3', 'C1', 'C2', 'C3']);
+    expect(Math.max(...t.seats.map((s) => s.rowNo ?? 0))).toBe(3);
+    expect(t.seats.find((s) => s.label === 'B2')).toMatchObject({ posXM: 5.19, posYM: 3.56 });
+    expect(t.seats.every((s) => s.confidence === 'high')).toBe(true);
+  });
+
+  it('고정 구역 3개, 경고 없음', () => {
+    const fixed = t.zones.filter((z) => z.zoneType === 'fixed');
+    expect(fixed).toHaveLength(3);
+    expect(fixed[0]).toMatchObject({ xM: 4.28, yM: 6.7, wM: 1.7, hM: 1.27 });
+    expect(t.warnings).toEqual([]);
+  });
+
+  it('좌석은 모두 교실 안쪽에 있다', () => {
+    for (const s of t.seats) {
+      expect(s.posXM).toBeGreaterThan(0);
+      expect(s.posXM).toBeLessThan(t.room.widthM);
+      expect(s.posYM).toBeGreaterThan(0);
+      expect(s.posYM).toBeLessThan(t.room.depthM);
+    }
+  });
+});
+
+describe('칠판 방향 직접 지정', () => {
+  it('왼쪽을 칠판으로 지정하면 가로·세로가 바뀌고 좌석 수는 같다', () => {
+    const top = twin(separatedDesks, 'top');
+    const left = twin(separatedDesks, 'left');
+    expect(left.frontDetected).toBe(false);
+    expect(left.room.widthM).toBe(top.room.depthM);
+    expect(left.room.depthM).toBe(top.room.widthM);
+    expect(left.seats).toHaveLength(9);
+  });
+
+  it('반대쪽(아래)을 칠판으로 지정하면 앞뒤 행 순서가 뒤집힌다', () => {
+    const top = twin(separatedDesks, 'top');
+    const bottom = twin(separatedDesks, 'bottom');
+    const frontRowTop = top.seats.filter((s) => s.rowNo === 1).map((s) => s.sourceObjectId).sort();
+    const backRowBottom = bottom.seats.filter((s) => s.rowNo === 3).map((s) => s.sourceObjectId).sort();
+    expect(backRowBottom).toEqual(frontRowTop);
+  });
+
+  it('TV 가 없으면 위쪽으로 가정하고 경고한다', () => {
+    const noTv = { ...separatedDesks, objects: separatedDesks.objects.filter((o) => !('television' in o.category)) };
+    const t = twin(noTv);
+    expect(t.front).toBe('top');
+    expect(t.frontDetected).toBe(false);
+    expect(t.warnings.some((w) => w.includes('칠판(TV)'))).toBe(true);
+  });
+});

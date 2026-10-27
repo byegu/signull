@@ -8,6 +8,7 @@
 cd frontend
 npm install
 npm run dev        # http://localhost:5173
+npm test           # 단위 테스트 (vitest)
 ```
 
 목업 계정: **홍길동 / 7KQ2-M9XD** (로그인 화면의 "목업 계정 채우기" 버튼).
@@ -38,6 +39,7 @@ src/
 │   └── index.ts     # VITE_USE_MOCK 으로 mock/http 선택
 ├── components/      # Shell(사이드바·상단바), Stepper, FloorPlan(평면도 SVG)
 ├── lib/grid.ts      # 격자 생성·번호 정렬·기본 센서/구역 배치
+├── lib/scan/        # LiDAR 스캔(RoomPlan room.json) → 트윈 배치 변환. 스캐너별 어댑터 + 공통 변환
 └── pages/           # 화면
 ```
 

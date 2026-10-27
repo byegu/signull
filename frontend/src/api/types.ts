@@ -70,8 +70,8 @@ export interface Seat {
   colNo: number | null;
 }
 
-/** zone.zone_type */
-export type ZoneType = 'collection' | 'proctor' | 'lectern' | 'door';
+/** zone.zone_type. fixed 는 스캔에서 나온 건드릴 수 없는 큰 테이블 묶음 */
+export type ZoneType = 'collection' | 'proctor' | 'lectern' | 'door' | 'fixed';
 
 /** zone — polygon 대신 지금은 사각형만 쓴다 */
 export interface Zone {
@@ -93,7 +93,8 @@ export interface SensorPlacement {
   heightM: number;
 }
 
-export type LayoutSource = 'manual' | 'photo';
+/** scan: LiDAR 스캔(RoomPlan 등)에서 만든 배치 */
+export type LayoutSource = 'manual' | 'photo' | 'scan';
 
 /** room_layout + 하위 seat·zone·sensor_placement 를 한 번에 주고받는다 */
 export interface RoomLayout {
