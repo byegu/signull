@@ -1,0 +1,55 @@
+/**
+ * 스캐너와 상관없는 공통 스캔 결과.
+ * 스캐너별 어댑터(roomplan.ts 등)가 원본 파일을 이 형태로 바꾸고, 트윈 변환(toTwin.ts)은 이것만 본다.
+ * 좌표는 스캐너 원본 바닥 평면 기준 m. 아직 교실 축 정렬·원점 이동 전이다.
+ */
+
+export type ScanConfidence = 'low' | 'medium' | 'high';
+
+/** 벽·문·창문처럼 두께 없이 길이만 있는 면 */
+export interface ScanSurface {
+  id: string;
+  /** 중심 좌표 (m) */
+  cx: number;
+  cy: number;
+  /** 벽 방향 길이 (m) */
+  length: number;
+  height: number;
+  /** 길이 방향 각도 (rad) */
+  yaw: number;
+  confidence: ScanConfidence;
+}
+
+/** 책상·의자 같은 가구. category 는 스캐너가 준 이름 그대로 (table, chair, storage, television …) */
+export interface ScanObject {
+  id: string;
+  category: string;
+  cx: number;
+  cy: number;
+  /** 가로 (m) */
+  w: number;
+  /** 세로 깊이 (m) */
+  d: number;
+  h: number;
+  yaw: number;
+  confidence: ScanConfidence;
+  /** 의자가 딸린 책상 id 등 */
+  parentId: string | null;
+}
+
+export interface ScanResult {
+  scanner: 'roomplan';
+  walls: ScanSurface[];
+  doors: ScanSurface[];
+  windows: ScanSurface[];
+  openings: ScanSurface[];
+  objects: ScanObject[];
+}
+
+/** 스캔 파일이 아니거나 내용이 깨졌을 때. message 는 화면에 그대로 보여줄 문장 */
+export class ScanParseError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ScanParseError';
+  }
+}
