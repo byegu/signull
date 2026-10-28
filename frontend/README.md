@@ -11,7 +11,12 @@ npm run dev        # http://localhost:5173
 npm test           # 단위 테스트 (vitest)
 ```
 
-목업 계정: **홍길동 / 7KQ2-M9XD** (로그인 화면의 "목업 계정 채우기" 버튼).
+목업 계정 (로그인 화면의 "목업 … 계정 채우기" 버튼):
+
+- 감독관: **홍길동 / 7KQ2-M9XD** → 고사실 사전 세팅 (`/`, `/setup/*`)
+- 본부 관리자: **이본부 / HQ2M-4TH0** → 시험장 본부 (`/hq/*`)
+
+역할마다 시작 화면과 사이드바 메뉴가 다르고, 다른 역할의 화면으로 들어가면 내 시작 화면으로 돌아간다 (`src/app/roles.ts`).
 화면 왼쪽 아래 `MOCK · 초기화` 버튼으로 목업 데이터를 처음 상태로 되돌릴 수 있습니다.
 
 ## 화면
@@ -26,6 +31,7 @@ npm test           # 단위 테스트 (vitest)
 | `/setup/sensors` | B-07 센서 연결 (heartbeat 실시간, 재연결) |
 | `/setup/placement` | B-08 센서·구역 지정 (센서·수거함·감독관 드래그, 센서 높이) |
 | `/setup/baseline` | B-09 기준선 측정 (빈 교실 → 입실 후 비교, 예외 등록) |
+| `/hq`, `/hq/live`, `/hq/reports` | 시험장 본부 C-01 대시보드 · C-02 실시간 탐지 · D-02 리포트 (자리만, 준비 중) |
 
 ## 구조
 
@@ -37,7 +43,8 @@ src/
 │   ├── mock/        # 목업 구현 (localStorage 저장, 센서·기준선 시뮬레이터)
 │   ├── http.ts      # 실제 백엔드 구현 (경로는 BE 합의 전 초안)
 │   └── index.ts     # VITE_USE_MOCK 으로 mock/http 선택
-├── components/      # Shell(사이드바·상단바), Stepper, FloorPlan(평면도 SVG), Room3D(3D 보기, Three.js)
+├── app/             # 인증·토스트 Provider, roles.ts(역할별 시작 화면·메뉴)
+├── components/      # Shell(사이드바·상단바), Stepper, FloorPlan(평면도 SVG), Room3D(3D 보기, Three.js), ui(Modal·배지·빈/오류 상태)
 ├── lib/grid.ts      # 번호 정렬·겹침 검사·기본 센서/구역 배치
 ├── lib/scan/        # LiDAR 스캔(RoomPlan room.json) → 트윈 배치 변환. 스캐너별 어댑터 + 공통 변환
 └── pages/           # 화면
