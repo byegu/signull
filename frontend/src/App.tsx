@@ -15,6 +15,7 @@ import { LayoutEditPage } from './pages/setup/LayoutEditPage';
 import { SensorConnectPage } from './pages/setup/SensorConnectPage';
 import { PlacementPage } from './pages/setup/PlacementPage';
 import { BaselinePage } from './pages/setup/BaselinePage';
+import { DetectTestPage } from './pages/setup/DetectTestPage';
 import { HqPlaceholderPage } from './pages/hq/HqPlaceholderPage';
 
 function RequireAuth({ children }: { children: ReactNode }) {
@@ -59,6 +60,7 @@ export function App() {
                 <Route path="setup/sensors" element={<SensorConnectPage />} />
                 <Route path="setup/placement" element={<PlacementPage />} />
                 <Route path="setup/baseline" element={<BaselinePage />} />
+                <Route path="setup/detect-test" element={<DetectTestPage />} />
               </Route>
 
               {/* 시험장 본부 · 시험 진행과 리포트 */}

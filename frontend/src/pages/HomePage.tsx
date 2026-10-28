@@ -168,6 +168,11 @@ export function HomePage() {
           <span />
         )}
         <div className="right">
+          {doneCount === steps.length && (
+            <Link to="/setup/detect-test" className="link" style={{ fontSize: 13 }}>
+              탐지 시험 해보기
+            </Link>
+          )}
           {doneCount === steps.length ? (
             <span className="badge badge-green" style={{ fontSize: 13, padding: '8px 14px' }}>
               모든 준비 완료

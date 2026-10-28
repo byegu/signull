@@ -1,5 +1,6 @@
 import type {
   AccessCodeInfo,
+  DetectionTestEvent,
   BaselineEvent,
   BaselineState,
   BaselineType,
@@ -52,4 +53,6 @@ export interface Api {
   startBaseline(type: BaselineType, onEvent: (e: BaselineEvent) => void): Unsubscribe;
   allowDevice(shortIdentifier: string, reason: string): Promise<BaselineState>;
   completeBaseline(): Promise<void>;
+  /** 테스트 기기를 둔 좌석을 위치 추정이 맞히는지 본다. 반환 함수로 중단 */
+  startDetectionTest(onEvent: (e: DetectionTestEvent) => void): Unsubscribe;
 }
