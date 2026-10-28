@@ -338,6 +338,8 @@ a { color: inherit; }
 .detect-verdict { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 @media (max-width: 760px) {
   .detect-steps { grid-template-columns: 1fr; }
+}
+
 /* ---------- 시험장 본부 리포트 D-01~D-03 (S15P31B104-91) ---------- */
 .chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .chips button { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 7px 14px; font-size: 13px; cursor: pointer; color: var(--ink); }
@@ -372,6 +374,8 @@ a { color: inherit; }
 .incident-detail { display: flex; flex-direction: column; gap: 14px; }
 .incident-title { display: flex; align-items: center; gap: 10px; }
 .incident-title h2 { margin: 0; font-size: 20px; flex: 1; letter-spacing: -0.01em; }
+.incident-title .badge, .incident-item .badge { white-space: nowrap; flex-shrink: 0; }
+.report-grid { grid-template-columns: 1fr 320px; }
 .incident-body { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; align-items: start; }
 .candidate-row, .uptime-row { display: grid; grid-template-columns: 44px 1fr 52px; gap: 10px; align-items: center; font-size: 13px; padding: 5px 0; }
 .candidate-row span, .uptime-row span:last-child { text-align: right; color: var(--muted); }
@@ -403,7 +407,7 @@ a { color: inherit; }
 .incident-item small.result-found { color: var(--red); }
 .incident-item small.result-pending { color: var(--orange); }
 @media (max-width: 1100px) {
-  .incident-body { grid-template-columns: 1fr; }
+  .report-grid, .incident-body { grid-template-columns: 1fr; }
   .report-head-side { align-items: flex-start; }
 }
 @media (max-width: 760px) {

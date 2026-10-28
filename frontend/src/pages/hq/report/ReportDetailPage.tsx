@@ -14,6 +14,11 @@ const dateText = (d: string) => `${d.slice(5).replace('-', '.')} (${WEEK[new Dat
 /** D-03 리포트 상세. 사건을 고르면 왼쪽에 후보 좌석·신호·처리 기록이 나온다 */
 export function ReportDetailPage() {
   const reportId = useParams().reportId ?? '';
+  // 주소의 리포트가 바뀌면 새로 불러오도록 화면을 다시 만든다
+  return <ReportDetailView key={reportId} reportId={reportId} />;
+}
+
+function ReportDetailView({ reportId }: { reportId: string }) {
   const { data: r, error, reload } = useAsync(() => reportApi.getReport(reportId));
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
@@ -76,7 +81,7 @@ export function ReportDetailPage() {
         </div>
       </div>
 
-      <div className="grid-main" style={{ gridTemplateColumns: '1fr 320px' }}>
+      <div className="grid-main report-grid">
         {selected ? (
           <IncidentDetail report={r} incident={selected} />
         ) : (

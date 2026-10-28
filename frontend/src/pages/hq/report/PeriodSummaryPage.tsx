@@ -2,7 +2,7 @@ import { Link, useParams } from 'react-router-dom';
 import { reportApi } from '../../../api/report';
 import { Page } from '../../../components/Shell';
 import { ErrorState } from '../../../components/ui';
-import { durationText, shortExamName } from '../../../lib/reports';
+import { durationText, shortExamName, subjectParticle } from '../../../lib/reports';
 import { useAsync } from '../../../lib/useAsync';
 
 const two = (n: number) => String(n).padStart(2, '0');
@@ -10,6 +10,11 @@ const two = (n: number) => String(n).padStart(2, '0');
 /** D-01 교시 종료 요약. C-03 "시험 종료"를 누르면 여기로 온다 */
 export function PeriodSummaryPage() {
   const periodNo = Number(useParams().periodNo);
+  // 주소의 교시가 바뀌면 새로 불러오도록 화면을 다시 만든다
+  return <PeriodSummaryView key={periodNo} periodNo={periodNo} />;
+}
+
+function PeriodSummaryView({ periodNo }: { periodNo: number }) {
   const { data: s, error, reload } = useAsync(() => reportApi.getPeriodSummary(periodNo));
 
   if (error)
@@ -27,7 +32,8 @@ export function PeriodSummaryPage() {
     <Page crumbs={[`${shortExamName(s.examName)} · ${s.periodNo}교시 ${s.subject}`, '종료 요약']}>
       <div>
         <h1 className="summary-title">
-          {s.periodNo}교시 {s.subject}이
+          {s.periodNo}교시 {s.subject}
+          {subjectParticle(s.subject)}
           <br />
           끝났습니다
         </h1>

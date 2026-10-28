@@ -32,6 +32,13 @@ export function averageUptime(list: { pct: number }[]): number {
   return Math.round((list.reduce((s, x) => s + x.pct, 0) / list.length) * 10) / 10;
 }
 
+/** 받침이 있으면 '이', 없으면 '가'. 예) 수학이, 국어가 */
+export function subjectParticle(word: string): '이' | '가' {
+  const code = word.charCodeAt(word.length - 1) - 0xac00;
+  if (code < 0 || code > 11171) return '이';
+  return code % 28 ? '이' : '가';
+}
+
 /** "2026 대학수학능력시험" → "2026 수능" */
 export const shortExamName = (name: string) => name.replace('대학수학능력시험', '수능');
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ReportIncident, ReportRow } from '../api/report';
-import { averageUptime, durationText, filterReports, incidentTotals } from './reports';
+import { averageUptime, durationText, filterReports, incidentTotals, subjectParticle } from './reports';
 
 const row = (reportId: string, periodNo: number, roomName: string, incidentCount: number, examName = '2026 수능'): ReportRow => ({
   reportId,
@@ -48,5 +48,15 @@ describe('durationText', () => {
     expect(durationText('10:30', '12:10')).toBe('1시간 40분');
     expect(durationText('08:40', '09:40')).toBe('1시간');
     expect(durationText('17:05', '17:45')).toBe('40분');
+  });
+});
+
+describe('subjectParticle', () => {
+  it('받침에 따라 이/가', () => {
+    expect(subjectParticle('수학')).toBe('이');
+    expect(subjectParticle('국어')).toBe('가');
+    expect(subjectParticle('한국사·탐구')).toBe('가');
+    expect(subjectParticle('영어')).toBe('가');
+    expect(subjectParticle('제2외국어')).toBe('가');
   });
 });
