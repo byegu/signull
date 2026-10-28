@@ -57,7 +57,7 @@ export function Shell() {
           <NavLink to="/" end>
             <HomeIcon /> 홈
           </NavLink>
-          <NavLink to="/setup/room" className={() => (pathname.startsWith('/setup') ? 'active' : '')}>
+          <NavLink to="/setup" className={() => (pathname.startsWith('/setup') ? 'active' : '')}>
             <RoomIcon /> 고사실
           </NavLink>
         </nav>

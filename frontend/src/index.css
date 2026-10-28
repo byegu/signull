@@ -140,6 +140,8 @@ a { color: inherit; }
 
 /* ---------- 평면도 ---------- */
 .floor { background: #f7f8fa; border: 1px solid var(--line); border-radius: 12px; width: 100%; display: block; user-select: none; touch-action: none; }
+/* 세로로 긴 교실도 한 화면에 들어오게 높이를 화면에 맞추고, 남는 가로는 여백으로 (viewBox 비율 유지) */
+.floor { max-height: calc(100vh - 300px); min-height: 280px; }
 .floor .dots { fill: #d3d6dc; pointer-events: none; }
 .floor .board { stroke: var(--muted); stroke-width: 0.04; pointer-events: none; }
 .floor .seat .desk { fill: var(--seat); stroke: #a9adb7; stroke-width: 0.02; }
@@ -280,4 +282,44 @@ a { color: inherit; }
 @media (max-width: 1100px) {
   .grid-scan { grid-template-columns: 1fr; }
 }
-.scan-plan .obj polygon.seat-chair { fill: #eef0f4; stroke: #c3c7cf; stroke-width: 0.015; stroke-dasharray: none; }
+
+/* ---------- 3D 보기 ---------- */
+.room3d { position: relative; width: 100%; aspect-ratio: 4 / 3; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: #f7f8fa; }
+/* 그림이 칸 크기를 밀어내지 않게 칸 위에 겹친다 (ResizeObserver 와 서로 키우는 순환 방지) */
+.room3d { min-width: 0; min-height: 0; }
+.room3d canvas { position: absolute; inset: 0; display: block; touch-action: none; }
+.room3d.center-msg { display: grid; place-items: center; padding: 0; }
+.room3d-views { position: absolute; top: 10px; right: 10px; display: flex; background: #fff; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; z-index: 1; }
+.room3d-views button { border: 0; background: #fff; padding: 5px 10px; font-size: 12px; cursor: pointer; }
+.room3d-views button + button { border-left: 1px solid var(--line); }
+.room3d-views button.on { background: var(--ink); color: #fff; font-weight: 600; }
+.seg-sm { display: inline-flex; flex: none; }
+.seg-sm button { padding: 2px 10px; font-size: 11px; flex: none; }
+
+/* ---------- 홈: 고사실 보기 ---------- */
+.home-grid { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 20px; align-items: stretch; }
+.home-side { display: flex; flex-direction: column; gap: 20px; }
+.home-side .step-row { padding: 12px 0; gap: 12px; }
+.home-side .step-body b { font-size: 14px; }
+.home-side .step-body span { font-size: 12px; }
+/* 왼쪽 카드는 오른쪽 열 높이에 맞추고, 남는 높이는 평면도·3D 가 다 쓴다 */
+.room-card { display: flex; flex-direction: column; gap: 14px; min-height: 480px; }
+.room-card-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.room-tools { display: flex; gap: 8px; align-items: center; }
+.room-view { flex: 1; min-height: 0; position: relative; display: flex; }
+.room-view { min-height: 380px; }
+/* 평면도·3D 는 칸을 꽉 채우고, 평면도는 비율을 지킨 채 칸 안에 들어오게(가로·세로 중 짧은 쪽에 맞춤) */
+.room-view > .floor, .room-view > .room3d { position: absolute; inset: 0; width: 100%; height: 100%; aspect-ratio: auto; }
+.room-facts { display: flex; flex-wrap: wrap; gap: 6px 0; margin: 0; font-size: 13px; color: var(--muted); }
+.room-facts span + span::before { content: '·'; margin: 0 12px; color: #c3c6cc; }
+.room-facts .room-edit-link { margin-left: auto; font-size: 13px; color: var(--ink); }
+.room-card .card-label { align-items: center; justify-content: flex-start; }
+.room-empty { flex-direction: column; align-items: center; justify-content: center; gap: 10px; border: 1.5px dashed #c9ccd3; border-radius: 12px; text-align: center; padding: 24px; }
+.room-modal { position: fixed; inset: 0; background: rgba(22, 27, 46, .45); z-index: 50; display: flex; padding: 24px; }
+.room-modal-card { flex: 1; display: flex; flex-direction: column; gap: 14px; min-height: 0; }
+.room-modal-card .room-view { min-height: 0; }
+@media (max-width: 1100px) {
+  .home-grid { grid-template-columns: 1fr; }
+  .room-card { min-height: 0; }
+  .room-card .room-view { flex: none; min-height: 0; aspect-ratio: 4 / 3; }
+}

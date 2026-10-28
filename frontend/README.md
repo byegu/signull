@@ -20,7 +20,7 @@ npm test           # 단위 테스트 (vitest)
 |---|---|
 | `/login` | A-01 로그인 (이름 + 접속 코드) |
 | `/account`, `/account/edit` | A-03 마이페이지, A-04 내 정보 수정 |
-| `/` | B-01 감독관 홈 (준비 5단계, 고사실 요약, 교시 일정) |
+| `/` | B-01 감독관 홈 (준비 5단계, 고사실 요약 2D/3D, 교시 일정) |
 | `/setup/room` | B-04' 고사실 스캔 (RoomPlan ZIP·room.json 업로드 또는 예시 스캔 → 칠판 방향·물체 수정 → 배치 확정) |
 | `/setup/layout` | B-06 배치 편집 (이동·추가·삭제, 번호 정렬, 책상·고정 구역 겹침 경고) |
 | `/setup/sensors` | B-07 센서 연결 (heartbeat 실시간, 재연결) |
@@ -37,7 +37,7 @@ src/
 │   ├── mock/        # 목업 구현 (localStorage 저장, 센서·기준선 시뮬레이터)
 │   ├── http.ts      # 실제 백엔드 구현 (경로는 BE 합의 전 초안)
 │   └── index.ts     # VITE_USE_MOCK 으로 mock/http 선택
-├── components/      # Shell(사이드바·상단바), Stepper, FloorPlan(평면도 SVG)
+├── components/      # Shell(사이드바·상단바), Stepper, FloorPlan(평면도 SVG), Room3D(3D 보기, Three.js)
 ├── lib/grid.ts      # 번호 정렬·겹침 검사·기본 센서/구역 배치
 ├── lib/scan/        # LiDAR 스캔(RoomPlan room.json) → 트윈 배치 변환. 스캐너별 어댑터 + 공통 변환
 └── pages/           # 화면

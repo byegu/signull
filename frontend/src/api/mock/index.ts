@@ -198,6 +198,8 @@ export const mockApi: Api = {
       source: 'scan',
       deskWM: input.deskWM,
       deskDM: input.deskDM,
+      deskHM: input.deskHM,
+      heightM: input.heightM,
       walls: input.walls,
       seats: input.seats,
       // 수거함·감독관은 다음 단계에서 옮긴다. 센서는 새 교실 모서리로 다시 잡는다

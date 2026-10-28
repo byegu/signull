@@ -48,7 +48,7 @@ describe('회의실형 스캔 (책상 붙음)', () => {
   it('큰 테이블에 딸린 의자로 8석을 만든다', () => {
     expect(t.seatBasis).toBe('chair');
     // 책상 기준이 아니면 표준 책상 크기
-    expect(t.desk).toEqual({ wM: 0.65, dM: 0.45 });
+    expect(t.desk).toEqual({ wM: 0.65, dM: 0.45, hM: 0.75 });
     expect(t.seats.map((s) => s.label)).toEqual(['A1', 'A2', 'B1', 'B2', 'C1', 'C2', 'D1', 'D2']);
     expect(t.seats[0]).toMatchObject({ posXM: 6.72, posYM: 1.42, rowNo: 1, colNo: 1 });
     expect(t.warnings.some((w) => w.includes('의자 위치로'))).toBe(true);
@@ -98,6 +98,32 @@ describe('분리형 스캔 (책상 9개)', () => {
     expect(t.zones.filter((z) => z.zoneType === 'door')).toHaveLength(1);
     expect(t.zones.some((z) => z.zoneType === 'obstacle')).toBe(true);
     expect(t.walls).toHaveLength(16);
+  });
+
+  it('3D 보기용 높이를 바닥 기준 실측으로 낸다', () => {
+    expect(t.room.heightM).toBeCloseTo(2.61, 2);
+    expect(t.desk.hM).toBeGreaterThanOrEqual(0.7);
+    expect(t.desk.hM).toBeLessThanOrEqual(0.9);
+    const door = t.zones.find((z) => z.zoneType === 'door')!;
+    expect(door.zM).toBeLessThan(0.05);
+    expect(door.heightM).toBeCloseTo(2.05, 1);
+    for (const w of t.zones.filter((z) => z.zoneType === 'window')) {
+      // 창턱은 바닥 위, 창문 위 끝은 천장 아래
+      expect(w.zM).toBeGreaterThan(0.3);
+      expect(w.zM! + w.heightM!).toBeLessThanOrEqual(t.room.heightM + 0.05);
+    }
+    // 벽에 걸린 TV 는 바닥에서 떠 있다
+    const tv = t.zones.find((z) => z.zoneType === 'obstacle' && z.label === 'TV·칠판')!;
+    expect(tv.zM).toBeGreaterThan(0.5);
+    for (const f of t.zones.filter((z) => z.zoneType === 'fixed')) expect(f.heightM).toBeGreaterThan(0.5);
+  });
+
+  it('세로 좌표가 없는 예전 스캔은 바닥 0, 창턱 0.9m 로 본다', () => {
+    const scan = parseScan(separatedDesks);
+    const strip = <T extends { yCenter?: number }>(x: T) => ({ ...x, yCenter: undefined });
+    const old = scanToTwin({ ...scan, walls: scan.walls.map(strip), windows: scan.windows.map(strip), doors: scan.doors.map(strip), objects: scan.objects.map(strip) });
+    expect(old.zones.filter((z) => z.zoneType === 'window').every((w) => w.zM === 0.9)).toBe(true);
+    expect(old.zones.find((z) => z.zoneType === 'door')!.zM).toBe(0);
   });
 
   it('좌석은 모두 교실 안쪽에 있다', () => {

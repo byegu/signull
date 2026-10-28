@@ -1,8 +1,12 @@
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api, type SetupStep, type SetupStepKey } from '../api';
 import { FloorPlan, layoutPlanProps } from '../components/FloorPlan';
 import { Page } from '../components/Shell';
 import { useAsync } from '../lib/useAsync';
+
+// Three.js 는 3D 를 처음 열 때만 불러온다
+const Room3D = lazy(() => import('../components/Room3D').then((m) => ({ default: m.Room3D })));
 
 const STEP_META: Record<SetupStepKey, { no: string; title: string; path: string; doneLink: string; todoLink: string }> = {
   room: { no: '01', title: '고사실 스캔', path: '/setup/room', doneLink: '다시 스캔', todoLink: '가져오기' },
@@ -44,6 +48,15 @@ function StepIcon({ step, index }: { step: SetupStep; index: number }) {
 export function HomePage() {
   const navigate = useNavigate();
   const { data: home, error } = useAsync(() => api.getHome());
+  const [roomView, setRoomView] = useState<'2d' | '3d'>('2d');
+  const [expanded, setExpanded] = useState(false);
+
+  useEffect(() => {
+    if (!expanded) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setExpanded(false);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [expanded]);
 
   if (error) return <Page crumbs={['감독관', '홈']}><p className="error-text">{error}</p></Page>;
   if (!home) return <Page crumbs={['감독관', '홈']}><p className="muted">불러오는 중…</p></Page>;
@@ -58,6 +71,13 @@ export function HomePage() {
   const firstPeriod = periods.find((p) => p.periodNo === 1);
   const lastPeriod = periods[periods.length - 1];
   const dday = daysUntil(exam.examDate);
+
+  const room3d =
+    room && layout ? (
+      <Suspense fallback={<div className="room3d center-msg">3D 불러오는 중…</div>}>
+        <Room3D widthM={room.widthM} depthM={room.depthM} layout={layout} sensors={layout.sensors} sensorNodes={sensors} />
+      </Suspense>
+    ) : null;
 
   return (
     <Page crumbs={['감독관', '홈']}>
@@ -83,68 +103,96 @@ export function HomePage() {
         ))}
       </div>
 
-      <div className="grid-main" style={{ gridTemplateColumns: '1fr 360px' }}>
-        <section className="card steps-card">
-          {steps.map((s, i) => {
-            const meta = STEP_META[s.key];
-            const primary = s === next || s.state === 'warn';
-            return (
-              <div className="step-row" key={s.key}>
-                <StepIcon step={s} index={i} />
-                <div className="step-body">
-                  <b>
-                    {meta.no} {meta.title}
-                    {s.state === 'warn' && <span className="badge badge-red">확인 필요</span>}
-                    {s.key === 'baseline' && s.state !== 'done' && <span className="badge badge-gray">시험 당일</span>}
-                  </b>
-                  <span className={s.state === 'warn' ? 'warn' : ''}>{s.summary}</span>
-                </div>
-                {primary ? (
-                  <Link to={meta.path} className="btn btn-primary btn-sm">
-                    {meta.todoLink} →
-                  </Link>
+      <div className="home-grid">
+        <section className="card room-card">
+          <div className="room-card-head">
+            <p className="card-label" style={{ margin: 0 }}>
+              고사실 현황 <span className="badge badge-gray">보기 전용</span>
+            </p>
+            {room && layout && (
+              <div className="room-tools">
+                <span className="seg seg-sm" role="group" aria-label="평면도 보기">
+                  {(['2d', '3d'] as const).map((v) => (
+                    <button key={v} type="button" className={roomView === v ? 'on' : ''} onClick={() => setRoomView(v)}>
+                      {v.toUpperCase()}
+                    </button>
+                  ))}
+                </span>
+                <button type="button" className="btn btn-sm" onClick={() => setExpanded(true)}>
+                  ⤢ 3D 크게 보기
+                </button>
+              </div>
+            )}
+          </div>
+          {room && layout ? (
+            <>
+              <div className="room-view">
+                {roomView === '3d' ? (
+                  room3d
                 ) : (
-                  <Link to={meta.path} className="link">
-                    {s.state === 'done' ? meta.doneLink : meta.todoLink}
-                  </Link>
+                  <FloorPlan widthM={room.widthM} depthM={room.depthM} {...layoutPlanProps(layout)} seats={layout.seats} sensors={layout.sensors} sensorNodes={sensors} />
                 )}
               </div>
-            );
-          })}
+              <p className="room-facts">
+                <span>
+                  {room.widthM.toFixed(1)} × {room.depthM.toFixed(1)} m{layout.heightM ? ` · 높이 ${layout.heightM.toFixed(1)} m` : ''}
+                </span>
+                <span>좌석 {layout.seats.length}석</span>
+                <span style={{ color: offline.length ? 'var(--red)' : undefined }}>
+                  센서 {sensors.length - offline.length} / {sensors.length}
+                  {offline.length ? ` (${offline.map((s) => s.name).join('·')} 미연결)` : ''}
+                </span>
+                <span>수거함 {layout.zones.some((z) => z.zoneType === 'collection') ? (steps[3].state === 'done' ? '지정됨' : '기본 위치') : '-'}</span>
+                <Link to="/setup" className="link room-edit-link">
+                  고사실에서 수정 →
+                </Link>
+              </p>
+            </>
+          ) : (
+            <div className="room-view room-empty">
+              <b>아직 고사실이 없어요</b>
+              <span className="muted">LiDAR 스캔 파일을 올리면 평면도와 3D가 만들어져요.</span>
+              <Link to="/setup/room" className="btn btn-primary">
+                고사실 스캔 가져오기 →
+              </Link>
+            </div>
+          )}
         </section>
 
-        <div className="fields" style={{ gap: 20 }}>
-          <section className="card">
-            <p className="card-label">고사실 정보</p>
-            {room && layout ? (
-              <>
-                <FloorPlan widthM={room.widthM} depthM={room.depthM} {...layoutPlanProps(layout)} seats={layout.seats} sensors={layout.sensors} sensorNodes={sensors} compact />
-                <div className="kv">
-                  <span>크기</span>
-                  <span>
-                    {room.widthM.toFixed(1)} × {room.depthM.toFixed(1)} m
-                  </span>
+        <div className="home-side">
+          <section className="card steps-card">
+            <p className="card-label">
+              준비 단계{' '}
+              <span>
+                {doneCount} / {steps.length}
+              </span>
+            </p>
+            {steps.map((s, i) => {
+              const meta = STEP_META[s.key];
+              const primary = s === next || s.state === 'warn';
+              return (
+                <div className="step-row" key={s.key}>
+                  <StepIcon step={s} index={i} />
+                  <div className="step-body">
+                    <b>
+                      {meta.no} {meta.title}
+                      {s.state === 'warn' && <span className="badge badge-red">확인 필요</span>}
+                      {s.key === 'baseline' && s.state !== 'done' && <span className="badge badge-gray">시험 당일</span>}
+                    </b>
+                    <span className={s.state === 'warn' ? 'warn' : ''}>{s.summary}</span>
+                  </div>
+                  {primary ? (
+                    <Link to={meta.path} className="btn btn-primary btn-sm">
+                      {meta.todoLink} →
+                    </Link>
+                  ) : (
+                    <Link to={meta.path} className="link">
+                      {s.state === 'done' ? meta.doneLink : meta.todoLink}
+                    </Link>
+                  )}
                 </div>
-                <div className="kv">
-                  <span>좌석</span>
-                  <span>{layout.seats.length}석</span>
-                </div>
-                <div className="kv">
-                  <span>센서</span>
-                  <span style={{ color: offline.length ? 'var(--red)' : undefined }}>
-                    {sensors.length}개{offline.length ? ` (${offline.map((s) => s.name).join('·')} 미연결)` : ''}
-                  </span>
-                </div>
-                <div className="kv">
-                  <span>수거함 구역</span>
-                  <span>{layout.zones.some((z) => z.zoneType === 'collection') ? (steps[3].state === 'done' ? '지정됨' : '기본 위치') : '-'}</span>
-                </div>
-              </>
-            ) : (
-              <p className="muted" style={{ margin: 0 }}>
-                아직 고사실이 없어요. LiDAR 스캔 파일을 올리면 배치도가 만들어져요.
-              </p>
-            )}
+              );
+            })}
           </section>
           <section className="card">
             <p className="card-label">
@@ -160,6 +208,28 @@ export function HomePage() {
           </section>
         </div>
       </div>
+
+      {expanded && room && layout && (
+        <div className="room-modal" role="dialog" aria-modal="true" aria-label={`${room.name} 크게 보기`} onClick={() => setExpanded(false)}>
+          <div className="card room-modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="room-card-head">
+              <p className="card-label" style={{ margin: 0 }}>
+                {room.name}{' '}
+                <span>
+                  {room.widthM.toFixed(1)} × {room.depthM.toFixed(1)} m · 좌석 {layout.seats.length}석
+                </span>
+              </p>
+              <div className="room-tools">
+                <button type="button" className="btn btn-sm" onClick={() => setExpanded(false)} autoFocus>
+                  닫기 (Esc)
+                </button>
+              </div>
+            </div>
+            {/* 크게 보기는 3D 전용. 2D 는 카드 크기로 충분하다 */}
+            <div className="room-view">{room3d}</div>
+          </div>
+        </div>
+      )}
 
       <div className="actions">
         {warn ? (
