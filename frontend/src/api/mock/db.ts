@@ -43,7 +43,7 @@ function seedUsers(): MockDb['users'] {
     {
       userId: 1,
       name: DEMO_LOGINS.proctor.name,
-      email: 'admin@example.com',
+      email: 'proctor@example.com',
       organizationName: 'SSAFY',
       role: 'proctor',
       createdAt: '2026-09-01T09:00:00+09:00',

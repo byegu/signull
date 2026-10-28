@@ -138,9 +138,11 @@ export function HomePage() {
                   {room.widthM.toFixed(1)} × {room.depthM.toFixed(1)} m{layout.heightM ? ` · 높이 ${layout.heightM.toFixed(1)} m` : ''}
                 </span>
                 <span>좌석 {layout.seats.length}석</span>
-                <span style={{ color: offline.length ? 'var(--red)' : undefined }}>
+                {/* B-07a 로 뺀 센서는 미연결 경고 대신 "제외"로 보여 준다 */}
+                <span style={{ color: offline.some((s) => !s.excluded) ? 'var(--red)' : undefined }}>
                   센서 {sensors.length - offline.length} / {sensors.length}
-                  {offline.length ? ` (${offline.map((s) => s.name).join('·')} 미연결)` : ''}
+                  {offline.some((s) => !s.excluded) ? ` (${offline.filter((s) => !s.excluded).map((s) => s.name).join('·')} 미연결)` : ''}
+                  {offline.some((s) => s.excluded) ? ` (${offline.filter((s) => s.excluded).map((s) => s.name).join('·')} 제외)` : ''}
                 </span>
                 <span>수거함 {layout.zones.some((z) => z.zoneType === 'collection') ? (steps[3].state === 'done' ? '지정됨' : '기본 위치') : '-'}</span>
                 <Link to="/setup" className="link room-edit-link">
@@ -248,9 +250,21 @@ export function HomePage() {
               모든 준비 완료
             </span>
           ) : (
-            <button className="btn" disabled={!preDone} onClick={() => navigate('/setup/baseline')}>
-              {preDone ? '시험 전 점검 완료 · 기준선으로' : '시험 전 점검 완료'}
-            </button>
+            // 4단계를 마치면 "완료"는 상태로 보여 주고, 기준선은 시험 당일 할 일이라고 버튼에 적는다
+            preDone ? (
+              <>
+                <span className="badge badge-green" style={{ fontSize: 13, padding: '8px 14px' }}>
+                  시험 전 점검 완료
+                </span>
+                <button className="btn" onClick={() => navigate('/setup/baseline')}>
+                  기준선 측정 · 시험 당일 →
+                </button>
+              </>
+            ) : (
+              <button className="btn" disabled>
+                시험 전 점검 완료
+              </button>
+            )
           )}
           {next && (
             <button className="btn btn-primary" onClick={() => navigate(STEP_META[next.key].path)}>

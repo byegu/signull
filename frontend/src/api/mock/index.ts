@@ -35,6 +35,14 @@ function requireRoom() {
   return { room: d.room, layout: d.layout };
 }
 
+function sensorsStep(sensors: SensorNode[], online: number, offline: string[], layoutConfirmed: boolean): SetupStep {
+  const excluded = sensors.filter((s) => s.status !== 'online' && s.excluded).map((s) => s.name);
+  const missing = offline.filter((name) => !excluded.includes(name));
+  if (missing.length === 0)
+    return { key: 'sensors', state: 'done', summary: `${online} / ${sensors.length} 온라인${excluded.length ? ` · ${excluded.join('·')} 제외` : ''}` };
+  return { key: 'sensors', state: layoutConfirmed ? 'warn' : 'todo', summary: `${missing.join('·')} 미연결 · ${online} / ${sensors.length} 온라인` };
+}
+
 function computeSteps(): SetupStep[] {
   const d = db();
   const online = d.sensors.filter((s) => s.status === 'online').length;
@@ -51,11 +59,8 @@ function computeSteps(): SetupStep[] {
       state: d.layoutConfirmed ? 'done' : 'todo',
       summary: d.layoutConfirmed && d.layout ? `${seats}석 · ${new Set(d.layout.seats.map((x) => x.rowNo)).size}행` : '좌석 위치·번호 확인',
     },
-    {
-      key: 'sensors',
-      state: online === d.sensors.length ? 'done' : d.layoutConfirmed ? 'warn' : 'todo',
-      summary: online === d.sensors.length ? `${online} / ${d.sensors.length} 온라인` : `${offline.join('·')} 미연결 · ${online} / ${d.sensors.length} 온라인`,
-    },
+    // B-07a 로 뺀 센서는 끊겨 있어도 이 단계를 막지 않는다
+    sensorsStep(d.sensors, online, offline, d.layoutConfirmed),
     {
       key: 'placement',
       state: d.placementSaved ? 'done' : 'todo',
@@ -247,9 +252,23 @@ export const mockApi: Api = {
       s.status = 'online';
       s.lastRssi = baseRssi[id];
       s.lastSeenAt = new Date().toISOString();
+      // B-07a 빼고 진행했던 센서도 다시 연결되면 자동으로 포함한다
+      s.excluded = null;
       save();
       tick();
     }, 2500);
+    await delay(null, 150);
+  },
+
+  async excludeSensor(id, reason) {
+    currentUser();
+    const d = db();
+    const s = d.sensors.find((x) => x.sensorNodeId === id);
+    if (!s) throw new ApiError(404, '센서를 찾을 수 없어요');
+    if (s.status === 'online') throw new ApiError(409, '연결된 센서는 뺄 수 없어요');
+    s.excluded = { reason, excludedAt: new Date().toISOString() };
+    save();
+    tick();
     await delay(null, 150);
   },
 

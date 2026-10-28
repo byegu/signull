@@ -8,15 +8,15 @@ export const SETUP_STEPS = [
   { no: '05', label: '기준선', path: '/setup/baseline' },
 ] as const;
 
-/** 사전 세팅 5단계 중 현재 위치. current 는 0부터 */
-export function Stepper({ current }: { current: number }) {
+/** 사전 세팅 5단계 중 현재 위치. current 는 0부터. done 은 완료로 표시할 단계 수 (없으면 current 앞 단계 모두) */
+export function Stepper({ current, done = current }: { current: number; done?: number }) {
   return (
     <nav className="stepper" aria-label="사전 세팅 단계">
       {SETUP_STEPS.map((s, i) => (
         <Fragment key={s.no}>
           {i > 0 && <span className="dash" />}
-          <span className={`step ${i < current ? 'done' : ''} ${i === current ? 'current' : ''}`} aria-current={i === current ? 'step' : undefined}>
-            {i >= current && <span className="no">{s.no}</span>}
+          <span className={`step ${i < done && i !== current ? 'done' : ''} ${i === current ? 'current' : ''}`} aria-current={i === current ? 'step' : undefined}>
+            {(i >= done || i === current) && <span className="no">{s.no}</span>}
             {s.label}
           </span>
         </Fragment>
@@ -25,7 +25,7 @@ export function Stepper({ current }: { current: number }) {
   );
 }
 
-export function SetupHead({ step, title, roomName, edit }: { step: number; title: string; roomName?: string; edit?: boolean }) {
+export function SetupHead({ step, title, roomName, edit, done }: { step: number; title: string; roomName?: string; edit?: boolean; done?: number }) {
   return (
     <div className="page-head">
       <div>
@@ -34,7 +34,7 @@ export function SetupHead({ step, title, roomName, edit }: { step: number; title
         </p>
         <h1>{title}</h1>
       </div>
-      <Stepper current={step} />
+      <Stepper current={step} done={done} />
     </div>
   );
 }

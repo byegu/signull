@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { api, type BaselineState, type BaselineType, type NewSignal, type Unsubscribe } from '../../api';
 import { FloorPlan, layoutPlanProps, type FloorHit } from '../../components/FloorPlan';
 import { Page } from '../../components/Shell';
@@ -65,11 +65,16 @@ export function BaselinePage() {
     }
   };
 
+  // 예외 등록 사유는 브라우저 prompt 대신 신호 줄 안에서 받는다 (prompt 를 막는 환경이 있다)
+  const [allowing, setAllowing] = useState<string | null>(null);
+  const [allowReason, setAllowReason] = useState('');
   const allow = async (sig: NewSignal) => {
-    const reason = prompt(`'${sig.label}'을(를) 허용 기기로 등록할까요? 사유를 적어 주세요. (예: 감독관 무전기, 의료기기)`);
-    if (reason === null) return;
+    const reason = allowReason.trim();
+    if (!reason) return;
     try {
       setState(await api.allowDevice(sig.shortIdentifier, reason));
+      setAllowing(null);
+      setAllowReason('');
     } catch (err) {
       setError(errorMessage(err));
     }
@@ -89,8 +94,19 @@ export function BaselinePage() {
   if (!state || !room || !layout)
     return (
       <Page crumbs={['감독관', '고사실']}>
-        <SetupHead step={4} title="기준선 측정" roomName={room?.name} />
-        <p className="muted">{initial.error ?? home.error ?? (home.data && !room ? '고사실 스캔을 먼저 올려 주세요.' : '불러오는 중…')}</p>
+        <SetupHead step={4} title="기준선 측정" roomName={room?.name} done={home.data && !room ? 0 : undefined} />
+        {!initial.error && !home.error && home.data && !room ? (
+          <div className="card center-msg">
+            고사실 스캔을 먼저 올려 주세요.
+            <div style={{ marginTop: 16 }}>
+              <Link to="/setup/room" className="btn btn-primary">
+                고사실 스캔 가져오기 →
+              </Link>
+            </div>
+          </div>
+        ) : (
+          <p className="muted">{initial.error ?? home.error ?? '불러오는 중…'}</p>
+        )}
       </Page>
     );
 
@@ -149,7 +165,7 @@ export function BaselinePage() {
           </button>
         </section>
       ) : (
-        <div className="grid-main" style={{ gridTemplateColumns: '1fr 320px' }}>
+        <div className="grid-main">
           <section className={`card signal-card ${afterEntry.status === 'done' && newSignals.length === 0 ? 'clear' : ''}`}>
             <div className="signal-head">
               <b>
@@ -187,16 +203,52 @@ export function BaselinePage() {
                 </div>
                 <div className="signal-actions">
                   <span className="badge badge-red">수거 필요</span>
-                  <button className="link" style={{ fontSize: 11 }} onClick={() => allow(s)}>
-                    예외 등록
-                  </button>
+                  {allowing !== s.shortIdentifier && (
+                    <button
+                      className="link"
+                      style={{ fontSize: 11 }}
+                      onClick={() => {
+                        setAllowing(s.shortIdentifier);
+                        setAllowReason('');
+                      }}
+                    >
+                      예외 등록
+                    </button>
+                  )}
                 </div>
+                {allowing === s.shortIdentifier && (
+                  <form
+                    style={{ gridColumn: '1 / -1', display: 'flex', gap: 8, alignItems: 'center', justifyContent: 'flex-end' }}
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      allow(s);
+                    }}
+                  >
+                    <span className="muted" style={{ fontSize: 12 }}>
+                      허용 기기로 등록할 사유
+                    </span>
+                    <input
+                      value={allowReason}
+                      onChange={(e) => setAllowReason(e.target.value)}
+                      placeholder="예: 감독관 무전기, 의료기기"
+                      aria-label={`${s.label} 예외 등록 사유`}
+                      autoFocus
+                      style={{ flex: '0 1 220px', padding: '5px 8px', border: '1px solid var(--line)', borderRadius: 6, fontSize: 12 }}
+                    />
+                    <button className="btn btn-sm" disabled={!allowReason.trim()}>
+                      등록
+                    </button>
+                    <button type="button" className="link" style={{ fontSize: 12 }} onClick={() => setAllowing(null)}>
+                      취소
+                    </button>
+                  </form>
+                )}
               </div>
             ))}
             {afterEntry.status === 'done' && newSignals.length === 0 && <p style={{ margin: 0, color: 'var(--green)' }}>새로 감지된 신호가 없어요. 점검을 완료할 수 있어요.</p>}
             {afterEntry.status !== 'idle' && (
               <div className="signal-foot" style={{ marginTop: 8 }}>
-                {newSignals.length > 0 ? '감독관에게 해당 위치의 기기 수거를 요청한 뒤 2단계를 다시 측정하세요.' : '필요하면 2단계를 다시 측정할 수 있어요.'}
+                {newSignals.length > 0 ? '해당 위치의 기기를 수거한 뒤 2단계를 다시 측정하세요.' : '필요하면 2단계를 다시 측정할 수 있어요.'}
                 <button className="btn btn-sm" disabled={measuring} onClick={() => start('after_entry')}>
                   {afterEntry.status === 'measuring' ? '측정 중…' : '다시 측정'}
                 </button>
@@ -251,7 +303,9 @@ export function BaselinePage() {
         </div>
         <div className="right">
           {error && <p className="error-text">{error}</p>}
-          {!canComplete && !error && empty.status === 'done' && <p className="error-text">● 새로 감지된 신호가 0이 되면 점검을 완료할 수 있어요</p>}
+          {!canComplete && !error && empty.status === 'done' && !measuring && (
+            <p className="error-text">● {afterEntry.status !== 'done' ? '입실 후 확인(2단계)을 마치면 점검을 완료할 수 있어요' : '새로 감지된 신호가 0이 되면 점검을 완료할 수 있어요'}</p>
+          )}
           <button className="btn btn-primary" disabled={!canComplete} onClick={complete}>
             점검 완료 · 홈으로
           </button>

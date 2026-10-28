@@ -3,16 +3,30 @@ import { Link, useNavigate } from 'react-router-dom';
 import { api, type DetectionTestEvent, type Unsubscribe } from '../../api';
 import { FloorPlan, layoutPlanProps, type FloorHit } from '../../components/FloorPlan';
 import { Page } from '../../components/Shell';
-import { SetupHead } from '../../components/Stepper';
+import { SETUP_STEPS, Stepper } from '../../components/Stepper';
 import { errorMessage, useAsync } from '../../lib/useAsync';
 
 type Result = Extract<DetectionTestEvent, { type: 'detected' }>;
 
-const STEPS = [
+/** 예시 좌석은 이 고사실의 실제 좌석 번호로 보여 준다 */
+const stepsFor = (seatLabel?: string) => [
   { title: '테스트 기기 준비', desc: '휴대폰 하나의 블루투스를 켜요' },
-  { title: '아무 좌석에 두기', desc: '예: 7번 책상 위' },
+  { title: '아무 좌석에 두기', desc: seatLabel ? `예: ${seatLabel}번 책상 위` : '책상 위 아무 곳' },
   { title: '화면에서 위치 확인', desc: '두었던 좌석 주변이 뜨면 정상' },
 ];
+
+/** 탐지 시험은 5단계를 마친 뒤의 확인이라, 단계 표시는 모두 완료로 보여 준다. 고사실이 없으면 스캔 단계를 가리킨다 */
+function DetectTestHead({ roomName }: { roomName?: string }) {
+  return (
+    <div className="page-head">
+      <div>
+        <p className="eyebrow">SETUP — {roomName ?? '새 고사실'} · 준비 완료 후 확인</p>
+        <h1>탐지 시험</h1>
+      </div>
+      <Stepper current={roomName ? SETUP_STEPS.length : 0} />
+    </div>
+  );
+}
 
 /** B-09b 탐지 시험: 기준선 측정 뒤, 테스트 기기를 두고 위치가 맞게 뜨는지 본다 */
 export function DetectTestPage() {
@@ -55,8 +69,19 @@ export function DetectTestPage() {
   if (!room || !layout)
     return (
       <Page crumbs={['감독관', '고사실']}>
-        <SetupHead step={4} title="탐지 시험" roomName={room?.name} />
-        <p className="muted">{home.data ? '고사실 스캔을 먼저 올려 주세요.' : '불러오는 중…'}</p>
+        <DetectTestHead roomName={room?.name} />
+        {home.data ? (
+          <div className="card center-msg">
+            고사실 스캔을 먼저 올려 주세요.
+            <div style={{ marginTop: 16 }}>
+              <Link to="/setup/room" className="btn btn-primary">
+                고사실 스캔 가져오기 →
+              </Link>
+            </div>
+          </div>
+        ) : (
+          <p className="muted">불러오는 중…</p>
+        )}
       </Page>
     );
 
@@ -66,9 +91,9 @@ export function DetectTestPage() {
 
   return (
     <Page crumbs={['감독관', '고사실', room.name]}>
-      <SetupHead step={4} title="탐지 시험" roomName={room.name} />
+      <DetectTestHead roomName={room.name} />
       <ol className="detect-steps">
-        {STEPS.map((s, i) => (
+        {stepsFor(layout.seats[0]?.label).map((s, i) => (
           <li key={s.title}>
             <b>
               <span className="detect-step-no">{i + 1}</span>
@@ -144,9 +169,19 @@ export function DetectTestPage() {
         <button type="button" className="btn" onClick={() => navigate('/setup/baseline')}>
           ← 이전
         </button>
-        <button type="button" className="btn btn-primary" disabled={running} onClick={() => navigate('/')}>
-          점검 완료 · 홈으로
-        </button>
+        <div className="right">
+          {/* 위치가 맞게 뜬 것을 확인해야 "완료"라고 부른다. 그 전에는 그냥 홈으로 나갈 수만 있다 */}
+          {verdict !== 'ok' && !running && <p className="muted" style={{ margin: 0, fontSize: 13 }}>위치가 맞게 뜨면 점검을 완료할 수 있어요</p>}
+          {verdict === 'ok' ? (
+            <button type="button" className="btn btn-primary" onClick={() => navigate('/')}>
+              점검 완료 · 홈으로
+            </button>
+          ) : (
+            <button type="button" className="btn" disabled={running} onClick={() => navigate('/')}>
+              홈으로
+            </button>
+          )}
+        </div>
       </div>
     </Page>
   );

@@ -38,7 +38,7 @@ export function PlacementPage() {
   if (home.data && (!room || !layout))
     return (
       <Page crumbs={['감독관', '고사실']}>
-        <SetupHead step={3} title="센서 · 구역 지정" />
+        <SetupHead step={3} title="센서 · 구역 지정" done={0} />
         <div className="card center-msg">
           고사실 스캔을 먼저 올려 주세요.
           <div style={{ marginTop: 16 }}>
@@ -57,6 +57,13 @@ export function PlacementPage() {
   const total = nodes.length + 2;
 
   const save = async () => {
+    // 설치 높이는 입력칸 범위(0~5 m) 안이어야 저장한다
+    const badHeight = sensors.find((s) => !(s.heightM >= 0 && s.heightM <= 5));
+    if (badHeight) {
+      const name = nodes.find((n) => n.sensorNodeId === badHeight.sensorNodeId)?.name ?? `S${badHeight.anchorNo}`;
+      setError(`${name} 설치 높이는 0~5 m 사이로 적어 주세요`);
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -74,7 +81,7 @@ export function PlacementPage() {
   return (
     <Page crumbs={['감독관', '고사실', room.name]}>
       <SetupHead step={3} title="센서 · 구역 지정" roomName={room.name} />
-      <div className="grid-main" style={{ gridTemplateColumns: '1fr 340px' }}>
+      <div className="grid-main">
         <section className="card">
           <p className="card-label">
             FLOOR <span>{drawing ? '수거함 구역을 끌어서 그리세요' : 'DRAG NODES & ZONES'}</span>
