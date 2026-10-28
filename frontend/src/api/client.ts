@@ -8,6 +8,7 @@ import type {
   ProctorHome,
   RoomLayout,
   ScanLayoutInput,
+  SensorExcludeReason,
   SensorNode,
   SensorPlacement,
   Session,
@@ -44,6 +45,8 @@ export interface Api {
 
   listSensors(): Promise<SensorNode[]>;
   reconnectSensor(sensorNodeId: number): Promise<void>;
+  /** B-07a 끊긴 센서를 빼고 다음 단계로 간다. 다시 연결되면 자동으로 포함된다 */
+  excludeSensor(sensorNodeId: number, reason: SensorExcludeReason): Promise<void>;
   /** 센서 heartbeat 를 실시간으로 받는다 (실서버: WebSocket) */
   subscribeSensors(onChange: (nodes: SensorNode[]) => void): Unsubscribe;
   savePlacement(sensors: SensorPlacement[], zones: Zone[]): Promise<RoomLayout>;

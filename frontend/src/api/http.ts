@@ -54,6 +54,7 @@ export const httpApi: Api = {
 
   listSensors: () => request('GET', '/proctor/sensors'),
   reconnectSensor: (id) => request('POST', `/proctor/sensors/${id}/reconnect`),
+  excludeSensor: (id, reason) => request('POST', `/proctor/sensors/${id}/exclude`, { reason }),
   subscribeSensors: (onChange) => socket<SensorNode[]>('/sensors', onChange),
   savePlacement: (sensors, zones) => request('PUT', '/proctor/room/placement', { sensors, zones }),
 

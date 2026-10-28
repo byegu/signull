@@ -138,9 +138,11 @@ export function HomePage() {
                   {room.widthM.toFixed(1)} × {room.depthM.toFixed(1)} m{layout.heightM ? ` · 높이 ${layout.heightM.toFixed(1)} m` : ''}
                 </span>
                 <span>좌석 {layout.seats.length}석</span>
-                <span style={{ color: offline.length ? 'var(--red)' : undefined }}>
+                {/* B-07a 로 뺀 센서는 미연결 경고 대신 "제외"로 보여 준다 */}
+                <span style={{ color: offline.some((s) => !s.excluded) ? 'var(--red)' : undefined }}>
                   센서 {sensors.length - offline.length} / {sensors.length}
-                  {offline.length ? ` (${offline.map((s) => s.name).join('·')} 미연결)` : ''}
+                  {offline.some((s) => !s.excluded) ? ` (${offline.filter((s) => !s.excluded).map((s) => s.name).join('·')} 미연결)` : ''}
+                  {offline.some((s) => s.excluded) ? ` (${offline.filter((s) => s.excluded).map((s) => s.name).join('·')} 제외)` : ''}
                 </span>
                 <span>수거함 {layout.zones.some((z) => z.zoneType === 'collection') ? (steps[3].state === 'done' ? '지정됨' : '기본 위치') : '-'}</span>
                 <Link to="/setup" className="link room-edit-link">

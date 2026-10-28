@@ -142,6 +142,16 @@ export interface SensorNode {
   status: SensorStatus;
   lastRssi: number | null;
   lastSeenAt: string | null;
+  /** B-07a 끊긴 센서를 빼고 진행했을 때. 다시 연결되면 비운다 (초안) */
+  excluded?: SensorExclusion | null;
+}
+
+/** B-07a 센서를 빼는 사유. 리포트에 남는다 */
+export type SensorExcludeReason = 'power' | 'fault' | 'position' | 'other';
+
+export interface SensorExclusion {
+  reason: SensorExcludeReason;
+  excludedAt: string;
 }
 
 export type StepState = 'done' | 'warn' | 'todo';
