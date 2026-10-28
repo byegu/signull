@@ -17,6 +17,8 @@ export interface ScanSurface {
   height: number;
   /** 길이 방향 각도 (rad) */
   yaw: number;
+  /** 세로(높이) 방향 중심 좌표. 스캐너 원점 기준이라 바닥 높이를 빼야 실제 높이가 된다 */
+  yCenter?: number;
   confidence: ScanConfidence;
 }
 
@@ -32,6 +34,8 @@ export interface ScanObject {
   d: number;
   h: number;
   yaw: number;
+  /** 세로(높이) 방향 중심 좌표 (스캐너 원점 기준) */
+  yCenter?: number;
   confidence: ScanConfidence;
   /** 의자가 딸린 책상 id 등 */
   parentId: string | null;

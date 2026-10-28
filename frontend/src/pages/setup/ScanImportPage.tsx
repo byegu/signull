@@ -44,7 +44,6 @@ export function ScanImportPage() {
   const [split, setSplit] = useState({ cols: '2', rows: '1' });
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
-  const [rawSize, setRawSize] = useState(false);
 
   useEffect(() => {
     if (home.data) setName((n) => n || home.data!.room?.name || '교육장 A');
@@ -107,6 +106,8 @@ export function ScanImportPage() {
         depthM: twin.room.depthM,
         deskWM: twin.desk.wM,
         deskDM: twin.desk.dM,
+        deskHM: twin.desk.hM,
+        heightM: twin.room.heightM,
         walls: twin.walls,
         seats: twin.seats.map(({ seatId, label, posXM, posYM, rowNo, colNo, rotDeg }) => ({ seatId, label, posXM, posYM, rowNo, colNo, rotDeg })),
         zones: twin.zones,
@@ -215,7 +216,6 @@ export function ScanImportPage() {
             draft={twin}
             selectedId={selectedId}
             adding={!!adding}
-            rawSize={rawSize}
             onObjectClick={setSelectedId}
             onWallClick={(side) => updateEdits((e) => ({ ...e, front: side }))}
             onBackgroundClick={(x, y) => {
@@ -235,10 +235,6 @@ export function ScanImportPage() {
             <span style={{ color: 'var(--orange)' }}>━ 문</span>
             <span style={{ color: 'var(--blue)' }}>━ 창문</span>
             <span style={{ color: 'var(--red)' }}>━ 칠판 쪽 벽</span>
-            <label style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
-              <input type="checkbox" checked={rawSize} onChange={(e) => setRawSize(e.target.checked)} />
-              스캔 원본 크기 보기
-            </label>
           </div>
         </section>
 
@@ -252,7 +248,7 @@ export function ScanImportPage() {
               <br />
               교실 {twin.room.widthM} × {twin.room.depthM} m, 높이 {twin.room.heightM} m
               <br />
-              좌석 책상 {twin.desk.wM} × {twin.desk.dM} m로 통일 표시
+              확정하면 좌석 책상을 {twin.desk.wM} × {twin.desk.dM} m로 통일해요
               {lowCount > 0 && (
                 <>
                   <br />

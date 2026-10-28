@@ -88,6 +88,9 @@ export interface Zone {
   yM: number;
   wM: number;
   hM: number;
+  /** 3D 보기용: 바닥에서 아래 끝까지 높이와 물체 높이 (m). 스캔 구역에만 있다 (창턱, 벽걸이 TV 등) */
+  zM?: number;
+  heightM?: number;
 }
 
 /** sensor_placement */
@@ -120,6 +123,9 @@ export interface RoomLayout {
   deskDM: number;
   /** 스캔한 벽 윤곽. 비어 있으면 교실 사각형으로 그린다 */
   walls: WallSegment[];
+  /** 3D 보기용 천장 높이와 좌석 책상 높이 (m). 예전 배치에는 없을 수 있다 */
+  heightM?: number;
+  deskHM?: number;
   seats: Seat[];
   zones: Zone[];
   sensors: SensorPlacement[];
@@ -166,6 +172,8 @@ export interface ScanLayoutInput {
   depthM: number;
   deskWM: number;
   deskDM: number;
+  deskHM: number;
+  heightM: number;
   walls: WallSegment[];
   seats: Seat[];
   /** 스캔에서 나온 문·창문·고정 구역·장애물 */

@@ -36,6 +36,7 @@ function readPose(raw: unknown, where: string) {
     cx: t[12],
     cy: t[14],
     yaw: Math.atan2(t[2], t[0]),
+    yCenter: t[13],
     dim,
     confidence: (CONFIDENCES as string[]).includes(conf ?? '') ? (conf as ScanConfidence) : 'low',
   };
@@ -46,7 +47,7 @@ function readSurfaces(list: unknown, name: string): ScanSurface[] {
   if (!Array.isArray(list)) throw new ScanParseError(`${name} 항목이 목록이 아니에요`);
   return list.map((item, i) => {
     const p = readPose(item, `${name}[${i}]`);
-    return { id: p.id, cx: p.cx, cy: p.cy, length: p.dim[0], height: p.dim[1], yaw: p.yaw, confidence: p.confidence };
+    return { id: p.id, cx: p.cx, cy: p.cy, length: p.dim[0], height: p.dim[1], yaw: p.yaw, yCenter: p.yCenter, confidence: p.confidence };
   });
 }
 
@@ -64,6 +65,7 @@ function readObjects(list: unknown[]): ScanObject[] {
       d: p.dim[2],
       h: p.dim[1],
       yaw: p.yaw,
+      yCenter: p.yCenter,
       confidence: p.confidence,
       parentId: typeof p.raw.parentIdentifier === 'string' ? p.raw.parentIdentifier : null,
     };

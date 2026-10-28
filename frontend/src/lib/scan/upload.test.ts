@@ -58,10 +58,11 @@ describe('수정 기록 적용', () => {
     expect(t.zones.filter((z) => z.zoneType === 'fixed')).toHaveLength(3);
   });
 
-  it('나눈 조각은 원래 테이블 면적을 나눠 갖는다', () => {
+  it('나눈 조각은 원래 테이블 면적을 나눠 갖고 높이는 물려받는다', () => {
     const big = meeting.objects.find((o) => o.category === 'table')!;
     const pieces = splitTable(big, 3, 2);
     expect(pieces).toHaveLength(6);
+    expect(pieces.every((p) => p.h === big.h && p.yCenter === big.yCenter)).toBe(true);
     const area = pieces.reduce((sum, p) => sum + p.w * p.d, 0);
     expect(area).toBeCloseTo(big.w * big.d);
   });
@@ -110,6 +111,8 @@ describe('수정 기록 적용', () => {
     const seat = t.seats.find((s) => s.sourceObjectId === desk.id)!;
     expect(seat.posXM).toBeCloseTo(1.5, 1);
     expect(seat.posYM).toBeCloseTo(1.2 + DESK_FORWARD, 1);
+    // 추가한 책상은 바닥에 놓인다 (아래 끝 = 바닥)
+    expect(desk.yCenter! - desk.h / 2).toBeCloseTo(base.frame.floorY, 6);
     // 추가한 책상은 교실 축과 나란하다
     const corners = t.plan.objects.find((o) => o.id === desk.id)!.corners;
     expect(corners[1][0] - corners[0][0]).toBeCloseTo(0.65, 2);

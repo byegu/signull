@@ -27,7 +27,8 @@ export interface NavItem {
 export const ROLE_NAV: Record<Role, NavItem[]> = {
   proctor: [
     { to: '/', label: '홈', icon: 'home' },
-    { to: '/setup/room', label: '고사실', icon: 'room', matchPrefix: '/setup' },
+    // 고사실은 아직 안 끝난 다음 사전 세팅 단계로 보낸다 (pages/setup/SetupEntry)
+    { to: '/setup', label: '고사실', icon: 'room', matchPrefix: '/setup' },
   ],
   hq_admin: [
     { to: '/hq', label: '대시보드', icon: 'dashboard' },
