@@ -62,3 +62,6 @@ export const httpApi: Api = {
   allowDevice: (shortIdentifier, reason) => request('POST', '/proctor/baseline/allowed-devices', { shortIdentifier, reason }),
   completeBaseline: () => request('POST', '/proctor/baseline/complete'),
 };
+
+/** 리포트 API(api/report/http.ts)도 같은 요청 함수를 쓴다 */
+export { request };
