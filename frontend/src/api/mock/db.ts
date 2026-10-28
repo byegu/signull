@@ -110,6 +110,12 @@ export function db(): MockDb {
   const now = Date.now();
   for (const s of cache.sensors) {
     if (!s.lastSeenAt) s.lastSeenAt = new Date(now - (s.status === 'offline' ? 240_000 : 2_000)).toISOString();
+    // 재연결 중에 새로고침하면 완료 타이머가 사라져 connecting 에 멈춘다. 새 페이지에서는 재연결이 끝난 것으로 본다
+    if (s.status === 'connecting') {
+      s.status = 'online';
+      s.lastRssi = s.lastRssi ?? -52;
+      s.lastSeenAt = new Date(now).toISOString();
+    }
   }
   return cache;
 }

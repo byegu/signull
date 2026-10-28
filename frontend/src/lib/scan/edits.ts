@@ -65,7 +65,15 @@ export function splitTable(t: ScanObject, cols: number, rows: number): ScanObjec
 export function newObject(frame: TwinFrame, category: string, x: number, y: number): ScanObject {
   const size = ADD_SIZE[category] ?? ADD_SIZE.storage;
   const p = roomToScan(frame, x, y);
-  return { id: `added-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`, category, ...p, ...size, confidence: 'high', parentId: null };
+  return {
+    id: `added-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+    category,
+    ...p,
+    ...size,
+    yCenter: frame.floorY + size.h / 2,
+    confidence: 'high',
+    parentId: null,
+  };
 }
 
 /**

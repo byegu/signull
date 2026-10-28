@@ -1,5 +1,5 @@
 import type { Seat, WallSegment, Zone } from '../../api/types';
-import { DESK_D, DESK_FORWARD, DESK_W, groupRows, round2, seatLabel } from '../grid';
+import { DESK_D, DESK_FORWARD, DESK_H, DESK_W, groupRows, round2, seatLabel } from '../grid';
 import type { ScanConfidence, ScanObject, ScanResult, ScanSurface } from './types';
 
 /** 칠판 쪽 벽이 정렬된 평면도에서 어느 쪽인지 */
@@ -85,6 +85,8 @@ export interface TwinFrame {
   W: number;
   D: number;
   front: Front;
+  /** 바닥의 세로 좌표 (스캐너 원점 기준). 높이 계산의 기준 */
+  floorY: number;
 }
 
 export interface TwinDraft {
@@ -96,7 +98,7 @@ export interface TwinDraft {
   seatBasis: SeatBasis | 'none';
   seats: ScanSeat[];
   /** 좌석 책상 표시 크기. 좌석 책상들의 중앙값을 5cm 단위로 */
-  desk: { wM: number; dM: number };
+  desk: { wM: number; dM: number; hM: number };
   /** 문·창문(door·window), 건드릴 수 없는 큰 테이블 묶음(fixed), 장애물(obstacle) */
   zones: Zone[];
   walls: WallSegment[];
@@ -136,11 +138,15 @@ function normalizeDesk(yaw: number, w: number, d: number): { deg: number; w: num
 }
 
 /** 좌석 책상 크기 중앙값. 학생 책상으로 보기 어려운 값이면 표준 크기 */
-function deskSize(desks: { w: number; d: number }[]): { wM: number; dM: number } {
-  if (desks.length === 0) return { wM: DESK_W, dM: DESK_D };
+function deskSize(desks: { w: number; d: number; h: number }[]): { wM: number; dM: number; hM: number } {
+  if (desks.length === 0) return { wM: DESK_W, dM: DESK_D, hM: DESK_H };
   const wM = round05(median(desks.map((t) => t.w)));
   const dM = round05(median(desks.map((t) => t.d)));
-  return wM >= 0.4 && wM <= 1.2 && dM >= 0.3 && dM <= 0.9 ? { wM, dM } : { wM: DESK_W, dM: DESK_D };
+  const hM = round05(median(desks.map((t) => t.h)));
+  return {
+    ...(wM >= 0.4 && wM <= 1.2 && dM >= 0.3 && dM <= 0.9 ? { wM, dM } : { wM: DESK_W, dM: DESK_D }),
+    hM: hM >= 0.55 && hM <= 1.0 ? hM : DESK_H,
+  };
 }
 
 export function rectCorners(cx: number, cy: number, w: number, d: number, yaw: number): Pt[] {
@@ -250,7 +256,13 @@ export function scanToTwin(scan: ScanResult, options: ToTwinOptions = {}): TwinD
     }
   }
 
-  const frame: TwinFrame = { baseYaw, minX, minY, W: maxX - minX, D: maxY - minY, front };
+  // 바닥 = 벽 아래 끝 중 가장 낮은 곳. 예전에 저장한 스캔처럼 세로 좌표가 없으면 0
+  const wallBottoms = scan.walls.filter((w) => w.yCenter !== undefined).map((w) => w.yCenter! - w.height / 2);
+  const floorY = wallBottoms.length ? Math.min(...wallBottoms) : 0;
+  /** 바닥에서 물체 아래 끝까지 높이. 세로 좌표가 없으면 fallback */
+  const elevation = (yCenter: number | undefined, h: number, fallback = 0) =>
+    yCenter === undefined ? fallback : round2(Math.max(0, yCenter - h / 2 - floorY));
+  const frame: TwinFrame = { baseYaw, minX, minY, W: maxX - minX, D: maxY - minY, front, floorY };
   const place = <T extends { cx: number; cy: number; yaw: number }>(it: T): Placed<T> => {
     const a = align(it);
     const [cx, cy] = alignedToRoom(frame, a.cx, a.cy);
@@ -306,7 +318,7 @@ export function scanToTwin(scan: ScanResult, options: ToTwinOptions = {}): TwinD
   const tableById = new Map(tables.map((t) => [t.id, t]));
   const seatDesk = (p: Placed<ScanObject>) => {
     const t = p.category === 'table' ? p : tableById.get(p.parentId ?? '');
-    return t ? normalizeDesk(t.yaw, t.w, t.d) : { deg: 0, w: DESK_W, d: DESK_D };
+    return t ? { ...normalizeDesk(t.yaw, t.w, t.d), h: t.h } : { deg: 0, w: DESK_W, d: DESK_D, h: DESK_H };
   };
   const desk = deskSize(seatPoints.filter((p) => p.category === 'table').map(seatDesk));
   // 좌석 좌표 = 책상+의자 세트 중심. 책상이면 책상 중심에서 뒤로 옮기고, 의자로 잡은 좌석은 의자 위치 그대로
@@ -340,15 +352,31 @@ export function scanToTwin(scan: ScanResult, options: ToTwinOptions = {}): TwinD
     .map((t) => {
       const members = [t, ...chairs.filter((c) => c.parentId === t.id && roleOf.get(c.id) !== 'seat')];
       const pts = members.flatMap((o) => rectCorners(o.cx, o.cy, o.w, o.d, o.yaw));
-      return { zoneId: `fixed-${t.id}`, zoneType: 'fixed', label: '고정 구역', ...boundingRect(pts) };
+      const heightM = round2(Math.max(...members.map((o) => o.h)));
+      return { zoneId: `fixed-${t.id}`, zoneType: 'fixed', label: '고정 구역', ...boundingRect(pts), zM: 0, heightM };
     });
 
   const surfaceRect = (s: ScanSurface) => {
     const seg = segment(s);
     return boundingRect([seg.a, seg.b]);
   };
-  const doorZones: Zone[] = scan.doors.map((d) => ({ zoneId: `door-${d.id}`, zoneType: 'door', label: '문', ...surfaceRect(d) }));
-  const windowZones: Zone[] = scan.windows.map((w) => ({ zoneId: `window-${w.id}`, zoneType: 'window', label: '창문', ...surfaceRect(w) }));
+  const doorZones: Zone[] = scan.doors.map((d) => ({
+    zoneId: `door-${d.id}`,
+    zoneType: 'door',
+    label: '문',
+    ...surfaceRect(d),
+    zM: elevation(d.yCenter, d.height),
+    heightM: round2(d.height),
+  }));
+  // 창턱 높이를 모르면 보통 교실 창턱 0.9m
+  const windowZones: Zone[] = scan.windows.map((w) => ({
+    zoneId: `window-${w.id}`,
+    zoneType: 'window',
+    label: '창문',
+    ...surfaceRect(w),
+    zM: elevation(w.yCenter, w.height, 0.9),
+    heightM: round2(w.height),
+  }));
   const obstacleZones: Zone[] = objects
     .filter((o) => roleOf.get(o.id) === 'obstacle')
     .map((o) => ({
@@ -356,6 +384,8 @@ export function scanToTwin(scan: ScanResult, options: ToTwinOptions = {}): TwinD
       zoneType: 'obstacle',
       label: o.name || (CATEGORY_LABEL[o.category] ?? o.category),
       ...boundingRect(rectCorners(o.cx, o.cy, o.w, o.d, o.yaw)),
+      zM: elevation(o.yCenter, o.h),
+      heightM: round2(o.h),
     }));
   const planWalls = scan.walls.map(segment);
 
