@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
-import type { Role } from './api';
+import { USE_MOCK, type Role } from './api';
 import { AuthProvider } from './app/auth';
 import { useAuth } from './app/authContext';
 import { ROLE_HOME } from './app/roles';
@@ -21,6 +21,9 @@ import { HqPlaceholderPage } from './pages/hq/HqPlaceholderPage';
 import { PeriodSummaryPage } from './pages/hq/report/PeriodSummaryPage';
 import { ReportDetailPage } from './pages/hq/report/ReportDetailPage';
 import { ReportListPage } from './pages/hq/report/ReportListPage';
+import { HqProvider } from './pages/hq/HqState';
+import { HqDashboardPage } from './pages/hq/HqPages';
+import { HqLivePage } from './pages/hq/HqLivePage';
 
 function RequireAuth({ children }: { children: ReactNode }) {
   const { user, loading } = useAuth();
@@ -40,7 +43,7 @@ function RequireRole({ role }: { role: Role }) {
 export function App() {
   return (
     <AuthProvider>
-      <ToastProvider>
+      <ToastProvider><HqProvider>
         <BrowserRouter>
           <Routes>
             <Route path="/login" element={<LoginPage />} />
@@ -70,8 +73,8 @@ export function App() {
 
               {/* 시험장 본부 · 시험 진행과 리포트 */}
               <Route path="hq" element={<RequireRole role="hq_admin" />}>
-                <Route index element={<HqPlaceholderPage title="대시보드" figma="C-01" />} />
-                <Route path="live" element={<HqPlaceholderPage title="실시간 탐지" figma="C-02" />} />
+                <Route index element={USE_MOCK ? <HqDashboardPage /> : <HqPlaceholderPage title="대시보드" figma="C-01" />} />
+                <Route path="live" element={USE_MOCK ? <HqLivePage /> : <HqPlaceholderPage title="실시간 탐지" figma="C-02" />} />
                 <Route path="summary/:periodNo" element={<PeriodSummaryPage />} />
                 <Route path="reports" element={<ReportListPage />} />
                 <Route path="reports/:reportId" element={<ReportDetailPage />} />
@@ -80,7 +83,7 @@ export function App() {
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </BrowserRouter>
-      </ToastProvider>
+      </HqProvider></ToastProvider>
     </AuthProvider>
   );
 }

@@ -6,6 +6,8 @@ import { saveDraft } from '../lib/scan/draftStore';
 import { useAuth } from '../app/authContext';
 import { ROLE_HOME, ROLE_LABEL, ROLE_NAV, type NavIcon } from '../app/roles';
 import { Logo } from './Logo';
+import { HQ_ROOMS, isOpen, resetHqState } from '../pages/hq/hqMock';
+import { useHq } from '../pages/hq/HqState';
 
 function HomeIcon() {
   return (
@@ -112,6 +114,7 @@ export function Shell() {
           onClick={() => {
             if (confirm('목업 데이터를 초기화할까요? (로그아웃됩니다)')) {
               resetMockDb();
+              resetHqState();
               saveDraft(null);
               localStorage.removeItem('signull.token');
               location.href = '/login';
@@ -150,7 +153,22 @@ function ProctorSide() {
 
 /** 시험장 본부: 고사실 목록과 상태가 들어갈 자리. 본부 API 계약(교시·고사실 상태)이 정해지면 채운다 */
 function HqSide() {
-  return null;
+  const { state } = useHq();
+  if (!USE_MOCK) return null;
+  return (
+    <>
+      <p className="side-label">고사실 · {HQ_ROOMS.length}</p>
+      {HQ_ROOMS.map((room) => {
+        const warning = state.incidents.some((incident) => incident.roomId === room.roomId && isOpen(incident));
+        return (
+          <Link key={room.roomId} className="hq-side-room" to={`/hq/live?room=${room.roomId}`}>
+            <span>{warning ? '🔴' : '🟢'}　{room.label}</span>
+            <small>{warning ? '확인 필요' : '정상'}</small>
+          </Link>
+        );
+      })}
+    </>
+  );
 }
 
 function SideUser({ user }: { user: User }) {
