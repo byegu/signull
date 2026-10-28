@@ -363,3 +363,21 @@ a { color: inherit; }
   .room-card { min-height: 0; }
   .room-card .room-view { flex: none; min-height: 0; aspect-ratio: 4 / 3; }
 }
+
+/* ---------- B-09b 탐지 시험 (S15P31B104-90) ---------- */
+.detect-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.detect-steps li { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--muted); }
+.detect-steps b { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink); }
+.detect-step-no { width: 18px; height: 18px; border-radius: 50%; background: var(--ink); color: #fff; display: grid; place-items: center; font-size: 11px; flex-shrink: 0; }
+.detect-result { display: flex; flex-direction: column; gap: 10px; }
+.detect-result.ok { border-color: var(--green); }
+.detect-result.wrong { border-color: var(--orange); }
+.detect-title { font-size: 17px; }
+.detect-result.ok .detect-title { color: var(--green); }
+.detect-result.wrong .detect-title { color: var(--orange); }
+.detect-result .muted { margin: 0; font-size: 13px; line-height: 1.6; }
+.detect-q { font-size: 15px; font-weight: 600; margin: 8px 0 0; }
+.detect-verdict { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+@media (max-width: 760px) {
+  .detect-steps { grid-template-columns: 1fr; }
+}

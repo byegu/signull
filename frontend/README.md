@@ -31,6 +31,7 @@ npm test           # 단위 테스트 (vitest)
 | `/setup/sensors` | B-07 센서 연결 (heartbeat 실시간, 재연결) |
 | `/setup/placement` | B-08 센서·구역 지정 (센서·수거함·감독관 드래그, 센서 높이) |
 | `/setup/baseline` | B-09 기준선 측정 (빈 교실 → 입실 후 비교, 예외 등록) |
+| `/setup/detect-test` | B-09b 탐지 시험 (테스트 기기를 두고 위치 표시 확인, 준비 완료 후 홈 "탐지 시험 해보기"에서 진입) |
 | `/hq`, `/hq/live`, `/hq/reports` | 시험장 본부 C-01 대시보드 · C-02 실시간 탐지 · D-02 리포트 (자리만, 준비 중) |
 
 ## 구조

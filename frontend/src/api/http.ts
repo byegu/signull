@@ -1,5 +1,5 @@
 import type { Api } from './client';
-import { ApiError, type BaselineEvent, type SensorNode } from './types';
+import { ApiError, type BaselineEvent, type DetectionTestEvent, type SensorNode } from './types';
 import { getToken } from './token';
 
 /**
@@ -61,4 +61,5 @@ export const httpApi: Api = {
   startBaseline: (type, onEvent) => socket<BaselineEvent>('/baseline', onEvent, { type }),
   allowDevice: (shortIdentifier, reason) => request('POST', '/proctor/baseline/allowed-devices', { shortIdentifier, reason }),
   completeBaseline: () => request('POST', '/proctor/baseline/complete'),
+  startDetectionTest: (onEvent) => socket<DetectionTestEvent>('/detection-test', onEvent),
 };

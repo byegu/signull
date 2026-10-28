@@ -2,6 +2,7 @@ import type { Api } from '../client';
 import {
   ApiError,
   type BaselineEvent,
+  type DetectionTestEvent,
   type EnvSignal,
   type NewSignal,
   type ProctorHome,
@@ -362,5 +363,22 @@ export const mockApi: Api = {
     b.completed = true;
     save();
     await delay(null);
+  },
+
+  startDetectionTest(onEvent) {
+    const d = db();
+    const { layout } = requireRoom();
+    // 목업: 4초 뒤 아무 좌석 하나를 "찾았다"고 알린다. 실서버는 위치 추정 결과를 보낸다
+    const seat = layout.seats[Math.floor(Math.random() * layout.seats.length)] ?? null;
+    const sensorNames = d.sensors.filter((s) => s.status === 'online').map((s) => s.name);
+    let elapsed = 0;
+    const emit = (e: DetectionTestEvent) => onEvent(structuredClone(e));
+    const timer = setInterval(() => {
+      elapsed += 1;
+      if (elapsed < 4) return emit({ type: 'progress', elapsedSec: elapsed });
+      clearInterval(timer);
+      emit({ type: 'detected', seatLabel: seat?.label ?? null, likelihood: '높음', elapsedSec: elapsed, sensorNames });
+    }, 1000);
+    return () => clearInterval(timer);
   },
 };
