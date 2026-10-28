@@ -248,9 +248,21 @@ export function HomePage() {
               모든 준비 완료
             </span>
           ) : (
-            <button className="btn" disabled={!preDone} onClick={() => navigate('/setup/baseline')}>
-              {preDone ? '시험 전 점검 완료 · 기준선으로' : '시험 전 점검 완료'}
-            </button>
+            // 4단계를 마치면 "완료"는 상태로 보여 주고, 기준선은 시험 당일 할 일이라고 버튼에 적는다
+            preDone ? (
+              <>
+                <span className="badge badge-green" style={{ fontSize: 13, padding: '8px 14px' }}>
+                  시험 전 점검 완료
+                </span>
+                <button className="btn" onClick={() => navigate('/setup/baseline')}>
+                  기준선 측정 · 시험 당일 →
+                </button>
+              </>
+            ) : (
+              <button className="btn" disabled>
+                시험 전 점검 완료
+              </button>
+            )
           )}
           {next && (
             <button className="btn btn-primary" onClick={() => navigate(STEP_META[next.key].path)}>

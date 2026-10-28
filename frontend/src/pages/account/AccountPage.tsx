@@ -28,7 +28,7 @@ export function AccountPage() {
           {user.role === 'proctor' ? '감독관' : '본부 관리자'} · {user.organizationName} · SINCE {since}
         </p>
       </div>
-      <div className="grid-main" style={{ gridTemplateColumns: '1fr 380px' }}>
+      <div className="grid-main">
         <section className="card">
           <p className="card-label">01 — PROFILE</p>
           <div className="kv">

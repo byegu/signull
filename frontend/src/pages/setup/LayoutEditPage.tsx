@@ -87,7 +87,7 @@ export function LayoutEditPage() {
   if (home.data && !home.data.layout)
     return (
       <Page crumbs={['감독관', '고사실']}>
-        <SetupHead step={1} title="배치 편집" />
+        <SetupHead step={1} title="배치 편집" done={0} />
         <div className="card center-msg">
           고사실 스캔을 먼저 올려 주세요.
           <div style={{ marginTop: 16 }}>
@@ -233,7 +233,15 @@ export function LayoutEditPage() {
               {error}
             </p>
           )}
-          <button type="button" className="btn" onClick={() => navigate('/')}>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              // 고친 게 있으면 저장하지 않고 나가는지 한 번 묻는다
+              if (layout !== home.data?.layout && !confirm('저장하지 않은 변경이 있어요. 취소하고 나갈까요?')) return;
+              navigate('/');
+            }}
+          >
             취소
           </button>
           <button type="button" className="btn btn-primary" onClick={save} disabled={busy}>

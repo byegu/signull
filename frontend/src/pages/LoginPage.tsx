@@ -105,14 +105,14 @@ export function LoginPage() {
           <p>이름과 접속 코드를 입력하세요. 감독관은 배정된 시험의 고사실로, 본부 관리자는 맡은 교시의 대시보드로 연결돼요.</p>
           <label className="field">
             이름
-            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="홍길동" autoComplete="name" autoFocus />
+            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="이름" autoComplete="name" autoFocus />
           </label>
           <label className="field">
             접속 코드
             <input
               value={code}
               onChange={(e) => setCode(formatCode(e.target.value))}
-              placeholder="7KQ2 – M9XD"
+              placeholder="XXXX – XXXX"
               autoComplete="one-time-code"
               style={{ letterSpacing: '.12em' }}
             />
