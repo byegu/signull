@@ -69,6 +69,14 @@ export function Modal({
     boxRef.current?.querySelector<HTMLElement>('button, [href], input, select, textarea')?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onCloseRef.current();
+      if (e.key === 'Tab' && boxRef.current) {
+        const items = Array.from(boxRef.current.querySelectorAll<HTMLElement>('button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'));
+        if (!items.length) { e.preventDefault(); boxRef.current.focus(); return; }
+        const first = items[0];
+        const last = items[items.length - 1];
+        if (e.shiftKey && (document.activeElement === first || !boxRef.current.contains(document.activeElement))) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && (document.activeElement === last || !boxRef.current.contains(document.activeElement))) { e.preventDefault(); first.focus(); }
+      }
     };
     document.addEventListener('keydown', onKey);
     return () => {
@@ -80,7 +88,7 @@ export function Modal({
   if (!open) return null;
   return createPortal(
     <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div ref={boxRef} className="modal" role="dialog" aria-modal="true" aria-labelledby={titleId}>
+      <div ref={boxRef} className="modal" role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}>
         <h2 id={titleId}>{title}</h2>
         {children && <div className="modal-body">{children}</div>}
         {actions && <div className="modal-actions">{actions}</div>}
