@@ -21,7 +21,10 @@ export interface MockDb {
 const KEY = 'signull.mock.v2';
 
 /** 데모용 접속 코드. 로그인 화면 안내에도 같은 값을 쓴다 */
-export const DEMO_LOGIN = { name: '홍길동', code: '7KQ2M9XD' };
+export const DEMO_LOGINS = {
+  proctor: { name: '홍길동', code: '7KQ2M9XD' },
+  hq_admin: { name: '이본부', code: 'HQ2M4TH0' },
+} as const;
 
 export function emptyBaseline(): BaselineState {
   return {
@@ -35,19 +38,32 @@ export function emptyBaseline(): BaselineState {
   };
 }
 
+function seedUsers(): MockDb['users'] {
+  return [
+    {
+      userId: 1,
+      name: DEMO_LOGINS.proctor.name,
+      email: 'admin@example.com',
+      organizationName: 'SSAFY',
+      role: 'proctor',
+      createdAt: '2026-09-01T09:00:00+09:00',
+      code: DEMO_LOGINS.proctor.code,
+    },
+    {
+      userId: 2,
+      name: DEMO_LOGINS.hq_admin.name,
+      email: 'hq@example.com',
+      organizationName: '시험장 본부',
+      role: 'hq_admin',
+      createdAt: '2026-09-01T09:00:00+09:00',
+      code: DEMO_LOGINS.hq_admin.code,
+    },
+  ];
+}
+
 function seed(): MockDb {
   return {
-    users: [
-      {
-        userId: 1,
-        name: DEMO_LOGIN.name,
-        email: 'admin@example.com',
-        organizationName: 'SSAFY',
-        role: 'proctor',
-        createdAt: '2026-09-01T09:00:00+09:00',
-        code: DEMO_LOGIN.code,
-      },
-    ],
+    users: seedUsers(),
     sessions: {},
     exam: { examId: 1, name: '2026 대학수학능력시험', examDate: '2026-11-13' },
     periods: [
@@ -86,6 +102,10 @@ export function db(): MockDb {
     cache = null;
   }
   if (!cache) cache = seed();
+  // 본부 계정이 생기기 전에 저장된 목업 데이터에도 데모 계정을 채운다
+  for (const u of seedUsers()) {
+    if (!cache.users.some((x) => x.userId === u.userId)) cache.users.push(u);
+  }
   // 오프라인 센서의 last seen 은 "4분 전"처럼 보이게 시작 시각을 맞춘다
   const now = Date.now();
   for (const s of cache.sensors) {

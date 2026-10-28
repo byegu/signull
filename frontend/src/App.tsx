@@ -1,7 +1,10 @@
 import type { ReactNode } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
+import type { Role } from './api';
 import { AuthProvider } from './app/auth';
 import { useAuth } from './app/authContext';
+import { ROLE_HOME } from './app/roles';
+import { ToastProvider } from './app/toast';
 import { Shell } from './components/Shell';
 import { LoginPage } from './pages/LoginPage';
 import { HomePage } from './pages/HomePage';
@@ -12,6 +15,7 @@ import { LayoutEditPage } from './pages/setup/LayoutEditPage';
 import { SensorConnectPage } from './pages/setup/SensorConnectPage';
 import { PlacementPage } from './pages/setup/PlacementPage';
 import { BaselinePage } from './pages/setup/BaselinePage';
+import { HqPlaceholderPage } from './pages/hq/HqPlaceholderPage';
 
 function RequireAuth({ children }: { children: ReactNode }) {
   const { user, loading } = useAuth();
@@ -21,32 +25,53 @@ function RequireAuth({ children }: { children: ReactNode }) {
   return children;
 }
 
+/** 다른 역할의 화면으로 들어오면 내 시작 화면으로 돌려보낸다 */
+function RequireRole({ role }: { role: Role }) {
+  const { user } = useAuth();
+  if (user && user.role !== role) return <Navigate to={ROLE_HOME[user.role]} replace />;
+  return <Outlet />;
+}
+
 export function App() {
   return (
     <AuthProvider>
-      <BrowserRouter>
-        <Routes>
-          <Route path="/login" element={<LoginPage />} />
-          <Route
-            element={
-              <RequireAuth>
-                <Shell />
-              </RequireAuth>
-            }
-          >
-            <Route index element={<HomePage />} />
-            <Route path="account" element={<AccountPage />} />
-            <Route path="account/edit" element={<AccountEditPage />} />
-            <Route path="setup/room" element={<ScanImportPage />} />
-            <Route path="setup/scan" element={<Navigate to="/setup/room" replace />} />
-            <Route path="setup/layout" element={<LayoutEditPage />} />
-            <Route path="setup/sensors" element={<SensorConnectPage />} />
-            <Route path="setup/placement" element={<PlacementPage />} />
-            <Route path="setup/baseline" element={<BaselinePage />} />
-          </Route>
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
-      </BrowserRouter>
+      <ToastProvider>
+        <BrowserRouter>
+          <Routes>
+            <Route path="/login" element={<LoginPage />} />
+            <Route
+              element={
+                <RequireAuth>
+                  <Shell />
+                </RequireAuth>
+              }
+            >
+              {/* 공통 */}
+              <Route path="account" element={<AccountPage />} />
+              <Route path="account/edit" element={<AccountEditPage />} />
+
+              {/* 감독관 · 고사실 사전 세팅 */}
+              <Route element={<RequireRole role="proctor" />}>
+                <Route index element={<HomePage />} />
+                <Route path="setup/room" element={<ScanImportPage />} />
+                <Route path="setup/scan" element={<Navigate to="/setup/room" replace />} />
+                <Route path="setup/layout" element={<LayoutEditPage />} />
+                <Route path="setup/sensors" element={<SensorConnectPage />} />
+                <Route path="setup/placement" element={<PlacementPage />} />
+                <Route path="setup/baseline" element={<BaselinePage />} />
+              </Route>
+
+              {/* 시험장 본부 · 시험 진행과 리포트 */}
+              <Route path="hq" element={<RequireRole role="hq_admin" />}>
+                <Route index element={<HqPlaceholderPage title="대시보드" figma="C-01" />} />
+                <Route path="live" element={<HqPlaceholderPage title="실시간 탐지" figma="C-02" />} />
+                <Route path="reports" element={<HqPlaceholderPage title="리포트" figma="D-02" />} />
+              </Route>
+            </Route>
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </BrowserRouter>
+      </ToastProvider>
     </AuthProvider>
   );
 }
