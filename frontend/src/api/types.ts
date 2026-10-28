@@ -208,6 +208,11 @@ export interface BaselineState {
   completed: boolean;
 }
 
+/** 탐지 시험 스트림 이벤트. 테스트 기기를 좌석에 두면 위치 추정 결과가 온다 */
+export type DetectionTestEvent =
+  | { type: 'progress'; elapsedSec: number }
+  | { type: 'detected'; seatLabel: string | null; likelihood: '높음' | '중간' | '낮음'; elapsedSec: number; sensorNames: string[] };
+
 /** 측정 진행 스트림 이벤트 */
 export type BaselineEvent =
   | { type: 'progress'; elapsedSec: number; durationSec: number }
