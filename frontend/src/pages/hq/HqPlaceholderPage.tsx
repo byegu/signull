@@ -1,7 +1,7 @@
 import { Page } from '../../components/Shell';
 import { EmptyState } from '../../components/ui';
 
-/** 시험장 본부 화면 자리. 각 화면(C-01·C-02·D-02)을 만들면 이 페이지를 바꾼다 */
+/** 시험장 본부 화면 자리. 각 화면(C-01·C-02)을 만들면 이 페이지를 바꾼다 */
 export function HqPlaceholderPage({ title, figma }: { title: string; figma: string }) {
   return (
     <Page crumbs={['시험장 본부', title]}>

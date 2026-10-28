@@ -32,7 +32,9 @@ npm test           # 단위 테스트 (vitest)
 | `/setup/placement` | B-08 센서·구역 지정 (센서·수거함·감독관 드래그, 센서 높이) |
 | `/setup/baseline` | B-09 기준선 측정 (빈 교실 → 입실 후 비교, 예외 등록) |
 | `/setup/detect-test` | B-09b 탐지 시험 (테스트 기기를 두고 위치 표시 확인, 준비 완료 후 홈 "탐지 시험 해보기"에서 진입) |
-| `/hq`, `/hq/live`, `/hq/reports` | 시험장 본부 C-01 대시보드 · C-02 실시간 탐지 · D-02 리포트 (자리만, 준비 중) |
+| `/hq`, `/hq/live` | 시험장 본부 C-01 대시보드 · C-02 실시간 탐지 (자리만, 준비 중) |
+| `/hq/summary/:periodNo` | D-01 교시 종료 요약 (사건·확인됨·오탐·처리 대기, 고사실별) |
+| `/hq/reports`, `/hq/reports/:reportId` | D-02 리포트 목록 (시험·교시 필터, 정렬) · D-03 리포트 상세 (사건·후보 좌석·처리 기록, PDF 내보내기) |
 
 ## 구조
 
@@ -43,6 +45,7 @@ src/
 │   ├── client.ts    # Api 인터페이스 — 화면은 이것만 쓴다
 │   ├── mock/        # 목업 구현 (localStorage 저장, 센서·기준선 시뮬레이터)
 │   ├── http.ts      # 실제 백엔드 구현 (경로는 BE 합의 전 초안)
+│   ├── report/      # 본부 리포트(D-01~D-03) 계약·목업·http. C 화면 API와 파일을 나눔
 │   └── index.ts     # VITE_USE_MOCK 으로 mock/http 선택
 ├── app/             # 인증·토스트 Provider, roles.ts(역할별 시작 화면·메뉴)
 ├── components/      # Shell(사이드바·상단바), Stepper, FloorPlan(평면도 SVG), Room3D(3D 보기, Three.js), ui(Modal·배지·빈/오류 상태)

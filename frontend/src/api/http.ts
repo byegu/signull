@@ -63,3 +63,6 @@ export const httpApi: Api = {
   completeBaseline: () => request('POST', '/proctor/baseline/complete'),
   startDetectionTest: (onEvent) => socket<DetectionTestEvent>('/detection-test', onEvent),
 };
+
+/** 리포트 API(api/report/http.ts)도 같은 요청 함수를 쓴다 */
+export { request };

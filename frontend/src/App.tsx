@@ -18,6 +18,9 @@ import { PlacementPage } from './pages/setup/PlacementPage';
 import { BaselinePage } from './pages/setup/BaselinePage';
 import { DetectTestPage } from './pages/setup/DetectTestPage';
 import { HqPlaceholderPage } from './pages/hq/HqPlaceholderPage';
+import { PeriodSummaryPage } from './pages/hq/report/PeriodSummaryPage';
+import { ReportDetailPage } from './pages/hq/report/ReportDetailPage';
+import { ReportListPage } from './pages/hq/report/ReportListPage';
 
 function RequireAuth({ children }: { children: ReactNode }) {
   const { user, loading } = useAuth();
@@ -69,7 +72,9 @@ export function App() {
               <Route path="hq" element={<RequireRole role="hq_admin" />}>
                 <Route index element={<HqPlaceholderPage title="대시보드" figma="C-01" />} />
                 <Route path="live" element={<HqPlaceholderPage title="실시간 탐지" figma="C-02" />} />
-                <Route path="reports" element={<HqPlaceholderPage title="리포트" figma="D-02" />} />
+                <Route path="summary/:periodNo" element={<PeriodSummaryPage />} />
+                <Route path="reports" element={<ReportListPage />} />
+                <Route path="reports/:reportId" element={<ReportDetailPage />} />
               </Route>
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />
