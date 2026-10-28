@@ -1,8 +1,9 @@
 import { useState, type FormEvent } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { USE_MOCK } from '../api';
-import { DEMO_LOGIN } from '../api/mock/db';
+import { DEMO_LOGINS } from '../api/mock/db';
 import { useAuth } from '../app/authContext';
+import { ROLE_HOME, ROLE_LABEL, homeAfterLogin } from '../app/roles';
 import { Logo } from '../components/Logo';
 import { errorMessage } from '../lib/useAsync';
 
@@ -63,7 +64,7 @@ export function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  if (user) return <Navigate to="/" replace />;
+  if (user) return <Navigate to={ROLE_HOME[user.role]} replace />;
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -72,9 +73,9 @@ export function LoginPage() {
     if (code.replace(/[^0-9a-z]/gi, '').length !== 8) return setError('접속 코드 8자리를 입력해 주세요');
     setBusy(true);
     try {
-      await login(name, code);
+      const loggedIn = await login(name, code);
       const from = (location.state as { from?: string } | null)?.from;
-      navigate(from && from !== '/login' ? from : '/', { replace: true });
+      navigate(homeAfterLogin(loggedIn.role, from), { replace: true });
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -135,17 +136,22 @@ export function LoginPage() {
           </div>
           <p style={{ fontSize: 12, color: 'var(--soft)' }}>계정 발급과 코드 분실은 운영팀에 문의하세요</p>
           {USE_MOCK && (
-            <button
-              type="button"
-              className="link"
-              style={{ fontSize: 12, alignSelf: 'flex-start', color: 'var(--muted)' }}
-              onClick={() => {
-                setName(DEMO_LOGIN.name);
-                setCode(formatCode(DEMO_LOGIN.code));
-              }}
-            >
-              목업 계정 채우기 ({DEMO_LOGIN.name} / {formatCode(DEMO_LOGIN.code)})
-            </button>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'flex-start' }}>
+              {(['proctor', 'hq_admin'] as const).map((role) => (
+                <button
+                  key={role}
+                  type="button"
+                  className="link"
+                  style={{ fontSize: 12, color: 'var(--muted)' }}
+                  onClick={() => {
+                    setName(DEMO_LOGINS[role].name);
+                    setCode(formatCode(DEMO_LOGINS[role].code));
+                  }}
+                >
+                  목업 {ROLE_LABEL[role]} 계정 채우기 ({DEMO_LOGINS[role].name} / {formatCode(DEMO_LOGINS[role].code)})
+                </button>
+              ))}
+            </div>
           )}
         </form>
       </section>

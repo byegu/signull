@@ -156,11 +156,11 @@ export const mockApi: Api = {
   },
 
   async loginHistory() {
-    currentUser();
+    const user = currentUser();
     return delay({
       lastLoginAt: db().lastLoginAt ?? new Date().toISOString(),
       location: 'SSAFY 대전캠퍼스',
-      permissions: '고사실 등록 · 시험 전 점검',
+      permissions: user.role === 'hq_admin' ? '대시보드 · 실시간 탐지 · 리포트' : '고사실 등록 · 시험 전 점검',
     });
   },
 

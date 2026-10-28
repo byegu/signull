@@ -20,6 +20,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const session = await api.login(name, code);
     setToken(session.token);
     setUser(session.user);
+    return session.user;
   }, []);
 
   const logout = useCallback(async () => {
