@@ -1,0 +1,13 @@
+# 로컬 개발 전용입니다. 운영에서는 dev 프로필을 활성화하지 않습니다.
+spring:
+  config:
+    activate:
+      on-profile: dev
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5433/signull}
+    username: ${DB_USERNAME:signull_dev}
+    password: ${DB_PASSWORD:signull_local_only}
+  flyway:
+    locations: classpath:db/migration,classpath:db/devmigration
+server:
+  address: 127.0.0.1
