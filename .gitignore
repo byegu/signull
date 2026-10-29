@@ -8,6 +8,11 @@
 # 도구
 .aider*
 .claude/settings.local.json
+.idea/
+*.iml
+.gradle/
+**/build/
+.superpowers/
 
 # Node / Cloudflare Workers
 node_modules/

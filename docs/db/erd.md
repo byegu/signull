@@ -1,163 +1,89 @@
-# Signull 데이터 모델
+# Signull MVP 데이터 모델
 
-요구사항 명세서 v0.9 기준. 테이블 24개, 컬럼 191개.
+기준: 2026-10-28 API/ERD v0.2 · **14개 테이블 / 119개 컬럼**.
+
+현재 구현 기준은 [Copy of 자율 pjt](https://www.erdcloud.com/d/K6DRYoJQjYxnrS8hJ)와 [API 명세서](https://app.notion.com/p/API-829c59cf09c8832d8feb01b520de3eec)의 v0.2 검토 내용입니다. 이전 24개 테이블·191개 컬럼 모델은 Git 이력에 남으며 새 DB에 적용하지 않습니다.
 
 | 파일 | 용도 |
 |---|---|
-| [`schema.sql`](./schema.sql) | **실제 DB에 적용할 것.** PostgreSQL. Flyway 마이그레이션의 원본 |
-| [`erdcloud-import.sql`](./erdcloud-import.sql) | **ERD Cloud에 붙여넣을 것.** 생성 파일이므로 직접 고치지 않는다 |
-| [`generate.py`](./generate.py) | 한글 논리명 매핑 + 위 파일 생성기 |
+| [`V1__create_mvp_schema.sql`](../../service-api/src/main/resources/db/migration/V1__create_mvp_schema.sql) | **실행 원본**. 앱이 Flyway로 적용합니다. 한글 논리명은 COMMENT ON에 있습니다. |
+| [`R__development_seed.sql`](../../service-api/src/main/resources/db/devmigration/R__development_seed.sql) | dev 전용 초기 데이터. 운영 location에 포함하지 않습니다. |
+| [`schema.sql`](schema.sql) | V1의 참조용 복사본. DB에 별도로 실행하지 않습니다. |
+| [`erdcloud-import.sql`](erdcloud-import.sql) | ERDCloud MySQL 파서용. 실제 PostgreSQL 실행용이 아닙니다. |
+| [`generate.py`](generate.py) | Flyway에서 위 참조 파일을 생성합니다. `--check`로 최신 여부를 확인합니다. |
 
-스키마를 고쳤으면 `python docs/db/generate.py` 를 돌려 두 파일을 다시 만드세요.
-매핑에 없는 컬럼이 하나라도 있으면 실패합니다.
-
-### 왜 파일이 두 개인가
-
-ERD Cloud는 **MySQL 파서**입니다. PostgreSQL DDL을 그대로 넣었더니
-컬럼 정의만 남고 **PK·FK·UNIQUE·COMMENT가 전부 버려졌습니다**(관계선 0개).
-
-`erdcloud-import.sql`은 같은 내용을 ERD Cloud가 읽는 형태로 바꾼 것입니다.
-
-- 논리명을 `COMMENT ON` 대신 컬럼 뒤 인라인 `COMMENT '좌석 표시명'` 으로
-- PK·UNIQUE·FK를 `CREATE TABLE` 밖 `ALTER TABLE` 로 분리
-- `CHECK` 제약은 제외 (ERD Cloud가 쓰지 않음)
-
-두 파일의 제약 75개가 이름까지 일치하는지는 생성 때마다 대조합니다.
-
-## 관계도
-
-```mermaid
-erDiagram
-    organization ||--o{ app_user : "소속"
-    organization ||--o{ exam_room : "보유"
-    organization ||--o{ exam : "운영"
-
-    exam_room ||--o{ room_photo : "촬영"
-    exam_room ||--o{ room_layout : "배치 버전"
-    room_layout ||--o{ seat : "좌석"
-    room_layout ||--o{ zone : "수거함·감독관 구역"
-    room_layout ||--o{ sensor_placement : "센서 설치 위치"
-    sensor_node ||--o{ sensor_placement : "설치됨"
-
-    exam ||--o{ exam_room_session : "고사실 배정"
-    exam_room ||--o{ exam_room_session : "사용됨"
-    room_layout ||--o{ exam_room_session : "버전 고정"
-    exam ||--o{ allowed_device : "허용 기기"
-
-    exam_room_session ||--o{ baseline : "기준선 측정"
-    baseline ||--o{ baseline_signal : "신규 신호 후보"
-
-    exam_room_session ||--o{ observation : "원시 관측"
-    sensor_node ||--o{ observation : "수신"
-    exam_room_session ||--o{ device_track : "추정 기기 묶음"
-    exam_room ||--o{ location_model : "위치 모델"
-    room_layout ||--o{ location_model : "호환 배치"
-
-    exam_room_session ||--o{ analysis_window : "분석 창"
-    device_track ||--o{ analysis_window : "대상"
-    location_model ||--o{ analysis_window : "사용 모델"
-    analysis_window ||--o{ position_candidate : "위치 후보"
-    seat ||--o{ position_candidate : "좌석 후보"
-    zone ||--o{ position_candidate : "구역 후보"
-
-    exam_room_session ||--o{ detection_event : "탐지 사건"
-    device_track ||--o{ detection_event : "대상"
-    detection_event ||--o{ event_evidence : "근거"
-    analysis_window ||--o{ event_evidence : "참조"
-    detection_event ||--o{ event_action : "조치 이력"
-    app_user ||--o{ event_action : "행위자"
-
-    exam_room_session ||--o{ sensor_fault : "센서 장애"
-    sensor_node ||--o{ sensor_fault : "대상"
-
-    exam_room_session ||--o{ exam_report : "종료 요약"
+```bash
+python docs/db/generate.py
+python docs/db/generate.py --check
 ```
 
-## ERD Cloud 색 규칙
+ERDCloud용은 PK/FK/UNIQUE를 ALTER TABLE로 분리하고 논리명을 인라인 COMMENT로 옮깁니다. PostgreSQL의 JSONB/TIMESTAMPTZ/UUID는 시각화용 타입으로 변환합니다. CHECK·부분 UNIQUE·일반 인덱스·기본값은 변환하지 않으므로 **실제 제약은 Flyway를 기준으로 확인**합니다. 현재 생성기는 V1 CREATE/ALTER/COMMENT 형식만 지원하며 V2 이상 추가 시 누적 변환을 구현하지 않았다면 명시적으로 실패합니다. 이전 스키마를 조용히 최신으로 출력하지 않습니다.
 
-색은 DDL로 넘어가지 않습니다. ERD Cloud에서 테이블을 선택해 직접 지정하세요.
-`schema.sql`의 주석 구획과 1:1로 맞춰뒀습니다.
+## 영역별 테이블
 
-| 기능 영역 | 색 | 테이블 |
+| 영역 | 테이블 | 역할 |
 |---|---|---|
-| 1. 계정과 조직 | `#94A3B8` 회색 | `organization` `app_user` |
-| 2. 고사실과 배치 | `#3B82F6` 파랑 | `exam_room` `room_photo` `room_layout` `seat` `zone` |
-| 3. 센서 | `#14B8A6` 청록 | `sensor_node` `sensor_placement` |
-| 4. 시험과 세션 | `#8B5CF6` 보라 | `exam` `exam_room_session` |
-| 5. 기준선과 예외 | `#F59E0B` 주황 | `baseline` `baseline_signal` `allowed_device` |
-| 6. 관측과 분석 | `#22C55E` 초록 | `observation` `device_track` `location_model` `analysis_window` `position_candidate` |
-| 7. 사건과 조치 | `#EF4444` 빨강 | `detection_event` `event_evidence` `event_action` `sensor_fault` |
-| 8. 리포트 | `#A16207` 갈색 | `exam_report` |
+| 기관·시험 | organization | 기관 계정과 BCrypt 비밀번호 해시 |
+| 기관·시험 | exam / exam_period | 시험과 실제 교시. 기준선 측정을 0교시로 만들지 않습니다. |
+| 고사실·배치 | exam_room | 현재 편집 배치 JSON·배치 버전·확정 여부 |
+| 고사실·배치 | room_scan | 사진 분석 작업과 적용 전 결과. 배치를 자동 덮어쓰지 않습니다. |
+| 운영 | exam_room_session | 교시×고사실. 확정 배치·설정 snapshot, 기준선, 명령 기록, 데이터 출처 |
+| 운영 | exam_operator / operator_room | HQ/HALLWAY/PROCTOR 담당자와 고사실 배정. 기관 회원과 별도입니다. |
+| 센서 | sensor_node | 현재 기관·고사실·설치 위치·실측 검증 기능·서버 수신 시각 |
+| 신호 | allowed_device | 세션별 허용 신호와 해제 이력 |
+| 사건 | detection_event | 분석 사건 revision과 운영 변경까지 포함하는 resource version |
+| 사건 | event_action | 기록자·실제 수행자·정정 관계를 남기는 조치 이력 |
+| 장애 | sensor_fault | 센서 장애. 의심 사건 집계와 분리합니다. |
+| 결과 | exam_report | 종료 snapshot의 개정별 보고서. PDF 생성 여부와 JSON 보고서 상태는 별개입니다. |
 
-색을 고른 기준은 **데이터의 수명**입니다. 왼쪽 회색·파랑·청록은 시험 전에 세팅하고 거의 안 변하는 것,
-가운데 보라·주황은 시험 단위로 생기는 것, 초록·빨강은 시험 중에 초 단위로 쌓이는 것,
-갈색은 끝나고 남는 것입니다. 색만 봐도 "이건 얼마나 자주 쓰이나"가 보입니다.
+## 관계와 삭제
 
-`exam_room_session`(보라)이 가운데 허브입니다. 초록·빨강 계열 테이블은 거의 전부 여기에 매달립니다.
+- organization → exam / exam_room / sensor_node
+- exam → exam_period / exam_operator
+- exam_period + exam_room → exam_room_session
+- exam_operator + exam_room → operator_room (assigned_by는 organization)
+- exam_room → room_scan / sensor_node(미배정이면 NULL)
+- session → allowed_device / detection_event / sensor_fault / exam_report
+- event → event_action (corrects_action_id로 같은 테이블의 원본 조치 참조)
+- sensor_node → sensor_fault
 
-## 설계가 명세서에서 온 지점
+FK는 기본 NO ACTION이며 연쇄 삭제를 구성하지 않습니다. 기관·시험·세션 삭제 정책과 기록 보존 정책은 후속 서비스에서 결정합니다. FK가 존재한다고 다른 기관의 고사실·담당자를 연결해도 되는 것은 아닙니다.
 
-명세서 2.4 "공통 처리 원칙"이 스키마 모양을 거의 다 결정했습니다.
+## SQL에 반영한 제약
 
-### 공용 배치를 고쳐도 과거 시험이 바뀌면 안 된다 (FR-B05)
-
-`exam_room`(마스터) → `room_layout`(버전) → `seat`/`zone`/`sensor_placement`로 나누고,
-`exam_room_session`이 **특정 `room_layout_id`를 박아둡니다.**
-
-좌석을 `exam_room`에 직접 달았으면 배치를 수정하는 순간 지난주 리포트의 좌표가 같이 바뀝니다.
-
-### 알림 확인·전달·현장 결과는 서로 다른 행위다 (FR-H03/H05/H06)
-
-`event_action` 한 테이블에 `action_type`으로 구분해 **행을 쌓습니다.** 정정도 기존 행을 지우지 않고 `CORRECTION` 행을 추가합니다(FR-H08).
-
-`detection_event`에 `acknowledged_at`, `relayed_at` 같은 컬럼을 두면 "문구 복사 = 전달 완료"처럼 단계가 섞이고, 누가 언제 뭘 했는지가 남지 않습니다.
-
-### 근거 없는 좌석을 표시하지 않는다 (FR-G03/G08)
-
-`position_candidate`에 행이 **없으면** 그게 "위치 미확인"입니다. `analysis_window`에 `seat_id`를 직접 두면 NULL이 "미확인"인지 "아직 계산 전"인지 구분이 안 됩니다. `unresolved_reason`에 사유가 남습니다.
-
-### 수신되지 않은 RSSI는 0이 아니라 결측이다
-
-`observation.rssi`, `baseline_signal.rssi_avg`에 `NOT NULL`을 걸지 않았습니다.
-
-### 센서 장애는 탐지 의심과 섞이지 않는다 (FR-D05/H09)
-
-`sensor_fault`를 `detection_event`와 완전히 분리했습니다. `exam_report`에서도 `fault_total`을 따로 셉니다.
-
-### 노드 관측 시각과 서버 수신 시각은 다르다 (NFR-08)
-
-`observation.observed_at` / `received_at` 두 개를 둡니다. 시계 오차와 순서 역전을 추적하려면 둘 다 필요합니다.
-
-### 한 시험의 허용이 다른 시험에 승계되지 않는다 (FR-E04)
-
-`allowed_device`가 `exam_id`에 매달립니다. `organization`이나 `exam_room`에 달면 지난 시험에서 허용한 공유기가 조용히 다음 시험에도 허용됩니다.
-
-## 미결정 사항이 스키마에 남긴 자리
-
-명세서 3.2의 결정이 나면 아래가 바뀝니다. 지금은 `VARCHAR`로 열어뒀습니다.
-
-| 미결정 | 영향 |
+| 구분 | 실제 제약 |
 |---|---|
-| D01 역할 발급 | `app_user.role`, `approval_status` |
-| D04 알림 등급 (3단계/4단계) | `detection_event.severity` |
-| D05 기준선 승인 기준 | `baseline.status` 전이 규칙 |
-| D09 데이터 보존 | `observation`, `room_photo`의 만료·삭제 정책 |
-| D10 종료 경계 | 늦게 도착한 `observation`의 처리 |
+| 유일성 | organization.login_id, sensor_node.node_uid |
+| 복합 유일성 | 교시(exam_id,period_no), 세션(period_id,exam_room_id), 배정(operator_id,exam_room_id), 사건(session_id,source_event_id), 조치(detection_event_id,request_id), 리포트(session_id,revision_no) |
+| 부분 유일성 | allowed_device(session_id,signal_type,signal_key) WHERE revoked_at IS NULL. 해제 후 재허용은 새 행으로 보존 |
+| 추가 FK | assigned_by→organization, registered_by→exam_operator, corrects_action_id→event_action |
+| 준비 상태 | PREPARING에서 snapshot NULL 허용. READY 이후 상태에서는 config_snapshot 필수 |
+| 시각·버전 | 교시 종료>시작, 관측 최종>=최초, 버전>=0, 분석/보고서 revision>=1, 해제·복구·종료 시각 순서 |
+| 상태 코드 | 교시·세션·사진 작업·센서·사건·조치·보고서 상태 및 역할. field_result 후보 코드는 아직 CHECK로 고정하지 않음 |
+| JSON | JSONB 필드는 객체를 저장. 선택 객체는 SQL NULL 허용. JSON literal null/배열/스칼라는 거부 |
+| 조회 인덱스 | 기관별 시험·고사실, 고사실별 세션·스캔·센서, 세션별 사건(시각/ID), 사건별 조치, 세션/센서별 장애 |
 
-`severity` 같은 걸 지금 PostgreSQL ENUM으로 박으면 등급이 바뀔 때 마이그레이션이 필요합니다. 값이 확정되면 그때 `CHECK` 제약으로 조이면 됩니다.
+## SQL만으로 보장하지 않는 규칙
 
-## 뺀 것
+아래는 미구현인 서비스/API 트랜잭션에서 반드시 검증해야 합니다.
 
-**`audit_log`** — 명세서 NFR-09(감사 추적)에서 왔지만 중복이 컸습니다.
-시험 시작·종료는 `exam_room_session`에, 예외 등록·해제는 `allowed_device`에,
-기준선 승인은 `baseline`에, 결과 정정은 `event_action`에 이미 남습니다.
+- 고사실·담당자·시험·센서가 같은 기관에 속하는지, 담당자가 해당 시험/교시/고사실에 배정되어 있는지.
+- corrects_action_id가 **동일 사건**의 조치인지. 실제 수행자와 기록자가 권한 범위에 있는지.
+- READY 이후 config_snapshot 불변, 진행 중 배치 변경 제한, 활성 세션 간 센서 사용 충돌.
+- baseline_json/config_snapshot/analysis_json의 JSON Schema와 schemaVersion. DB의 객체 타입 CHECK만으로는 필드 구조를 검증하지 않습니다.
+- 상태의 허용 전이. 상태 CHECK는 값의 오타만 막으며 READY→RUNNING 등 전이 순서를 보장하지 않습니다.
+- 동일 콜백 revision 재전송, 낮은 revision 무시, 현장 결과 보존. revision과 version의 원자적 증가.
+- 명령별 requestId/payloadHash 보존·재시도·ACK 순서. control_json을 마지막 명령 하나로 덮어쓰지 않습니다.
+- 사건이 스마트안경·부정행위라고 확정하지 않으며 위치 미산출·품질 부족도 정상 결과로 처리합니다.
 
-`audit_log`만 커버하던 건 **권한 변경**과 **삭제처럼 흔적이 안 남는 변경** 둘입니다.
-D09(데이터 보존)가 미결정이라 보존 기간도 못 정하는 상태라 일단 뺐습니다.
-필요해지면 다시 넣되, 그때는 위 두 가지로 범위를 좁혀야 커지지 않습니다.
+## 데이터 형식
 
-## 아직 안 넣은 것
+- PK는 BIGSERIAL/BIGINT, request_id는 UUID입니다. 브라우저 DTO에서 큰 ID를 안전하게 전달하는 직렬화 계약은 API 구현 전 FE와 맞춥니다.
+- 모든 시각은 TIMESTAMPTZ입니다. Java에서는 Instant를 기본으로 사용하고 화면 표시 시 Asia/Seoul로 변환합니다.
+- signal_key는 세션 범위 가명 키입니다. 원시 MAC·접속 비밀키를 업무 DB·일반 응답에 저장하지 않습니다.
+- C3 BLE와 C5 Wi-Fi RSSI를 같은 거리 공식으로 해석하지 않습니다. 분석 결과에 사용 노드·설정/교정 버전·미추정 사유를 보존합니다.
+- 원시 관측은 분석 서버의 보관 정책 대상이며 이 14개 테이블에 수신 패킷마다 행을 만들지 않습니다.
 
-- **인덱스** — `observation(session_id, observed_at)`처럼 명백한 것도 실제 쿼리 패턴을 보고 넣는 게 낫습니다
-- **파티셔닝** — `observation`이 가장 빨리 커집니다. 선택 도입 기술의 TimescaleDB를 쓸지 정해지면 그때
-- **사진 분석 작업 테이블** — `room_photo.analysis_status`로 버티다가 재시도 이력이 필요해지면 분리
+## 마이그레이션 주의
+
+V1은 **빈 PostgreSQL DB**를 대상으로 합니다. 기존 24개 테이블 DB 위에서 자동 baseline·DROP·CASCADE 변환을 실행하지 않습니다. 이미 적용한 V1은 수정하지 않고 다음 V 파일로 변경합니다. 개발 seed 재실행은 기존 편집 값을 유지합니다. 상세 실행/검증은 [`backend-bootstrap.md`](../backend-bootstrap.md)를 참고합니다.

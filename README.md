@@ -18,8 +18,15 @@ sh .githooks/setup.sh
 |---|---|
 | `infra/gitlab-mm-relay/` | GitLab 웹훅 → Mattermost 알림 + Jira 카드 동기화 |
 | `.githooks/` | commit-msg 훅, 초기 설정 스크립트 |
+| `service-api/` | Java 21·Spring Boot 서비스 서버, Flyway, 개발 데이터, 테스트 |
+| `infra/compose.local.yml` | 로컬 PostgreSQL 16·Mosquitto 2 |
+| `docs/db/` | Flyway 기반 DB 참조 문서·ERDCloud import 생성 파일 |
 
 ## 문서
 
 - `docs/git-convention.md` — 브랜치·커밋·MR 규칙
 - `docs/infra-setup.md` — 인프라 구성과 트러블슈팅
+- [`docs/backend-bootstrap.md`](docs/backend-bootstrap.md) — 백엔드 실행·테스트·미정 정책·후속 구현
+- [`docs/db/erd.md`](docs/db/erd.md) — MVP v0.2 DB 모델과 제약
+- [`AGENTS.md`](AGENTS.md) — 개발 작업 시작 시 읽는 안내
+- [`docs/development-workflow.md`](docs/development-workflow.md) — Jira·계약·검증 체크리스트와 과거 PJT 참고 근거
