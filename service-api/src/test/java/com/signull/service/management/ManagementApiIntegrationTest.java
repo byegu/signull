@@ -205,6 +205,52 @@ class ManagementApiIntegrationTest {
             assertThat(jdbc.queryForObject("SELECT layout_version FROM exam_room WHERE exam_room_id=1",Integer.class)).isZero();
             assertThat(jdbc.queryForObject("SELECT layout_json::text FROM exam_room WHERE exam_room_id=1",String.class)).isEqualTo("{}");
     }
+    @Test void rotatedObjectsRoundTripThroughCreateSaveAndReadWithoutLosingMetadata() throws Exception {
+        var input=(com.fasterxml.jackson.databind.node.ObjectNode)layout();
+        var desk=(com.fasterxml.jackson.databind.node.ObjectNode)input.withArray("objects").get(0);
+        desk.put("rotation",30.25).put("scanObjectId","scan-desk-42");
+        var created=call(HttpMethod.POST,"/api/v1/rooms",Map.of("name","회전 교실","layout",input),"ORG",1);
+        assertThat(created.getStatusCode().value()).isEqualTo(201);
+        var id=created.getBody().path("data").path("roomId").asText();
+        assertThat(call(HttpMethod.GET,"/api/v1/rooms/"+id,null,"ORG",1).getBody().path("data").path("layout")).isEqualTo(input);
+        desk.put("rotation",-12.5);
+        var saved=call(HttpMethod.PUT,"/api/v1/rooms/"+id+"/layout",Map.of("expectedVersion",1,"confirmed",true,"layout",input),"ORG",1);
+        assertThat(saved.getStatusCode().value()).isEqualTo(200);
+        var detail=call(HttpMethod.GET,"/api/v1/rooms/"+id,null,"ORG",1).getBody().path("data");
+        assertThat(detail.path("layoutVersion").asInt()).isEqualTo(2);
+        assertThat(detail.path("layout")).isEqualTo(input);
+    }
+    @Test void invalidRotationsAndRotatedOverhangNeverChangeStoredLayoutOrVersion() throws Exception {
+        var input=(com.fasterxml.jackson.databind.node.ObjectNode)layout();
+        var desk=(com.fasterxml.jackson.databind.node.ObjectNode)input.withArray("objects").get(0);desk.put("rotation",30);
+        assertThat(call(HttpMethod.PUT,"/api/v1/rooms/1/layout",Map.of("expectedVersion",0,"confirmed",true,"layout",input),"ORG",1).getStatusCode().value()).isEqualTo(200);
+        var before=jdbc.queryForMap("SELECT layout_version,layout_confirmed,layout_json::text FROM exam_room WHERE exam_room_id=1");
+        for(JsonNode value:List.of(com.fasterxml.jackson.databind.node.TextNode.valueOf("30"),com.fasterxml.jackson.databind.node.NullNode.instance,
+                com.fasterxml.jackson.databind.node.IntNode.valueOf(-180),com.fasterxml.jackson.databind.node.IntNode.valueOf(181))) {
+            desk.set("rotation",value);
+            assertCode(call(HttpMethod.PUT,"/api/v1/rooms/1/layout",Map.of("expectedVersion",1,"confirmed",true,"layout",input),"ORG",1),400,"INVALID_LAYOUT");
+            assertThat(jdbc.queryForMap("SELECT layout_version,layout_confirmed,layout_json::text FROM exam_room WHERE exam_room_id=1")).isEqualTo(before);
+        }
+        desk.put("x",0).put("y",1).put("width",1).put("depth",1).put("rotation",45);
+        assertCode(call(HttpMethod.PUT,"/api/v1/rooms/1/layout",Map.of("expectedVersion",1,"confirmed",true,"layout",input),"ORG",1),400,"INVALID_LAYOUT");
+        assertThat(jdbc.queryForMap("SELECT layout_version,layout_confirmed,layout_json::text FROM exam_room WHERE exam_room_id=1")).isEqualTo(before);
+    }
+    @Test void rotationDoesNotBypassAssignmentVersionOrFrozenSessionGuards() throws Exception {
+        var input=(com.fasterxml.jackson.databind.node.ObjectNode)layout();
+        ((com.fasterxml.jackson.databind.node.ObjectNode)input.withArray("objects").get(0)).put("rotation",30);
+        var body=Map.of("expectedVersion",0,"confirmed",true,"layout",input);
+        assertCode(call(HttpMethod.PUT,"/api/v1/rooms/2/layout",body,"OPERATOR",3),403,"ACCESS_DENIED");
+        assertCode(call(HttpMethod.PUT,"/api/v1/rooms/1/layout",body,"OPERATOR",2),403,"ACCESS_DENIED");
+        assertThat(call(HttpMethod.PUT,"/api/v1/rooms/1/layout",body,"OPERATOR",3).getStatusCode().value()).isEqualTo(200);
+        assertCode(call(HttpMethod.PUT,"/api/v1/rooms/1/layout",body,"ORG",1),409,"LAYOUT_VERSION_CONFLICT");
+        var before=jdbc.queryForMap("SELECT layout_version,layout_confirmed,layout_json::text FROM exam_room WHERE exam_room_id=1");
+        for(String state:List.of("READY","STARTING","RUNNING","STOPPING")) {
+            jdbc.update("UPDATE exam_room_session SET state=?,config_snapshot='{\"layout\":{\"historical\":true}}' WHERE session_id=1",state);
+            assertCode(call(HttpMethod.PUT,"/api/v1/rooms/1/layout",Map.of("expectedVersion",1,"confirmed",true,"layout",input),"ORG",1),409,"SESSION_STATE_CONFLICT");
+            assertThat(jdbc.queryForMap("SELECT layout_version,layout_confirmed,layout_json::text FROM exam_room WHERE exam_room_id=1")).isEqualTo(before);
+            assertThat(jdbc.queryForObject("SELECT config_snapshot->'layout'->>'historical' FROM exam_room_session WHERE session_id=1",String.class)).isEqualTo("true");
+        }
+    }
     JsonNode layout() throws Exception {
         return new com.fasterxml.jackson.databind.ObjectMapper().readTree("""
             {"schemaVersion":1,"unit":"m","origin":"FRONT_LEFT","width":8,"depth":10,"height":3,

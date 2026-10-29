@@ -159,6 +159,19 @@ class PreparationApiIntegrationTest {
         fail("준비 요청이 고사실 잠금을 기다리지 않았습니다");
     }
     private Map<String,Object> row(long id) {return jdbc.queryForMap("SELECT * FROM exam_room_session WHERE session_id=?",id);}
+    @ParameterizedTest @ValueSource(booleans={false,true})
+    void preparationUsesRotatedGeometryWithoutPromotingUnresolvedSession(boolean outside) throws Exception {
+        var mapper=new com.fasterxml.jackson.databind.ObjectMapper();var input=(com.fasterxml.jackson.databind.node.ObjectNode)mapper.readTree(layout());
+        input.withArray("objects").add(mapper.readTree(outside
+                ? "{\"id\":\"d\",\"type\":\"DESK\",\"x\":0,\"y\":1,\"width\":1,\"depth\":1,\"rotation\":45}"
+                : "{\"id\":\"d\",\"type\":\"DESK\",\"x\":2,\"y\":2,\"width\":1,\"depth\":0.6,\"rotation\":30}"));
+        jdbc.update("UPDATE exam_room SET layout_json=CAST(? AS jsonb) WHERE exam_room_id=1",input.toString());
+        var sessionBefore=row(1);var roomBefore=jdbc.queryForMap("SELECT * FROM exam_room WHERE exam_room_id=1");
+        var result=ready("1",Map.of("expectedVersion",0),org);code(result,409,"PREPARATION_INCOMPLETE");
+        if(outside) assertThat(blockers(result)).contains("LAYOUT_INVALID");else assertThat(blockers(result)).doesNotContain("LAYOUT_INVALID");
+        assertThat(blockers(result)).contains("BASELINE_PASS_CRITERIA_UNRESOLVED","MINIMUM_SENSOR_COUNT_UNRESOLVED");
+        assertThat(row(1)).isEqualTo(sessionBefore);assertThat(jdbc.queryForMap("SELECT * FROM exam_room WHERE exam_room_id=1")).isEqualTo(roomBefore);
+    }
     private List<String> blockers(ResponseEntity<JsonNode> r) {var list=new ArrayList<String>();r.getBody().path("error").path("details").path("blockers").forEach(v->list.add(v.asText()));return list;}
     private String layout() {return "{\"schemaVersion\":1,\"unit\":\"m\",\"origin\":\"FRONT_LEFT\",\"width\":10,\"depth\":8,\"height\":3,\"boundary\":[[0,0],[10,0],[10,8],[0,8]],\"objects\":[],\"seats\":[],\"zones\":[]}";}
     private String token(String type,long id) {
