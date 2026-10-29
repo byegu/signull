@@ -212,6 +212,29 @@ class SensorApiIntegrationTest {
         var headers=new HttpHeaders();if(bearer!=null)headers.setBearerAuth(bearer);headers.setContentType(MediaType.APPLICATION_JSON);
         return client.exchange(URI.create(client.getRootUri()+path),method,new HttpEntity<>(body,headers),JsonNode.class);
     }
+    @Test void rotatedRoomAllowsSensorSaveAndLayoutResaveButStillRejectsSensorOutsideNewBoundary() throws Exception {
+        var mapper=new com.fasterxml.jackson.databind.ObjectMapper();
+        var input=(com.fasterxml.jackson.databind.node.ObjectNode)mapper.readTree(layout(10,8));
+        input.withArray("objects").add(mapper.readTree("{\"id\":\"d\",\"type\":\"DESK\",\"x\":0.5,\"y\":1,\"width\":0.5,\"depth\":0.5,\"rotation\":30}"));
+        jdbc.update("UPDATE exam_room SET layout_json=CAST(? AS jsonb) WHERE exam_room_id=1",input.toString());
+        ok(call(HttpMethod.PUT,"/api/v1/sensors/1/placement",save("1",3,4,2,true),org));
+        var sensorBefore=jdbc.queryForMap("SELECT placement_json::text,capabilities_json::text,status,heartbeat_at,observed_at FROM sensor_node WHERE sensor_node_id=1");
+        ok(call(HttpMethod.PUT,"/api/v1/rooms/1/layout",Map.of("expectedVersion",0,"confirmed",true,"layout",input),org));
+        assertThat(jdbc.queryForMap("SELECT placement_json::text,capabilities_json::text,status,heartbeat_at,observed_at FROM sensor_node WHERE sensor_node_id=1")).isEqualTo(sensorBefore);
+        var roomBefore=jdbc.queryForMap("SELECT layout_version,layout_json::text FROM exam_room WHERE exam_room_id=1");
+        input.put("width",2);input.set("boundary",mapper.readTree("[[0,0],[2,0],[2,8],[0,8]]"));
+        code(call(HttpMethod.PUT,"/api/v1/rooms/1/layout",Map.of("expectedVersion",1,"confirmed",true,"layout",input),org),409,"SENSOR_PLACEMENT_CONFLICT");
+        assertThat(jdbc.queryForMap("SELECT layout_version,layout_json::text FROM exam_room WHERE exam_room_id=1")).isEqualTo(roomBefore);
+        assertThat(jdbc.queryForMap("SELECT placement_json::text,capabilities_json::text,status,heartbeat_at,observed_at FROM sensor_node WHERE sensor_node_id=1")).isEqualTo(sensorBefore);
+    }
+    @Test void sensorSaveRejectsInvalidRotatedLayoutWithoutChangingNode() throws Exception {
+        var mapper=new com.fasterxml.jackson.databind.ObjectMapper();var input=(com.fasterxml.jackson.databind.node.ObjectNode)mapper.readTree(layout(10,8));
+        input.withArray("objects").add(mapper.readTree("{\"id\":\"d\",\"type\":\"DESK\",\"x\":0,\"y\":1,\"width\":1,\"depth\":1,\"rotation\":45}"));
+        jdbc.update("UPDATE exam_room SET layout_json=CAST(? AS jsonb) WHERE exam_room_id=1",input.toString());
+        var before=jdbc.queryForMap("SELECT * FROM sensor_node WHERE sensor_node_id=1");
+        code(call(HttpMethod.PUT,"/api/v1/sensors/1/placement",save("1",1,2,2,true),org),400,"INVALID_PLACEMENT");
+        assertThat(jdbc.queryForMap("SELECT * FROM sensor_node WHERE sensor_node_id=1")).isEqualTo(before);
+    }
     private void ok(ResponseEntity<JsonNode> r) { assertThat(r.getStatusCode().value()).describedAs(String.valueOf(r.getBody())).isEqualTo(200); }
     private void code(ResponseEntity<JsonNode> r,int status,String code) {
         assertThat(r.getStatusCode().value()).describedAs(String.valueOf(r.getBody())).isEqualTo(status);assertThat(r.getBody().path("error").path("code").asText()).isEqualTo(code);
