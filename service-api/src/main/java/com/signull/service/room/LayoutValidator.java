@@ -13,6 +13,24 @@ import org.springframework.stereotype.Component;
 public class LayoutValidator {
     private static final double EPS=1e-9;
 
+    /** 고사실과 같은 좌표계로 설치 초안 위치를 검사합니다. 장비 동작·탐지 가능 여부는 판정하지 않습니다.
+     * @param layout schemaVersion1 고사실 배치
+     * @param placement x/y/z/실제 boolean enabled와 선택 reason
+     */
+    public void validatePlacement(JsonNode layout,JsonNode placement) {
+        try {
+            validate(layout);
+            if(placement==null || !placement.isObject() || !placement.path("enabled").isBoolean()) throw invalid();
+            double width=positive(layout,"width"),depth=positive(layout,"depth"),height=positive(layout,"height");
+            var point=new Point(coordinate(placement,"x",width),coordinate(placement,"y",depth));
+            coordinate(placement,"z",height);
+            if(!inside(point,polygon(layout.get("boundary"),width,depth))) throw invalid();
+            if(placement.hasNonNull("reason") && (!placement.get("reason").isTextual() || placement.get("reason").asText().isBlank())) throw invalid();
+        } catch(ApiProblem error) {
+            throw new ApiProblem(HttpStatus.BAD_REQUEST,"INVALID_PLACEMENT","고사실 경계와 센서 설치 좌표·사용 여부를 확인해 주세요.",Map.of());
+        }
+    }
+
     void validate(JsonNode layout) {
         if(layout==null || !layout.isObject() || !layout.path("schemaVersion").isIntegralNumber() || !layout.path("schemaVersion").canConvertToInt() || layout.path("schemaVersion").asInt()!=1
                 || !layout.path("unit").asText().equals("m") || !layout.path("origin").asText().equals("FRONT_LEFT")) throw invalid();

@@ -79,6 +79,12 @@ public class RoomService {
         if(frozen) throw new ApiProblem(HttpStatus.CONFLICT,"SESSION_STATE_CONFLICT","확정되었거나 진행 중인 세션의 배치는 변경할 수 없습니다.",Map.of());
         if(version!=input.expectedVersion()) throw new ApiProblem(HttpStatus.CONFLICT,"LAYOUT_VERSION_CONFLICT","다른 사용자가 배치를 수정했습니다. 새로 불러와 주세요.",Map.of("currentVersion",version));
         validator.validate(input.layout());
+        var placements=jdbc.sql("SELECT placement_json::text FROM sensor_node WHERE exam_room_id=:room AND organization_id=(SELECT organization_id FROM exam_room WHERE exam_room_id=:room)")
+                .param("room",roomId).query(String.class).list();
+        for(var placement:placements) {
+            try { validator.validatePlacement(input.layout(),read(placement)); }
+            catch(ApiProblem error) { throw new ApiProblem(HttpStatus.CONFLICT,"SENSOR_PLACEMENT_CONFLICT","설치된 센서 위치가 새 배치의 경계를 벗어나거나 유효하지 않습니다.",Map.of()); }
+        }
         jdbc.sql("UPDATE exam_room SET layout_json=CAST(:layout AS jsonb),layout_version=layout_version+1,layout_confirmed=:confirmed,updated_at=now() WHERE exam_room_id=:id")
                 .param("layout",input.layout().toString()).param("confirmed",input.confirmed()).param("id",roomId).update();
         return new Saved(Long.toString(roomId),version+1,input.confirmed());

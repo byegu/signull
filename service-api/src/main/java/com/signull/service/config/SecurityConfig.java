@@ -48,6 +48,8 @@ public class SecurityConfig {
                         .requestMatchers(org.springframework.http.HttpMethod.GET,"/api/v1/exams/{examId}/operators").authenticated()
                         .requestMatchers(org.springframework.http.HttpMethod.POST,"/api/v1/exams/{examId}/operators").authenticated()
                         .requestMatchers(org.springframework.http.HttpMethod.PUT,"/api/v1/operators/{operatorId}/rooms").authenticated()
+                        .requestMatchers(org.springframework.http.HttpMethod.GET,"/api/v1/sensors").authenticated()
+                        .requestMatchers(org.springframework.http.HttpMethod.PUT,"/api/v1/sensors/{nodeId}/placement").authenticated()
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(oauth -> oauth.jwt(jwt -> jwt.jwtAuthenticationConverter(principalConverter))
                         .authenticationEntryPoint((request,response,exception) -> {
