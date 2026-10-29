@@ -13,7 +13,7 @@
 | 순서 | 요구사항 | 현재 증거와 필요한 결정 | 이번 처리 |
 |---|---|---|---|
 | 1 | 준비 완료 요청의 권한·버전·상태·미정 기준 차단 | SESSION-02, 기존 스냅샷/현재 배치 분리 필요 | Jira101에서 구현. 임의 통과·snapshot 생성 없음 |
-| 2 | 기준선 측정/조회/검토 및 신뢰할 수 있는 결과 저장 | 세션별 EMPTY_ROOM/AFTER_COLLECTION, measurementId/configVersion/revision/검토 결과 구조·통과 조건이 필요 | 정책/계약 확정 후 구현. FE mock의12초·새 신호0 기준은 가져오지 않음 |
+| 2 | 기준선 측정/조회/검토 및 신뢰할 수 있는 결과 저장 | 세션별 EMPTY_ROOM/AFTER_COLLECTION, measurementId/configVersion/revision/검토 결과 구조·통과 조건이 필요 | Jira103에서 연동 없는 영속 요청 접수·조회만 구현. [baseline-api.md](baseline-api.md). 결과 수신·검토·통과 계약은 후속이며 FE mock의12초·새 신호0 기준은 가져오지 않음 |
 | 3 | 내부 context·명령·결과/ACK API | 명령 ID·인증·payloadHash·중복/재시도·부분 실패·역순 응답·복구 계약이 필요 | 실연동 범위이므로 이번에 구현하지 않음 |
 | 4 | 실제 센서 heartbeat/관측 수신 상태 갱신 | 등록 UID/boot/sequence/서버 수신 시각·인증, ONLINE/DELAYED/OFFLINE 임계값 합의 필요 | 저장된 UNKNOWN을 가짜 ONLINE으로 바꾸지 않음 |
 | 5 | READY 성공·불변 snapshot·version 증가 | 최소 센서 수/품질, 기준선 통과/검토, 분석 준비 계약이 확정되어야 함 | 미정 blocker로 차단. 확정 후 snapshot을 현재 방+사용 노드+교정/정책 버전으로 고정하는 트랜잭션 필요 |
