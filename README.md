@@ -37,4 +37,5 @@ sh .githooks/setup.sh
 - 세션 API: [교시별 생성·조회·명시적 데이터 구분·미정 준비 기준](docs/session-api.md)
 - 준비 완료 요청: [검증·버전·미정 기준 blocker](docs/session-preparation-api.md)
 - 기준선 API: [영속 측정 요청 접수·조회·멱등성·미산출 결과](docs/baseline-api.md)
+- 기준선 신호·허용 기기: [수동 허용 등록·해제·조회와 미정 검토 정책 경계](docs/baseline-signal-api.md)
 - 팀원 구현 대조: [백엔드 후속 요구사항·연동 범위](docs/backend-requirements-audit.md)
