@@ -14,6 +14,7 @@ public enum Permission {
     /** 기관 및 본부의 담당자 조회. */ OPERATOR_READ(ORG,HQ),
     /** 기관의 담당자 등록·배정. */ OPERATOR_MANAGE(ORG),
     /** 고사실 목록 조회. 실제 목록은 현재 범위로 필터링해야 합니다. */ ROOM_LIST(ORG,HQ,PROCTOR),
+    /** 등록 수신 센서 조회. 기관 재고와 담당 고사실 범위를 추가 확인합니다. */ SENSOR_READ(ORG,HQ,PROCTOR),
     /** 배정 범위 내 고사실 상세 조회. */ ROOM_READ(ORG,HQ,HALLWAY,PROCTOR),
     /** 배치·수신 노드·기준선 사전 준비. */ PREPARATION_WRITE(ORG,HQ,PROCTOR),
     /** 본부의 교시 시작·종료. */ PERIOD_CONTROL(HQ),
