@@ -11,6 +11,8 @@ import java.util.Set;
 public enum Permission {
     /** 기관·담당자의 시험 정보 조회. */ EXAM_READ(ORG,HQ,HALLWAY,PROCTOR),
     /** 기관의 시험 생성·관리. */ EXAM_MANAGE(ORG),
+    /** 기관의 교시별 세션 초안 생성. */ SESSION_CREATE(ORG),
+    /** 실제 배정·준비 범위 내 세션 상세 조회. */ SESSION_READ(ORG,HQ,HALLWAY,PROCTOR),
     /** 기관 및 본부의 담당자 조회. */ OPERATOR_READ(ORG,HQ),
     /** 기관의 담당자 등록·배정. */ OPERATOR_MANAGE(ORG),
     /** 고사실 목록 조회. 실제 목록은 현재 범위로 필터링해야 합니다. */ ROOM_LIST(ORG,HQ,PROCTOR),

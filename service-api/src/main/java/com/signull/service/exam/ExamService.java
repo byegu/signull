@@ -3,8 +3,8 @@ package com.signull.service.exam;
 import static com.signull.service.access.Permission.*;
 import static com.signull.service.exam.ExamModels.*;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.*;
+import com.signull.service.session.SessionView;
 import com.signull.service.access.AccessPolicy;
 import com.signull.service.auth.*;
 import com.signull.service.common.*;
@@ -71,7 +71,7 @@ public class ExamService {
     private List<Period> periods(SignullPrincipal p,long examId) {
         var scope=auth.scope(p);
         boolean proctorCanRead=p.role()!=SignullPrincipal.Role.PROCTOR || access.permissionsFor(p).contains(ROOM_READ.name());
-        List<Session> sessions=List.of();
+        List<SessionView> sessions=List.of();
         if(proctorCanRead && (p.type()==SignullPrincipal.Type.ORG || !scope.roomIds().isEmpty())) {
         String roomScope=p.type()==SignullPrincipal.Type.ORG ? "" : " AND s.exam_room_id IN (:rooms)";
         String stateScope=p.role()==SignullPrincipal.Role.PROCTOR ? " AND s.state IN ('PREPARING','READY') AND ep.status IN ('PREPARING','READY')" : "";
@@ -81,17 +81,12 @@ public class ExamService {
                 WHERE ep.exam_id=:exam AND r.organization_id=:org
                 """+roomScope+stateScope+" ORDER BY s.session_id").param("exam",examId).param("org",p.organizationId());
         if(p.type()!=SignullPrincipal.Type.ORG) statement.param("rooms",scope.roomIds().stream().map(Long::valueOf).toList());
-        sessions=statement.query((rs,n)->new Session(rs.getString("session_id"),rs.getString("period_id"),rs.getString("exam_room_id"),rs.getString("state"),
-                        rs.getInt("version"),null,read(rs.getString("config_snapshot")),read(rs.getString("baseline_json")),null)).list();
+        sessions=statement.query((rs,n)->SessionView.fromRow(rs,json)).list();
         }
         var visible=sessions;
         return jdbc.sql("SELECT * FROM exam_period WHERE exam_id=:exam ORDER BY period_no").param("exam",examId)
                 .query((rs,n)-> { String periodId=rs.getString("period_id"); return new Period(periodId,rs.getInt("period_no"),rs.getString("name"),
                         rs.getObject("scheduled_start",OffsetDateTime.class).toInstant(),rs.getObject("scheduled_end",OffsetDateTime.class).toInstant(),
                         rs.getString("status"),visible.stream().filter(s->s.periodId().equals(periodId)).toList()); }).list();
-    }
-    private JsonNode read(String value) {
-        try { return value==null ? null : json.readTree(value); }
-        catch(JsonProcessingException error) { throw new IllegalStateException("Invalid stored JSON",error); }
     }
 }

@@ -34,3 +34,4 @@ sh .githooks/setup.sh
 - 시험·고사실 API: [구현·배치 계약·미정 항목](docs/exam-room-api.md)
 - 담당자·배정 API: [등록·권한·미정 교시 제한](docs/operator-api.md)
 - 센서 API: [조회·설치 위치·장비 사양과 미정 정책](docs/sensor-api.md)
+- 세션 API: [교시별 생성·조회·명시적 데이터 구분·미정 준비 기준](docs/session-api.md)
