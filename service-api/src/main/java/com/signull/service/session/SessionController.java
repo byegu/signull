@@ -12,7 +12,8 @@ import org.springframework.web.bind.annotation.*;
 @RestController @RequestMapping("/api/v1")
 public class SessionController {
     private final SessionService service;
-    SessionController(SessionService service) {this.service=service;}
+    private final PreparationService preparation;
+    SessionController(SessionService service,PreparationService preparation) {this.service=service;this.preparation=preparation;}
     @PostMapping("/periods/{periodId}/sessions")
     ResponseEntity<?> create(@AuthenticationPrincipal SignullPrincipal principal,@PathVariable String periodId,
             @Valid @RequestBody SessionModels.Create input,HttpServletRequest request) {
@@ -21,5 +22,9 @@ public class SessionController {
     @GetMapping("/sessions/{sessionId}")
     ApiResponse<?> detail(@AuthenticationPrincipal SignullPrincipal principal,@PathVariable String sessionId,HttpServletRequest request) {
         return ApiResponse.of(service.detail(principal,ListQuery.id(sessionId)),request);
+    }
+    @PostMapping("/sessions/{sessionId}/ready")
+    void ready(@AuthenticationPrincipal SignullPrincipal principal,@PathVariable String sessionId,@Valid @RequestBody SessionModels.Ready input) {
+        preparation.requestReady(principal,ListQuery.id(sessionId),input);
     }
 }

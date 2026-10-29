@@ -9,4 +9,5 @@ final class SessionModels {
     private SessionModels() { }
     record Create(@NotNull JsonNode roomIds,JsonNode dataKind) { }
     record Created(List<SessionView> sessions) { }
+    record Ready(@NotNull JsonNode expectedVersion) { }
 }

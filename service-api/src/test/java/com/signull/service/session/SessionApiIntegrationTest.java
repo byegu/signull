@@ -155,7 +155,7 @@ class SessionApiIntegrationTest {
         jdbc.execute("UPDATE exam_room_session SET state='RUNNING',config_snapshot='{}' WHERE session_id=1");
         code(call(HttpMethod.GET,"/api/v1/sessions/1",null,token("OPERATOR",3)),403,"ACCESS_DENIED");
         status(call(HttpMethod.GET,"/api/v1/sessions/1",null,token("OPERATOR",1)),200);status(call(HttpMethod.GET,"/api/v1/sessions/1",null,token("OPERATOR",2)),200);
-        code(call(HttpMethod.POST,"/api/v1/sessions/1/ready",Map.of("expectedVersion",0),org),403,"ACCESS_DENIED");
+        code(call(HttpMethod.POST,"/api/v1/sessions/1/ready",Map.of("expectedVersion",0),org),409,"SESSION_STATE_CONFLICT");
     }
     @Test void concurrentOverlappingBatchesProduceOneCompleteBatchAndOneConflict() throws Exception {
         var start=new CountDownLatch(1);

@@ -52,6 +52,7 @@ public class SecurityConfig {
                         .requestMatchers(org.springframework.http.HttpMethod.PUT,"/api/v1/sensors/{nodeId}/placement").authenticated()
                         .requestMatchers(org.springframework.http.HttpMethod.POST,"/api/v1/periods/{periodId}/sessions").authenticated()
                         .requestMatchers(org.springframework.http.HttpMethod.GET,"/api/v1/sessions/{sessionId}").authenticated()
+                        .requestMatchers(org.springframework.http.HttpMethod.POST,"/api/v1/sessions/{sessionId}/ready").authenticated()
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(oauth -> oauth.jwt(jwt -> jwt.jwtAuthenticationConverter(principalConverter))
                         .authenticationEntryPoint((request,response,exception) -> {
