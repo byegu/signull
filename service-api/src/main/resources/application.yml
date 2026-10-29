@@ -41,3 +41,12 @@ management:
       show-details: never
       probes:
         enabled: true
+auth:
+  jwt:
+    secret-base64: ${AUTH_JWT_SECRET_BASE64:}
+    issuer: ${AUTH_JWT_ISSUER:signull-service-api}
+    audience: ${AUTH_JWT_AUDIENCE:signull-web}
+    access-token-ttl: ${AUTH_ACCESS_TOKEN_TTL:}
+  login:
+    max-attempts: ${AUTH_LOGIN_MAX_ATTEMPTS:20}
+    window: ${AUTH_LOGIN_WINDOW:PT1M}
