@@ -77,7 +77,7 @@ READY/STARTING/RUNNING/STOPPING 세션 또는 확정/진행 교시, RUNNING 시�
 | 409 LAYOUT_VERSION_CONFLICT | expectedVersion 불일치, details.currentVersion |
 | 409 SESSION_STATE_CONFLICT | 확정/진행 세션과 충돌. 정책 없는 자동 초기화 없음 |
 
-담당자 인증·발급은 이전 문서의 미정 상태를 유지합니다. EXAM-04의 roomIds만으로는 필수 data_kind를 정할 수 없어 세션 생성 API를 열지 않았습니다. LIVE/REPLAY/SYNTHETIC/TEST를 임의 선택하지 않습니다. 교시 제한 JSON, 준비 판정/센서 최소 수, READY 재설정, 스캔 입력/분석, 내부 인증, 제어·실시간 구독은 별도 계약이 필요합니다.
+담당자 인증·발급은 이전 문서의 미정 상태를 유지합니다. 이 작업 당시 EXAM-04의 roomIds만으로 필수 data_kind를 정할 수 없어 세션 생성 API를 열지 않았습니다. 이후 S15P31B104-100에서 [세션 생성·조회](session-api.md)를 추가했습니다. V1이 허용한 LIVE/REPLAY/SYNTHETIC를 요청이 명시해야 하며 생략/null은409 POLICY_UNRESOLVED입니다. TEST는 실제 data_kind CHECK에 없는 값이므로 허용하지 않습니다. 데이터 종류의 운영 선택 기준을 임의 확정한 것은 아닙니다. 시험 상세 세션은 단독 조회와 공통 DTO를 사용하고 저장된 dataKind를 추가로 반환합니다. 교시 제한 JSON, 준비 판정/센서 최소 수, READY 재설정, 스캔 입력/분석, 내부 인증, 제어·실시간 구독은 별도 계약이 필요합니다.
 
 현재 FE mock의 경로·타입·배치 구조는 서버 계약과 다를 수 있습니다. 이번 변경은 FE를 수정하지 않습니다. 프론트에서는 data envelope와 문자열 ID, null 미산출 값, 커서,400/403/409를 처리하고 평면도를 위 구조로 변환해야 합니다.
 

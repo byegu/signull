@@ -1,6 +1,6 @@
 package com.signull.service.exam;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import com.signull.service.session.SessionView;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import java.time.Instant;
@@ -14,9 +14,7 @@ final class ExamModels {
                   @NotEmpty List<@NotNull @Valid PeriodInput> periods) { }
     record PeriodInput(@NotNull @Min(1) Integer periodNo,@NotBlank @Size(max=100) String name,
                        @NotNull Instant scheduledStart,@NotNull Instant scheduledEnd) { }
-    record Period(String periodId,int periodNo,String name,Instant scheduledStart,Instant scheduledEnd,String status,List<Session> sessions) { }
-    record Session(String sessionId,String periodId,String roomId,String state,int version,
-                   JsonNode readiness,JsonNode configSnapshot,JsonNode baseline,String analysisState) { }
+    record Period(String periodId,int periodNo,String name,Instant scheduledStart,Instant scheduledEnd,String status,List<SessionView> sessions) { }
     record Created(String examId,List<Period> periods) { }
     record Summary(String examId,String name,LocalDate examDate,String status) { }
     record Detail(String examId,String name,LocalDate examDate,String status,List<Period> periods) { }
