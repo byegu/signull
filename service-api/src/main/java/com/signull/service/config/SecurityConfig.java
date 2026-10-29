@@ -12,17 +12,23 @@ import org.springframework.security.config.annotation.web.configurers.AbstractHt
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.savedrequest.NullRequestCache;
+import org.springframework.core.convert.converter.Converter;
+import org.springframework.security.authentication.AbstractAuthenticationToken;
+import org.springframework.security.oauth2.jwt.Jwt;
+import com.signull.service.auth.AuthProperties;
+import com.signull.service.auth.LoginRateLimitFilter;
+import java.time.Clock;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
 /**
- * 인증 구현 전 서비스 서버의 기본 접근 범위를 제한합니다.
- * <p>Actuator health만 공개하며 업무·관리 경로는 거부합니다. JWT 인증과
- * 기관·시험·고사실 범위 검사는 후속 기능으로 추가해야 합니다.
+ * 기관 로그인·내 정보만 연결하고 미구현 업무·내부 경로를 닫는 기본 보안 경계입니다.
+ * <p>역할·소속은 서명 검증 후 DB에서 읽으며 업무 API 추가 시 자원 범위 가드도 적용해야 합니다.
  */
 @Configuration
 public class SecurityConfig {
     @Bean
-    SecurityFilterChain securityFilterChain(HttpSecurity http, ObjectMapper objectMapper) throws Exception {
-        // JWT/기관·시험별 범위 검증은 후속 작업입니다. 그 전에는 업무 API를 공개하지 않습니다.
+    SecurityFilterChain securityFilterChain(HttpSecurity http, ObjectMapper objectMapper,
+            Converter<Jwt,AbstractAuthenticationToken> principalConverter, AuthProperties properties,Clock clock) throws Exception {
         return http
                 .csrf(AbstractHttpConfigurer::disable)
                 .formLogin(AbstractHttpConfigurer::disable)
@@ -30,14 +36,25 @@ public class SecurityConfig {
                 .logout(AbstractHttpConfigurer::disable)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .requestCache(cache -> cache.requestCache(new NullRequestCache()))
+                .addFilterBefore(new LoginRateLimitFilter(properties,clock,objectMapper),UsernamePasswordAuthenticationFilter.class)
                 .authorizeHttpRequests(auth -> auth.requestMatchers(EndpointRequest.to(HealthEndpoint.class)).permitAll()
+                        .requestMatchers(org.springframework.http.HttpMethod.POST,"/api/v1/auth/organization/login").permitAll()
+                        .requestMatchers(org.springframework.http.HttpMethod.GET,"/api/v1/me").authenticated()
                         .anyRequest().denyAll())
+                .oauth2ResourceServer(oauth -> oauth.jwt(jwt -> jwt.jwtAuthenticationConverter(principalConverter))
+                        .authenticationEntryPoint((request,response,exception) -> {
+                            response.setHeader("WWW-Authenticate","Bearer");
+                            response.setStatus(401); response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+                            response.setCharacterEncoding("UTF-8");
+                            objectMapper.writeValue(response.getOutputStream(),ApiError.of("AUTH_REQUIRED","인증 정보를 확인해 주세요.",request));
+                        }))
                 .exceptionHandling(errors -> errors
                         .authenticationEntryPoint((request, response, exception) -> {
-                            response.setStatus(403);
+                            response.setHeader("WWW-Authenticate","Bearer");
+                            response.setStatus(401);
                             response.setContentType(MediaType.APPLICATION_JSON_VALUE);
                             response.setCharacterEncoding("UTF-8");
-                            objectMapper.writeValue(response.getOutputStream(), ApiError.of("ACCESS_DENIED", "접근 권한이 없습니다.", request));
+                            objectMapper.writeValue(response.getOutputStream(), ApiError.of("AUTH_REQUIRED", "인증 정보를 확인해 주세요.", request));
                         })
                         .accessDeniedHandler((request, response, exception) -> {
                             response.setStatus(403);

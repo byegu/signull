@@ -13,6 +13,8 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.ErrorResponse;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
+import org.springframework.security.core.AuthenticationException;
+import org.springframework.security.access.AccessDeniedException;
 
 /**
  * MVC 요청에서 발생한 예외를 공통 오류 응답으로 변환합니다.
@@ -22,6 +24,16 @@ import org.springframework.web.servlet.resource.NoResourceFoundException;
 @RestControllerAdvice
 public class ApiExceptionHandler {
     private static final Logger log = LoggerFactory.getLogger(ApiExceptionHandler.class);
+
+    @ExceptionHandler(AuthenticationException.class)
+    ResponseEntity<ApiError> authentication(AuthenticationException exception, HttpServletRequest request) {
+        return error(HttpStatus.UNAUTHORIZED,"AUTH_REQUIRED","인증 정보를 확인해 주세요.",request);
+    }
+
+    @ExceptionHandler(AccessDeniedException.class)
+    ResponseEntity<ApiError> forbidden(AccessDeniedException exception, HttpServletRequest request) {
+        return error(HttpStatus.FORBIDDEN,"ACCESS_DENIED","접근 권한이 없습니다.",request);
+    }
 
     @ExceptionHandler({MethodArgumentNotValidException.class, HttpMessageNotReadableException.class})
     ResponseEntity<ApiError> invalidRequest(Exception exception, HttpServletRequest request) {
@@ -40,7 +52,8 @@ public class ApiExceptionHandler {
 
     @ExceptionHandler(ResponseStatusException.class)
     ResponseEntity<ApiError> responseStatus(ResponseStatusException exception, HttpServletRequest request) {
-        return ResponseEntity.status(exception.getStatusCode()).body(ApiError.of("REQUEST_FAILED", "요청을 처리할 수 없습니다.", request));
+        String code=exception.getStatusCode().value()==400 ? "INVALID_REQUEST" : "REQUEST_FAILED";
+        return ResponseEntity.status(exception.getStatusCode()).body(ApiError.of(code, "요청을 처리할 수 없습니다.", request));
     }
 
     @ExceptionHandler(Exception.class)

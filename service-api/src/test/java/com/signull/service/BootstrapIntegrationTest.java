@@ -19,7 +19,10 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 
 @Tag("integration")
 @Testcontainers
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+        "auth.jwt.secret-base64=dGVzdC1vbmx5LWtleS1tdXN0LW5vdC1iZS11c2VkLWluLXByb2R1Y3Rpb24=",
+        "auth.jwt.access-token-ttl=PT5M"
+})
 class BootstrapIntegrationTest {
     @Container
     static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");
@@ -45,11 +48,11 @@ class BootstrapIntegrationTest {
     }
 
     @Test
-    void businessAndManagementEndpointsAreClosedUntilAuthenticationIsImplemented() {
+    void unimplementedBusinessAndManagementEndpointsRemainClosed() {
         for (String path : new String[]{"/api/v1/exams", "/internal/v1/events", "/actuator/env"}) {
             var response = client.getForEntity(path, JsonNode.class);
-            assertThat(response.getStatusCode().value()).isEqualTo(403);
-            assertThat(response.getBody().path("error").path("code").asText()).isEqualTo("ACCESS_DENIED");
+            assertThat(response.getStatusCode().value()).isEqualTo(401);
+            assertThat(response.getBody().path("error").path("code").asText()).isEqualTo("AUTH_REQUIRED");
             var requestId = response.getBody().path("meta").path("requestId").asText();
             assertThat(UUID.fromString(requestId)).isNotNull();
             assertThat(response.getHeaders().getFirst("X-Request-ID")).isEqualTo(requestId);

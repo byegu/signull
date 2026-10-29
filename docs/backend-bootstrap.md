@@ -12,7 +12,7 @@
 | 초기 HTTP | `/actuator/health`, `/actuator/health/liveness`, `/actuator/health/readiness` |
 | 테스트 | JUnit 5, Spring Boot Test, Testcontainers PostgreSQL 16 |
 
-현재 업무 API·JWT·MQTT 소비자는 구현하지 않았습니다. health 외 경로는 기본 403으로 차단합니다. 로그인 후 기관·시험·배정 범위를 검사하는 기능은 다음 작업입니다. Spring Security의 자동 임시 사용자도 생성하지 않습니다.
+이후 S15P31B104-95에서 기관 로그인·JWT 검증·내 정보·범위 가드를 추가했습니다. 현재 인증 동작과 환경변수는 [organization-auth.md](organization-auth.md)를 기준으로 확인합니다. 담당자 자격 발급 방식·MQTT 소비자·실제 업무 CRUD는 후속 범위이며, 미구현 경로는 닫아둡니다. 미인증은 401, 인증 주체의 권한 거부는 403입니다. Spring Security의 자동 임시 사용자는 생성하지 않습니다.
 
 `com.signull.service` 아래 기능별 패키지(예: `exam`, `event`, `sensor`)를 추가하고, 해당 기능의 controller/service/repository/dto를 함께 배치합니다. 아직 구현할 기능이 없는 빈 계층·엔티티는 만들지 않았습니다.
 

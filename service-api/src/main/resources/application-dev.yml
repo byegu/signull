@@ -11,3 +11,7 @@ spring:
     locations: classpath:db/migration,classpath:db/devmigration
 server:
   address: 127.0.0.1
+auth:
+  jwt:
+    # 개발 예시값이며 운영 정책의 확정이 아닙니다.
+    access-token-ttl: ${AUTH_ACCESS_TOKEN_TTL:PT15M}
