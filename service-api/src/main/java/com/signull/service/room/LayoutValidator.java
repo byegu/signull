@@ -31,7 +31,10 @@ public class LayoutValidator {
         }
     }
 
-    void validate(JsonNode layout) {
+    /** 현재 수동 평면도의 구조·좌표·참조를 검증합니다. 준비 완료나 탐지 성능의 판정은 아닙니다.
+     * @param layout schemaVersion1/m/FRONT_LEFT 평면도
+     */
+    public void validate(JsonNode layout) {
         if(layout==null || !layout.isObject() || !layout.path("schemaVersion").isIntegralNumber() || !layout.path("schemaVersion").canConvertToInt() || layout.path("schemaVersion").asInt()!=1
                 || !layout.path("unit").asText().equals("m") || !layout.path("origin").asText().equals("FRONT_LEFT")) throw invalid();
         double width=positive(layout,"width"),depth=positive(layout,"depth"); positive(layout,"height");
