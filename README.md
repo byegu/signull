@@ -32,3 +32,4 @@ sh .githooks/setup.sh
 - [`AGENTS.md`](AGENTS.md) — 개발 작업 시작 시 읽는 안내
 - [`docs/development-workflow.md`](docs/development-workflow.md) — Jira·계약·검증 체크리스트와 과거 PJT 참고 근거
 - 시험·고사실 API: [구현·배치 계약·미정 항목](docs/exam-room-api.md)
+- 담당자·배정 API: [등록·권한·미정 교시 제한](docs/operator-api.md)
