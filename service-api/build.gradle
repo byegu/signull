@@ -39,6 +39,15 @@ tasks.withType(Javadoc).configureEach {
     options.addBooleanOption('Xdoclint:all', true)
 }
 
+tasks.withType(Test).configureEach {
+    if (System.getProperty('os.name').startsWith('Windows')) {
+        // Windows의 IPv4/dual-stack listen·connect WSAEFAULT를 피하는 테스트 전용 loopback입니다.
+        // localhost DB 연결도 ::1을 우선하며 bootRun·운영 서버·Linux 테스트에는 적용하지 않습니다.
+        systemProperty 'java.net.preferIPv6Addresses', 'true'
+        systemProperty 'server.address', '::1'
+    }
+}
+
 tasks.named('test') {
     useJUnitPlatform { excludeTags 'integration' }
 }

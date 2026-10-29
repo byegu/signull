@@ -96,6 +96,19 @@ docker compose -f infra/compose.local.yml exec postgres psql -U signull_dev -d s
 
 GitLab의 현재 shell runner에 Java 21·Docker 사용 권한이 확인되지 않아 CI 설정은 유지했습니다. MR 전 `check bootJar` 결과를 확인해야 하며, runner 확인 후 같은 명령을 BE 테스트 job으로 추가합니다.
 
+### Windows 소켓 기동 오류와 테스트 loopback
+
+2026-10-29 Windows11/JDK21에서 `java.net.SocketException: Bad address: listen`과 JDBC `Bad address: connect`가 반복됐습니다. Spring/Gradle 없이 실행한 Python에서도 Winsock `10014`를 재현했고, 여러 임시 포트·SO_REUSEADDR 설정에서 발생했습니다. 단일 포트 충돌이나 특정 API 코드 문제로 한정할 수 없습니다. Windows 내부 커널/드라이버 중 어느 구성 요소가 원인인지는 미확정입니다.
+
+IPv4/dual-stack wildcard에서는 실패했지만 순수 IPv6 loopback `::1`에서는 Python/Java 각각3000회 listen이 통과했습니다. 비교 실행에서 전체 PostgreSQL/HTTP 테스트가 통과하여 `build.gradle`의 **Windows Test 태스크에만** 다음 JVM 시작 속성을 적용합니다.
+
+- `java.net.preferIPv6Addresses=true`: localhost에 IPv4/IPv6가 모두 있을 때 IPv6 연결을 우선합니다. JVM 시작 시 검사되는 속성입니다. [JDK21 공식 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/doc-files/net-properties.html).
+- `server.address=::1`: 임베디드 HTTP 테스트 서버를 IPv6 loopback에만 바인딩합니다.
+
+기본 `check bootJar javadoc` 명령을 그대로 사용합니다. 테스트를 건너뛰거나 실패한 요청만 자동 재시도하지 않습니다. Windows에서 IPv6 loopback과 Docker의 localhost 게시 포트 접근이 가능해야 합니다. IPv4로만 게시하는 별도 원격 Docker 설정은 이 비교에서 검증하지 않았습니다.
+
+Linux 테스트·`bootRun`·배포 JAR·운영 서버 설정에는 적용하지 않습니다. Windows 네트워크 어댑터·방화벽·Winsock 전역 설정도 변경하지 않았습니다. 이 변경은 Windows 테스트의 실패 경로를 제거하는 실행환경 대응이며 OS 자체 결함을 수리했다고 주장하지 않습니다. `preferIPv4Stack=true`만으로는 같은 오류가 재현됐으므로 이를 해결책으로 사용하지 않습니다.
+
 ## 5. Flyway 변경 규칙
 
 - V1이 실행 가능한 원본입니다. [`db/erd.md`](db/erd.md)의 14개 테이블·119개 컬럼 기준입니다.
