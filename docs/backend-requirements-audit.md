@@ -17,7 +17,7 @@
 | 3 | 내부 context·명령·결과/ACK API | 명령 ID·인증·payloadHash·중복/재시도·부분 실패·역순 응답·복구 계약이 필요 | 실연동 범위이므로 이번에 구현하지 않음 |
 | 4 | 실제 센서 heartbeat/관측 수신 상태 갱신 | 등록 UID/boot/sequence/서버 수신 시각·인증, ONLINE/DELAYED/OFFLINE 임계값 합의 필요 | 저장된 UNKNOWN을 가짜 ONLINE으로 바꾸지 않음 |
 | 5 | READY 성공·불변 snapshot·version 증가 | 최소 센서 수/품질, 기준선 통과/검토, 분석 준비 계약이 확정되어야 함 | 미정 blocker로 차단. 확정 후 snapshot을 현재 방+사용 노드+교정/정책 버전으로 고정하는 트랜잭션 필요 |
-| 6 | 사건 수신/조회·현장 조치 이력 | 내부 callback 멱등성/revision, requestId/version, 기록자/수행자·정정·권한 범위 필요 | 기존 명세의 사건/조치 API를 순서대로 구현할 후속 작업 |
+| 6 | 사건 수신/조회·현장 조치 이력 | 내부 callback 멱등성/revision, requestId/version, 기록자/수행자·정정·권한 범위 필요 | Jira28에서 [본부/복도 확인·메모 이력과 재조회](event-action-api.md)를 구현. 사건 기본 저장/조회 Jira26·실시간 전달 Jira27은 김민석 담당 범위 유지. 전송·현장 결과·종결 규칙과 실제 연동은 후속 작업 |
 | 7 | 실시간 구독·재연결 복구 | 범위 변경·토큰 만료·구독 권한·REST 복구와 이벤트 순서 계약 필요 | 실연동은 진행하지 않음 |
 | 8 | 종료 요약·보고서 | 종료 snapshot·revision·PDF 생성 상태와 내용 분리, 교시/방 권한 필요 | 후속 명세 구현. mock/localStorage를 운영 보고서로 저장하지 않음 |
 | 9 | BE CI 검증 | 현재 .gitlab-ci.yml의 test는 relay Node 테스트이며 Java/Docker 실행 환경은 미확인 | 로컬 실제 DB 검증을 별도로 실행. 담당 인프라와 runner Java21/Docker 권한 확인 후 CI job 추가 필요 |

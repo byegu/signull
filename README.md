@@ -38,4 +38,5 @@ sh .githooks/setup.sh
 - 준비 완료 요청: [검증·버전·미정 기준 blocker](docs/session-preparation-api.md)
 - 기준선 API: [영속 측정 요청 접수·조회·멱등성·미산출 결과](docs/baseline-api.md)
 - 기준선 신호·허용 기기: [수동 허용 등록·해제·조회와 미정 검토 정책 경계](docs/baseline-signal-api.md)
+- 사건 확인·메모: [본부/복도 확인 이력·재조회·영속 멱등성](docs/event-action-api.md)
 - 팀원 구현 대조: [백엔드 후속 요구사항·연동 범위](docs/backend-requirements-audit.md)
