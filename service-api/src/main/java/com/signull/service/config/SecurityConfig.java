@@ -21,7 +21,7 @@ import java.time.Clock;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
 /**
- * 기관 로그인·시험·고사실 API를 연결하고 미구현 업무·내부 경로를 닫는 기본 보안 경계입니다.
+ * 기관 로그인·시험·고사실·담당자 API를 연결하고 미구현 업무·내부 경로를 닫는 기본 보안 경계입니다.
  * <p>역할·소속은 서명 검증 후 DB에서 읽으며 업무 API 추가 시 자원 범위 가드도 적용해야 합니다.
  */
 @Configuration
@@ -45,6 +45,9 @@ public class SecurityConfig {
                         .requestMatchers(org.springframework.http.HttpMethod.GET,"/api/v1/rooms","/api/v1/rooms/{roomId}").authenticated()
                         .requestMatchers(org.springframework.http.HttpMethod.POST,"/api/v1/rooms").authenticated()
                         .requestMatchers(org.springframework.http.HttpMethod.PUT,"/api/v1/rooms/{roomId}/layout").authenticated()
+                        .requestMatchers(org.springframework.http.HttpMethod.GET,"/api/v1/exams/{examId}/operators").authenticated()
+                        .requestMatchers(org.springframework.http.HttpMethod.POST,"/api/v1/exams/{examId}/operators").authenticated()
+                        .requestMatchers(org.springframework.http.HttpMethod.PUT,"/api/v1/operators/{operatorId}/rooms").authenticated()
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(oauth -> oauth.jwt(jwt -> jwt.jwtAuthenticationConverter(principalConverter))
                         .authenticationEntryPoint((request,response,exception) -> {

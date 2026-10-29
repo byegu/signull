@@ -25,6 +25,7 @@ spring:
     # 정수 버전/교시를 소수점에서 자르거나 문자열을 숫자·boolean으로 추정하지 않습니다.
     deserialization:
       ACCEPT_FLOAT_AS_INT: false
+      FAIL_ON_NUMBERS_FOR_ENUMS: true
     mapper:
       ALLOW_COERCION_OF_SCALARS: false
   sql:
