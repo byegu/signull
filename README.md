@@ -31,3 +31,4 @@ sh .githooks/setup.sh
 - [`docs/db/erd.md`](docs/db/erd.md) — MVP v0.2 DB 모델과 제약
 - [`AGENTS.md`](AGENTS.md) — 개발 작업 시작 시 읽는 안내
 - [`docs/development-workflow.md`](docs/development-workflow.md) — Jira·계약·검증 체크리스트와 과거 PJT 참고 근거
+- 시험·고사실 API: [구현·배치 계약·미정 항목](docs/exam-room-api.md)

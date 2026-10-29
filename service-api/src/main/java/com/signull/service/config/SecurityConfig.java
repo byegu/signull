@@ -21,7 +21,7 @@ import java.time.Clock;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
 /**
- * 기관 로그인·내 정보만 연결하고 미구현 업무·내부 경로를 닫는 기본 보안 경계입니다.
+ * 기관 로그인·시험·고사실 API를 연결하고 미구현 업무·내부 경로를 닫는 기본 보안 경계입니다.
  * <p>역할·소속은 서명 검증 후 DB에서 읽으며 업무 API 추가 시 자원 범위 가드도 적용해야 합니다.
  */
 @Configuration
@@ -40,6 +40,11 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth.requestMatchers(EndpointRequest.to(HealthEndpoint.class)).permitAll()
                         .requestMatchers(org.springframework.http.HttpMethod.POST,"/api/v1/auth/organization/login").permitAll()
                         .requestMatchers(org.springframework.http.HttpMethod.GET,"/api/v1/me").authenticated()
+                        .requestMatchers(org.springframework.http.HttpMethod.GET,"/api/v1/exams","/api/v1/exams/{examId}").authenticated()
+                        .requestMatchers(org.springframework.http.HttpMethod.POST,"/api/v1/exams").authenticated()
+                        .requestMatchers(org.springframework.http.HttpMethod.GET,"/api/v1/rooms","/api/v1/rooms/{roomId}").authenticated()
+                        .requestMatchers(org.springframework.http.HttpMethod.POST,"/api/v1/rooms").authenticated()
+                        .requestMatchers(org.springframework.http.HttpMethod.PUT,"/api/v1/rooms/{roomId}/layout").authenticated()
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(oauth -> oauth.jwt(jwt -> jwt.jwtAuthenticationConverter(principalConverter))
                         .authenticationEntryPoint((request,response,exception) -> {

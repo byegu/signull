@@ -25,6 +25,13 @@ import org.springframework.security.access.AccessDeniedException;
 public class ApiExceptionHandler {
     private static final Logger log = LoggerFactory.getLogger(ApiExceptionHandler.class);
 
+    @ExceptionHandler(ApiProblem.class)
+    ResponseEntity<ApiError> business(ApiProblem exception,HttpServletRequest request) {
+        var base=ApiError.of(exception.code(),exception.getMessage(),request);
+        return ResponseEntity.status(exception.status()).body(new ApiError(
+                new ApiError.ErrorDetail(exception.code(),exception.getMessage(),exception.details()),base.meta()));
+    }
+
     @ExceptionHandler(AuthenticationException.class)
     ResponseEntity<ApiError> authentication(AuthenticationException exception, HttpServletRequest request) {
         return error(HttpStatus.UNAUTHORIZED,"AUTH_REQUIRED","인증 정보를 확인해 주세요.",request);
@@ -35,7 +42,7 @@ public class ApiExceptionHandler {
         return error(HttpStatus.FORBIDDEN,"ACCESS_DENIED","접근 권한이 없습니다.",request);
     }
 
-    @ExceptionHandler({MethodArgumentNotValidException.class, HttpMessageNotReadableException.class})
+    @ExceptionHandler({MethodArgumentNotValidException.class, HttpMessageNotReadableException.class,org.springframework.beans.TypeMismatchException.class})
     ResponseEntity<ApiError> invalidRequest(Exception exception, HttpServletRequest request) {
         return error(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "요청 내용을 확인해 주세요.", request);
     }

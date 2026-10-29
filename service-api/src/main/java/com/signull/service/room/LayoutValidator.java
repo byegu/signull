@@ -1,0 +1,104 @@
+package com.signull.service.room;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.signull.service.common.ApiProblem;
+import java.awt.geom.Area;
+import java.awt.geom.Path2D;
+import java.util.*;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Component;
+
+/** schemaVersion1 수동 평면도의 좌표·중복·참조를 검사합니다. 스캔 포맷이나 탐지 정확도를 검증하지 않습니다. */
+@Component
+public class LayoutValidator {
+    private static final double EPS=1e-9;
+
+    void validate(JsonNode layout) {
+        if(layout==null || !layout.isObject() || !layout.path("schemaVersion").isIntegralNumber() || !layout.path("schemaVersion").canConvertToInt() || layout.path("schemaVersion").asInt()!=1
+                || !layout.path("unit").asText().equals("m") || !layout.path("origin").asText().equals("FRONT_LEFT")) throw invalid();
+        double width=positive(layout,"width"),depth=positive(layout,"depth"); positive(layout,"height");
+        var boundary=polygon(layout.get("boundary"),width,depth);
+        var ids=new HashSet<String>(); var desks=new HashSet<String>();
+        for(var object:array(layout,"objects")) {
+            String id=unique(object,"id",ids),type=text(object,"type");
+            double x=coordinate(object,"x",width),y=coordinate(object,"y",depth);
+            double w=positive(object,"width"),d=positive(object,"depth");
+            if(x+w>width || y+d>depth) throw invalid();
+            var box=List.of(new Point(x,y),new Point(x+w,y),new Point(x+w,y+d),new Point(x,y+d));
+            contained(box,boundary);
+            if(object.has("rotation") && number(object.get("rotation"))!=0) throw invalid();
+            if(type.equals("DESK")) desks.add(id);
+        }
+        var labels=new HashSet<String>(); var positions=new HashSet<Point>();
+        for(var seat:array(layout,"seats")) {
+            unique(seat,"id",ids); unique(seat,"label",labels);
+            var point=new Point(coordinate(seat,"x",width),coordinate(seat,"y",depth));
+            if(!positions.add(point) || !inside(point,boundary)) throw invalid();
+            if(seat.hasNonNull("deskId") && !desks.contains(text(seat,"deskId"))) throw invalid();
+        }
+        for(var zone:array(layout,"zones")) {
+            unique(zone,"id",ids); text(zone,"type"); text(zone,"label");
+            contained(polygon(zone.get("polygon"),width,depth),boundary);
+        }
+    }
+    private JsonNode array(JsonNode node,String field) {
+        var result=node.get(field); if(result==null || !result.isArray()) throw invalid(); return result;
+    }
+    private String text(JsonNode node,String field) {
+        var value=node.get(field); if(value==null || !value.isTextual() || value.asText().isBlank()) throw invalid(); return value.asText();
+    }
+    private String unique(JsonNode node,String field,Set<String> values) {
+        var value=text(node,field); if(!values.add(value)) throw invalid(); return value;
+    }
+    private double positive(JsonNode node,String field) { double value=number(node.get(field)); if(value<=0) throw invalid(); return value; }
+    private double coordinate(JsonNode node,String field,double max) { double value=number(node.get(field)); if(value<0 || value>max) throw invalid(); return value; }
+    private double number(JsonNode node) { if(node==null || !node.isNumber() || !Double.isFinite(node.doubleValue())) throw invalid(); return node.doubleValue()==0 ? 0 : node.doubleValue(); }
+    private List<Point> polygon(JsonNode value,double width,double depth) {
+        if(value==null || !value.isArray()) throw invalid();
+        var points=new ArrayList<Point>();
+        for(var pair:value) {
+            if(!pair.isArray() || pair.size()!=2) throw invalid();
+            var point=new Point(number(pair.get(0)),number(pair.get(1)));
+            if(point.x()<0 || point.x()>width || point.y()<0 || point.y()>depth) throw invalid();
+            points.add(point);
+        }
+        if(points.size()>1 && points.getFirst().equals(points.getLast())) points.removeLast();
+        if(points.size()<3 || new HashSet<>(points).size()!=points.size()) throw invalid();
+        double area=0;
+        for(int i=0;i<points.size();i++) {
+            var a=points.get(i); var b=points.get((i+1)%points.size()); area+=a.x()*b.y()-a.y()*b.x();
+            for(int j=i+1;j<points.size();j++) {
+                if(j==i+1 || (i==0 && j==points.size()-1)) continue;
+                if(intersects(a,b,points.get(j),points.get((j+1)%points.size()))) throw invalid();
+            }
+        }
+        if(!Double.isFinite(area) || Math.abs(area)<EPS) throw invalid();
+        return points;
+    }
+    private void contained(List<Point> shape,List<Point> boundary) {
+        if(shape.stream().anyMatch(p->!inside(p,boundary))) throw invalid();
+        // 경계 꼭짓점 접촉·겹침에서는 엄격한 선분 교차 검사만으로 외부 면적을 찾지 못합니다.
+        var outside=area(shape); outside.subtract(area(boundary));
+        if(!outside.isEmpty()) throw invalid();
+    }
+    private Area area(List<Point> polygon) {
+        var path=new Path2D.Double(); path.moveTo(polygon.getFirst().x(),polygon.getFirst().y());
+        for(int i=1;i<polygon.size();i++) path.lineTo(polygon.get(i).x(),polygon.get(i).y());
+        path.closePath(); return new Area(path);
+    }
+    private boolean inside(Point p,List<Point> polygon) {
+        boolean result=false;
+        for(int i=0,j=polygon.size()-1;i<polygon.size();j=i++) {
+            var a=polygon.get(j);var b=polygon.get(i);
+            if(onSegment(a,b,p)) return true;
+            if((a.y()>p.y())!=(b.y()>p.y()) && p.x()<(b.x()-a.x())*(p.y()-a.y())/(b.y()-a.y())+a.x()) result=!result;
+        }
+        return result;
+    }
+    private double cross(Point a,Point b,Point c) { return (b.x()-a.x())*(c.y()-a.y())-(b.y()-a.y())*(c.x()-a.x()); }
+    private boolean onSegment(Point a,Point b,Point p) { return Math.abs(cross(a,b,p))<EPS && p.x()>=Math.min(a.x(),b.x())-EPS && p.x()<=Math.max(a.x(),b.x())+EPS && p.y()>=Math.min(a.y(),b.y())-EPS && p.y()<=Math.max(a.y(),b.y())+EPS; }
+    private boolean properCross(Point a,Point b,Point c,Point d) { return cross(a,b,c)*cross(a,b,d)<0 && cross(c,d,a)*cross(c,d,b)<0; }
+    private boolean intersects(Point a,Point b,Point c,Point d) { return properCross(a,b,c,d) || onSegment(a,b,c) || onSegment(a,b,d) || onSegment(c,d,a) || onSegment(c,d,b); }
+    private ApiProblem invalid() { return new ApiProblem(HttpStatus.BAD_REQUEST,"INVALID_LAYOUT","배치의 좌표·번호·객체 참조를 확인해 주세요.",Map.of()); }
+    private record Point(double x,double y) { }
+}

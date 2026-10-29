@@ -44,8 +44,16 @@ public class AuthStore {
                 }).optional().orElseThrow(AuthStore::invalidIdentity);
     }
 
-    record Scope(List<String> roomIds, List<String> periodIds) { }
-    Scope scope(SignullPrincipal p) {
+    /** 현재 DB 배정 범위입니다. 기관의 빈 배열은 기관 전체 접근을 뜻하는 허용 목록이 아닙니다.
+     * @param roomIds 현재 접근 범위 고사실
+     * @param periodIds 담당 시험 교시
+     */
+    public record Scope(List<String> roomIds, List<String> periodIds) { }
+    /** 미정 제한을 거부하며 담당자의 실제 배정을 조회합니다.
+     * @param p resolve 또는 AccessPolicy로 갱신한 주체
+     * @return 현재 배정. 목록 SQL의 추가 필터에만 사용
+     */
+    public Scope scope(SignullPrincipal p) {
         if (p.type() == SignullPrincipal.Type.ORG) return new Scope(List.of(),List.of());
         if (p.role() != SignullPrincipal.Role.HQ) {
             boolean unresolved = jdbc.sql("""
