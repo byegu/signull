@@ -1,0 +1,94 @@
+# 시험·고사실 API 구현과 인수
+
+작업 S15P31B104-97 · 담당 강병구 · 에픽44 · High · 4주차 · 검토 목표10/30 · 초기 추정5SP.
+기준은 현재 Notion API 목록과 EXAM/ROOM 상세 예시, 2026-10-28 API MVP 문서, 실제 Flyway V1/ERD v0.2입니다. Notion 커넥터는404였으나 로그인된 브라우저에서 현재 API 목록을 대조했습니다. 참고 파일의 API 본문 버전은0.1이며 ERD 검토 보완은0.2입니다.
+
+## 연결한 API
+
+| ID | Method / URL | 접근 | 결과 |
+|---|---|---|---|
+| EXAM-01 | GET /api/v1/exams | ORG/HQ/HALLWAY/PROCTOR | 기관 소유 또는 담당 시험 목록 |
+| EXAM-02 | POST /api/v1/exams | ORG | 시험과 교시를 한 트랜잭션으로 생성,201 |
+| EXAM-03 | GET /api/v1/exams/{examId} | ORG/HQ/HALLWAY/PROCTOR | 시험·교시와 본인 범위 세션 |
+| ROOM-01 | GET /api/v1/rooms | ORG/HQ/PROCTOR | 현재 범위의 고사실 목록 |
+| ROOM-02 | POST /api/v1/rooms | ORG | 수동 배치 등록, layoutVersion1/confirmed=false,201 |
+| ROOM-03 | GET /api/v1/rooms/{roomId} | ORG/HQ/HALLWAY/PROCTOR | 현재 편집 배치·최신 스캔 상태·소유 센서 메타데이터 |
+| ROOM-04 | PUT /api/v1/rooms/{roomId}/layout | ORG/HQ/PROCTOR·준비 범위 | 버전 검사 후 배치·확정 여부 저장,200 |
+
+모두 Bearer 인증이 필요합니다. 응답은 기존 data/meta·error/meta이며 BIGINT는 문자열, 시각은 UTC입니다. 생성 응답에는 Location 헤더를 보냅니다. 요청의 organizationId나 role로 소유권을 정하지 않습니다. 임의 키에 넣어도 기관 소유권은 인증 주체로 고정됩니다. 삭제·시험 수정·자동 교시 시작·담당자 자동 생성 API는 없습니다.
+
+## 시험 생성·조회
+
+```json
+{
+  "name":"시연 시험",
+  "examDate":"2026-10-28",
+  "periods":[
+    {"periodNo":1,"name":"1교시","scheduledStart":"2026-10-28T01:00:00Z","scheduledEnd":"2026-10-28T02:00:00Z"}
+  ]
+}
+```
+
+name과 examDate, 한 개 이상의 periods가 필요합니다. 교시 번호는 양의 정수이며 같은 시험에서 유일해야 합니다. scheduledEnd는 scheduledStart보다 뒤여야 합니다. 시험과 교시는 PREPARING으로만 생성합니다. 한 교시라도 잘못되면 시험·교시 전체를 저장하지 않습니다. 교시 간 중복 시간·시험일과 지역 날짜의 추가 관계는 확정 규칙이 없어 임의 제한하지 않습니다. 같은 이름 시험을 금지하거나 생성 요청을 임의 멱등 처리하지 않습니다.
+
+생성 결과는 examId와 periods이며 교시에 periodId/periodNo/name/scheduledStart/scheduledEnd/status/sessions를 반환합니다. 상세 결과는 examId/name/examDate/status/periods입니다. 세션이 없으면 sessions는 빈 배열입니다. 기존 세션은 sessionId/periodId/roomId/state/version/configSnapshot/baseline과 함께 반환합니다. **readiness와 analysisState는 계산·연동 전이므로 null**이며 성공 또는 IDLE을 만들어 넣지 않습니다. snapshot과 baseline도 DB에 없으면 null입니다.
+
+ORG는 자신의 기관, HQ/HALLWAY/PROCTOR는 한 담당 시험만 조회합니다. 상세 세션 SQL도 기관·실제 배정 방으로 제한합니다. PROCTOR는 준비 단계에서 볼 수 있는 세션만 받으며 진행 중에는 세션 상세를 노출하지 않습니다. 해석할 수 없는 담당자 access_policy_json은 인증 단계401, 배정 validity_json은 범위 검사403으로 차단합니다. 다른 기관의 고사실을 잘못 FK로 연결해도 해당 세션은 반환하지 않습니다.
+
+시험 목록 필터는 status(PREPARING/READY/RUNNING/ENDED), date(YYYY-MM-DD)입니다. 모든 목록은 cursor/limit, 기본20·최대100, 실제 ID 오름차순 keyset을 사용합니다. 이 값은 기존 제안에서 택한 현재 구현 설정이며 운영 성능 정책의 최종 확정은 아닙니다. 결과는 items/nextCursor이며 마지막 페이지는 null입니다. 커서는 v1/자원/ID를 URL-safe Base64로 인코딩합니다. 커서는 접근 자격이 아니며 다른 사용자가 보낸 커서도 SQL 권한 범위를 넓히지 못합니다.
+
+## 수동 배치
+
+ROOM-02의 body는 name과 layout입니다. ROOM-04는 expectedVersion(정수), layout, confirmed(boolean)를 모두 받습니다. 부동소수 버전을 정수로 자르거나 문자열 "true"를 boolean으로 추정하지 않습니다. JSON 숫자/boolean은 실제 해당 타입으로 보내야 합니다.
+
+```json
+{
+  "expectedVersion":1,
+  "confirmed":true,
+  "layout":{
+    "schemaVersion":1,"unit":"m","origin":"FRONT_LEFT",
+    "width":8,"depth":10,"height":3,
+    "boundary":[[0,0],[8,0],[8,10],[0,10]],
+    "objects":[{"id":"desk-1","type":"DESK","x":1,"y":2,"width":1,"depth":0.6}],
+    "seats":[{"id":"aaf4dfd9-0028-4e6c-a751-40531e05ad03","label":"1","x":1,"y":2.4,"deskId":"desk-1"}],
+    "zones":[]
+  }
+}
+```
+
+검증은 schemaVersion1/m/FRONT_LEFT, 양의 방 크기, 유한 숫자, 경계 다각형의 퇴화·자기 교차, 방/경계 밖 좌표, 객체 크기, 좌석 번호·좌표·객체 ID 중복, DESK 참조, 구역 다각형을 포함합니다. objects/seats/zones는 생략 대신 빈 배열로 보낼 수 있습니다. deskId는 선택값이며 실제 DESK를 참조해야 합니다. 현재 예시 계약은 축 정렬 객체이며 0이 아닌 rotation은 지원하지 않습니다. 확장 필드를 저장하더라도 스캔/3D 의미를 해석하거나 정확도를 보증하지 않습니다. 학생 이름·수험번호는 요청하지 않습니다.
+
+좌석 ID의 본문 설명은 UUID지만 상세 예시와 기존 개발 fixture는 비UUID 문자열이어서 형식 계약이 충돌합니다. 이번에는 비어 있지 않은 고유 문자열을 검증하고 번호와 ID를 분리하며, UUID 파싱을 요구하는 형식 변경은 미정으로 남겼습니다. 신규 FE ID는 위 예시처럼 UUID를 쓰는 것을 권장하지만 저장된 기존 ID를 임의 재발급하지 않습니다. 오목한 경계에 접촉하는 객체·구역도 JDK Area의 면적 차집합으로 방 밖 영역이 없음을 확인합니다. 이는 기하 검증이며 센서 실측 정확도 판정이 아닙니다.
+
+고사실 검색 query의 %, _, !는 패턴 명령이 아닌 문자로 취급합니다. 상세 scanStatus는 가장 최근 생성 시각/ID 작업의 상태이며 작업이 없으면 null입니다. 센서는 같은 기관 소유이면서 해당 방에 설치된 항목만 반환하며 관측/heartbeat 시각이 없으면 null입니다. 파일 경로나 미소유 센서는 반환하지 않습니다. 스캔·센서 제어 API를 구현한 것은 아닙니다.
+
+배치 저장은 권한 확인→고사실 행 FOR UPDATE→권한 재검사→세션 상태 확인→버전 비교→배치 검증→증가 순서입니다. 동시 저장은 하나만 성공하고 기다린 요청은409/currentVersion을 받습니다. 단순 재시도라도 같은 expectedVersion으로 덮어쓰지 않습니다.
+
+READY/STARTING/RUNNING/STOPPING 세션 또는 확정/진행 교시, RUNNING 시험이 연결되어 있으면 SESSION_STATE_CONFLICT로 거부합니다. READY 이후 재편집·기준선 무효화 정책을 확정하지 않았기 때문에 자동으로 준비 상태를 되돌리지 않습니다. ENDED 세션의 snapshot은 현재 배치를 편집해도 그대로 유지합니다. 앞으로 준비/시작/배정 변경 API는 같은 고사실 잠금 순서와 트랜잭션 계약을 따라야 하며, 이번 작업이 외부 SQL 쓰기·미구현 제어 API와의 원자성까지 보장하지는 않습니다.
+
+## 오류와 미정 경계
+
+| HTTP / code | 상황 |
+|---|---|
+| 400 INVALID_REQUEST | 잘못된 교시·시간·식별자·커서·필터·요청 타입·필수값 |
+| 400 INVALID_LAYOUT | 지원하지 않는 배치 구조·좌표·중복·참조 |
+| 401 AUTH_REQUIRED | 인증 없음·잘못된 JWT |
+| 403 ACCESS_DENIED | 역할·기관·시험·배정·감독관 준비 범위 밖. 자원 없음도 동일하게 처리 |
+| 409 LAYOUT_VERSION_CONFLICT | expectedVersion 불일치, details.currentVersion |
+| 409 SESSION_STATE_CONFLICT | 확정/진행 세션과 충돌. 정책 없는 자동 초기화 없음 |
+
+담당자 인증·발급은 이전 문서의 미정 상태를 유지합니다. EXAM-04의 roomIds만으로는 필수 data_kind를 정할 수 없어 세션 생성 API를 열지 않았습니다. LIVE/REPLAY/SYNTHETIC/TEST를 임의 선택하지 않습니다. 교시 제한 JSON, 준비 판정/센서 최소 수, READY 재설정, 스캔 입력/분석, 내부 인증, 제어·실시간 구독은 별도 계약이 필요합니다.
+
+현재 FE mock의 경로·타입·배치 구조는 서버 계약과 다를 수 있습니다. 이번 변경은 FE를 수정하지 않습니다. 프론트에서는 data envelope와 문자열 ID, null 미산출 값, 커서,400/403/409를 처리하고 평면도를 위 구조로 변환해야 합니다.
+
+## 실행·검증·병합
+
+Docker가 켜진 상태에서 service-api의 `gradlew.bat check bootJar javadoc`를 실행합니다. dev 프로필은 기존 Compose와 개발 seed를 사용합니다. V1/개발 seed는 이번 작업에서 변경하지 않았습니다. 프로덕션 키·토큰을 문서나 Jira에 붙이지 않습니다.
+
+기준 커밋 f42f562, 브랜치 feature/S15P31B104-97-exam-room-api. 선행 MR17/18이 미병합이므로 임시 target은 feature/S15P31B104-95-organization-auth입니다. 17→18 병합 후 새 develop 기준으로 이번 커밋만 정렬·target 변경하고 사람 리뷰·최종 검증을 거쳐야 합니다. CI의 relay/review 통과는 Gradle 통합 검증과 구분합니다. 자동 병합·배포는 하지 않습니다.
+
+2026-10-28 최종 검증: `check bootJar javadoc` 성공. **단위24 + 실제 PostgreSQL 통합55 = 79개**, 실패·오류·건너뜀0. 리뷰의 오목 경계 외부 DESK/zone 두 사례를 각각 실패시킨 뒤 면적 차집합 검증으로 보완했습니다. 경계 접촉이 있는 정상 오목 방도 허용하는 회귀를 확인했습니다. Javadoc은 build/docs/javadoc/index.html에 생성되며 기본 생성자 설명 경고6개(기존5, LayoutValidator1)가 남아 있습니다. UTF-8/DocLint는 유지했습니다.
+
+별도 일회용 PostgreSQL과 dev JAR에서 기관 로그인 → 시험 생성201·목록/상세200 → 고사실 등록201·목록/상세200 → 배치 저장200/version2 → 이전 version 저장409/currentVersion2를 확인했습니다. 검증용 앱·DB 컨테이너를 종료했으며 기존 개발 DB는 변경하지 않았습니다.
+
+중간 전체 검증 두 번은 기존 OrganizationAuthIntegrationTest의 Windows `Bad address: listen` 기동 오류로 실패했으나 같은 테스트 단독 실행은10개 모두 통과했습니다. 새 Management 테스트에 AFTER_CLASS 컨텍스트 종료를 적용하여 테스트 컨테이너·웹 서버 생명주기를 제한한 뒤 두 번의 전체 검증은 통과했습니다. 별도 Docker loopback 포트 게시에서도 유사 오류가 한 번 발생했고 동일 명령 재실행은 성공했습니다. 이는 환경 관측이며 원인 해결을 확정하지 않습니다. OS·방화벽·바인딩 보안 설정을 바꾸거나 실패 테스트를 제외하지 않았습니다.

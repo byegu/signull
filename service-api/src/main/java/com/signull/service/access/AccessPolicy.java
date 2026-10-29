@@ -118,6 +118,14 @@ public class AccessPolicy {
         return Permission.namesFor(p.role()).stream().filter(name -> p.role()!=Role.PROCTOR || preparationOpen(p.examId())
                 || name.equals(Permission.EXAM_READ.name())).toList();
     }
+    /** 목록 조회용 최신 주체와 기능 권한을 확인합니다. 반환값만으로 자원 접근은 허용되지 않습니다.
+     * @param subject 인증 주체
+     * @param permission 조회 기능
+     * @return DB에서 다시 읽은 주체. SQL에는 기관·시험·현재 배정 범위를 추가해야 함
+     */
+    public SignullPrincipal requireCapability(SignullPrincipal subject,Permission permission) {
+        return current(subject,permission);
+    }
     private SignullPrincipal current(SignullPrincipal subject,Permission permission) {
         if (subject==null || permission==null) throw denied();
         var p=store.resolve(subject.type(),subject.subjectId());
