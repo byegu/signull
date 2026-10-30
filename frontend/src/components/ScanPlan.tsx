@@ -74,7 +74,7 @@ export function ScanPlan({ draft, selectedId, adding, onObjectClick, onWallClick
       {ordered.map((o) => (
         <g
           key={o.id}
-          className={`obj ${o.category} role-${o.role} ${o.confidence === 'low' ? 'low' : ''} ${o.id === selectedId ? 'selected' : ''}`}
+          className={`obj ${o.category} role-${o.role} ${o.auto ? 'auto' : ''} ${o.confidence === 'low' ? 'low' : ''} ${o.id === selectedId ? 'selected' : ''}`}
           onClick={(e) => {
             if (adding) return;
             e.stopPropagation();

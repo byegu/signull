@@ -3,7 +3,8 @@ import classroom from './scan/samples/classroom-3x3.json';
 import { buildTwin, EMPTY_EDITS, parseScan } from './scan';
 import { defaultZones, renumberSeats, seatConflicts } from './grid';
 
-const twin = buildTwin(parseScan(classroom), EMPTY_EDITS);
+// 스캔된 책상만 좌석으로 쓴 배치. 자동 좌석은 붙은 테이블의 마주 보는 의자까지 좌석이 돼서 겹침 경고가 난다 (autoSeats.test.ts)
+const twin = buildTwin(parseScan(classroom), { ...EMPTY_EDITS, seatBasis: 'desk' });
 const { wM, dM } = twin.desk;
 
 describe('배치 도우미', () => {

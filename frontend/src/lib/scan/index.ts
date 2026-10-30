@@ -1,3 +1,4 @@
+import { expandAutoSeats } from './autoSeats';
 import { applyEdits, type ScanEdits } from './edits';
 import { isRoomPlanJson, parseRoomPlan } from './roomplan';
 import { scanToTwin, type ToTwinOptions, type TwinDraft } from './toTwin';
@@ -7,6 +8,7 @@ import { isZip, roomJsonCandidates } from './zip';
 export * from './types';
 export * from './toTwin';
 export * from './edits';
+export { chairForward, deskStats, expandAutoSeats, type DeskStats } from './autoSeats';
 export { isRoomPlanJson, parseRoomPlan };
 
 /**
@@ -58,8 +60,13 @@ export async function loadScanFile(file: Blob): Promise<{ scan: ScanResult; entr
   return { scan: parseScan(parseJsonText(await file.text())), entryName: null };
 }
 
-/** 원본 스캔 + 수정 기록 → 트윈 초안 */
+/**
+ * 원본 스캔 + 수정 기록 → 트윈 초안.
+ * 자동 나누기·책상 만들기를 먼저 하고 수정 기록을 얹는다. 그래야 자동으로 만든 조각도 지우거나 역할을 바꿀 수 있다.
+ * 자동 나누기를 끈 테이블과 직접 나누기한 테이블은 자동으로 나누지 않는다.
+ */
 export function buildTwin(scan: ScanResult, edits: ScanEdits): TwinDraft {
-  const applied = applyEdits(scan, edits);
-  return scanToTwin(applied.scan, { front: edits.front, seatBasis: edits.seatBasis, roles: applied.roles });
+  const expanded = edits.seatBasis === 'auto' ? expandAutoSeats(scan, { skip: [...edits.noAutoSplit, ...Object.keys(edits.splits)] }) : scan;
+  const applied = applyEdits(expanded, edits);
+  return scanToTwin(applied.scan, { front: edits.front, seatBasis: edits.seatBasis, roles: applied.roles, autoSeats: false });
 }

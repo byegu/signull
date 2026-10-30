@@ -45,13 +45,15 @@ describe('수정 기록 적용', () => {
   it('수정 기록이 비어 있으면 자동 판정과 같다', () => {
     const t = buildTwin(separated, EMPTY_EDITS);
     expect(hasEdits(EMPTY_EDITS)).toBe(false);
-    expect(t.seats).toHaveLength(9);
-    expect(t.zones.filter((z) => z.zoneType === 'fixed')).toHaveLength(3);
+    expect(hasEdits(edits({ noAutoSplit: ['x'] }))).toBe(true);
+    // 책상 9 + 붙은 테이블 나눈 조각 7 + 의자 앞 책상 1
+    expect(t.seats).toHaveLength(17);
+    expect(t.zones.filter((z) => z.zoneType === 'fixed')).toHaveLength(2);
   });
 
-  it('큰 테이블을 가로 4 × 세로 2 로 나누면 8석이 책상 기준으로 바뀐다', () => {
+  it('큰 테이블을 가로 4 × 세로 2 로 나누면 8석이 책상 기준으로 바뀐다 (스캔된 책상만)', () => {
     const big = meeting.objects.filter((o) => o.category === 'table').reduce((a, b) => (b.w * b.d > a.w * a.d ? b : a));
-    const t = buildTwin(meeting, edits({ splits: { [big.id]: { cols: 4, rows: 2 } } }));
+    const t = buildTwin(meeting, edits({ seatBasis: 'desk', splits: { [big.id]: { cols: 4, rows: 2 } } }));
     expect(t.seatBasis).toBe('desk');
     expect(t.seats).toHaveLength(8);
     expect(t.seats.every((s) => s.sourceObjectId.startsWith(`${big.id}:`))).toBe(true);
@@ -71,7 +73,7 @@ describe('수정 기록 적용', () => {
     const base = buildTwin(separated, EMPTY_EDITS);
     const [a, b] = base.seats.map((s) => s.sourceObjectId);
     const t = buildTwin(separated, edits({ objects: { [a]: { deleted: true }, [b]: { role: 'obstacle' } } }));
-    expect(t.seats).toHaveLength(7);
+    expect(t.seats).toHaveLength(base.seats.length - 2);
     expect(t.zones.some((z) => z.zoneType === 'obstacle' && z.zoneId === `obstacle-${b}`)).toBe(true);
     expect(t.plan.objects.some((o) => o.id === a)).toBe(false);
   });
@@ -79,14 +81,14 @@ describe('수정 기록 적용', () => {
   it('고정 구역 테이블을 좌석으로 지정할 수 있다', () => {
     const fixedId = buildTwin(separated, EMPTY_EDITS).plan.objects.find((o) => o.role === 'fixed')!.id;
     const t = buildTwin(separated, edits({ objects: { [fixedId]: { role: 'seat' } } }));
-    expect(t.seats).toHaveLength(10);
-    expect(t.zones.filter((z) => z.zoneType === 'fixed')).toHaveLength(2);
+    expect(t.seats).toHaveLength(18);
+    expect(t.zones.filter((z) => z.zoneType === 'fixed')).toHaveLength(1);
   });
 
   it('종류를 사물함으로 바꾸면 장애물이 된다', () => {
     const id = buildTwin(separated, EMPTY_EDITS).seats[0].sourceObjectId;
     const t = buildTwin(separated, edits({ objects: { [id]: { category: 'storage' } } }));
-    expect(t.seats).toHaveLength(8);
+    expect(t.seats).toHaveLength(16);
     expect(t.zones.find((z) => z.zoneId === `obstacle-${id}`)?.label).toBe('사물함');
   });
 

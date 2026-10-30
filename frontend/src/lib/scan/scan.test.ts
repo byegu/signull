@@ -5,11 +5,13 @@ import { parseScan, scanTextToTwin, scanToTwin, ScanParseError } from '.';
 import { DESK_FORWARD } from '../grid';
 
 // 픽스처: OpenPlan3D(RoomPlan) 실제 스캔 room.json 에서 coreModel(바이너리)만 뺀 것
-// - meeting-room: 책상이 붙어 큰 테이블 하나로 잡힌 회의실형
-// - samples/classroom-3x3: 1인용 책상 9개를 떼어 놓은 분리형 (화면의 예시 스캔으로도 쓴다)
-// 기대값은 같은 스캔을 Python 시제품 변환기로 돌린 결과와 맞춘 것
+// - meeting-room (103_test_1): 책상이 붙어 큰 테이블 4개로 잡힌 회의실형, 의자 16개
+// - samples/classroom-3x3 (103_test_2): 1인용 책상 9개 + 붙은 큰 테이블, 의자 19개 (화면의 예시 스캔으로도 쓴다)
+// 스캔된 책상만(desk) 기대값은 같은 스캔을 Python 시제품 변환기로 돌린 결과와 맞춘 것
 
-const twin = (raw: unknown, front?: 'auto' | 'top' | 'bottom' | 'left' | 'right') => scanToTwin(parseScan(raw), { front });
+type FrontOpt = 'auto' | 'top' | 'bottom' | 'left' | 'right';
+const twin = (raw: unknown, front?: FrontOpt) => scanToTwin(parseScan(raw), { front });
+const deskOnly = (raw: unknown, front?: FrontOpt) => scanToTwin(parseScan(raw), { front, seatBasis: 'desk' });
 
 describe('RoomPlan 어댑터', () => {
   it('room.json 을 공통 스캔 결과로 바꾼다', () => {
@@ -45,25 +47,26 @@ describe('회의실형 스캔 (책상 붙음)', () => {
     expect(t.room).toEqual({ widthM: 8.94, depthM: 7.85, heightM: 2.73 });
   });
 
-  it('큰 테이블에 딸린 의자로 8석을 만든다', () => {
-    expect(t.seatBasis).toBe('chair');
-    // 책상 기준이 아니면 표준 책상 크기
-    expect(t.desk).toEqual({ wM: 0.65, dM: 0.45, hM: 0.75 });
-    expect(t.seats.map((s) => s.label)).toEqual(['A1', 'A2', 'B1', 'B2', 'C1', 'C2', 'D1', 'D2']);
-    expect(t.seats[0]).toMatchObject({ posXM: 6.72, posYM: 1.42, rowNo: 1, colNo: 1 });
-    expect(t.warnings.some((w) => w.includes('의자 위치로'))).toBe(true);
+  it('큰 테이블 4개를 딸린 의자마다 나눠 의자 16개 = 16석', () => {
+    expect(t.seatBasis).toBe('desk');
+    expect(t.seats).toHaveLength(16);
+    expect(t.plan.objects.filter((o) => o.role === 'seat').every((o) => o.auto === 'split')).toBe(true);
+    // 책상·의자 쌍이 없는 스캔이라 조각 크기는 표준 책상 이하
+    expect(t.desk.wM).toBeLessThanOrEqual(0.65);
+    expect(t.warnings.some((w) => w.includes('붙은 테이블 4개'))).toBe(true);
   });
 
-  it('나머지 테이블 3개는 고정 구역, 문 1개는 문 구역', () => {
-    expect(t.zones.filter((z) => z.zoneType === 'fixed')).toHaveLength(3);
+  it('의자가 없는 테이블 부분 2곳은 고정 구역, 문 1개는 문 구역', () => {
+    expect(t.zones.filter((z) => z.zoneType === 'fixed')).toHaveLength(2);
+    expect(t.plan.objects.filter((o) => o.auto === 'rest').every((o) => o.role === 'fixed')).toBe(true);
     const door = t.zones.find((z) => z.zoneType === 'door')!;
     expect(door.xM).toBeCloseTo(0.2);
     expect(door.wM).toBeCloseTo(0.84);
   });
 });
 
-describe('분리형 스캔 (책상 9개)', () => {
-  const t = twin(separatedDesks);
+describe('분리형 스캔, 스캔된 책상만 (책상 9개)', () => {
+  const t = deskOnly(separatedDesks);
 
   it('책상 하나를 좌석 하나로 3×3 배치를 만든다', () => {
     expect(t.front).toBe('top');
@@ -121,7 +124,10 @@ describe('분리형 스캔 (책상 9개)', () => {
   it('세로 좌표가 없는 예전 스캔은 바닥 0, 창턱 0.9m 로 본다', () => {
     const scan = parseScan(separatedDesks);
     const strip = <T extends { yCenter?: number }>(x: T) => ({ ...x, yCenter: undefined });
-    const old = scanToTwin({ ...scan, walls: scan.walls.map(strip), windows: scan.windows.map(strip), doors: scan.doors.map(strip), objects: scan.objects.map(strip) });
+    const old = scanToTwin(
+      { ...scan, walls: scan.walls.map(strip), windows: scan.windows.map(strip), doors: scan.doors.map(strip), objects: scan.objects.map(strip) },
+      { seatBasis: 'desk' },
+    );
     expect(old.zones.filter((z) => z.zoneType === 'window').every((w) => w.zM === 0.9)).toBe(true);
     expect(old.zones.find((z) => z.zoneType === 'door')!.zM).toBe(0);
   });
@@ -138,8 +144,8 @@ describe('분리형 스캔 (책상 9개)', () => {
 
 describe('칠판 방향 직접 지정', () => {
   it('왼쪽을 칠판으로 지정하면 가로·세로가 바뀌고 좌석 수는 같다', () => {
-    const top = twin(separatedDesks, 'top');
-    const left = twin(separatedDesks, 'left');
+    const top = deskOnly(separatedDesks, 'top');
+    const left = deskOnly(separatedDesks, 'left');
     expect(left.frontDetected).toBe(false);
     expect(left.room.widthM).toBe(top.room.depthM);
     expect(left.room.depthM).toBe(top.room.widthM);
@@ -147,8 +153,8 @@ describe('칠판 방향 직접 지정', () => {
   });
 
   it('반대쪽(아래)을 칠판으로 지정하면 앞뒤 행 순서가 뒤집힌다', () => {
-    const top = twin(separatedDesks, 'top');
-    const bottom = twin(separatedDesks, 'bottom');
+    const top = deskOnly(separatedDesks, 'top');
+    const bottom = deskOnly(separatedDesks, 'bottom');
     const frontRowTop = top.seats.filter((s) => s.rowNo === 1).map((s) => s.sourceObjectId).sort();
     const backRowBottom = bottom.seats.filter((s) => s.rowNo === 3).map((s) => s.sourceObjectId).sort();
     expect(backRowBottom).toEqual(frontRowTop);
