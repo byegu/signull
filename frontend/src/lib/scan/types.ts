@@ -41,6 +41,13 @@ export interface ScanObject {
   parentId: string | null;
   /** 사용자가 붙인 이름 (종류가 기타일 때). 평면도 라벨로만 쓴다 */
   name?: string;
+  /**
+   * 스캔에 없던 자동 생성 물체 (autoSeats.ts).
+   * split: 붙은 큰 테이블을 의자마다 나눈 조각 / rest: 나누고 남은 부분 / chair: 책상 없는 의자 앞에 만든 책상
+   */
+  auto?: 'split' | 'rest' | 'chair';
+  /** 자동 생성 근거. split·rest 는 원래 테이블 id, chair 는 의자 id */
+  sourceId?: string;
 }
 
 export interface ScanResult {

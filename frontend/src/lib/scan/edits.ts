@@ -12,15 +12,17 @@ export interface ScanEdits {
   objects: Record<string, { category?: string; role?: ObjectRole; deleted?: boolean; name?: string }>;
   /** 큰 테이블 나누기: 테이블 id → 가로 cols × 세로 rows */
   splits: Record<string, { cols: number; rows: number }>;
+  /** 의자 기준 자동 나누기를 끈 큰 테이블 id */
+  noAutoSplit: string[];
   /** 사용자가 추가한 물체 (스캔 원본 좌표) */
   added: ScanObject[];
 }
 
-export const EMPTY_EDITS: ScanEdits = { front: 'auto', seatBasis: 'auto', objects: {}, splits: {}, added: [] };
+export const EMPTY_EDITS: ScanEdits = { front: 'auto', seatBasis: 'auto', objects: {}, splits: {}, noAutoSplit: [], added: [] };
 
 export function hasEdits(e: ScanEdits): boolean {
   return (
-    e.front !== 'auto' || e.seatBasis !== 'auto' || Object.keys(e.objects).length > 0 || Object.keys(e.splits).length > 0 || e.added.length > 0
+    e.front !== 'auto' || e.seatBasis !== 'auto' || Object.keys(e.objects).length > 0 || Object.keys(e.splits).length > 0 || e.noAutoSplit.length > 0 || e.added.length > 0
   );
 }
 

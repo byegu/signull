@@ -314,6 +314,8 @@ a { color: inherit; }
 .scan-plan .obj.role-obstacle polygon { fill: #e4e4e0; stroke: #8a8d96; }
 .scan-plan .obj.role-none polygon { fill: #fff; stroke: #b9bcc4; }
 .scan-plan .obj.chair.role-none polygon { fill: var(--blue-soft); stroke: #9db5e6; }
+.scan-plan .obj.auto polygon { stroke-width: 0.035; stroke-dasharray: 0.08 0.05; }
+.scan-plan .obj.auto.role-seat polygon { fill: #5b5f6b; stroke: var(--ink); }
 .scan-plan .obj.low polygon { stroke: var(--orange); stroke-width: 0.04; stroke-dasharray: 0.07 0.05; }
 .scan-plan .obj .low-mark { fill: var(--orange); }
 .scan-plan .obj.selected polygon { stroke: var(--blue); stroke-width: 0.06; stroke-dasharray: none; }

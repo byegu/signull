@@ -72,7 +72,7 @@ export function ScanImportPage() {
     }
   };
 
-  /** LiDAR 기기가 없을 때 데모용: 책상 9개 분리형 교실 스캔 */
+  /** LiDAR 기기가 없을 때 데모용: 1인용 책상 9개 + 붙은 테이블이 있는 교실 스캔 */
   const openSample = async () => {
     setError(null);
     setLoading('예시 스캔 불러오는 중…');
@@ -161,7 +161,7 @@ export function ScanImportPage() {
                 예시 스캔으로 시작하기
               </button>
               <span className="muted" style={{ fontSize: 12 }}>
-                LiDAR 기기가 없을 때 · 책상 9개 교실을 미리 스캔해 둔 파일
+                LiDAR 기기가 없을 때 · 의자 19개 교실을 미리 스캔해 둔 파일
               </span>
             </div>
           </section>
@@ -199,8 +199,11 @@ export function ScanImportPage() {
 
   const fixedCount = twin.zones.filter((z) => z.zoneType === 'fixed').length;
   const lowCount = twin.plan.objects.filter((o) => o.confidence === 'low' && (o.category === 'table' || o.category === 'chair')).length;
-  const isPiece = selected?.id.includes(':') ?? false;
+  // 직접 나누기한 조각 id 는 `원본id:행-열`. 자동으로 만든 조각·책상은 auto 로 구분한다
+  const isPiece = !!selected && !selected.auto && selected.id.includes(':');
   const pieceParent = isPiece ? selected!.id.split(':')[0] : null;
+  const autoParent = selected?.auto === 'split' || selected?.auto === 'rest' ? selected.sourceId ?? null : null;
+  const autoSplitOff = !!selected && draft.edits.noAutoSplit.includes(selected.id);
 
   return (
     <Page crumbs={['감독관', '고사실', '스캔']}>
@@ -229,6 +232,7 @@ export function ScanImportPage() {
           />
           <div className="legend">
             <span><i style={{ background: 'var(--ink)', borderColor: 'var(--ink)' }} />좌석</span>
+            <span><i style={{ background: '#5b5f6b', borderColor: 'var(--ink)', borderStyle: 'dashed' }} />자동으로 만든 책상</span>
             <span><i style={{ background: '#f6d9da', borderColor: 'var(--red)' }} />고정 구역</span>
             <span><i style={{ background: '#e4e4e0', borderColor: '#8a8d96' }} />장애물</span>
             <span><i style={{ background: 'var(--blue-soft)', borderColor: '#9db5e6' }} />의자</span>
@@ -286,8 +290,8 @@ export function ScanImportPage() {
               {(
                 [
                   ['auto', '자동'],
-                  ['desk', '책상마다 1석'],
-                  ['chair', '의자마다 1석'],
+                  ['desk', '스캔된 책상만'],
+                  ['chair', '큰 테이블 의자만'],
                 ] as const
               ).map(([v, label]) => (
                 <button key={v} type="button" className={draft.edits.seatBasis === v ? 'on' : ''} onClick={() => updateEdits((e) => ({ ...e, seatBasis: v }))}>
@@ -295,6 +299,9 @@ export function ScanImportPage() {
                 </button>
               ))}
             </div>
+            <p className="muted" style={{ fontSize: 12, margin: 0 }}>
+              자동: 스캔된 책상 + 붙은 테이블을 의자마다 나눈 조각 + 책상이 안 보이는 의자 앞에 만든 책상
+            </p>
           </section>
 
           <section className="card fields" style={{ gap: 12 }}>
@@ -350,7 +357,17 @@ export function ScanImportPage() {
                     ))}
                   </div>
                 </div>
-                {selected.category === 'table' && !isPiece && (
+                {selected.auto === 'chair' && (
+                  <p className="muted" style={{ fontSize: 12, margin: 0 }}>
+                    책상이 안 보이는 의자 앞에 만든 책상이에요. 책상이 없는 자리면 지워 주세요.
+                  </p>
+                )}
+                {autoParent && (
+                  <p className="muted" style={{ fontSize: 12, margin: 0 }}>
+                    {selected.auto === 'rest' ? '붙은 테이블에서 의자가 없는 부분이에요. 고정 구역으로 남겨요.' : '붙은 테이블을 의자 위치에 맞춰 나눈 조각이에요.'}
+                  </p>
+                )}
+                {selected.category === 'table' && !isPiece && !selected.auto && (
                   <div className="field">
                     큰 테이블 나누기 (가로 × 세로)
                     <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
@@ -375,6 +392,30 @@ export function ScanImportPage() {
                   </div>
                 )}
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  {autoParent && (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => {
+                        updateEdits((e) => ({ ...e, noAutoSplit: [...e.noAutoSplit, autoParent] }));
+                        setSelectedId(autoParent);
+                      }}
+                    >
+                      자동 나누기 취소
+                    </button>
+                  )}
+                  {autoSplitOff && (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => {
+                        updateEdits((e) => ({ ...e, noAutoSplit: e.noAutoSplit.filter((id) => id !== selected.id) }));
+                        setSelectedId(null);
+                      }}
+                    >
+                      의자 기준으로 자동 나누기
+                    </button>
+                  )}
                   {pieceParent && (
                     <button
                       type="button"

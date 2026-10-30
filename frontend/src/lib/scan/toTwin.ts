@@ -1,6 +1,9 @@
 import type { Seat, WallSegment, Zone } from '../../api/types';
 import { DESK_D, DESK_FORWARD, DESK_H, DESK_W, groupRows, round2, seatLabel } from '../grid';
+import { DESK_MAX_AREA, expandAutoSeats, median } from './autoSeats';
 import type { ScanConfidence, ScanObject, ScanResult, ScanSurface } from './types';
+
+export { DESK_MAX_AREA };
 
 /** 칠판 쪽 벽이 정렬된 평면도에서 어느 쪽인지 */
 export type Front = 'top' | 'bottom' | 'left' | 'right';
@@ -13,9 +16,6 @@ export type ObjectRole = 'seat' | 'fixed' | 'obstacle' | 'none';
 
 /** desk: 책상 하나 = 좌석 하나 / chair: 붙은 큰 테이블의 의자 하나 = 좌석 하나 */
 export type SeatBasis = 'desk' | 'chair';
-
-/** 1인용 책상으로 보는 최대 상판 면적 (m²). 학생 책상 ~0.4, 1인 사무용 ~0.7 */
-export const DESK_MAX_AREA = 0.9;
 
 /** 스캔 물체 종류 한글 이름 */
 export const CATEGORY_LABEL: Record<string, string> = {
@@ -70,6 +70,9 @@ export interface PlanObject {
   corners: Pt[];
   confidence: ScanConfidence;
   parentId: string | null;
+  /** 자동으로 만든 조각·책상이면 종류 (ScanObject.auto) */
+  auto?: ScanObject['auto'];
+  sourceId?: string;
   /** 자동 판정 역할 */
   autoRole: ObjectRole;
   /** 사용자 지정까지 반영한 최종 역할 */
@@ -111,18 +114,19 @@ export interface TwinDraft {
 export interface ToTwinOptions {
   /** 'auto' 면 TV 가 붙은 벽을 칠판 쪽으로 본다. 기본 auto */
   front?: Front | 'auto';
-  /** 기본 auto: 1인용 책상이 2개 이상이면 desk, 아니면 chair */
+  /**
+   * 기본 auto: 큰 테이블을 의자마다 나누고 책상 없는 의자 앞에 책상을 만든 뒤(autoSeats.ts),
+   * 1인용 책상이 2개 이상이면 desk, 아니면 chair
+   */
   seatBasis?: SeatBasis | 'auto';
+  /** auto 일 때 자동 나누기·책상 만들기를 할지. 이미 해 둔 스캔(buildTwin)이면 false. 기본 true */
+  autoSeats?: boolean;
   /** 물체 id 별 역할 지정. 자동 판정보다 우선한다 */
   roles?: Record<string, ObjectRole>;
 }
 
 type Placed<T> = T & { cx: number; cy: number; yaw: number };
 
-const median = (v: number[]) => {
-  const s = [...v].sort((a, b) => a - b);
-  return s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2;
-};
 const round05 = (v: number) => Math.round(v * 20) / 20;
 
 /**
@@ -217,10 +221,13 @@ function nearestSide(x: number, y: number, minX: number, maxX: number, minY: num
  * 1) 가장 긴 벽 방향으로 회전해 벽을 축에 맞춘다
  * 2) 벽 끝점으로 교실 범위를 잡고, 칠판 쪽 벽이 y=0, 왼쪽 앞 모서리가 (0,0)이 되게 옮긴다
  * 3) 물체마다 역할(좌석·고정 구역·장애물)을 정하고 좌석 번호를 매긴다
+ * 좌석 기준이 auto 면 그 전에 큰 테이블 나누기·책상 없는 의자 앞 책상 만들기를 한다
  */
-export function scanToTwin(scan: ScanResult, options: ToTwinOptions = {}): TwinDraft {
+export function scanToTwin(input: ScanResult, options: ToTwinOptions = {}): TwinDraft {
   const warnings: string[] = [];
   const roles = options.roles ?? {};
+  const isAuto = !options.seatBasis || options.seatBasis === 'auto';
+  const scan = isAuto && options.autoSeats !== false ? expandAutoSeats(input) : input;
 
   // 1) 축 정렬
   const longest = scan.walls.reduce((a, b) => (b.length > a.length ? b : a));
@@ -286,7 +293,9 @@ export function scanToTwin(scan: ScanResult, options: ToTwinOptions = {}): TwinD
     options.seatBasis && options.seatBasis !== 'auto' ? options.seatBasis : desks.length >= 2 || !biggest ? 'desk' : 'chair';
   const autoRole = (o: Placed<ScanObject>): ObjectRole => {
     if (o.category === 'table') {
-      if (basis === 'desk') return o.w * o.d <= DESK_MAX_AREA ? 'seat' : 'fixed';
+      // 나누고 남은 부분은 앉을 의자가 없는 테이블
+      if (o.auto === 'rest') return 'fixed';
+      if (basis === 'desk') return o.auto || o.w * o.d <= DESK_MAX_AREA ? 'seat' : 'fixed';
       return o.id === biggest?.id ? 'none' : 'fixed';
     }
     if (o.category === 'chair') return basis === 'chair' && biggest && o.parentId === biggest.id ? 'seat' : 'none';
@@ -303,6 +312,8 @@ export function scanToTwin(scan: ScanResult, options: ToTwinOptions = {}): TwinD
       corners: rectCorners(o.cx, o.cy, o.w, o.d, o.yaw),
       confidence: o.confidence,
       parentId: o.parentId,
+      auto: o.auto,
+      sourceId: o.sourceId,
       autoRole: auto,
       role: roles[o.id] ?? auto,
     };
@@ -313,12 +324,16 @@ export function scanToTwin(scan: ScanResult, options: ToTwinOptions = {}): TwinD
   const seatBasis: TwinDraft['seatBasis'] = seatPoints.length === 0 ? 'none' : basis;
   if (seatBasis === 'none') warnings.push('좌석이 없어요. 책상을 좌석으로 지정하거나 책상을 추가해 주세요');
   else if (seatBasis === 'chair') warnings.push('책상이 붙어 있어 의자 위치로 좌석을 잡았어요. 큰 테이블을 나누거나, 가능하면 책상을 떼고 다시 스캔해 주세요');
+  const splitTables = new Set(objects.filter((o) => o.auto === 'split').map((o) => o.sourceId)).size;
+  const madeDesks = objects.filter((o) => o.auto === 'chair').length;
+  if (splitTables > 0) warnings.push(`붙은 테이블 ${splitTables}개를 의자 위치에 맞춰 나눴어요. 점선 책상이 맞는지 확인해 주세요`);
+  if (madeDesks > 0) warnings.push(`책상이 안 보이는 의자 ${madeDesks}개 앞에 책상을 만들었어요. 점선 책상이 맞는지 확인해 주세요`);
 
-  // 의자로 잡은 좌석은 딸린 테이블 방향을 따른다
+  // 의자로 잡은 좌석은 딸린 테이블 방향을, 딸린 테이블이 없으면 의자 방향을 따른다
   const tableById = new Map(tables.map((t) => [t.id, t]));
   const seatDesk = (p: Placed<ScanObject>) => {
     const t = p.category === 'table' ? p : tableById.get(p.parentId ?? '');
-    return t ? { ...normalizeDesk(t.yaw, t.w, t.d), h: t.h } : { deg: 0, w: DESK_W, d: DESK_D, h: DESK_H };
+    return t ? { ...normalizeDesk(t.yaw, t.w, t.d), h: t.h } : { ...normalizeDesk(p.yaw, DESK_W, DESK_D), h: DESK_H };
   };
   const desk = deskSize(seatPoints.filter((p) => p.category === 'table').map(seatDesk));
   // 좌석 좌표 = 책상+의자 세트 중심. 책상이면 책상 중심에서 뒤로 옮기고, 의자로 잡은 좌석은 의자 위치 그대로
