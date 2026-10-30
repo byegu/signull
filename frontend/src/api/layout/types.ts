@@ -1,0 +1,78 @@
+/**
+ * 사진 배치 분석 서버(ai/layout-api) POST /api/layout 계약.
+ * 좌표: 칠판 쪽 왼쪽 바닥 모서리가 원점, x = 칠판 따라 오른쪽, y = 교실 뒤쪽 (m) — 평면도와 같다.
+ */
+
+export type WallSide = 'front' | 'back' | 'left' | 'right';
+
+/** 벽-바닥 경계선 위에 찍은 점 (원본 사진 픽셀) */
+export interface WallPoint {
+  wall: WallSide;
+  uv: [number, number];
+}
+
+/** 바닥 모서리 (원본 픽셀). 사진에 안 보여 건너뛴 모서리는 null */
+export type CornerPoint = [number, number] | null;
+
+/** 분석에 보낼 사진 한 장과 그 사진에서 찍은 바닥 기준 */
+export interface LayoutPhoto {
+  file: File;
+  /** 원본 이미지 픽셀 [가로, 세로] */
+  natural: [number, number];
+  /** 앞-왼쪽, 앞-오른쪽, 뒤-오른쪽, 뒤-왼쪽 (칠판을 바라보고 섰을 때) */
+  corners: CornerPoint[];
+  wallPoints: WallPoint[];
+}
+
+export interface LayoutRequest {
+  photos: LayoutPhoto[];
+  /** 교실 가로·세로 실측값. 모르면 null → 사진과 책상 규격으로 추정 */
+  room: { w: number | null; d: number | null; h: number };
+  /** 책상 상판 규격 (m) */
+  desk: { w: number; d: number; h: number };
+}
+
+export interface LayoutDeskObject {
+  object_id: string;
+  type: 'desk';
+  pose: { x: number; y: number; z: number; yaw_deg: number };
+  size: { width: number; depth: number; height: number };
+  confidence: number;
+}
+
+export interface LayoutSeat {
+  seat_id: string;
+  /** A1 형식: 칠판에서 가까운 행부터 A, 칠판을 바라볼 때 왼쪽부터 1 */
+  label: string;
+  row: number;
+  col: number;
+  desk_id: string;
+  confidence: number;
+  detected: boolean;
+}
+
+export interface LayoutPhotoPreview {
+  index: number;
+  kept: number;
+  focal_px: number;
+  camera_h: number;
+  /** 검출 결과를 그린 사진 (data URL) */
+  image: string;
+}
+
+export interface LayoutResult {
+  /** 서버가 쓴 교실 크기 (입력값 또는 추정값) */
+  room: { w: number; d: number; h: number };
+  room_estimated: boolean;
+  desk: { w: number; d: number; h: number };
+  twin: {
+    /** 책상 외 객체(문·교탁 등)는 type 만 본다 */
+    objects: (LayoutDeskObject | { type: string; object_id?: string })[];
+    seats: LayoutSeat[];
+    layout: { rows: number; cols: number };
+  };
+  photos: LayoutPhotoPreview[];
+  warnings: string[];
+  score: number;
+  elapsed: number;
+}

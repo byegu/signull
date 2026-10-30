@@ -1,0 +1,745 @@
+"""Signull 사진 등록 화면용 배치 분석 API (교실 등록 단계).
+
+  .venv\\Scripts\\python -m uvicorn server:app --port 8100
+
+처리 순서
+  기준점 → 카메라 위치·방향 → 책상 검출 → 책상 규격 직육면체 피팅(높이 반영) → 좌석 영역 → 여러 사진 병합
+
+교실 좌표계 (센서·좌석 지도 공통, m): 원점 = 칠판을 바라볼 때 앞-왼쪽 바닥 모서리,
+x = 칠판을 따라 오른쪽, y = 교실 뒤쪽, 높이 = 위쪽
+
+POST /api/layout  (multipart/form-data)
+  photos: 이미지 파일 1장 이상
+  meta:   JSON 문자열
+    {
+      "room":     {"w": 8.0, "d": 9.0, "h": 2.8},              # 가로·세로는 선택 (비우면 사진 + 책상 규격으로 추정)
+      "desk":     {"w": 0.6, "d": 0.4, "h": 0.72},          # 책상 폭·깊이·높이 (생략하면 기본값)
+      "photos":   [{"corners": [[x, y] | null × 4],        # 원본 이미지 픽셀, 아래 순서
+                    "wall_points": [{"uv": [x, y], "wall": "front|back|left|right"}],  # 벽-바닥 경계선 위 점
+                    "rect": {"x": 0, "y": 0, "w": 8.0, "d": 9.0},   # 생략하면 교실 전체
+                    "size": [W, H]}],                        # 브라우저가 본 이미지 크기 (검증용)
+      "template": {"rows": 5, "cols": 6, "pairs": true},     # 좌석 배치를 알면 (생략하면 검출에서 찾음)
+      "objects":  true,                                      # 책상 외 객체도 찾기
+      "tiled":    true                                       # Grounding DINO 일 때 뒤쪽 확대 탐지
+    }
+  corners 순서: 앞-왼쪽, 앞-오른쪽, 뒤-오른쪽, 뒤-왼쪽. 안 보이는 모서리는 null
+
+응답: seats [{id, label, x, y(좌석 중심), score, desk{x, y, w, d, h, angle}, zone[[x, y]×4], detected}],
+      grid, twin(트윈 JSON), 사진별 카메라·확인용 이미지, warnings
+"""
+from __future__ import annotations
+
+import base64
+import io
+import json
+import logging
+import os
+import threading
+import time
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+import cv2
+import numpy as np
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from PIL import Image, ImageOps
+
+from desk_fit import (DeskSpec, camera_from_points, camera_from_refs, desk_corners, desk_score, fit_desk,
+                      scale_from_desks, seat_zone)
+from geometry import Desk
+from main import run, suppress_contained
+from twin import (OBJECT_CLASSES, TILT_WARN_DEG, align_photos, build_twin, dedupe, desk_tilt,
+                  fits_room, place_floor_object, place_wall_object)
+
+log = logging.getLogger("uvicorn.error")
+
+# 1차 필터: 박스 하단 폭(m). 두 책상을 한 박스로 묶은 탐지·교탁 등 제거
+DESK_WIDTH = (0.35, 1.0)
+# 직육면체 피팅 잔차(박스 크기 대비)가 이보다 크면 책상 하나로 보기 어렵다
+MAX_RESIDUAL = 0.45
+# 대표 방향과 이 각도(도) 이상 다르면 회전은 대표 방향으로 고정
+ANGLE_SNAP = 12.0
+# SAM 3 책상 프롬프트 — 교실 사진 비교에서 "school desk" 는 0개, "student desk" 는 30개(실제 책상 수)
+SAM3_DESK_PROMPT = "student desk"
+# 여러 사진에서 같은 책상으로 볼 거리(m)
+MERGE_DIST = 0.45
+ROW_GAP = 0.5
+
+@asynccontextmanager
+async def lifespan(_app):
+    # 첫 요청이 모델 로딩(수십 초)까지 기다리지 않도록 미리 띄운다
+    threading.Thread(target=get_detector, daemon=True).start()
+    yield
+
+
+app = FastAPI(title="Signull layout API", lifespan=lifespan)
+_cors_origins = [s.strip() for s in os.environ.get(
+    "LAYOUT_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173"
+).split(",") if s.strip()]
+app.add_middleware(CORSMiddleware, allow_origins=_cors_origins, allow_methods=["GET", "POST"], allow_headers=["*"])
+
+MAX_PHOTOS = int(os.environ.get("LAYOUT_MAX_PHOTOS", "3"))
+MAX_UPLOAD_BYTES = int(float(os.environ.get("LAYOUT_MAX_UPLOAD_MB", "25")) * 1024 * 1024)
+
+_detector = None
+_detector_name = None
+_lock = threading.Lock()
+
+
+def get_detector():
+    """LAYOUT_DETECTOR=auto(기본)|sam3|dino. auto 는 SAM 3 를 먼저 시도하고 안 되면 Grounding DINO."""
+    global _detector, _detector_name
+    with _lock:
+        if _detector is None:
+            from detectors import GroundingDinoDetector, Sam3Detector, TiledDetector
+            choice = os.environ.get("LAYOUT_DETECTOR", "auto")
+            base = None
+            if choice in ("auto", "sam3"):
+                try:
+                    base, _detector_name = Sam3Detector(), "sam3"
+                except Exception as e:  # 가중치 미승인·미설치 등
+                    if choice == "sam3":
+                        raise
+                    log.warning("SAM 3 를 쓸 수 없어 Grounding DINO 로 대신합니다: %s", str(e).splitlines()[0])
+            if base is None:
+                base, _detector_name = GroundingDinoDetector(prompt="desk.", box_thr=0.15), "grounding-dino"
+            _detector = TiledDetector(base, tile=400)
+        return _detector
+
+
+def read_image(data: bytes) -> tuple[np.ndarray, float | None]:
+    """이미지와 EXIF 로 구한 초점거리(px). 메신저 등으로 EXIF 가 지워졌으면 초점거리는 None."""
+    raw = Image.open(io.BytesIO(data))
+    f35 = None
+    try:
+        f35 = raw.getexif().get_ifd(0x8769).get(0xA405)  # FocalLengthIn35mmFilm
+    except Exception:
+        pass
+    # 휴대폰 사진의 EXIF 회전을 브라우저와 똑같이 적용해야 클릭 좌표가 맞는다
+    img = cv2.cvtColor(np.asarray(ImageOps.exif_transpose(raw).convert("RGB")), cv2.COLOR_RGB2BGR)
+    h, w = img.shape[:2]
+    # 35mm 환산 초점거리 → 픽셀: 35mm 필름 대각선 43.27mm 가 이미지 대각선에 대응
+    f_px = float(f35) / 43.27 * np.hypot(w, h) if f35 else None
+    return img, f_px
+
+
+def rect_corners(rect: dict) -> np.ndarray:
+    """기준 사각형의 네 모서리 교실 좌표 (앞-왼쪽, 앞-오른쪽, 뒤-오른쪽, 뒤-왼쪽)."""
+    x, y, w, d = rect["x"], rect["y"], rect["w"], rect["d"]
+    return np.array([[x, y], [x + w, y], [x + w, y + d], [x, y + d]], dtype=float)
+
+
+def far_band(corners, shape) -> tuple[int, int, int, int]:
+    """타일 추론할 영역: 가장 먼 바닥 모서리 조금 위부터 사진 중간 아래까지 (작게 보이는 책상들)."""
+    h, w = shape[:2]
+    inside = [c for c in corners if c is not None and 0 <= c[1] <= h] or [(0, h * 0.4)]
+    y0 = int(np.clip(min(c[1] for c in inside) - 0.12 * h, 0, h - 1))
+    y1 = int(np.clip(y0 + 0.5 * (h - y0), y0 + 1, h))
+    return 0, y0, w, y1
+
+
+def encode_preview(img: np.ndarray, max_side: int = 1100) -> str:
+    s = min(1.0, max_side / max(img.shape[:2]))
+    if s < 1:
+        img = cv2.resize(img, None, fx=s, fy=s, interpolation=cv2.INTER_AREA)
+    ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 80])
+    return "data:image/jpeg;base64," + base64.b64encode(buf).decode()
+
+
+EDGES = [(0, 1), (1, 2), (2, 3), (3, 0), (4, 5), (5, 6), (6, 7), (7, 4), (0, 4), (1, 5), (2, 6), (3, 7)]
+
+
+def draw_preview(img, cam, fitted, rejected, corners, room_w, room_d, spec):
+    """확인용 이미지: 교실 바닥 테두리(초록), 맞춘 책상 직육면체(노랑), 좌석 중심(빨강), 버린 탐지(회색)."""
+    vis = img.copy()
+    for d in rejected:
+        x1, y1, x2, y2 = map(int, d.bbox)
+        cv2.rectangle(vis, (x1, y1), (x2, y2), (150, 150, 150), 1)
+    # 교실 바닥 테두리
+    border = np.array([[x, y, 0] for x, y in np.linspace([0, 0], [room_w, 0], 20).tolist()
+                       + np.linspace([room_w, 0], [room_w, room_d], 20).tolist()
+                       + np.linspace([room_w, room_d], [0, room_d], 20).tolist()
+                       + np.linspace([0, room_d], [0, 0], 20).tolist()])
+    uv, z = cam.project(border)
+    for k in range(len(uv) - 1):
+        if z[k] > 0.1 and z[k + 1] > 0.1:
+            cv2.line(vis, tuple(map(int, uv[k])), tuple(map(int, uv[k + 1])), (60, 200, 60), 2)
+    for f in fitted:
+        uv, z = cam.project(desk_corners(f["x"], f["y"], np.radians(f["angle"]), spec))
+        if (z <= 0).any():
+            continue
+        for a, b in EDGES:
+            cv2.line(vis, tuple(map(int, uv[a])), tuple(map(int, uv[b])), (0, 210, 255), 2)
+        seat, _ = seat_zone(f, spec)
+        s_uv, s_z = cam.project(np.array([[seat[0], seat[1], 0.0]]))
+        if s_z[0] > 0:
+            cv2.circle(vis, tuple(map(int, s_uv[0])), 5, (0, 0, 255), -1)
+    for c in corners:
+        if c is not None:
+            cv2.circle(vis, tuple(map(int, c)), 7, (255, 80, 0), 2)
+    return vis
+
+
+def merge_desks(desks: list[dict]) -> list[dict]:
+    """여러 사진에서 나온 같은 책상을 가까운 것끼리 묶어 평균낸다 (점수 높은 것 우선).
+    한 사진 안의 두 책상은 붙어 있어도(짝꿍 책상) 합치지 않는다."""
+    merged: list[dict] = []
+    for p in sorted(desks, key=lambda q: -q["score"]):
+        near = [m for m in merged if p["photo"] not in m["photos"]
+                and np.hypot(m["x"] - p["x"], m["y"] - p["y"]) < MERGE_DIST]
+        if near:
+            m = min(near, key=lambda q: np.hypot(q["x"] - p["x"], q["y"] - p["y"]))
+            wm, wp = m["weight"], p["weight"]
+            for k in ("x", "y", "angle"):
+                m[k] = (m[k] * wm + p[k] * wp) / (wm + wp)
+            m["weight"] = wm + wp
+            m["score"] = max(m["score"], p["score"])
+            m["photos"].add(p["photo"])
+        else:
+            merged.append({**p, "photos": {p["photo"]}})
+    return merged
+
+
+# 책상 대다수(중앙값)와 나무색 비율이 이만큼 이상 다르면 학생 책상이 아닌 것으로 본다 (Grounding DINO 일 때)
+WOOD_OUTLIER = 0.4
+# SAM 3 로 교탁·수납장 찾기: "wooden cabinet" 이 교탁을 0.8 안팎으로 잡는다 ("lectern"·"teacher desk" 는 거의 못 잡음)
+CABINET_PROMPT, CABINET_THR = "wooden cabinet", 0.6
+# 책상 검출이 수납장 검출과 이만큼 겹치고, 아래쪽 절반이 나무색이면 교탁·수납장
+CABINET_OVERLAP, CABINET_WOOD = 0.5, 0.6  # 교탁 몸통은 0.9 이상, 사물함 앞 먼 책상은 0.3 안팎
+
+
+def overlap_ratio(a, b) -> float:
+    """박스 a 넓이 중 박스 b 와 겹치는 비율."""
+    ix = max(0.0, min(a[2], b[2]) - max(a[0], b[0]))
+    iy = max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+    return ix * iy / max((a[2] - a[0]) * (a[3] - a[1]), 1e-9)
+
+
+def is_furniture(img: np.ndarray, det: dict, cabinets: list[dict]) -> bool:
+    """학생 책상으로 잡혔지만 교탁·나무 수납장인 것. 색만 보면 멀리 있거나 사진 끝에 잘린 나무 상판 책상(상판만 보임)과
+    헷갈리므로, SAM 3 가 따로 찾은 수납장과 겹치는지 함께 본다 (책상 뒤 사물함은 겹쳐도 몸통이 회색이라 남는다)."""
+    return (any(overlap_ratio(det["bbox"], c["bbox"]) >= CABINET_OVERLAP for c in cabinets)
+            and wood_fraction(img, det) >= CABINET_WOOD)
+
+
+def wood_fraction(img: np.ndarray, det: dict) -> float:
+    """검출 영역(마스크, 없으면 박스)의 아래쪽 절반에서 나무색(주황~갈색, 채도 있음) 픽셀 비율.
+    학생 책상은 상판만 나무색일 수 있고 몸통·다리는 회색 철제인데, 교탁·수납장은 몸통까지 나무다.
+    위쪽까지 보면 멀리서 상판만 크게 보이는 나무 상판 책상이 교탁처럼 잡힌다."""
+    m = np.zeros(img.shape[:2], np.uint8)
+    if det.get("polygon") is not None:
+        cv2.fillPoly(m, [np.round(det["polygon"]).astype(np.int32)], 1)
+    else:
+        x1, y1, x2, y2 = (int(round(v)) for v in det["bbox"])
+        m[max(y1, 0):max(y2, 0), max(x1, 0):max(x2, 0)] = 1
+    y1, y2 = (float(v) for v in np.asarray(det["bbox"], float)[[1, 3]])
+    m[: max(int((y1 + y2) / 2), 0)] = 0
+    hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+    h, s, v = hsv[..., 0], hsv[..., 1], hsv[..., 2]
+    wood = (h >= 5) & (h <= 25) & (s >= 70) & (v >= 60)
+    return float((wood & (m > 0)).sum()) / max(int(m.sum()), 1)
+
+
+CORNER_NAMES = {(0, 0): "앞-왼쪽 모서리", (1, 0): "앞-오른쪽 모서리", (1, 1): "뒤-오른쪽 모서리", (0, 1): "뒤-왼쪽 모서리"}
+WALL_NAMES = {"front": "칠판 벽", "back": "뒷벽", "left": "왼쪽 벽", "right": "오른쪽 벽"}
+
+
+def drop_bad_ref(refs, size, room, f, rect: dict | None = None, bad_px: float = 8.0):
+    """기준끼리 맞지 않으면(평균 오차 bad_px 이상) 하나씩 빼 보고, 오차가 절반 이하로 줄어드는 가장 좋은 것을 뺀다.
+    반환: (기준, 뺀 기준 이름 또는 None)"""
+    cu, cx, wu, wn = refs
+    try:
+        _, _, err = camera_from_refs(cu, cx, wu, wn, size, room, f=f)
+    except ValueError:
+        err = np.inf
+    if err < bad_px:
+        return refs, None
+    best = None
+    for k in range(len(cu)):  # 모서리 하나 빼기
+        sub = (np.delete(cu, k, 0), np.delete(cx, k, 0), wu, wn)
+        try:
+            _, _, e = camera_from_refs(*sub, size, room, f=f)
+        except ValueError:
+            continue
+        r = rect or ({"x": 0, "y": 0, "w": room[0], "d": room[1]} if room else {"x": 0, "y": 0, "w": 1, "d": 1})
+        key = (round((float(cx[k][0]) - r["x"]) / r["w"]), round((float(cx[k][1]) - r["y"]) / r["d"]))
+        if best is None or e < best[0]:
+            best = (e, sub, CORNER_NAMES.get(key, "모서리"))
+    for k in range(len(wu)):  # 벽선 점 하나 빼기
+        sub = (cu, cx, np.delete(wu, k, 0), wn[:k] + wn[k + 1:])
+        try:
+            _, _, e = camera_from_refs(*sub, size, room, f=f)
+        except ValueError:
+            continue
+        if best is None or e < best[0]:
+            best = (e, sub, f"{WALL_NAMES[wn[k]]} 경계선 점")
+    if best is not None and best[0] < err / 2:
+        return best[1], best[2]
+    return refs, None
+
+
+def focal_from_desks(refs, cands, spec: DeskSpec, size, room, f: float | None = None, n_desks: int = 12):
+    """초점거리를 모를 때: 후보 초점거리마다 카메라를 다시 풀고, 검출된 책상이 입력한 책상 규격에 가장 잘 맞는
+    초점거리를 고른다 (벽선만으로는 초점거리가 약하게 정해지므로, 크기를 아는 책상을 기준으로 삼는다).
+    room=None(교실 크기 모름)이면 후보마다 교실 축척도 책상으로 맞춘다. f 를 주면(EXIF) 그 초점거리만 본다."""
+    diag = float(np.hypot(*size))
+    sample = sorted(cands, key=lambda d: -d.score)[:n_desks if room is not None else n_desks // 2]
+
+    def evaluate(s):
+        try:
+            cam, _, err = camera_from_refs(*refs, size, room, f=s * diag)
+        except ValueError:
+            return np.inf, None, 0.0
+        if room is None:
+            cam, score = scale_from_desks(cam, sample, spec)
+        else:
+            score = desk_score(cam, sample, spec)
+        score += 0.01 * err
+        return (score if np.isfinite(score) else np.inf), cam, err  # 퇴화한 피팅(NaN)이 argmin 에 뽑히지 않게
+
+    if f:
+        _, cam, err = evaluate(f / diag)
+        if cam is None:
+            raise ValueError("카메라 위치를 계산하지 못했습니다. 기준점을 확인하세요.")
+        return cam, "exif", err
+    # 교실 크기를 모르면 후보마다 축척 탐색까지 하므로 후보 수를 줄인다
+    grid = list(np.geomspace(0.28, 1.2, 6 if room is None else 10))
+    scores = [evaluate(s) for s in grid]
+    k = int(np.argmin([sc[0] for sc in scores]))
+    lo, hi = grid[max(k - 1, 0)], grid[min(k + 1, len(grid) - 1)]
+    for s in np.linspace(lo, hi, 5)[1:-1]:  # 가장 좋은 곳 주변을 촘촘히 (양 끝은 이미 봄)
+        sc = evaluate(s)
+        if sc[0] < scores[k][0]:
+            scores[k] = sc
+    _, cam, err = scores[k]
+    if cam is None:
+        raise ValueError("카메라 위치를 계산하지 못했습니다. 기준점을 확인하세요.")
+    return cam, "desks", err
+
+
+def signull_seats(twin: dict) -> list[dict]:
+    """트윈 좌석 → Signull Seat 형식 (id·label = A1, x·y = 좌석 중심, desk, zone)."""
+    desks = {o["object_id"]: o for o in twin["objects"] if o["type"] == "desk"}
+    out = []
+    for s in twin["seats"]:
+        d = desks[s["desk_id"]]
+        out.append({
+            "id": s["label"], "label": s["label"], "x": round(s["center"]["x"], 2), "y": round(s["center"]["y"], 2),
+            "score": s["confidence"],
+            "desk": {"x": d["pose"]["x"], "y": d["pose"]["y"], "w": d["size"]["width"], "d": d["size"]["depth"],
+                     "h": d["size"]["height"], "angle": d["pose"]["yaw_deg"]},
+            "zone": s["zone"], "chairId": s["chair_id"], "group": s["group"], "detected": s["detected"],
+        })
+    return out
+
+
+def detect_objects(img, cam, detector_base, room: dict, desks: list[dict], photo: int,
+                   found: dict[str, list[dict]] | None = None) -> list[dict]:
+    """책상 외 객체(의자·교탁·사물함·칠판·문·창문)를 찾아 교실 좌표로 놓는다. found: 미리 찾아 둔 종류별 검출."""
+    out = []
+    for cls, spec in OBJECT_CLASSES.items():
+        if found is not None and cls in found:
+            dets = found[cls]
+        else:
+            prompt = spec["sam3"] if _detector_name == "sam3" else spec["prompt"]
+            with _lock:
+                dets = detector_base.detect(img, prompt=prompt, thr=spec["thr"])
+        for d in dets:
+            place = place_floor_object if spec["kind"] == "floor" else place_wall_object
+            o = place(cam, d["bbox"], cls, room)
+            if o is None:
+                continue
+            x, y = o["pose"]["x"], o["pose"]["y"]
+            near_desk = min((np.hypot(x - k["x"], y - k["y"]) for k in desks), default=9.0)
+            # 교탁·사물함으로 잡힌 학생 책상은 버린다 (교탁은 앞쪽에만 있다)
+            if cls == "teacher_desk" and (near_desk < 0.6 or y > 2.5):
+                continue
+            if cls == "cabinet" and near_desk < 0.5:
+                continue
+            o.update(confidence=round(d["score"], 3), source=_detector_name, photo=photo, bbox=[round(v) for v in d["bbox"]])
+            out.append(o)
+    return out
+
+
+OBJ_COLOR = {"chair": (230, 140, 60), "teacher_desk": (60, 160, 60), "cabinet": (150, 110, 80),
+             "board": (40, 40, 40), "door": (180, 60, 180), "window": (220, 180, 40)}
+
+
+def draw_objects(vis, cam, objs, room):
+    """확인용 이미지에 책상 외 객체를 실제 크기 상자로 그린다."""
+    for o in objs:
+        p, s = o["pose"], o["size"]
+        col = OBJ_COLOR.get(o["type"], (200, 200, 200))
+        if o.get("wall"):
+            if o["wall"] in ("front", "back"):
+                xs, ys = [p["x"] - s["width"] / 2, p["x"] + s["width"] / 2], [p["y"], p["y"]]
+            else:
+                xs, ys = [p["x"], p["x"]], [p["y"] - s["width"] / 2, p["y"] + s["width"] / 2]
+            z0, z1 = p["z"], p["z"] + s["height"]
+            pts = np.array([[xs[0], ys[0], -z0], [xs[1], ys[1], -z0], [xs[1], ys[1], -z1], [xs[0], ys[0], -z1]])
+        else:
+            pts = desk_corners(p["x"], p["y"], 0.0, DeskSpec(s["width"], s["depth"], s["height"]))
+        uv, z = cam.project(pts)
+        if (z <= 0).any():
+            continue
+        if len(pts) == 4:
+            cv2.polylines(vis, [uv.astype(np.int32)], True, col, 2)
+        else:
+            for a, b in EDGES:
+                cv2.line(vis, tuple(map(int, uv[a])), tuple(map(int, uv[b])), col, 1)
+        cv2.putText(vis, o["type"], tuple(map(int, uv[-1])), cv2.FONT_HERSHEY_SIMPLEX, 0.45, col, 1)
+
+
+MAX_ROWS, MAX_COLS = 26, 30  # 행 라벨 A~Z
+
+
+def _num(v, name: str, positive: bool = False) -> float:
+    x = float(v)
+    if not np.isfinite(x) or (positive and x <= 0):
+        raise ValueError(f"{name} 값이 올바르지 않습니다: {v}")
+    return x
+
+
+def _pt(v, name: str) -> list[float]:
+    if not isinstance(v, (list, tuple)) or len(v) != 2:
+        raise ValueError(f"{name}: [x, y] 형식이어야 합니다.")
+    return [_num(v[0], name), _num(v[1], name)]
+
+
+def parse_meta(meta: str, n_files: int) -> dict:
+    """요청 meta 를 한 번에 검사·정리한다. 형식이 틀리면 ValueError 등 (→ 400)."""
+    m = json.loads(meta)
+    if not isinstance(m, dict) or not isinstance(m.get("room"), dict):
+        raise ValueError("room 이 필요합니다.")
+    r = m["room"]
+    # 가로·세로는 둘 다 넣거나 둘 다 비운다 (비우면 사진 + 책상 규격으로 추정)
+    if bool(r.get("w")) != bool(r.get("d")):
+        raise ValueError("교실 가로·세로는 둘 다 입력하거나 둘 다 비워 주세요.")
+    room = {"w": _num(r["w"], "교실 가로", True) if r.get("w") else None,
+            "d": _num(r["d"], "교실 세로", True) if r.get("d") else None,
+            "h": _num(r.get("h") or 2.8, "교실 높이", True)}
+    desk = m.get("desk") or {}
+    if not isinstance(desk, dict):
+        raise ValueError("desk 는 {w, d, h} 여야 합니다.")
+    spec = DeskSpec(**{k: _num(desk[k], f"책상 {k}", True) for k in ("w", "d", "h") if desk.get(k)})
+    photos = m.get("photos")
+    if not isinstance(photos, list) or len(photos) != n_files:
+        raise ValueError("사진 수와 meta.photos 수가 다릅니다.")
+    out = []
+    for i, pm in enumerate(photos):
+        no = f"{i + 1}번 사진"
+        if not isinstance(pm, dict):
+            raise ValueError(f"{no}: 형식이 올바르지 않습니다.")
+        corners = pm.get("corners") or []
+        if not isinstance(corners, list) or len(corners) != 4:
+            raise ValueError(f"{no}: 바닥 기준점(4칸, 안 보이는 것은 null)이 필요합니다.")
+        size, rect, walls = pm.get("size"), pm.get("rect"), pm.get("wall_points") or []
+        if not isinstance(walls, list):
+            raise ValueError(f"{no}: wall_points 형식이 올바르지 않습니다.")
+        out.append({
+            "corners": [None if c is None else _pt(c, f"{no} 모서리") for c in corners],
+            "size": None if not size else [_num(s, f"{no} 크기", True) for s in _pt(size, f"{no} 크기")],
+            "rect": None if not rect or room["w"] is None else {"x": _num(rect["x"], "rect.x"), "y": _num(rect["y"], "rect.y"),
+                                           "w": _num(rect["w"], "rect.w", True), "d": _num(rect["d"], "rect.d", True)},
+            "wall_points": [{"uv": _pt(p["uv"], f"{no} 벽선 점"), "wall": p["wall"]} for p in walls
+                            if isinstance(p, dict) and p.get("wall") in ("front", "back", "left", "right")],
+        })
+    template = m.get("template") or None
+    if template is not None:
+        if not isinstance(template, dict):
+            raise ValueError("template 은 {rows, cols, pairs} 여야 합니다.")
+        rows, cols = int(template.get("rows") or 0), int(template.get("cols") or 0)
+        if rows <= 0 or cols <= 0:
+            template = None
+        else:
+            if rows > MAX_ROWS or cols > MAX_COLS:
+                raise ValueError(f"좌석 배치는 최대 {MAX_ROWS}행 × {MAX_COLS}석까지 입력할 수 있습니다.")
+            template = {"rows": rows, "cols": cols, "pairs": bool(template.get("pairs"))}
+            if room["w"] is not None and not fits_room(rows, cols, template["pairs"], spec, room):
+                raise ValueError(f"{rows}행 × {cols}석은 {room['w']:g} × {room['d']:g} m 교실에 들어가지 않습니다. "
+                                 "교실 크기와 좌석 배치를 확인하세요.")
+    return {"room": room, "spec": spec, "photos": out, "template": template,
+            "objects": bool(m.get("objects", True)), "tiled": bool(m.get("tiled", True)), "raw": m}
+
+
+# 벽마다 그 위에 놓인 바닥 모서리 (앞-왼쪽 0, 앞-오른쪽 1, 뒤-오른쪽 2, 뒤-왼쪽 3)
+WALL_CORNERS = {"front": (0, 1), "right": (1, 2), "back": (2, 3), "left": (3, 0)}
+
+
+def ref_equations(visible: list[int], wall_names: list[str]) -> int:
+    """기준점이 주는 독립된 식 수 (프런트 refsStatus 와 같은 규칙).
+    모서리 1곳 = 식 2개. 벽 하나의 경계선 = 사진 속 직선이라 최대 식 2개인데, 그 벽 위의 모서리가 보이면
+    직선이 이미 그만큼 정해져 있으므로 모서리 수만큼 뺀다 (두 모서리가 다 보이는 벽의 점은 정보가 없다)."""
+    per_wall: dict[str, int] = {}
+    for n in wall_names:
+        per_wall[n] = per_wall.get(n, 0) + 1
+    on_wall = lambda n: sum(k in visible for k in WALL_CORNERS[n])  # noqa: E731
+    return 2 * len(visible) + sum(max(0, min(c, 2) - on_wall(n)) for n, c in per_wall.items())
+
+
+def walls_seen(refs) -> set[str]:
+    """보정에 쓴 기준(모서리 0/1 비율 좌표 + 벽선 점)이 닿는 벽."""
+    seen = set(refs[3])
+    for x, y in np.asarray(refs[1], float).reshape(-1, 2):
+        seen |= {"left" if x < 0.5 else "right", "front" if y < 0.5 else "back"}
+    return seen
+
+
+def estimate_room(estimates: list[dict], tfs: dict, desks: list[dict], objects: list[dict], spec: DeskSpec,
+                  height: float) -> dict:
+    """교실 크기를 모를 때 사진들을 하나의 교실 좌표로 묶고 크기를 정한다.
+
+    사진마다 보이는 벽만 실제 위치를 안다 (앞에서 찍으면 뒷벽·옆벽, 뒤에서 찍으면 칠판 벽·반대 옆벽).
+    안 보이는 벽 쪽 크기는 사전값이라, 사진마다 원점이 다르다 → 사진 간 이동량(shifts)으로 맞춘 뒤
+    원점(왼쪽 벽 x=0, 칠판 벽 y=0)은 그 벽을 본 사진에서, 오른쪽·뒷벽 위치도 그 벽을 본 사진에서 가져온다.
+    tfs: 사진 간 맞춤 변환 {사진: [ax, bx, ay, by]}. desks·objects 의 좌표를 그 자리에서 옮기고 교실 크기를 돌려준다."""
+    tf = {e["photo"]: tfs.get(e["photo"], [1.0, 0.0, 1.0, 0.0]) for e in estimates}
+
+    def pick(wall, axis, value):
+        vals = [tf[e["photo"]][2 * axis] * value(e) + tf[e["photo"]][2 * axis + 1] for e in estimates if wall in e["seen"]]
+        return float(np.median(vals)) if vals else None
+
+    # 원점: 왼쪽 벽·칠판 벽을 본 사진 기준 (못 봤으면 기준 사진의 원점 그대로)
+    g = np.array([-(pick("left", 0, lambda e: 0.0) or 0.0), -(pick("front", 1, lambda e: 0.0) or 0.0)])
+    for k in desks:
+        k["x"], k["y"] = k["x"] + g[0], k["y"] + g[1]
+    for o in objects:  # 책상 외 객체는 사진별 변환도 함께
+        ax, bx, ay, by = tf.get(o.get("photo"), [1.0, 0.0, 1.0, 0.0])
+        o["pose"]["x"], o["pose"]["y"] = round(ax * o["pose"]["x"] + bx + g[0], 3), round(ay * o["pose"]["y"] + by + g[1], 3)
+    w = pick("right", 0, lambda e: e["w"])
+    d = pick("back", 1, lambda e: e["d"])
+    w = w + g[0] if w is not None else float(np.median([e["w"] for e in estimates]))
+    d = d + g[1] if d is not None else float(np.median([e["d"] for e in estimates]))
+    if desks:
+        w = max(w, max(k["x"] for k in desks) + spec.w / 2 + 0.3)
+        d = max(d, max(k["y"] for k in desks) + spec.d / 2 + 0.9)  # 맨 뒷줄 뒤 앉을 자리
+    return {"w": round(w, 2), "d": round(d, 2), "h": height}
+
+
+@app.get("/api/health")
+def health():
+    return {"ok": True, "model_loaded": _detector is not None, "detector": _detector_name}
+
+
+@app.post("/api/layout")
+def layout(photos: list[UploadFile] = File(...), meta: str = Form(...)):
+    t0 = time.time()
+    try:
+        meta_ok = parse_meta(meta, len(photos))
+    except (KeyError, ValueError, TypeError, AttributeError) as e:
+        raise HTTPException(400, f"meta 형식 오류: {e}")
+    m, room, spec, photo_meta = meta_ok["raw"], meta_ok["room"], meta_ok["spec"], meta_ok["photos"]
+    free = room["w"] is None  # 교실 크기를 모름 → 사진마다 기준점으로 모양을, 책상 규격으로 축척을 구한다
+    if not photos or len(photos) > MAX_PHOTOS:
+        raise HTTPException(400, f"사진은 1~{MAX_PHOTOS}장까지 올릴 수 있습니다.")
+
+    photo_data = []
+    for k, f in enumerate(photos):
+        data = f.file.read(MAX_UPLOAD_BYTES + 1)
+        if not data:
+            raise HTTPException(400, f"{k + 1}번 사진이 비어 있습니다.")
+        if len(data) > MAX_UPLOAD_BYTES:
+            raise HTTPException(413, f"{k + 1}번 사진이 너무 큽니다 (최대 {MAX_UPLOAD_BYTES // (1024 * 1024)} MB).")
+        photo_data.append(data)
+        f.file.seek(0)
+
+    log.info("layout 요청: 사진 %d장, 교실 %s, 책상 %s, 좌석 배치 %s", len(photos), room, spec, meta_ok["template"])
+    if os.environ.get("LAYOUT_SAVE_LAST", "0") == "1":
+        # 개발용: 마지막 요청(사진 + 설정)을 out/last_request 에 남겨 같은 조건으로 다시 돌려 볼 수 있게 한다
+        last = Path(__file__).parent / "out" / "last_request"
+        last.mkdir(parents=True, exist_ok=True)
+        for old in last.iterdir():
+            old.unlink()
+        (last / "meta.json").write_text(json.dumps(m, ensure_ascii=False, indent=1), encoding="utf-8")
+        for k, (f, data) in enumerate(zip(photos, photo_data)):
+            (last / f"photo{k}{Path(f.filename or '').suffix or '.jpg'}").write_bytes(data)
+    detector = get_detector()
+    all_desks, all_objects, calibration, previews, warnings, room_est = [], [], [], [], [], []
+    for i, (f, pm, data) in enumerate(zip(photos, photo_meta, photo_data)):
+        no = f"{i + 1}번 사진"
+        try:
+            img, f_px = read_image(data)
+        except Exception as e:
+            raise HTTPException(400, f"{no}: 이미지를 읽을 수 없습니다 ({e})")
+        h, w = img.shape[:2]
+        raw_corners = pm["corners"]
+        scale = np.array([1.0, 1.0])
+        if pm["size"] and tuple(pm["size"]) != (w, h):
+            # 브라우저와 서버가 본 크기가 다르면(축소본 등) 비율로 맞춘다
+            scale = np.array([w / pm["size"][0], h / pm["size"][1]])
+            warnings.append(f"{no}: 이미지 크기가 달라 기준점을 {scale[0]:.2f}배로 맞췄습니다.")
+        corners = [None if c is None else np.asarray(c, dtype=float) * scale for c in raw_corners]
+        visible = [k for k, c in enumerate(corners) if c is not None]
+        wall_pts = [(np.asarray(p["uv"], dtype=float) * scale, p["wall"]) for p in pm["wall_points"]]
+        # 사진 밖에 찍은 모서리는 짐작이라 틀리기 쉽다 → 남은 기준으로 충분하면 계산에서 뺀다
+        inside_img = lambda c: -0.02 * w <= c[0] <= 1.02 * w and -0.02 * h <= c[1] <= 1.02 * h  # noqa: E731
+        outside = [k for k in visible if not inside_img(corners[k])]
+        if outside:
+            left = [k for k in visible if k not in outside]
+            # 벽선 점이 있으면 초점거리는 책상 크기로 정하므로(focal_from_desks) 식 6개면 된다 (교실 크기를 몰라도 같음).
+            # 모서리만 있으면 초점거리를 모를 때 4점, EXIF 가 있으면 3점이 필요하다
+            enough = ref_equations(left, [n for _, n in wall_pts]) >= 6 if wall_pts else len(left) >= (3 if f_px else 4)
+            if enough:
+                visible = left
+                warnings.append(f"{no}: 사진 밖에 찍은 모서리 {len(outside)}곳은 위치를 알 수 없어 계산에서 뺐습니다.")
+        # 교실 크기를 모르면 모서리 좌표는 가로·세로에 대한 0/1 비율
+        rect = pm["rect"] or ({"x": 0, "y": 0, "w": 1, "d": 1} if free else {"x": 0, "y": 0, "w": room["w"], "d": room["d"]})
+        if (ref_equations(visible, [n for _, n in wall_pts]) < 6) if wall_pts else len(visible) < 3:
+            raise HTTPException(400, f"{no}: 바닥 기준이 부족합니다. 모서리 3곳 이상, 또는 두 모서리로 정해지지 않은 "
+                                     "다른 벽의 경계선 점을 더 찍어 주세요.")
+
+        # 1) 책상 검출. SAM 3 는 뒤쪽 작은 책상까지 따로 나눠 잡으므로 전체 사진 한 번,
+        #    Grounding DINO 는 뒤쪽을 확대 조각으로 한 번 더
+        found = None
+        if _detector_name == "sam3":
+            # 사진 인코딩은 한 번만: 책상 + 교탁·수납장 (+ 책상 외 객체) 프롬프트를 한꺼번에
+            prompts = {"desk": (SAM3_DESK_PROMPT, 0.4), "_cabinet": (CABINET_PROMPT, CABINET_THR)}
+            if meta_ok["objects"]:
+                prompts.update({cls: (spec["sam3"], spec["thr"]) for cls, spec in OBJECT_CLASSES.items()})
+            with _lock:
+                found = detector.base.detect_many(img, prompts)
+            dets = found.pop("desk")
+            # 교탁·나무 수납장도 "student desk" 로 잡힌다 → SAM 3 가 따로 찾은 수납장과 겹치고 몸통이 나무색이면 뺀다
+            cabinets = found.pop("_cabinet")
+            n_before = len(dets)
+            dets = [d for d in dets if not is_furniture(img, d, cabinets)]
+        else:
+            roi = far_band(corners, img.shape) if meta_ok["tiled"] else None
+            with _lock:
+                dets = detector.detect(img, roi) if roi else detector.base.detect(img)
+            # Grounding DINO: 교실마다 책상 색이 달라(흰 상판 / 나무 상판) 같은 사진 책상들의 대다수와
+            # 몸통 나무색 비율이 크게 다른 것만 뺀다
+            n_before = len(dets)
+            if len(dets) >= 4:
+                wf = [wood_fraction(img, d) for d in dets]
+                med = float(np.median(wf))
+                dets = [d for d, f in zip(dets, wf) if abs(f - med) <= WOOD_OUTLIER]
+        masked = bool(dets) and all(d.get("polygon") is not None for d in dets)
+        n_wood = n_before - len(dets)
+        masked = masked and bool(dets)
+        if masked:
+            # 마스크는 아랫변이 가려질 수 있어 바닥점 기준 1차 필터를 쓰지 않는다 → 중복만 정리하고 피팅 뒤에 거른다
+            cands = suppress_contained([Desk(id=k, bbox=tuple(d["bbox"]), score=d["score"], foot_px=(0.0, 0.0),
+                                             polygon=d["polygon"]) for k, d in enumerate(dets)])
+
+        # 2) 카메라 위치·방향 (+ 초점거리)
+        ref_err, method = 0.0, None
+        try:
+            if not wall_pts and not free:
+                cam, f_src = camera_from_points(np.array([corners[k] for k in visible]),
+                                                rect_corners(rect)[visible], (w, h), f=f_px)
+                method = "manual_four_points" if len(visible) == 4 else "three_points_exif"
+                ref_err = cam.reprojection_error(np.array([corners[k] for k in visible]), rect_corners(rect)[visible])
+            else:
+                refs = (np.array([corners[k] for k in visible]).reshape(-1, 2), rect_corners(rect)[visible],
+                        np.array([p for p, _ in wall_pts]), [n for _, n in wall_pts])
+                method = "corners_and_wall_lines" + ("_room_estimated" if free else "")
+                known = None if free else (room["w"], room["d"])
+                if wall_pts:
+                    refs, dropped = drop_bad_ref(refs, (w, h), known, f_px, rect)
+                    if dropped:
+                        warnings.append(f"{no}: 다른 기준과 맞지 않는 {dropped}을(를) 빼고 계산했습니다.")
+                if masked and (free or not f_px):
+                    # 책상 규격으로 초점거리(모르면)와 교실 축척(크기를 모르면)을 맞춘다
+                    cam, f_src, ref_err = focal_from_desks(refs, cands, spec, (w, h), known, f=f_px)
+                else:
+                    cam, f_src, ref_err = camera_from_refs(*refs, (w, h), known, f=f_px)
+                    if free:
+                        warnings.append(f"{no}: 책상을 찾지 못해 교실 크기를 카메라 높이(약 1.5 m)로만 짐작했습니다. "
+                                        "교실 크기를 입력하면 정확해집니다.")
+        except (ValueError, cv2.error, np.linalg.LinAlgError) as e:
+            raise HTTPException(400, f"{no}: {e}")
+        if not 0.5 <= cam.height <= 3.5:
+            warnings.append(f"{no}: 계산된 카메라 높이가 {cam.height:.1f} m 입니다. 기준점 순서·위치를 확인하세요.")
+        if f_src == "default":
+            warnings.append(f"{no}: 초점거리를 알 수 없어 일반 휴대폰 값으로 가정했습니다. 원본 사진이면 더 정확합니다.")
+        if ref_err > 8:
+            warnings.append(f"{no}: 기준점이 서로 잘 맞지 않습니다 (평균 {ref_err:.0f}px). 모서리·벽 지정을 확인하세요.")
+        # 이 사진에서 쓸 교실 크기: 입력값, 또는 이 사진으로 추정한 값
+        proom = {"w": cam.room[0], "d": cam.room[1], "h": room["h"]} if free else room
+        room_w, room_d = proom["w"], proom["d"]
+        if free:
+            room_est.append({"photo": i, "w": room_w, "d": room_d, "seen": walls_seen(refs)})
+
+        # 3) 1차 필터 (바닥점 기준 위치·폭, 중복 박스) → 4) 책상 규격 직육면체 피팅
+        if not masked:
+            H_img_to_room = np.linalg.inv(cam.floor_to_image())
+            cands, _ = run(img, dets, None, room_w, room_d, ROW_GAP, 0.3, desk_width=DESK_WIDTH,
+                           bounds=(room_w, room_d), H=H_img_to_room)
+        fits = [fit_desk(cam, d.bbox, spec, polygon=d.polygon) for d in cands]
+        # 교실 책상은 대부분 같은 방향 → 대표 방향에서 크게 벗어난 책상은 그 방향으로 고정해 위치만 다시 맞춘다
+        good = [fd["angle"] for fd in fits if fd["residual"] <= MAX_RESIDUAL]
+        main_angle = float(np.median(good)) if good else 0.0
+        fitted, rejected = [], []
+        for d, fd in zip(cands, fits):
+            if abs(fd["angle"] - main_angle) > ANGLE_SNAP:
+                fd = fit_desk(cam, d.bbox, spec, theta=main_angle, polygon=d.polygon)
+            inside = -0.2 <= fd["x"] <= room_w + 0.2 and -0.2 <= fd["y"] <= room_d + 0.2
+            if fd["residual"] <= MAX_RESIDUAL and inside:
+                x1, y1, x2, y2 = d.bbox
+                edge_cut = x1 < 3 or y1 < 3 or x2 > w - 3 or y2 > h - 3
+                # 위치 신뢰도: 사진 가장자리에 잘린 책상, 카메라에서 먼 책상(대각선 사진의 반대편 끝)은 원근 오차가 크다
+                # → 다른 사진과 합칠 때, 행·열 중심선을 정할 때 비중을 낮춘다
+                dist = float(np.hypot(fd["x"] - cam.center[0], fd["y"] - cam.center[1]))
+                weight = (0.25 if edge_cut else 1.0) / (1 + (dist / 6) ** 2)
+                fitted.append({**fd, "score": d.score, "photo": i, "weight": weight})
+            else:
+                rejected.append(d)
+        all_desks += fitted
+
+        # 5) 책상 외 객체 (의자·교탁·사물함·칠판·문·창문)
+        objs = detect_objects(img, cam, detector.base, proom, fitted, i, found) if meta_ok["objects"] else []
+        all_objects += objs
+
+        vis = draw_preview(img, cam, fitted, rejected, corners, room_w, room_d, spec)
+        for p, _ in wall_pts:
+            cv2.drawMarker(vis, tuple(map(int, p)), (255, 80, 0), cv2.MARKER_TILTED_CROSS, 14, 2)
+        draw_objects(vis, cam, objs, proom)
+        cx, cy = cam.center[:2]
+        calibration.append({
+            "photo": i, "method": method,
+            # 3점·최소 기준은 정확히 맞춰지므로 오차가 0 에 가깝다 (검증력이 없음)
+            "reprojection_error_px": round(ref_err, 2),
+            "focal_px": round(cam.f), "focal_source": f_src,
+            "camera": {"x": round(float(cx), 2), "y": round(float(cy), 2), "z": round(cam.height, 2)},
+            **({"room_estimate": {"w": round(room_w, 2), "d": round(room_d, 2)}} if free else {}),
+        })
+        previews.append({"index": i, "raw": n_before, "excluded_wood": n_wood, "kept": len(fitted), "objects": len(objs),
+                         "focal_px": round(cam.f),
+                         "focal_src": f_src, "camera": [round(float(cx), 2), round(float(cy), 2)],
+                         "camera_h": round(cam.height, 2), "image": encode_preview(vis)})
+        if not fitted:
+            warnings.append(f"{no}에서 책상을 찾지 못했습니다. 기준점과 사진을 확인하세요.")
+
+    # 사진마다 보정 오차로 밀린 만큼 맞춘 뒤 합친다 (같은 책상이 두 번 세어지지 않게)
+    # 좌석 배치(행·열)는 위치 계산에 쓰지 않는다 — 검출 위치 그대로가 더 정확하다
+    template = None
+    # 사진 간 맞춤 → 사진별 축별 변환 [ax, bx, ay, by]: 가까운 책상끼리 평행이동.
+    # 교실 크기를 모르면 사진마다 원점이 수 m 다를 수 있어 넓게 훑는다
+    tfs = {p: [1.0, o[0], 1.0, o[1]] for p, o in align_photos(all_desks, search=3.0 if free else 0.0).items()}
+    for p, tf in tfs.items():
+        calibration[p]["photo_transform"] = tf
+        off, scl = np.hypot(tf[1], tf[3]), max(abs(tf[0] - 1), abs(tf[2] - 1))
+        if not free and (off > 0.5 or scl > 0.1):
+            warnings.append(f"{p + 1}번 사진 결과가 다른 사진과 어긋나 맞췄습니다 (이동 {off:.1f} m, 축척 {scl * 100:.0f}%). "
+                            "기준점을 확인하세요.")
+    tilt = desk_tilt(all_desks)
+    if abs(tilt) > TILT_WARN_DEG:
+        warnings.append(f"책상들이 교실 벽과 {abs(tilt):.0f}° 어긋나게 계산됐습니다. "
+                        "기준점(특히 벽 지정·모서리 순서)이 맞는지 확인하세요.")
+    if free:
+        room = estimate_room(room_est, tfs, all_desks, all_objects, spec, room["h"])
+        warnings.append(f"교실 크기를 사진과 책상 규격으로 추정했습니다 (약 {room['w']:.1f} × {room['d']:.1f} m). "
+                        "실측 크기를 넣으면 더 정확합니다.")
+    try:
+        twin = build_twin(merge_desks(all_desks), dedupe(all_objects), spec, room, calibration, template=template)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    seats = signull_seats(twin)
+    score = float(np.mean([s["score"] for s in seats])) if seats else 0.0
+    return {"seats": seats, "grid": {"rows": twin["layout"]["rows"], "cols": twin["layout"]["cols"]},
+            "score": round(score, 3), "photos": previews, "twin": twin,
+            "detector": _detector_name, "desk": spec.__dict__, "template": template,
+            "room": room, "room_estimated": free,
+            "warnings": warnings, "elapsed": round(time.time() - t0, 1)}

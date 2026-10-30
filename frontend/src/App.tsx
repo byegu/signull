@@ -11,6 +11,7 @@ import { HomePage } from './pages/HomePage';
 import { AccountPage } from './pages/account/AccountPage';
 import { AccountEditPage } from './pages/account/AccountEditPage';
 import { ScanImportPage } from './pages/setup/ScanImportPage';
+import { PhotoImportPage } from './pages/setup/photo/PhotoImportPage';
 import { SetupEntry } from './pages/setup/SetupEntry';
 import { LayoutEditPage } from './pages/setup/LayoutEditPage';
 import { SensorConnectPage } from './pages/setup/SensorConnectPage';
@@ -63,6 +64,7 @@ export function App() {
                 <Route index element={<HomePage />} />
                 <Route path="setup" element={<SetupEntry />} />
                 <Route path="setup/room" element={<ScanImportPage />} />
+                <Route path="setup/room/photo" element={<PhotoImportPage />} />
                 <Route path="setup/scan" element={<Navigate to="/setup/room" replace />} />
                 <Route path="setup/layout" element={<LayoutEditPage />} />
                 <Route path="setup/sensors" element={<SensorConnectPage />} />
