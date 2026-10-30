@@ -190,6 +190,7 @@ export function ScanImportPage() {
                 <li>Export → Full Dataset (ZIP) 또는 ZIP 속 room.json</li>
               </ol>
             </section>
+            <Link to="/setup/room/photo" className="btn btn-sm">LiDAR 기기가 없으면 · 사진으로 등록하기 →</Link>
           </div>
         </div>
       </Page>

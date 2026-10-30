@@ -1,0 +1,19 @@
+# 공통 (좌표 변환·배치 해석)
+numpy
+opencv-python   # 4점 클릭 창이 필요하므로 headless 가 아닌 일반 버전
+
+# 학습 없이 쓰는 Grounding DINO 백엔드
+torch
+torchvision     # SAM 3 이미지 전처리에 필요 (torch 와 같은 빌드로)
+transformers
+pillow
+huggingface-hub
+scipy               # 벽선 기준 카메라 자세 최적화(camera_from_refs)
+
+# 파인튜닝한 YOLO(-seg) 백엔드 (쓸 때만 설치)
+# ultralytics
+
+# 분석 API 서버 (server.py)
+fastapi
+uvicorn
+python-multipart
