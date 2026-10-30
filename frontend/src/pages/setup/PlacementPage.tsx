@@ -1,10 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api, type SensorPlacement, type Zone } from '../../api';
 import { FloorPlan, layoutPlanProps } from '../../components/FloorPlan';
 import { Page } from '../../components/Shell';
 import { SetupHead } from '../../components/Stepper';
-import { defaultSensorPlacements, defaultZones, round2 } from '../../lib/grid';
+import { defaultSensorPlacements, defaultZones, round2, withMarkerSensors } from '../../lib/grid';
+import { buildTwin } from '../../lib/scan';
+import { loadDraft } from '../../lib/scan/draftStore';
 import { errorMessage, useAsync } from '../../lib/useAsync';
 
 function Check() {
@@ -34,6 +36,15 @@ export function PlacementPage() {
   const room = home.data?.room;
   const layout = home.data?.layout;
   const nodes = home.data?.sensors ?? [];
+  // 스캔 사진 마커로 찾은 센서 위치. 확인 중인 스캔이 지금 교실과 같은 크기일 때만 쓴다
+  const markerSensors = useMemo(() => {
+    const d = loadDraft();
+    if (!d?.scan.markers || !room || layout?.source !== 'scan') return [];
+    const t = buildTwin(d.scan, d.edits);
+    return t.room.widthM === room.widthM && t.room.depthM === room.depthM ? t.sensors : [];
+  }, [room, layout]);
+  const atMarker = (s: SensorPlacement) =>
+    markerSensors.some((m) => m.sensorNodeId === s.sensorNodeId && Math.abs(m.posXM - s.posXM) < 0.02 && Math.abs(m.posYM - s.posYM) < 0.02);
 
   if (home.data && (!room || !layout))
     return (
@@ -124,6 +135,7 @@ export function PlacementPage() {
                 <span style={{ color: 'var(--ink)', fontSize: 14, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8 }}>
                   <span style={{ width: 6, height: 6, borderRadius: 3, background: 'var(--blue)' }} />
                   {node?.name ?? `S${s.anchorNo}`}
+                  {atMarker(s) && <span className="badge badge-green">마커</span>}
                 </span>
                 <span style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12 }} className="muted">
                   {s.posXM.toFixed(1)}, {s.posYM.toFixed(1)} m · 높이
@@ -159,6 +171,12 @@ export function PlacementPage() {
           </div>
           <p className="muted" style={{ fontSize: 12, lineHeight: 1.6, margin: '10px 0 16px' }}>
             센서 높이는 바닥에서 잰 값이에요. 위치 추정에서 센서와 수험생 사이 거리를 계산할 때 써요.
+            {markerSensors.length > 0 && (
+              <>
+                <br />
+                <b style={{ color: 'var(--ink)' }}>마커</b> 표시는 스캔 사진의 받침 시트로 찾은 위치예요. 실제 센서가 시트보다 높이 있으면 높이를 고쳐 주세요.
+              </>
+            )}
           </p>
           <div style={{ display: 'flex', gap: 8 }}>
             <button type="button" className={`btn btn-sm ${drawing ? 'btn-primary' : ''}`} onClick={() => setDrawing((d) => !d)}>
@@ -168,7 +186,7 @@ export function PlacementPage() {
               type="button"
               className="btn btn-sm"
               onClick={() => {
-                setSensors(defaultSensorPlacements(room.widthM, room.depthM, nodes.map((n) => n.sensorNodeId)));
+                setSensors(withMarkerSensors(defaultSensorPlacements(room.widthM, room.depthM, nodes.map((n) => n.sensorNodeId)), markerSensors));
                 // 스캔에서 온 문·고정 구역 등은 두고 수거함·감독관만 기본 위치로
                 const scanned = zones.filter((z) => z.zoneType !== 'collection' && z.zoneType !== 'proctor');
                 setZones([...scanned, ...defaultZones(room.widthM, room.depthM, layout.seats, scanned, layout.deskWM, layout.deskDM)]);

@@ -49,6 +49,7 @@ from desk_fit import (DeskSpec, camera_from_points, camera_from_refs, desk_corne
                       scale_from_desks, seat_zone)
 from geometry import Desk
 from main import run, suppress_contained
+from markers import OFFSET_M, TAG_M, detect_frame, intrinsics_matrix, make_detector, pose_matrix, read_gray
 from twin import (OBJECT_CLASSES, TILT_WARN_DEG, align_photos, build_twin, dedupe, desk_tilt,
                   fits_room, place_floor_object, place_wall_object)
 
@@ -80,6 +81,8 @@ _cors_origins = [s.strip() for s in os.environ.get(
 app.add_middleware(CORSMiddleware, allow_origins=_cors_origins, allow_methods=["GET", "POST"], allow_headers=["*"])
 
 MAX_PHOTOS = int(os.environ.get("LAYOUT_MAX_PHOTOS", "3"))
+# 마커 검출은 스캔 사진을 여러 번에 나눠 받는다. 한 번에 받을 최대 사진 수
+MAX_MARKER_PHOTOS = int(os.environ.get("LAYOUT_MAX_MARKER_PHOTOS", "40"))
 MAX_UPLOAD_BYTES = int(float(os.environ.get("LAYOUT_MAX_UPLOAD_MB", "25")) * 1024 * 1024)
 
 _detector = None
@@ -743,3 +746,64 @@ def layout(photos: list[UploadFile] = File(...), meta: str = Form(...)):
             "detector": _detector_name, "desk": spec.__dict__, "template": template,
             "room": room, "room_estimated": free,
             "warnings": warnings, "elapsed": round(time.time() - t0, 1)}
+
+
+def parse_marker_meta(meta: str, n_files: int) -> dict:
+    """마커 요청 meta 검사. 형식이 틀리면 ValueError 등 (→ 400)."""
+    m = json.loads(meta)
+    if not isinstance(m, dict):
+        raise ValueError("meta 는 객체여야 합니다.")
+    frames = m.get("frames")
+    if not isinstance(frames, list) or len(frames) != n_files:
+        raise ValueError("사진 수와 meta.frames 수가 다릅니다.")
+    out = []
+    for i, fr in enumerate(frames):
+        if not isinstance(fr, dict):
+            raise ValueError(f"{i + 1}번 사진: 형식이 올바르지 않습니다.")
+        size = fr.get("intrinsics_size")
+        out.append({
+            "index": fr.get("index", i),
+            "pose": pose_matrix([_num(v, "pose") for v in fr["pose"]]),
+            "intrinsics": [_num(v, "intrinsics") for v in fr["intrinsics"]],
+            "intrinsics_size": None if not size else tuple(int(_num(v, "intrinsics_size", True)) for v in size),
+        })
+    return {"frames": out, "tag_m": _num(m.get("tag_m") or TAG_M, "tag_m", True),
+            "offset_m": _num(m.get("offset_m") if m.get("offset_m") is not None else OFFSET_M, "offset_m")}
+
+
+@app.post("/api/markers")
+def markers(photos: list[UploadFile] = File(...), meta: str = Form(...)):
+    """스캔 사진(Full Dataset)에서 센서 받침 시트 마커를 찾는다 (markers.py).
+
+    photos: 사진 1~LAYOUT_MAX_MARKER_PHOTOS 장 (HEIC·JPEG·PNG)
+    meta:   {"frames": [{"index": 12, "intrinsics": [행 우선 9개], "intrinsics_size": [1920, 1440],
+                         "pose": [열 우선 16개, camera → ARKit world]}],
+             "tag_m": 0.12, "offset_m": 0.13}
+    응답:   observations [{frame, id, sensor[x,y,z], center[x,y,z], reproj_px, side_px, view_deg, dist_m}]
+            사진마다 검출 하나씩. 여러 번 나눠 보낸 결과를 모아 중앙값을 내는 건 프런트가 한다
+    """
+    t0 = time.time()
+    if not photos or len(photos) > MAX_MARKER_PHOTOS:
+        raise HTTPException(400, f"사진은 한 번에 1~{MAX_MARKER_PHOTOS}장까지 보낼 수 있습니다.")
+    try:
+        mm = parse_marker_meta(meta, len(photos))
+    except (KeyError, ValueError, TypeError, AttributeError) as e:
+        raise HTTPException(400, f"meta 형식 오류: {e}")
+    detector = make_detector()
+    observations, unreadable = [], 0
+    for k, (f, fr) in enumerate(zip(photos, mm["frames"])):
+        data = f.file.read(MAX_UPLOAD_BYTES + 1)
+        if len(data) > MAX_UPLOAD_BYTES:
+            raise HTTPException(413, f"{k + 1}번 사진이 너무 큽니다 (최대 {MAX_UPLOAD_BYTES // (1024 * 1024)} MB).")
+        try:
+            gray = read_gray(data)
+        except Exception:
+            unreadable += 1
+            continue
+        K = intrinsics_matrix(fr["intrinsics"], (gray.shape[1], gray.shape[0]), fr["intrinsics_size"])
+        for o in detect_frame(gray, K, fr["pose"], detector, mm["tag_m"], mm["offset_m"]):
+            observations.append({"frame": fr["index"], **o})
+    if unreadable == len(photos):
+        raise HTTPException(400, "사진을 읽지 못했습니다. HEIC 사진이면 서버에 pillow-heif 가 설치돼 있는지 확인하세요.")
+    return {"observations": observations, "photos": len(photos), "unreadable": unreadable,
+            "elapsed": round(time.time() - t0, 2)}

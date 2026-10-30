@@ -93,6 +93,9 @@ export interface Zone {
   heightM?: number;
 }
 
+/** 스캔 사진 마커로 찾은 센서 위치 (교실 좌표) */
+export type MarkerSensor = Pick<SensorPlacement, 'sensorNodeId' | 'posXM' | 'posYM' | 'heightM'>;
+
 /** sensor_placement */
 export interface SensorPlacement {
   sensorNodeId: number;
@@ -188,6 +191,8 @@ export interface ScanLayoutInput {
   seats: Seat[];
   /** 스캔에서 나온 문·창문·고정 구역·장애물 */
   zones: Zone[];
+  /** 스캔 사진 마커로 찾은 센서 위치. 없는 센서는 기본 위치(네 모서리)로 둔다 */
+  sensors?: MarkerSensor[];
 }
 
 export type SignalType = 'ble' | 'wifi';

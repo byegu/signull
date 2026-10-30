@@ -150,8 +150,11 @@ export function LayoutEditPage() {
             widthM={room.widthM}
             depthM={room.depthM}
             {...layoutPlanProps(layout)}
-            // 감독관·수거함은 센서처럼 04 센서·구역에서 다룬다. 여기는 스캔 구역(문·창문·고정·장애물)만
+            // 감독관·수거함은 04 센서·구역에서 다룬다. 여기는 스캔 구역(문·창문·고정·장애물)만
             zones={layout.zones.filter((z) => z.zoneType !== 'collection' && z.zoneType !== 'proctor')}
+            // 센서는 위치만 보여 준다 (옮기기는 04 센서·구역)
+            sensors={layout.sensors}
+            sensorNodes={home.data?.sensors}
             alertSeatIds={conflicts}
             seats={layout.seats}
             selectedSeatId={selectedId}
@@ -216,6 +219,12 @@ export function LayoutEditPage() {
             {room.widthM} × {room.depthM} m · 책상 {layout.deskWM} × {layout.deskDM} m
             <br />
             칠판 방향이나 잘못 잡힌 물체는 스캔 확인 화면에서 고쳐요.
+            {layout.sensors.length > 0 && (
+              <>
+                <br />
+                파란 점은 센서 {layout.sensors.length}개예요. 위치는 04 센서·구역에서 옮겨요.
+              </>
+            )}
           </p>
           <Link to="/setup/room" className="btn btn-block">
             스캔에서 다시 수정

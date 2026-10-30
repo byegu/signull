@@ -92,6 +92,17 @@ export interface TwinFrame {
   floorY: number;
 }
 
+/** 스캔 사진 마커로 찾은 센서 위치 (교실 좌표) */
+export interface ScanSensor {
+  /** 마커 번호 = 센서 노드 번호 */
+  sensorNodeId: number;
+  posXM: number;
+  posYM: number;
+  /** 바닥에서 높이 (m) */
+  heightM: number;
+  spreadCm: number;
+}
+
 export interface TwinDraft {
   source: 'scan';
   front: Front;
@@ -108,6 +119,8 @@ export interface TwinDraft {
   /** 화면에 그대로 보여줄 주의 문구 */
   warnings: string[];
   plan: { walls: PlanSegment[]; doors: PlanSegment[]; windows: PlanSegment[]; objects: PlanObject[] };
+  /** 스캔 사진 마커로 찾은 센서. 마커를 찾지 않았으면 빈 배열 */
+  sensors: ScanSensor[];
   frame: TwinFrame;
 }
 
@@ -128,6 +141,8 @@ export interface ToTwinOptions {
 type Placed<T> = T & { cx: number; cy: number; yaw: number };
 
 const round05 = (v: number) => Math.round(v * 20) / 20;
+/** 센서 마커가 벽 밖으로 이만큼(m)까지 나가도 벽에 붙은 것으로 본다 (스캔 벽 위치 오차) */
+const MARKER_MARGIN = 0.3;
 
 /**
  * 책상 방향을 교실 축 기준 (-45, 45] 도로 정규화한다.
@@ -404,6 +419,23 @@ export function scanToTwin(input: ScanResult, options: ToTwinOptions = {}): Twin
     }));
   const planWalls = scan.walls.map(segment);
 
+  // 센서 마커: 3D (x, 세로 y, z) → 바닥 평면 (x, z) 를 물체와 같은 변환으로. 교실 밖이면 다른 물건에 붙은 마커로 보고 뺀다
+  const sensors: ScanSensor[] = [];
+  for (const m of scan.markers ?? []) {
+    const p = place({ cx: m.x, cy: m.z, yaw: 0 });
+    if (p.cx < -MARKER_MARGIN || p.cy < -MARKER_MARGIN || p.cx > widthM + MARKER_MARGIN || p.cy > depthM + MARKER_MARGIN) {
+      warnings.push(`마커 ${m.id}번이 교실 밖에 있어 센서 위치로 쓰지 않았어요`);
+      continue;
+    }
+    sensors.push({
+      sensorNodeId: m.id,
+      posXM: round2(Math.min(Math.max(p.cx, 0), widthM)),
+      posYM: round2(Math.min(Math.max(p.cy, 0), depthM)),
+      heightM: round2(Math.max(0, m.y - floorY)),
+      spreadCm: m.spreadCm,
+    });
+  }
+
   return {
     source: 'scan',
     front,
@@ -416,6 +448,7 @@ export function scanToTwin(input: ScanResult, options: ToTwinOptions = {}): Twin
     walls: planWalls.map((w) => ({ x1: round2(w.a[0]), y1: round2(w.a[1]), x2: round2(w.b[0]), y2: round2(w.b[1]) })),
     warnings,
     plan: { walls: planWalls, doors: scan.doors.map(segment), windows: scan.windows.map(segment), objects: planObjects },
+    sensors,
     frame,
   };
 }

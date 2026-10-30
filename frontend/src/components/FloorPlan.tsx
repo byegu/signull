@@ -212,7 +212,13 @@ export function FloorPlan(props: Props) {
         const name = node?.name ?? `S${p.anchorNo}`;
         const leftSide = p.posXM < widthM / 2;
         return (
-          <g key={p.sensorNodeId} className={`sensor ${draggable.sensor ? 'grab' : ''}`} onPointerDown={startDrag('sensor', String(p.sensorNodeId), p.posXM, p.posYM)}>
+          <g
+            key={p.sensorNodeId}
+            className={`sensor ${draggable.sensor ? 'grab' : ''}`}
+            // 옮길 수 없는 화면에서는 센서 표시가 아래 좌석 클릭·끌기를 막지 않게 한다
+            style={draggable.sensor ? undefined : { pointerEvents: 'none' }}
+            onPointerDown={startDrag('sensor', String(p.sensorNodeId), p.posXM, p.posYM)}
+          >
             {!compact && <circle className="sensor-ring" cx={p.posXM} cy={p.posYM} r={0.26} />}
             <circle className={`sensor-dot ${node && node.status !== 'online' ? 'offline' : ''}`} cx={p.posXM} cy={p.posYM} r={compact ? 0.09 : 0.08} />
             {!compact && (

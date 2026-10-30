@@ -32,6 +32,16 @@ pip install -r requirements.txt
 빌드할 때 `VITE_LAYOUT_API=https://…/api` 를 넣고, 그 화면의 origin 을 `LAYOUT_CORS_ORIGINS` 에 추가한다.
 넣지 않으면 "사진으로 등록하기"에서 분석 서버 주소가 없다는 안내가 뜬다.
 
+## 센서 마커 찾기 (`POST /api/markers`, `markers.py`)
+
+프런트 "고사실 스캔"에서 Full Dataset ZIP 을 올리면, 스캔 사진에서 센서 받침 시트(AprilTag 36h11, 한 변 12 cm)를 찾아 센서 위치를 채운다.
+
+- 프런트가 ZIP 에서 사진을 최대 360장 고르게 골라 20장씩 보낸다 (사진 원본·카메라 자세·렌즈 정보)
+- 서버는 사진마다 마커 검출 → solvePnP → 카메라 자세로 월드 좌표 → 센서 = 마커 중심 + 마커 +X 13 cm
+- 여러 묶음의 검출을 모아 품질 필터·중앙값을 내는 건 프런트(`frontend/src/lib/scan/markers.ts`)
+- 사진은 HEIC 라 `pillow-heif` 가 필요하다. SAM 3·torch 는 쓰지 않는다
+- 103_test_3(사진 1,414장 중 353장): 센서 4개 모두, 전체 사진 실험값과 0.5 cm 이내. CPU 로 약 22초
+
 ## 환경 변수
 
 | 변수 | 기본값 | 설명 |
@@ -39,6 +49,7 @@ pip install -r requirements.txt
 | `LAYOUT_CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | 허용할 웹 origin 목록 (`null` 은 `file://`·sandbox iframe 까지 열리므로 넣지 않는다) |
 | `LAYOUT_MAX_PHOTOS` | `3` | 한 번에 분석할 최대 사진 수 |
 | `LAYOUT_MAX_UPLOAD_MB` | `25` | 사진 한 장의 최대 용량(MB) |
+| `LAYOUT_MAX_MARKER_PHOTOS` | `40` | 센서 마커 찾기에서 한 번에 받을 최대 사진 수 |
 | `LAYOUT_SAVE_LAST` | `0` | `1`일 때만 최근 업로드 원본을 `out/last_request`에 저장 |
 | `LAYOUT_DETECTOR` | `auto` | `auto`(SAM 3 → 안 되면 Grounding DINO) · `sam3` · `dino` |
 

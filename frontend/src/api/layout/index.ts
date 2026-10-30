@@ -1,4 +1,4 @@
-import type { LayoutRequest, LayoutResult } from './types';
+import type { LayoutRequest, LayoutResult, MarkerFrame, MarkerResult } from './types';
 
 export type * from './types';
 
@@ -29,9 +29,28 @@ export async function analyzeRoomPhotos(req: LayoutRequest, signal?: AbortSignal
     }),
   );
 
+  return post<LayoutResult>('/layout', form, signal);
+}
+
+/**
+ * 스캔 사진에서 센서 받침 시트 마커를 찾는다. 사진마다 검출을 돌려준다 (모으기·중앙값은 lib/scan/markers.ts).
+ * HEIC 사진을 그대로 보낸다 (브라우저 대부분이 HEIC 를 못 읽어서 서버가 읽는다)
+ */
+export async function detectMarkers(frames: MarkerFrame[], signal?: AbortSignal): Promise<MarkerResult> {
+  if (!LAYOUT_API) throw new Error(NO_SERVER);
+  const form = new FormData();
+  for (const f of frames) form.append('photos', f.image, `frame_${f.index}`);
+  form.append(
+    'meta',
+    JSON.stringify({ frames: frames.map((f) => ({ index: f.index, intrinsics: f.intrinsics, intrinsics_size: f.intrinsicsSize, pose: f.pose })) }),
+  );
+  return post<MarkerResult>('/markers', form, signal);
+}
+
+async function post<T>(path: string, form: FormData, signal?: AbortSignal): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(`${LAYOUT_API}/layout`, { method: 'POST', body: form, signal });
+    res = await fetch(`${LAYOUT_API}${path}`, { method: 'POST', body: form, signal });
   } catch (err) {
     if (signal?.aborted) throw err;
     throw new Error(SERVER_DOWN);
@@ -40,5 +59,5 @@ export async function analyzeRoomPhotos(req: LayoutRequest, signal?: AbortSignal
     const body = (await res.json().catch(() => null)) as { detail?: unknown } | null;
     throw new Error(typeof body?.detail === 'string' ? body.detail : `사진 분석에 실패했어요 (${res.status})`);
   }
-  return (await res.json()) as LayoutResult;
+  return (await res.json()) as T;
 }

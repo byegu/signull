@@ -10,7 +10,7 @@ import {
   type SensorNode,
   type SetupStep,
 } from '../types';
-import { defaultSensorPlacements, defaultZones } from '../../lib/grid';
+import { defaultSensorPlacements, defaultZones, withMarkerSensors } from '../../lib/grid';
 import { db, emptyBaseline, save } from './db';
 import { getToken } from '../token';
 
@@ -208,9 +208,9 @@ export const mockApi: Api = {
       heightM: input.heightM,
       walls: input.walls,
       seats: input.seats,
-      // 수거함·감독관은 다음 단계에서 옮긴다. 센서는 새 교실 모서리로 다시 잡는다
+      // 수거함·감독관은 다음 단계에서 옮긴다. 센서는 스캔 마커로 찾은 위치, 못 찾은 센서는 새 교실 모서리
       zones: [...input.zones, ...defaultZones(input.widthM, input.depthM, input.seats, input.zones, input.deskWM, input.deskDM)],
-      sensors: defaultSensorPlacements(input.widthM, input.depthM, d.sensors.map((s) => s.sensorNodeId)),
+      sensors: withMarkerSensors(defaultSensorPlacements(input.widthM, input.depthM, d.sensors.map((s) => s.sensorNodeId)), input.sensors),
     };
     d.layoutConfirmed = false;
     d.placementSaved = false;

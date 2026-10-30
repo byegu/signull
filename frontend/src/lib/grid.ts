@@ -1,4 +1,4 @@
-import type { Seat, SensorPlacement, Zone, ZoneType } from '../api/types';
+import type { MarkerSensor, Seat, SensorPlacement, Zone, ZoneType } from '../api/types';
 
 /** 표준 학생 책상 상판 크기 (m). 스캔에서 책상 크기를 못 잡았을 때 쓴다 */
 export const DESK_W = 0.65;
@@ -82,6 +82,14 @@ export function defaultSensorPlacements(widthM: number, depthM: number, nodeIds:
     posYM: round2(corners[i][1]),
     heightM: 2.0,
   }));
+}
+
+/** 기본 배치 위에 스캔 마커로 찾은 센서 위치를 덮어쓴다. 번호(anchorNo)는 기본 배치 것을 둔다 */
+export function withMarkerSensors(base: SensorPlacement[], found: MarkerSensor[] = []): SensorPlacement[] {
+  return base.map((s) => {
+    const f = found.find((m) => m.sensorNodeId === s.sensorNodeId);
+    return f ? { ...s, posXM: f.posXM, posYM: f.posYM, heightM: f.heightM } : s;
+  });
 }
 
 type Rect = { xM: number; yM: number; wM: number; hM: number };

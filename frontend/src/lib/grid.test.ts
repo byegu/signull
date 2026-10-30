@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import classroom from './scan/samples/classroom-3x3.json';
 import { buildTwin, EMPTY_EDITS, parseScan } from './scan';
-import { defaultZones, renumberSeats, seatConflicts } from './grid';
+import { defaultSensorPlacements, defaultZones, renumberSeats, seatConflicts, withMarkerSensors } from './grid';
 
 // 스캔된 책상만 좌석으로 쓴 배치. 자동 좌석은 붙은 테이블의 마주 보는 의자까지 좌석이 돼서 겹침 경고가 난다 (autoSeats.test.ts)
 const twin = buildTwin(parseScan(classroom), { ...EMPTY_EDITS, seatBasis: 'desk' });
@@ -47,5 +47,13 @@ describe('배치 도우미', () => {
   it('번호 정렬은 스캔 변환과 같은 행 기준을 쓴다', () => {
     const shuffled = [...twin.seats].reverse().map((s) => ({ ...s, label: '?' }));
     expect(renumberSeats(shuffled, dM).map((s) => s.label).sort()).toEqual(twin.seats.map((s) => s.label).sort());
+  });
+
+  it('마커로 찾은 센서만 기본 위치를 덮어쓰고 번호는 그대로 둔다', () => {
+    const base = defaultSensorPlacements(8, 9, [1, 2, 3, 4]);
+    const merged = withMarkerSensors(base, [{ sensorNodeId: 3, posXM: 2.5, posYM: 5.4, heightM: 0.03 }]);
+    expect(merged[2]).toEqual({ sensorNodeId: 3, anchorNo: 3, posXM: 2.5, posYM: 5.4, heightM: 0.03 });
+    expect(merged.filter((_, i) => i !== 2)).toEqual(base.filter((_, i) => i !== 2));
+    expect(withMarkerSensors(base)).toEqual(base);
   });
 });
