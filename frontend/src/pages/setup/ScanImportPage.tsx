@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type DragEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../../api';
+import { detectMarkers, LAYOUT_API } from '../../api/layout';
 import { Page } from '../../components/Shell';
 import { ScanPlan } from '../../components/ScanPlan';
 import { SetupHead } from '../../components/Stepper';
@@ -20,6 +21,7 @@ import {
   type ScanEdits,
 } from '../../lib/scan';
 import { loadDraft, saveDraft, type ScanDraft } from '../../lib/scan/draftStore';
+import { findMarkers, listScanFrames } from '../../lib/scan/markers';
 import { errorMessage, useAsync } from '../../lib/useAsync';
 
 /** 돌리기 버튼: 평면도가 시계 방향으로 90° 돈다 */
@@ -44,6 +46,10 @@ export function ScanImportPage() {
   const [split, setSplit] = useState({ cols: '2', rows: '1' });
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
+  // 마커 찾기에 쓸 원본 ZIP. 브라우저 저장소에 넣을 수 없어 이 화면에서만 들고 있는다
+  const [scanZip, setScanZip] = useState<{ file: File; frames: number } | null>(null);
+  const [markerRun, setMarkerRun] = useState<{ done: number; total: number; abort: AbortController } | null>(null);
+  const [markerError, setMarkerError] = useState<string | null>(null);
 
   useEffect(() => {
     if (home.data) setName((n) => n || home.data!.room?.name || '교육장 A');
@@ -65,6 +71,8 @@ export function ScanImportPage() {
       const { scan, entryName } = await loadScanFile(file);
       setDraft({ fileName: file.name, entryName, loadedAt: new Date().toISOString(), scan, edits: EMPTY_EDITS });
       setSelectedId(null);
+      setMarkerError(null);
+      setScanZip(entryName ? { file, frames: (await listScanFrames(file)).length } : null);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -80,10 +88,32 @@ export function ScanImportPage() {
       const sample = await import('../../lib/scan/samples/classroom-3x3.json');
       setDraft({ fileName: '예시 스캔 (3×3 교실)', entryName: null, loadedAt: new Date().toISOString(), scan: parseScan(sample.default), edits: EMPTY_EDITS });
       setSelectedId(null);
+      setScanZip(null);
+      setMarkerError(null);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
       setLoading(null);
+    }
+  };
+
+  /** 스캔 사진에서 센서 받침 시트 마커를 찾아 원본 스캔에 넣는다 (사진은 분석 서버로 나눠 보냄) */
+  const findSensorMarkers = async () => {
+    if (!scanZip) return;
+    const abort = new AbortController();
+    setMarkerError(null);
+    setMarkerRun({ done: 0, total: 0, abort });
+    try {
+      const markers = await findMarkers(scanZip.file, {
+        detect: detectMarkers,
+        signal: abort.signal,
+        onProgress: (done, total) => setMarkerRun({ done, total, abort }),
+      });
+      if (markers) setDraft((d) => (d ? { ...d, scan: { ...d.scan, markers } } : d));
+    } catch (err) {
+      if (!abort.signal.aborted) setMarkerError(errorMessage(err));
+    } finally {
+      setMarkerRun(null);
     }
   };
 
@@ -111,6 +141,7 @@ export function ScanImportPage() {
         walls: twin.walls,
         seats: twin.seats.map(({ seatId, label, posXM, posYM, rowNo, colNo, rotDeg }) => ({ seatId, label, posXM, posYM, rowNo, colNo, rotDeg })),
         zones: twin.zones,
+        sensors: twin.sensors.map(({ sensorNodeId, posXM, posYM, heightM }) => ({ sensorNodeId, posXM, posYM, heightM })),
       });
       navigate('/setup/layout');
     } catch (err) {
@@ -198,6 +229,7 @@ export function ScanImportPage() {
   }
 
   const fixedCount = twin.zones.filter((z) => z.zoneType === 'fixed').length;
+  const sensorNodes = home.data?.sensors ?? [];
   const lowCount = twin.plan.objects.filter((o) => o.confidence === 'low' && (o.category === 'table' || o.category === 'chair')).length;
   // 직접 나누기한 조각 id 는 `원본id:행-열`. 자동으로 만든 조각·책상은 auto 로 구분한다
   const isPiece = !!selected && !selected.auto && selected.id.includes(':');
@@ -240,6 +272,7 @@ export function ScanImportPage() {
             <span style={{ color: 'var(--orange)' }}>━ 문</span>
             <span style={{ color: 'var(--blue)' }}>━ 창문</span>
             <span style={{ color: 'var(--red)' }}>━ 칠판 쪽 벽</span>
+            {twin.sensors.length > 0 && <span style={{ color: 'var(--blue)' }}>● 센서 (마커)</span>}
           </div>
         </section>
 
@@ -301,6 +334,61 @@ export function ScanImportPage() {
             </div>
             <p className="muted" style={{ fontSize: 12, margin: 0 }}>
               자동: 스캔된 책상 + 붙은 테이블을 의자마다 나눈 조각 + 책상이 안 보이는 의자 앞에 만든 책상
+            </p>
+          </section>
+
+          <section className="card fields" style={{ gap: 12 }}>
+            <p className="card-label" style={{ margin: 0 }}>
+              센서 위치 (마커){' '}
+              {draft.scan.markers && (
+                <span className={`badge ${twin.sensors.length ? 'badge-green' : 'badge-orange'}`}>
+                  {twin.sensors.length} / {sensorNodes.length || 4} 찾음
+                </span>
+              )}
+            </p>
+            {draft.scan.markers && (
+              <div style={{ fontSize: 13, lineHeight: 1.8 }}>
+                {sensorNodes.map((n) => {
+                  const s = twin.sensors.find((x) => x.sensorNodeId === n.sensorNodeId);
+                  return (
+                    <div key={n.sensorNodeId} className="kv" style={{ padding: '2px 0' }}>
+                      <b>{n.name}</b>
+                      <span className="muted" style={{ fontSize: 12 }}>
+                        {s ? `${s.posXM.toFixed(2)}, ${s.posYM.toFixed(2)} m · 높이 ${s.heightM.toFixed(2)} m · 흩어짐 ${s.spreadCm} cm` : '못 찾음 · 다음 단계에서 직접 찍어요'}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+            {markerRun ? (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <span style={{ fontSize: 13 }}>
+                  {markerRun.total ? `사진 ${markerRun.done} / ${markerRun.total}장 확인 중…` : '사진 고르는 중…'}
+                </span>
+                <button type="button" className="btn btn-sm" onClick={() => markerRun.abort.abort()}>
+                  취소
+                </button>
+              </div>
+            ) : scanZip && scanZip.frames > 0 ? (
+              <button type="button" className="btn btn-sm" disabled={!LAYOUT_API} onClick={findSensorMarkers}>
+                {draft.scan.markers ? '마커 다시 찾기' : `스캔 사진 ${scanZip.frames}장에서 센서 마커 찾기`}
+              </button>
+            ) : null}
+            {markerError && (
+              <p className="error-text" role="alert" style={{ margin: 0 }}>
+                {markerError}
+              </p>
+            )}
+            <p className="muted" style={{ fontSize: 12, margin: 0 }}>
+              {!scanZip
+                ? draft.entryName
+                  ? '마커를 찾으려면 같은 ZIP을 다시 올려 주세요. 원본 ZIP은 이 화면에만 들고 있어요.'
+                  : '사진이 들어 있는 Full Dataset ZIP을 올리면 센서 받침 시트 마커로 센서 위치를 찾아요.'
+                : scanZip.frames === 0
+                  ? '이 ZIP에는 사진이 없어요. Full Dataset으로 내보내야 마커를 찾을 수 있어요.'
+                  : '센서 밑에 받침 시트(AprilTag)를 깔고 스캔했을 때 찾을 수 있어요. 찾은 위치는 센서·구역 단계에 미리 채워져요.'}
+              {!LAYOUT_API && ' 분석 서버 주소(VITE_LAYOUT_API)가 없어 지금은 찾을 수 없어요.'}
             </p>
           </section>
 
@@ -468,6 +556,8 @@ export function ScanImportPage() {
             className="btn"
             onClick={() => {
               if (hasEdits(draft.edits) && !confirm('수정한 내용이 사라져요. 다른 파일을 올릴까요?')) return;
+              markerRun?.abort.abort();
+              setScanZip(null);
               setDraft(null);
               setSelectedId(null);
               setAdding(null);

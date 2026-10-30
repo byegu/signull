@@ -65,14 +65,19 @@ export async function listZip(blob: Blob): Promise<ZipEntry[]> {
   return entries;
 }
 
-export async function readZipText(blob: Blob, entry: ZipEntry): Promise<string> {
+/** ZIP 안 파일 하나를 Blob 으로. 압축 안 한 파일은 복사 없이 원본을 잘라 쓴다 */
+export async function readZipBlob(blob: Blob, entry: ZipEntry): Promise<Blob> {
   const loc = await bytes(blob, entry.localHeaderOffset, entry.localHeaderOffset + 30);
   if (loc.getUint32(0, true) !== LOC_SIG) throw new ScanParseError('ZIP 파일이 손상됐어요. 다시 내보내 주세요');
   const start = entry.localHeaderOffset + 30 + loc.getUint16(26, true) + loc.getUint16(28, true);
   const data = blob.slice(start, start + entry.compressedSize);
-  if (entry.method === 0) return data.text();
-  if (entry.method === 8) return new Response(data.stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
+  if (entry.method === 0) return data;
+  if (entry.method === 8) return new Response(data.stream().pipeThrough(new DecompressionStream('deflate-raw'))).blob();
   throw new ScanParseError(`지원하지 않는 압축 방식이에요 (${entry.method}). room.json만 따로 올려 주세요`);
+}
+
+export async function readZipText(blob: Blob, entry: ZipEntry): Promise<string> {
+  return (await readZipBlob(blob, entry)).text();
 }
 
 /** OpenPlan3D Full Dataset: manifest.json 의 role 로 room.json 위치를 찾는다 */

@@ -50,6 +50,23 @@ export interface ScanObject {
   sourceId?: string;
 }
 
+/**
+ * 스캔 사진에서 찾은 센서 받침 시트 마커 (markers.ts). 센서 위치는 스캐너 원본 3D 좌표 (m).
+ * x·z 가 바닥 평면(ScanObject 의 cx·cy), y 가 세로 (yCenter 와 같은 기준)
+ */
+export interface ScanMarker {
+  /** 마커 번호 = 센서 노드 번호 (S1 = 1) */
+  id: number;
+  x: number;
+  y: number;
+  z: number;
+  /** 중앙값에 쓴 검출 수 / 전체 검출 수 */
+  used: number;
+  detections: number;
+  /** 검출마다 계산한 위치가 중앙값에서 벗어난 정도의 중앙값 (cm) */
+  spreadCm: number;
+}
+
 export interface ScanResult {
   scanner: 'roomplan';
   walls: ScanSurface[];
@@ -57,6 +74,8 @@ export interface ScanResult {
   windows: ScanSurface[];
   openings: ScanSurface[];
   objects: ScanObject[];
+  /** 스캔 사진에서 찾은 센서 마커. 아직 찾지 않았으면 없음 */
+  markers?: ScanMarker[];
 }
 
 /** 스캔 파일이 아니거나 내용이 깨졌을 때. message 는 화면에 그대로 보여줄 문장 */

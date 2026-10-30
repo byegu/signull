@@ -76,3 +76,35 @@ export interface LayoutResult {
   score: number;
   elapsed: number;
 }
+
+/** POST /markers 에 보내는 사진 한 장의 카메라 정보 (OpenPlan3D 프레임 메타 그대로) */
+export interface MarkerFrame {
+  /** 프레임 번호 */
+  index: number;
+  image: Blob;
+  /** 행 우선 3×3 */
+  intrinsics: number[];
+  /** intrinsics 기준 해상도 [가로, 세로] */
+  intrinsicsSize: [number, number] | null;
+  /** 열 우선 4×4, camera → ARKit world */
+  pose: number[];
+}
+
+/** 사진 한 장에서 찾은 마커 하나. 좌표는 스캐너 원본 3D (m) */
+export interface MarkerObservation {
+  frame: number;
+  id: number;
+  sensor: [number, number, number];
+  center: [number, number, number];
+  reproj_px: number;
+  side_px: number;
+  view_deg: number;
+  dist_m: number;
+}
+
+export interface MarkerResult {
+  observations: MarkerObservation[];
+  photos: number;
+  unreadable: number;
+  elapsed: number;
+}

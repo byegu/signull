@@ -9,6 +9,7 @@ torch>=2.14
 torchvision>=0.29     # SAM 3 이미지 전처리에 필요 (torch 와 같은 빌드로)
 transformers>=5.20    # Sam3Model·Sam3Processor 가 들어 있는 버전
 pillow>=13.0
+pillow-heif>=1.8   # 스캔 사진(HEIC)에서 센서 마커 찾기 (markers.py)
 huggingface-hub>=2.2
 scipy>=1.18               # 벽선 기준 카메라 자세 최적화(camera_from_refs)
 

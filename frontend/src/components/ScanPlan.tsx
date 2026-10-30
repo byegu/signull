@@ -121,6 +121,16 @@ export function ScanPlan({ draft, selectedId, adding, onObjectClick, onWallClick
       {doors.map((w) => (
         <line key={w.id} className="door" x1={w.a[0]} y1={w.a[1]} x2={w.b[0]} y2={w.b[1]} />
       ))}
+
+      {draft.sensors.map((s) => (
+        <g key={s.sensorNodeId} className="sensor">
+          <circle className="sensor-ring" cx={s.posXM} cy={s.posYM} r={0.2} />
+          <circle className="sensor-dot" cx={s.posXM} cy={s.posYM} r={0.07} />
+          <text x={s.posXM} y={s.posYM - 0.26} textAnchor="middle">
+            S{s.sensorNodeId}
+          </text>
+        </g>
+      ))}
     </svg>
   );
 }
