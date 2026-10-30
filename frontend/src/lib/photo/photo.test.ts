@@ -50,6 +50,16 @@ describe('사진 바닥 기준', () => {
     expect(refsStatus([[1, 1], null, null, null], sameWall).ok).toBe(false);
   });
 
+  it('보이는 모서리로 이미 정해진 벽선 점은 덜 센다', () => {
+    const front = [1, 2].map((k) => ({ wall: 'front' as const, uv: [k, 0] as [number, number] }));
+    const left = [1, 2].map((k) => ({ wall: 'left' as const, uv: [0, k] as [number, number] }));
+    // 앞-왼쪽·앞-오른쪽 모서리가 보이면 칠판 벽선은 이미 정해져 있다
+    expect(refsStatus([[1, 1], [2, 2], null, null], front)).toMatchObject({ ok: false, eq: 4 });
+    // 왼쪽 벽은 앞-왼쪽 모서리 하나만 걸쳐 있어 점 2개 중 1개만 새 정보
+    expect(refsStatus([[1, 1], [2, 2], null, null], left)).toMatchObject({ ok: false, eq: 5 });
+    expect(refsStatus([[1, 1], [2, 2], null, null], [...left, ...front, { wall: 'back', uv: [5, 5] }])).toMatchObject({ ok: true, eq: 6 });
+  });
+
   it('모서리 4칸을 다 정해야(건너뛰기 포함) 준비된 것으로 본다', () => {
     expect(refsReady([[1, 1], [2, 2], [3, 3]], [])).toBe(false);
     expect(refsReady([[1, 1], [2, 2], [3, 3], null], [])).toBe(true);

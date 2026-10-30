@@ -75,7 +75,7 @@ async def lifespan(_app):
 
 app = FastAPI(title="Signull layout API", lifespan=lifespan)
 _cors_origins = [s.strip() for s in os.environ.get(
-    "LAYOUT_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173,null"
+    "LAYOUT_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173"
 ).split(",") if s.strip()]
 app.add_middleware(CORSMiddleware, allow_origins=_cors_origins, allow_methods=["GET", "POST"], allow_headers=["*"])
 
@@ -463,6 +463,21 @@ def parse_meta(meta: str, n_files: int) -> dict:
             "objects": bool(m.get("objects", True)), "tiled": bool(m.get("tiled", True)), "raw": m}
 
 
+# 벽마다 그 위에 놓인 바닥 모서리 (앞-왼쪽 0, 앞-오른쪽 1, 뒤-오른쪽 2, 뒤-왼쪽 3)
+WALL_CORNERS = {"front": (0, 1), "right": (1, 2), "back": (2, 3), "left": (3, 0)}
+
+
+def ref_equations(visible: list[int], wall_names: list[str]) -> int:
+    """기준점이 주는 독립된 식 수 (프런트 refsStatus 와 같은 규칙).
+    모서리 1곳 = 식 2개. 벽 하나의 경계선 = 사진 속 직선이라 최대 식 2개인데, 그 벽 위의 모서리가 보이면
+    직선이 이미 그만큼 정해져 있으므로 모서리 수만큼 뺀다 (두 모서리가 다 보이는 벽의 점은 정보가 없다)."""
+    per_wall: dict[str, int] = {}
+    for n in wall_names:
+        per_wall[n] = per_wall.get(n, 0) + 1
+    on_wall = lambda n: sum(k in visible for k in WALL_CORNERS[n])  # noqa: E731
+    return 2 * len(visible) + sum(max(0, min(c, 2) - on_wall(n)) for n, c in per_wall.items())
+
+
 def walls_seen(refs) -> set[str]:
     """보정에 쓴 기준(모서리 0/1 비율 좌표 + 벽선 점)이 닿는 벽."""
     seen = set(refs[3])
@@ -564,14 +579,15 @@ def layout(photos: list[UploadFile] = File(...), meta: str = Form(...)):
             left = [k for k in visible if k not in outside]
             # 벽선 점이 있으면 초점거리는 책상 크기로 정하므로(focal_from_desks) 식 6개면 된다 (교실 크기를 몰라도 같음).
             # 모서리만 있으면 초점거리를 모를 때 4점, EXIF 가 있으면 3점이 필요하다
-            enough = 2 * len(left) + len(wall_pts) >= 6 if wall_pts else len(left) >= (3 if f_px else 4)
+            enough = ref_equations(left, [n for _, n in wall_pts]) >= 6 if wall_pts else len(left) >= (3 if f_px else 4)
             if enough:
                 visible = left
                 warnings.append(f"{no}: 사진 밖에 찍은 모서리 {len(outside)}곳은 위치를 알 수 없어 계산에서 뺐습니다.")
         # 교실 크기를 모르면 모서리 좌표는 가로·세로에 대한 0/1 비율
         rect = pm["rect"] or ({"x": 0, "y": 0, "w": 1, "d": 1} if free else {"x": 0, "y": 0, "w": room["w"], "d": room["d"]})
-        if len(visible) < 3 and not wall_pts:
-            raise HTTPException(400, f"{no}: 바닥 모서리 3곳 이상, 또는 모서리 + 벽-바닥 경계선 위 점이 필요합니다.")
+        if (ref_equations(visible, [n for _, n in wall_pts]) < 6) if wall_pts else len(visible) < 3:
+            raise HTTPException(400, f"{no}: 바닥 기준이 부족합니다. 모서리 3곳 이상, 또는 두 모서리로 정해지지 않은 "
+                                     "다른 벽의 경계선 점을 더 찍어 주세요.")
 
         # 1) 책상 검출. SAM 3 는 뒤쪽 작은 책상까지 따로 나눠 잡으므로 전체 사진 한 번,
         #    Grounding DINO 는 뒤쪽을 확대 조각으로 한 번 더

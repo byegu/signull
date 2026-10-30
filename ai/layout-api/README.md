@@ -26,13 +26,17 @@ pip install -r requirements.txt
 .\.venv\Scripts\python -m uvicorn server:app --host 127.0.0.1 --port 8100
 ```
 
-프런트는 기본으로 `http://127.0.0.1:8100/api` 를 부른다. 다른 주소면 `frontend/.env.local` 에 `VITE_LAYOUT_API=...`.
+프런트는 개발 모드(`npm run dev`)에서 기본으로 `http://127.0.0.1:8100/api` 를 부른다. 다른 주소면 `frontend/.env.local` 에 `VITE_LAYOUT_API=...`.
+
+배포 빌드는 기본 주소가 없다 (https 화면에서 `http://127.0.0.1` 은 브라우저가 막는다).
+빌드할 때 `VITE_LAYOUT_API=https://…/api` 를 넣고, 그 화면의 origin 을 `LAYOUT_CORS_ORIGINS` 에 추가한다.
+넣지 않으면 "사진으로 등록하기"에서 분석 서버 주소가 없다는 안내가 뜬다.
 
 ## 환경 변수
 
 | 변수 | 기본값 | 설명 |
 |---|---:|---|
-| `LAYOUT_CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173,null` | 허용할 웹 origin 목록 |
+| `LAYOUT_CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | 허용할 웹 origin 목록 (`null` 은 `file://`·sandbox iframe 까지 열리므로 넣지 않는다) |
 | `LAYOUT_MAX_PHOTOS` | `3` | 한 번에 분석할 최대 사진 수 |
 | `LAYOUT_MAX_UPLOAD_MB` | `25` | 사진 한 장의 최대 용량(MB) |
 | `LAYOUT_SAVE_LAST` | `0` | `1`일 때만 최근 업로드 원본을 `out/last_request`에 저장 |
