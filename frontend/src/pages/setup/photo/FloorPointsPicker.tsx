@@ -199,8 +199,7 @@ export function FloorPointsPicker({ url, name, natural, corners, wallPoints, onS
               {next !== null ? (
                 <>
                   <p className="photo-guide">
-                    칠판을 바라보고 섰을 때 기준으로 <b>앞-왼쪽 → 앞-오른쪽 → 뒤-오른쪽 → 뒤-왼쪽</b> 순서로 바닥 모서리(벽 두 개와 바닥이 만나는 점)를 찍어 주세요.
-                    가려졌거나 사진에 없는 모서리는 <b>건너뛰기</b> — 대신 다음 단계에서 벽 경계선을 찍어요.
+                    칠판을 바라보고 <b>앞-왼쪽 → 앞-오른쪽 → 뒤-오른쪽 → 뒤-왼쪽</b> 순서로 바닥 모서리를 찍어 주세요. 안 보이면 <b>건너뛰기</b>.
                   </p>
                   <button type="button" className="btn btn-sm btn-block" onClick={() => setPts((p) => [...p, null])}>
                     {CORNER_LABELS[next]} 모서리 안 보임 · 건너뛰기
@@ -209,8 +208,7 @@ export function FloorPointsPicker({ url, name, natural, corners, wallPoints, onS
               ) : (
                 <>
                   <p className="photo-guide">
-                    벽과 바닥이 만나는 <b>경계선 위 아무 곳</b>이나 찍어 주세요. 벽마다 <b>서로 떨어진 2곳</b>이면 충분해요 (책상에 가리지 않은 곳). 보이는 벽이 많을수록
-                    정확해요.
+                    벽과 바닥이 만나는 선 위를 벽마다 <b>떨어진 2곳</b>씩 찍어 주세요.
                   </p>
                   <div className="photo-walls">
                     {WALLS.map((wn) => {
@@ -234,9 +232,9 @@ export function FloorPointsPicker({ url, name, natural, corners, wallPoints, onS
               )}
               <p className="photo-ref" style={{ margin: 0, color: status.ok ? 'var(--green)' : 'var(--orange)' }}>
                 {status.ok
-                  ? `● 기준 충분 (모서리 ${status.nCorners} · 벽선 점 ${status.nWall})`
+                  ? '● 기준 충분'
                   : status.nWall
-                    ? `● 기준 부족 ${status.eq}/${status.need} — 모서리 또는 다른 벽의 점을 더 찍어 주세요`
+                    ? '● 모서리나 다른 벽의 점을 더 찍어 주세요'
                     : '● 모서리 3곳 이상, 또는 모서리 + 벽선 점이 필요해요'}
               </p>
             </section>

@@ -571,7 +571,7 @@ def layout(photos: list[UploadFile] = File(...), meta: str = Form(...)):
         if pm["size"] and tuple(pm["size"]) != (w, h):
             # 브라우저와 서버가 본 크기가 다르면(축소본 등) 비율로 맞춘다
             scale = np.array([w / pm["size"][0], h / pm["size"][1]])
-            warnings.append(f"{no}: 이미지 크기가 달라 기준점을 {scale[0]:.2f}배로 맞췄습니다.")
+            log.info(f"{no}: 이미지 크기가 달라 기준점을 {scale[0]:.2f}배로 맞췄습니다.")
         corners = [None if c is None else np.asarray(c, dtype=float) * scale for c in raw_corners]
         visible = [k for k, c in enumerate(corners) if c is not None]
         wall_pts = [(np.asarray(p["uv"], dtype=float) * scale, p["wall"]) for p in pm["wall_points"]]
@@ -585,7 +585,7 @@ def layout(photos: list[UploadFile] = File(...), meta: str = Form(...)):
             enough = ref_equations(left, [n for _, n in wall_pts]) >= 6 if wall_pts else len(left) >= (3 if f_px else 4)
             if enough:
                 visible = left
-                warnings.append(f"{no}: 사진 밖에 찍은 모서리 {len(outside)}곳은 위치를 알 수 없어 계산에서 뺐습니다.")
+                log.info(f"{no}: 사진 밖에 찍은 모서리 {len(outside)}곳은 위치를 알 수 없어 계산에서 뺐습니다.")
         # 교실 크기를 모르면 모서리 좌표는 가로·세로에 대한 0/1 비율
         rect = pm["rect"] or ({"x": 0, "y": 0, "w": 1, "d": 1} if free else {"x": 0, "y": 0, "w": room["w"], "d": room["d"]})
         if (ref_equations(visible, [n for _, n in wall_pts]) < 6) if wall_pts else len(visible) < 3:
@@ -642,7 +642,7 @@ def layout(photos: list[UploadFile] = File(...), meta: str = Form(...)):
                 if wall_pts:
                     refs, dropped = drop_bad_ref(refs, (w, h), known, f_px, rect)
                     if dropped:
-                        warnings.append(f"{no}: 다른 기준과 맞지 않는 {dropped}을(를) 빼고 계산했습니다.")
+                        log.info(f"{no}: 다른 기준과 맞지 않는 {dropped}을(를) 빼고 계산했습니다.")
                 if masked and (free or not f_px):
                     # 책상 규격으로 초점거리(모르면)와 교실 축척(크기를 모르면)을 맞춘다
                     cam, f_src, ref_err = focal_from_desks(refs, cands, spec, (w, h), known, f=f_px)
@@ -656,7 +656,7 @@ def layout(photos: list[UploadFile] = File(...), meta: str = Form(...)):
         if not 0.5 <= cam.height <= 3.5:
             warnings.append(f"{no}: 계산된 카메라 높이가 {cam.height:.1f} m 입니다. 기준점 순서·위치를 확인하세요.")
         if f_src == "default":
-            warnings.append(f"{no}: 초점거리를 알 수 없어 일반 휴대폰 값으로 가정했습니다. 원본 사진이면 더 정확합니다.")
+            log.info(f"{no}: 초점거리를 알 수 없어 일반 휴대폰 값으로 가정했습니다. 원본 사진이면 더 정확합니다.")
         if ref_err > 8:
             warnings.append(f"{no}: 기준점이 서로 잘 맞지 않습니다 (평균 {ref_err:.0f}px). 모서리·벽 지정을 확인하세요.")
         # 이 사진에서 쓸 교실 크기: 입력값, 또는 이 사진으로 추정한 값
@@ -716,8 +716,8 @@ def layout(photos: list[UploadFile] = File(...), meta: str = Form(...)):
             warnings.append(f"{no}에서 책상을 찾지 못했습니다. 기준점과 사진을 확인하세요.")
 
     # 사진마다 보정 오차로 밀린 만큼 맞춘 뒤 합친다 (같은 책상이 두 번 세어지지 않게)
-    # 좌석 배치(행·열)는 위치 계산에 쓰지 않는다 — 검출 위치 그대로가 더 정확하다
-    template = None
+    # 좌석 배치(행·열)를 입력했으면 좌석을 정확히 행 × 열 칸으로 나눈다. 위치는 어느 쪽이든 검출 그대로
+    template = meta_ok["template"]
     # 사진 간 맞춤 → 사진별 축별 변환 [ax, bx, ay, by]: 가까운 책상끼리 평행이동.
     # 교실 크기를 모르면 사진마다 원점이 수 m 다를 수 있어 넓게 훑는다
     tfs = {p: [1.0, o[0], 1.0, o[1]] for p, o in align_photos(all_desks, search=3.0 if free else 0.0).items()}
@@ -733,12 +733,22 @@ def layout(photos: list[UploadFile] = File(...), meta: str = Form(...)):
                         "기준점(특히 벽 지정·모서리 순서)이 맞는지 확인하세요.")
     if free:
         room = estimate_room(room_est, tfs, all_desks, all_objects, spec, room["h"])
-        warnings.append(f"교실 크기를 사진과 책상 규격으로 추정했습니다 (약 {room['w']:.1f} × {room['d']:.1f} m). "
+        log.info(f"교실 크기를 사진과 책상 규격으로 추정했습니다 (약 {room['w']:.1f} × {room['d']:.1f} m). "
                         "실측 크기를 넣으면 더 정확합니다.")
+        if template and not fits_room(template["rows"], template["cols"], template["pairs"], spec, room):
+            warnings.append(f"{template['rows']}행 × {template['cols']}석은 추정한 교실 크기보다 커서 벽 쪽 줄이 겹칠 수 있습니다. "
+                            "교실 크기를 재서 넣어 주세요.")
     try:
         twin = build_twin(merge_desks(all_desks), dedupe(all_objects), spec, room, calibration, template=template)
     except ValueError as e:
         raise HTTPException(400, str(e))
+    if template:
+        missing = sum(1 for s in twin["seats"] if not s["detected"])
+        if missing:
+            warnings.append(f"좌석 {len(twin['seats'])}칸 중 {missing}칸은 사진에서 책상을 찾지 못해 같은 행·열 책상 위치로 채웠습니다. "
+                            "배치 편집에서 확인해 주세요.")
+        if twin["unplaced_detections"]:
+            log.info(f"{template['rows']}행 × {template['cols']}석 칸에 들어가지 않은 책상 {len(twin['unplaced_detections'])}개는 뺐습니다.")
     seats = signull_seats(twin)
     score = float(np.mean([s["score"] for s in seats])) if seats else 0.0
     return {"seats": seats, "grid": {"rows": twin["layout"]["rows"], "cols": twin["layout"]["cols"]},

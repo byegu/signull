@@ -383,11 +383,14 @@ def align_to_lattice(desks: list[dict], spec: DeskSpec, rows: int, cols: int, pa
     return out
 
 
-def template_grid(desks: list[dict], spec: DeskSpec, rows: int, cols: int, pairs: bool, room: dict | None = None):
+def template_grid(desks: list[dict], spec: DeskSpec, rows: int, cols: int, pairs: bool, room: dict | None = None,
+                  snap: bool = True):
     """좌석 배치(행 수 × 한 행 좌석 수, 짝꿍 여부)를 알 때: 그 격자를 검출 결과에 맞춘다.
 
     행·열 개수는 입력값 그대로, 위치만 검출에서 정한다. 짝꿍이면 두 책상이 붙어 있으므로
     묶음 중심을 찾고 ±책상 폭/2 에 두 열을 둔다. 검출되지 않은 칸도 좌석으로 만들고 detected=False 로 표시한다.
+    snap=False 면 격자는 칸 나누기에만 쓴다: 찾은 책상은 검출 위치·방향 그대로, 못 찾은 칸은
+    같은 열 책상들의 x · 같은 행 책상들의 y (그 행·열에 책상이 없으면 격자 위치)에 둔다.
     반환 형식은 regularize_grid 와 같다.
     """
     if len(desks) < 2:
@@ -399,22 +402,44 @@ def template_grid(desks: list[dict], spec: DeskSpec, rows: int, cols: int, pairs
     row_c, col_c = template_lattice(desks, spec, rows, cols, pairs, room)
     r_idx = np.abs(v[:, None] - row_c[None, :]).argmin(1)
     c_idx = np.abs(u[:, None] - col_c[None, :]).argmin(1)
-    # 칸에서 너무 먼 검출(교탁·사물함 등 남은 오탐)은 좌석 근거로 쓰지 않는다
-    far = (np.abs(u - col_c[c_idx]) > spec.w) | (np.abs(v - row_c[r_idx]) > max(spec.d * 1.5, 0.6))
-    out, extra = [], []
+    # 칸에서 너무 먼 검출(교탁·사물함 등 남은 오탐)은 좌석 근거로 쓰지 않는다.
+    # 위치를 옮기지 않을 때는 실제 책상이 격자에서 조금 벗어나 있어도 그 칸 책상으로 본다 (줄 간격의 절반까지)
+    tol_u, tol_v = spec.w, max(spec.d * 1.5, 0.6)
+    if not snap:
+        if cols > 1:
+            tol_u = max(tol_u, float(np.diff(col_c).min()) / 2)
+        if rows > 1:
+            tol_v = max(tol_v, float(np.diff(row_c).min()) / 2)
+    far = (np.abs(u - col_c[c_idx]) > tol_u) | (np.abs(v - row_c[r_idx]) > tol_v)
+    best_of, extra = {}, []
     for r in range(rows):
         for j in range(cols):
             sup = np.where((r_idx == r) & (c_idx == j) & ~far)[0]
-            uu, vv = col_c[j], row_c[r]
-            best = sup[np.argmax(w[sup])] if len(sup) else None
+            if len(sup):
+                best_of[r, j] = int(sup[np.argmax(w[sup])])
+            extra += [int(q) for q in sup if q != best_of.get((r, j))]
+    # 못 찾은 칸 자리: 같은 행·열에서 찾은 책상들의 가운데 (검출 위치를 쓸 때만)
+    row_v = {r: _wmedian(v[ks], w[ks]) for r in range(rows)
+             if len(ks := [k for (rr, _), k in best_of.items() if rr == r])}
+    col_u = {j: _wmedian(u[ks], w[ks]) for j in range(cols)
+             if len(ks := [k for (_, jj), k in best_of.items() if jj == j])}
+    out = []
+    for r in range(rows):
+        for j in range(cols):
+            best = best_of.get((r, j))
+            if snap:
+                uu, vv, ang = col_c[j], row_c[r], main
+            elif best is not None:
+                uu, vv, ang = u[best], v[best], desks[best]["angle"]
+            else:
+                uu, vv, ang = col_u.get(j, col_c[j]), row_v.get(r, row_c[r]), main
             out.append({
-                "x": c * uu - s * vv, "y": s * uu + c * vv, "angle": main, "row": r, "col": j,
+                "x": c * uu - s * vv, "y": s * uu + c * vv, "angle": ang, "row": r, "col": j,
                 "score": float(desks[best]["score"]) if best is not None else 0.0,
                 "detected": ({"x": round(desks[best]["x"], 3), "y": round(desks[best]["y"], 3),
                               "angle": round(desks[best]["angle"], 1)} if best is not None else None),
-                "support": int(len(sup)),
+                "support": int(((r_idx == r) & (c_idx == j) & ~far).sum()),
             })
-            extra += [int(q) for q in sup if q != best]
     # 칸에서 먼 검출 + 한 칸에 둘 이상 잡힌 나머지 → 사용자가 확인할 수 있게 남긴다
     unplaced = [{"x": round(desks[k]["x"], 3), "y": round(desks[k]["y"], 3), "score": round(desks[k]["score"], 3),
                  "near_row": int(r_idx[k]) + 1} for k in sorted([*np.where(far)[0].tolist(), *extra])]
@@ -443,8 +468,13 @@ def build_twin(desks: list[dict], others: list[dict], spec: DeskSpec, room: dict
     template = {"rows", "cols", "pairs"} 가 있으면 그 좌석 배치 그대로, 없으면 검출에서 행·열을 찾는다.
     """
     objects, seats = [], []
-    # 위치는 검출 그대로 (행·열 격자에 옮기지 않음), 행·열은 좌석 번호를 붙이는 데만 쓴다
-    desks, n_rows, n_cols, unplaced = regularize_grid(desks, spec, snap=False)
+    if template:
+        # 입력한 행·열로 좌석을 나눈다: 칸마다 좌석 하나, 위치는 검출 그대로 (못 찾은 칸은 같은 행·열 책상 위치로)
+        desks, n_rows, n_cols, unplaced = template_grid(desks, spec, template["rows"], template["cols"],
+                                                        template["pairs"], room, snap=False)
+    else:
+        # 위치는 검출 그대로 (행·열 격자에 옮기지 않음), 행·열은 좌석 번호를 붙이는 데만 쓴다
+        desks, n_rows, n_cols, unplaced = regularize_grid(desks, spec, snap=False)
     desks = sorted(desks, key=lambda d: (d["row"], d["col"]))
     for k, d in enumerate(desks):
         d["object_id"] = f"desk-{k + 1:03d}"

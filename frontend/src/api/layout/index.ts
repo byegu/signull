@@ -13,7 +13,7 @@ export const LAYOUT_API: string | null =
 export const SERVER_DOWN = '사진 분석 서버에 연결할 수 없어요. ai/layout-api 서버가 켜져 있는지 확인해 주세요.';
 export const NO_SERVER = '사진 분석 서버 주소가 설정되지 않았어요. 배포 환경에 VITE_LAYOUT_API 를 넣어 주세요.';
 
-/** 사진과 바닥 기준점을 보내 책상 배치를 받는다. 책상만 찾는다 (의자·교탁 등은 찾지 않음) */
+/** 사진과 바닥 기준점을 보내 책상 배치를 받는다. 책상만 찾는다 (의자·교탁 등은 찾지 않음). 좌석 배치를 주면 좌석을 정확히 그 행 × 열로 나눈다 */
 export async function analyzeRoomPhotos(req: LayoutRequest, signal?: AbortSignal): Promise<LayoutResult> {
   if (!LAYOUT_API) throw new Error(NO_SERVER);
   const form = new FormData();
@@ -23,6 +23,7 @@ export async function analyzeRoomPhotos(req: LayoutRequest, signal?: AbortSignal
     JSON.stringify({
       room: req.room,
       desk: req.desk,
+      template: req.template,
       tiled: true,
       objects: false,
       photos: req.photos.map((p) => ({ corners: p.corners, size: p.natural, rect: null, wall_points: p.wallPoints })),
