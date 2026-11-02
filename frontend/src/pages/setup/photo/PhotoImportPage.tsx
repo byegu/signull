@@ -7,7 +7,7 @@ import { Page } from '../../../components/Shell';
 import { SetupHead } from '../../../components/Stepper';
 import { CEILING_H, DESK_D, DESK_H, DESK_W } from '../../../lib/grid';
 import { refsReady } from '../../../lib/photo/refs';
-import { photoSeats, toScanLayoutInput } from '../../../lib/photo/toLayout';
+import { filledSeats, MAX_COLS, MAX_ROWS, photoSeats, seatTemplate, toScanLayoutInput } from '../../../lib/photo/toLayout';
 import { errorMessage, useAsync } from '../../../lib/useAsync';
 import { FloorPointsPicker } from './FloorPointsPicker';
 import './photo.css';
@@ -50,6 +50,7 @@ export function PhotoImportPage() {
   const [over, setOver] = useState(false);
   const [room, setRoom] = useState({ w: '', d: '', h: '' });
   const [desk, setDesk] = useState({ w: '', d: '', h: '' });
+  const [grid, setGrid] = useState({ rows: '', cols: '', pairs: false });
   const [name, setName] = useState('');
   const [analyzing, setAnalyzing] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -77,7 +78,9 @@ export function PhotoImportPage() {
   // 교실 가로·세로는 둘 다 넣거나 둘 다 비운다 (비우면 사진 + 책상 규격으로 추정)
   const roomOk = (roomW !== null) === (roomD !== null);
   const allReady = slots.length > 0 && slots.every((s) => refsReady(s.corners, s.wallPoints));
-  const canAnalyze = allReady && roomOk && !analyzing;
+  const tpl = seatTemplate(grid.rows, grid.cols, grid.pairs);
+  const tplError = 'error' in tpl ? tpl.error : null;
+  const canAnalyze = allReady && roomOk && !tplError && !analyzing;
   const seats = useMemo(() => (result ? photoSeats(result) : []), [result]);
 
   /** 사진·크기를 바꾸면 이전 분석 결과는 맞지 않으니 지운다 */
@@ -134,6 +137,7 @@ export function PhotoImportPage() {
           photos: slots.map(({ file, natural, corners, wallPoints }) => ({ file, natural, corners, wallPoints })),
           room: { w: roomW, d: roomD, h: num(room.h) ?? CEILING_H },
           desk: { w: num(desk.w) ?? DESK_W, d: num(desk.d) ?? DESK_D, h: num(desk.h) ?? DESK_H },
+          template: 'template' in tpl ? tpl.template : null,
         },
         ctl.signal,
       );
@@ -170,7 +174,7 @@ export function PhotoImportPage() {
         ? '사진마다 바닥 기준점을 찍어 주세요'
         : !roomOk
           ? '교실 가로·세로는 둘 다 넣거나 둘 다 비워 주세요'
-          : '분석할 수 있어요';
+          : (tplError ?? '분석할 수 있어요');
 
   return (
     <Page crumbs={['감독관', '고사실', '사진']}>
@@ -253,8 +257,11 @@ export function PhotoImportPage() {
                   <div className="fields" style={{ gap: 12 }}>
                     <FloorPlan widthM={result.room.w} depthM={result.room.d} seats={seats} deskWM={result.desk.w} deskDM={result.desk.d} />
                     <p className="muted" style={{ fontSize: 12, margin: 0 }}>
-                      책상 위치는 사진에서 찾은 그대로예요 (행·열에 맞춰 옮기지 않음). 좌석 번호는 칠판에서 가까운 줄부터 A, 왼쪽부터 1이에요. 틀린 자리는 확정한 뒤 배치
-                      편집에서 고쳐 주세요.
+                      {result.template
+                        ? `입력한 ${result.template.rows}행 × ${result.template.cols}석${result.template.pairs ? ' (짝꿍)' : ''} 격자에 맞췄어요. ` +
+                          (filledSeats(result) ? `사진에서 못 찾은 ${filledSeats(result)}자리는 줄 간격대로 채웠어요. ` : '')
+                        : '책상 위치는 사진에서 찾은 그대로예요. 줄이 삐뚤면 오른쪽 "좌석 배치"에 행·열 수를 넣고 다시 분석해 주세요. '}
+                      좌석 번호는 칠판에서 가까운 줄부터 A, 왼쪽부터 1이에요. 틀린 자리는 확정한 뒤 배치 편집에서 고쳐 주세요.
                     </p>
                     {result.warnings.map((w) => (
                       <p key={w} className="warn-box">
@@ -276,6 +283,62 @@ export function PhotoImportPage() {
         </div>
 
         <div className="fields" style={{ gap: 16 }}>
+          <section className="card fields" style={{ gap: 12 }}>
+            <p className="card-label" style={{ margin: 0 }}>
+              좌석 배치 <span>알면 넣기 · 모르면 비우기</span>
+            </p>
+            <div className="photo-size">
+              <label className="field">
+                행 수
+                <input
+                  inputMode="numeric"
+                  value={grid.rows}
+                  placeholder="예: 5"
+                  aria-label={`행 수 (1~${MAX_ROWS})`}
+                  onChange={(e) => {
+                    setGrid((g) => ({ ...g, rows: e.target.value.replace(/[^0-9]/g, '') }));
+                    changed();
+                  }}
+                />
+              </label>
+              <label className="field">
+                한 행 좌석
+                <input
+                  inputMode="numeric"
+                  value={grid.cols}
+                  placeholder="예: 6"
+                  aria-label={`한 행 좌석 수 (1~${MAX_COLS})`}
+                  onChange={(e) => {
+                    setGrid((g) => ({ ...g, cols: e.target.value.replace(/[^0-9]/g, '') }));
+                    changed();
+                  }}
+                />
+              </label>
+              <label className="field">
+                책상 놓임
+                <select
+                  value={grid.pairs ? 'pairs' : 'single'}
+                  onChange={(e) => {
+                    setGrid((g) => ({ ...g, pairs: e.target.value === 'pairs' }));
+                    changed();
+                  }}
+                >
+                  <option value="single">한 개씩</option>
+                  <option value="pairs">둘씩 붙음</option>
+                </select>
+              </label>
+            </div>
+            {tplError && grid.rows && grid.cols ? (
+              <p className="error-text" style={{ fontSize: 12, margin: 0 }}>
+                {tplError}
+              </p>
+            ) : (
+              <p className="muted" style={{ fontSize: 12, margin: 0 }}>
+                칠판에서 뒤쪽으로 몇 줄인지, 한 줄에 몇 자리인지 넣으면 책상을 그 줄·칸에 맞추고 못 찾은 자리도 채워요.
+              </p>
+            )}
+          </section>
+
           <section className="card fields" style={{ gap: 12 }}>
             <p className="card-label" style={{ margin: 0 }}>
               교실 크기 <span>모르면 비우기</span>

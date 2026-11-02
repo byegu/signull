@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { CornerPoint, LayoutResult } from '../../api/layout';
 import { DESK_FORWARD, seatParts } from '../grid';
 import { refsReady, refsStatus } from './refs';
-import { photoSeats, toScanLayoutInput } from './toLayout';
+import { filledSeats, photoSeats, seatTemplate, toScanLayoutInput } from './toLayout';
 
 const desk = (id: string, x: number, y: number, yaw = 0) => ({
   object_id: id,
@@ -26,6 +26,7 @@ const result: LayoutResult = {
   room: { w: 8.04, d: 6.5, h: 2.8 },
   room_estimated: true,
   desk: { w: 0.8, d: 0.65, h: 0.75 },
+  template: null,
   twin: {
     objects: [...desks, { type: 'door' }],
     seats: [seat(1, 1, 'desk-001'), seat(1, 2, 'desk-002')],
@@ -88,5 +89,33 @@ describe('사진 분석 결과 → 고사실 배치', () => {
   it('책상을 못 찾은 좌석은 뺀다', () => {
     const broken = { ...result, twin: { ...result.twin, seats: [...result.twin.seats, seat(2, 1, 'desk-999')] } };
     expect(photoSeats(broken)).toHaveLength(2);
+  });
+});
+
+describe('좌석 배치(행·열) 입력', () => {
+  it('둘 다 비우면 보내지 않는다 (검출 위치 그대로)', () => {
+    expect(seatTemplate('', ' ', false)).toEqual({ template: null });
+  });
+
+  it('행·열·짝꿍을 숫자로 보낸다', () => {
+    expect(seatTemplate('5', '6', true)).toEqual({ template: { rows: 5, cols: 6, pairs: true } });
+    expect(seatTemplate('4', '7', false)).toEqual({ template: { rows: 4, cols: 7, pairs: false } });
+  });
+
+  it('하나만 넣었거나 범위를 벗어나면 안내한다', () => {
+    expect(seatTemplate('5', '', false)).toHaveProperty('error');
+    expect(seatTemplate('0', '6', false)).toHaveProperty('error');
+    expect(seatTemplate('27', '6', false)).toHaveProperty('error');
+    expect(seatTemplate('5', '31', false)).toHaveProperty('error');
+  });
+
+  it('짝꿍은 한 행 좌석 수가 짝수여야 한다', () => {
+    expect(seatTemplate('5', '7', true)).toEqual({ error: '짝꿍 배치는 한 행 좌석 수가 짝수여야 해요' });
+  });
+
+  it('격자로 채운 칸(검출 안 됨)을 센다', () => {
+    const filled = { ...seat(2, 1, 'desk-001'), detected: false };
+    expect(filledSeats(result)).toBe(0);
+    expect(filledSeats({ ...result, twin: { ...result.twin, seats: [...result.twin.seats, filled] } })).toBe(1);
   });
 });

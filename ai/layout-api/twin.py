@@ -443,8 +443,13 @@ def build_twin(desks: list[dict], others: list[dict], spec: DeskSpec, room: dict
     template = {"rows", "cols", "pairs"} 가 있으면 그 좌석 배치 그대로, 없으면 검출에서 행·열을 찾는다.
     """
     objects, seats = [], []
-    # 위치는 검출 그대로 (행·열 격자에 옮기지 않음), 행·열은 좌석 번호를 붙이는 데만 쓴다
-    desks, n_rows, n_cols, unplaced = regularize_grid(desks, spec, snap=False)
+    if template:
+        # 입력한 행·열 격자에 맞춘다: 칸마다 좌석 하나, 책상을 못 찾은 칸도 격자 위치로 채운다
+        desks, n_rows, n_cols, unplaced = template_grid(desks, spec, template["rows"], template["cols"],
+                                                        template["pairs"], room)
+    else:
+        # 위치는 검출 그대로 (행·열 격자에 옮기지 않음), 행·열은 좌석 번호를 붙이는 데만 쓴다
+        desks, n_rows, n_cols, unplaced = regularize_grid(desks, spec, snap=False)
     desks = sorted(desks, key=lambda d: (d["row"], d["col"]))
     for k, d in enumerate(desks):
         d["object_id"] = f"desk-{k + 1:03d}"

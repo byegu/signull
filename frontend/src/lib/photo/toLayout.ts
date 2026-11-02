@@ -1,8 +1,31 @@
-import type { LayoutDeskObject, LayoutResult } from '../../api/layout';
+import type { LayoutDeskObject, LayoutResult, SeatTemplate } from '../../api/layout';
 import type { ScanLayoutInput, Seat } from '../../api/types';
 import { DESK_FORWARD, round2 } from '../grid';
 
 const isDesk = (o: { type: string }): o is LayoutDeskObject => o.type === 'desk';
+
+/** 행 라벨이 A~Z 라 26행까지 (분석 서버 MAX_ROWS·MAX_COLS 와 같다) */
+export const MAX_ROWS = 26;
+export const MAX_COLS = 30;
+
+/**
+ * 좌석 배치 입력 → 분석 요청 값.
+ * 둘 다 비우면 null (검출 위치 그대로), 하나만 넣었거나 범위를 벗어나면 안내 문구.
+ * 짝꿍은 한 행 좌석 수가 짝수일 때만 둘씩 묶을 수 있다.
+ */
+export function seatTemplate(rows: string, cols: string, pairs: boolean): { template: SeatTemplate | null } | { error: string } {
+  if (!rows.trim() && !cols.trim()) return { template: null };
+  const r = Number(rows);
+  const c = Number(cols);
+  if (!rows.trim() || !cols.trim()) return { error: '행 수와 한 행 좌석 수는 둘 다 넣거나 둘 다 비워 주세요' };
+  if (!Number.isInteger(r) || r < 1 || r > MAX_ROWS) return { error: `행 수는 1~${MAX_ROWS} 사이로 넣어 주세요` };
+  if (!Number.isInteger(c) || c < 1 || c > MAX_COLS) return { error: `한 행 좌석 수는 1~${MAX_COLS} 사이로 넣어 주세요` };
+  if (pairs && c % 2) return { error: '짝꿍 배치는 한 행 좌석 수가 짝수여야 해요' };
+  return { template: { rows: r, cols: c, pairs } };
+}
+
+/** 좌석 배치로 채운 칸 수 (사진에서 책상을 못 찾은 자리) */
+export const filledSeats = (result: LayoutResult) => result.twin.seats.filter((s) => !s.detected).length;
 
 /**
  * 사진 분석 결과 → 좌석 목록.

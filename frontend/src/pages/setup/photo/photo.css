@@ -16,7 +16,7 @@
 .photo-previews { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; }
 .photo-previews img { width: 100%; border-radius: 8px; display: block; }
 .photo-size { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-.photo-size .field input { padding: 9px 10px; font-size: 14px; }
+.photo-size .field input, .photo-size .field select { padding: 9px 10px; font-size: 14px; }
 
 /* 바닥 기준 지정 창 */
 .photo-picker { background: var(--card); border-radius: 16px; box-shadow: var(--shadow-pop); width: min(1180px, 96vw); max-height: 94vh; overflow: auto; padding: 24px; }

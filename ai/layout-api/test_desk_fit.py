@@ -238,5 +238,20 @@ found = sum(c_["detected"] is not None for c_ in cells)
 report("좌석 배치 + 사진별 원점·축척 차이 (격자로 맞춤)", abs(pitch_y - 1.1 * (1 + 0.86) / 2) < 0.08 and found >= 28,
        f"줄 간격 {pitch_y:.2f} m (두 사진 평균 {1.1 * (1 + 0.86) / 2:.2f}), 검출된 칸 {found}/30, 변환 {tf}")
 
+# 8) 행·열을 입력하면 흩어진 검출도 그 격자로 좌석을 만든다 (못 찾은 칸은 detected=False 로 채움)
+scattered = [{"x": x + rng.normal(0, 0.15), "y": y + rng.normal(0, 0.15), "angle": float(rng.normal(0, 8)),
+              "score": 0.9, "weight": 1.0, "photo": 0}
+             for x in gx for y in gy if rng.random() < 0.7]
+tw_t = build_twin(scattered, [], SPEC, {"w": 7.0, "d": 7.5, "h": 2.8}, [], template={"rows": 5, "cols": 6, "pairs": True})
+labels = sorted(s["label"] for s in tw_t["seats"])
+row_ys = {}
+for o in tw_t["objects"]:
+    row_ys.setdefault(round(o["pose"]["y"], 3), 0)
+    row_ys[round(o["pose"]["y"], 3)] += 1
+report("행·열 입력 → 격자 좌석", len(tw_t["seats"]) == 30 and labels[0] == "A1" and labels[-1] == "E6"
+       and len(row_ys) == 5 and all(o["pose"]["yaw_deg"] == 0 for o in tw_t["objects"])
+       and tw_t["layout"]["rows"] == 5 and tw_t["layout"]["cols"] == 6,
+       f"좌석 {len(tw_t['seats'])}, 검출 {sum(s['detected'] for s in tw_t['seats'])}/{len(scattered)}, 줄 {len(row_ys)}")
+
 print(f"\n{sum(results)}/{len(results)} 통과")
 raise SystemExit(0 if all(results) else 1)

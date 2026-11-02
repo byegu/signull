@@ -24,12 +24,21 @@ export interface LayoutPhoto {
   wallPoints: WallPoint[];
 }
 
+/** 좌석 배치: 행 수 × 한 행 좌석 수. pairs = 두 책상씩 붙어 있음(짝꿍, 좌석 수가 짝수일 때만) */
+export interface SeatTemplate {
+  rows: number;
+  cols: number;
+  pairs: boolean;
+}
+
 export interface LayoutRequest {
   photos: LayoutPhoto[];
   /** 교실 가로·세로 실측값. 모르면 null → 사진과 책상 규격으로 추정 */
   room: { w: number | null; d: number | null; h: number };
   /** 책상 상판 규격 (m) */
   desk: { w: number; d: number; h: number };
+  /** 좌석 배치를 알면 책상을 그 행·열 격자에 맞춘다. null 이면 검출 위치 그대로 */
+  template: SeatTemplate | null;
 }
 
 export interface LayoutDeskObject {
@@ -48,6 +57,7 @@ export interface LayoutSeat {
   col: number;
   desk_id: string;
   confidence: number;
+  /** false = 좌석 배치(template)로 채운 칸 — 사진에서 책상을 찾지 못함 */
   detected: boolean;
 }
 
@@ -65,6 +75,8 @@ export interface LayoutResult {
   room: { w: number; d: number; h: number };
   room_estimated: boolean;
   desk: { w: number; d: number; h: number };
+  /** 요청에 넣은 좌석 배치 (없으면 null) */
+  template: SeatTemplate | null;
   twin: {
     /** 책상 외 객체(문·교탁 등)는 type 만 본다 */
     objects: (LayoutDeskObject | { type: string; object_id?: string })[];
