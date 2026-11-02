@@ -24,9 +24,6 @@ export function seatTemplate(rows: string, cols: string, pairs: boolean): { temp
   return { template: { rows: r, cols: c, pairs } };
 }
 
-/** 좌석 배치로 채운 칸 수 (사진에서 책상을 못 찾은 자리) */
-export const filledSeats = (result: LayoutResult) => result.twin.seats.filter((s) => !s.detected).length;
-
 /**
  * 사진 분석 결과 → 좌석 목록.
  * 서버는 책상 중심을 주고, 평면도의 좌석 좌표는 책상+의자 세트의 중심이라 책상 방향 기준 뒤쪽으로 DESK_FORWARD 만큼 옮긴다.

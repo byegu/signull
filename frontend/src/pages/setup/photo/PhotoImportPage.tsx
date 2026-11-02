@@ -7,7 +7,7 @@ import { Page } from '../../../components/Shell';
 import { SetupHead } from '../../../components/Stepper';
 import { CEILING_H, DESK_D, DESK_H, DESK_W } from '../../../lib/grid';
 import { refsReady } from '../../../lib/photo/refs';
-import { filledSeats, MAX_COLS, MAX_ROWS, photoSeats, seatTemplate, toScanLayoutInput } from '../../../lib/photo/toLayout';
+import { MAX_COLS, MAX_ROWS, photoSeats, seatTemplate, toScanLayoutInput } from '../../../lib/photo/toLayout';
 import { errorMessage, useAsync } from '../../../lib/useAsync';
 import { FloorPointsPicker } from './FloorPointsPicker';
 import './photo.css';
@@ -174,7 +174,7 @@ export function PhotoImportPage() {
         ? '사진마다 바닥 기준점을 찍어 주세요'
         : !roomOk
           ? '교실 가로·세로는 둘 다 넣거나 둘 다 비워 주세요'
-          : (tplError ?? '분석할 수 있어요');
+          : (tplError ?? '');
 
   return (
     <Page crumbs={['감독관', '고사실', '사진']}>
@@ -183,7 +183,7 @@ export function PhotoImportPage() {
         <div className="fields" style={{ gap: 20 }}>
           <section className="card">
             <p className="card-label">
-              01 — 교실 사진 <span>{slots.length} / {MAX_PHOTOS}장 · 사진마다 바닥 기준점 필요</span>
+              01 — 교실 사진 <span>{slots.length} / {MAX_PHOTOS}장</span>
             </p>
             <div className="photo-slots">
               {slots.map((s, i) => {
@@ -195,7 +195,7 @@ export function PhotoImportPage() {
                       {i + 1}. {s.file.name}
                     </span>
                     <span className={`photo-ref ${ready ? 'ok' : 'need'}`}>
-                      {ready ? `● 기준 지정됨 (모서리 ${s.corners.filter(Boolean).length} · 벽선 점 ${s.wallPoints.length})` : '● 바닥 기준점 필요'}
+                      {ready ? '● 기준점 완료' : '● 기준점 필요'}
                     </span>
                     <div className="photo-btns">
                       <button type="button" className={`btn btn-sm ${ready ? '' : 'btn-primary'}`} disabled={analyzing} onClick={() => setPicking(s.id)}>
@@ -244,26 +244,18 @@ export function PhotoImportPage() {
                 02 — 분석 결과
                 {result && (
                   <span>
-                    교실 {result.room.w.toFixed(1)} × {result.room.d.toFixed(1)} m{result.room_estimated ? ' (추정)' : ' (실측)'} · 좌석 {seats.length} · {result.elapsed}초
+                    교실 {result.room.w.toFixed(1)} × {result.room.d.toFixed(1)} m{result.room_estimated ? ' (추정)' : ' (실측)'} · 좌석 {seats.length}
                   </span>
                 )}
               </p>
               {analyzing ? (
                 <div className="photo-busy">
-                  <span className="photo-spin" /> 책상을 찾는 중이에요… GPU 서버는 1~2분, GPU가 없으면 장당 1분 넘게 걸려요
+                  <span className="photo-spin" /> 책상을 찾는 중이에요… 몇 분 걸릴 수 있어요
                 </div>
               ) : (
                 result && (
                   <div className="fields" style={{ gap: 12 }}>
                     <FloorPlan widthM={result.room.w} depthM={result.room.d} seats={seats} deskWM={result.desk.w} deskDM={result.desk.d} />
-                    <p className="muted" style={{ fontSize: 12, margin: 0 }}>
-                      책상 위치는 사진에서 찾은 그대로예요.{' '}
-                      {result.template
-                        ? `좌석은 입력한 ${result.template.rows}행 × ${result.template.cols}석${result.template.pairs ? ' (짝꿍)' : ''}으로 나눴어요. ` +
-                          (filledSeats(result) ? `사진에서 못 찾은 ${filledSeats(result)}자리는 같은 행·열 책상 위치로 채웠어요. ` : '')
-                        : '좌석 수가 다르면 오른쪽 "좌석 배치"에 행·열 수를 넣고 다시 분석해 주세요. '}
-                      좌석 번호는 칠판에서 가까운 줄부터 A, 왼쪽부터 1이에요. 틀린 자리는 확정한 뒤 배치 편집에서 고쳐 주세요.
-                    </p>
                     {result.warnings.map((w) => (
                       <p key={w} className="warn-box">
                         {w}
@@ -286,7 +278,7 @@ export function PhotoImportPage() {
         <div className="fields" style={{ gap: 16 }}>
           <section className="card fields" style={{ gap: 12 }}>
             <p className="card-label" style={{ margin: 0 }}>
-              좌석 배치 <span>알면 넣기 · 모르면 비우기</span>
+              좌석 배치 <span>선택</span>
             </p>
             <div className="photo-size">
               <label className="field">
@@ -329,20 +321,16 @@ export function PhotoImportPage() {
                 </select>
               </label>
             </div>
-            {tplError && grid.rows && grid.cols ? (
+            {tplError && grid.rows && grid.cols && (
               <p className="error-text" style={{ fontSize: 12, margin: 0 }}>
                 {tplError}
-              </p>
-            ) : (
-              <p className="muted" style={{ fontSize: 12, margin: 0 }}>
-                칠판에서 뒤쪽으로 몇 줄인지, 한 줄에 몇 자리인지 넣으면 좌석이 정확히 그 수만큼 나와요. 위치는 사진에서 찾은 그대로예요.
               </p>
             )}
           </section>
 
           <section className="card fields" style={{ gap: 12 }}>
             <p className="card-label" style={{ margin: 0 }}>
-              교실 크기 <span>모르면 비우기</span>
+              교실 크기 <span>선택</span>
             </p>
             <div className="photo-size">
               {(['w', 'd', 'h'] as const).map((k) => (
@@ -360,9 +348,6 @@ export function PhotoImportPage() {
                 </label>
               ))}
             </div>
-            <p className="muted" style={{ fontSize: 12, margin: 0 }}>
-              가로 = 칠판 벽 길이, 세로 = 칠판 벽에서 뒷벽까지. 재서 넣으면 가장 정확해요.
-            </p>
             <p className="card-label" style={{ margin: '6px 0 0' }}>
               책상 규격 <span>상판 기준</span>
             </p>
@@ -382,9 +367,6 @@ export function PhotoImportPage() {
                 </label>
               ))}
             </div>
-            <p className="muted" style={{ fontSize: 12, margin: 0 }}>
-              교실 크기를 비우면 책상 크기가 거리 기준이 돼요. 실제 책상과 다르면 재서 넣어 주세요.
-            </p>
           </section>
 
           <section className="card">
@@ -410,7 +392,7 @@ export function PhotoImportPage() {
 
       <div className="actions" style={{ marginTop: 20 }}>
         <span className="muted" style={{ fontSize: 13 }}>
-          사진 {slots.length}장 · {status}
+          {status}
         </span>
         <div className="right">
           {error && (

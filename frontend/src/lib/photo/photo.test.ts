@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { CornerPoint, LayoutResult } from '../../api/layout';
 import { DESK_FORWARD, seatParts } from '../grid';
 import { refsReady, refsStatus } from './refs';
-import { filledSeats, photoSeats, seatTemplate, toScanLayoutInput } from './toLayout';
+import { photoSeats, seatTemplate, toScanLayoutInput } from './toLayout';
 
 const desk = (id: string, x: number, y: number, yaw = 0) => ({
   object_id: id,
@@ -111,11 +111,5 @@ describe('좌석 배치(행·열) 입력', () => {
 
   it('짝꿍은 한 행 좌석 수가 짝수여야 한다', () => {
     expect(seatTemplate('5', '7', true)).toEqual({ error: '짝꿍 배치는 한 행 좌석 수가 짝수여야 해요' });
-  });
-
-  it('격자로 채운 칸(검출 안 됨)을 센다', () => {
-    const filled = { ...seat(2, 1, 'desk-001'), detected: false };
-    expect(filledSeats(result)).toBe(0);
-    expect(filledSeats({ ...result, twin: { ...result.twin, seats: [...result.twin.seats, filled] } })).toBe(1);
   });
 });
