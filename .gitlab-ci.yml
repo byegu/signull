@@ -1,5 +1,4 @@
 # 러너: EC2의 ec2-shell (shell executor)
-# 앱 코드가 들어오면 build/test 잡을 여기 추가한다.
 stages:
   - test
   - review
@@ -13,6 +12,23 @@ worker-test:
     - node --version
     - cd infra/gitlab-mm-relay
     - node test.js
+
+# 백엔드 검증. check 는 build.gradle 에서 integrationTest 를 물고 있어
+# Testcontainers 가 실제 PostgreSQL 컨테이너를 띄운다 (러너의 docker 소켓 사용).
+backend-test:
+  stage: test
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == "develop"
+  timeout: 30m # 첫 실행은 Gradle 배포판·의존성·postgres 이미지를 받느라 오래 걸린다
+  script:
+    - cd service-api
+    # bootJar 까지 가야 패키징 실패를 CI 가 잡는다. AGENTS.md 의 검증 명령과 같다.
+    - ./gradlew --no-daemon check bootJar
+  artifacts:
+    when: always # 실패했을 때야말로 리포트가 필요하다
+    reports:
+      junit: service-api/build/test-results/*/TEST-*.xml
 
 # 테스트가 통과한 MR만 리뷰한다. 컴파일도 안 되는 코드를 읽을 이유가 없다.
 # CLAUDE_CODE_OAUTH_TOKEN 은 구독 토큰(추론 전용), GITLAB_TOKEN 은 코멘트 작성용.
