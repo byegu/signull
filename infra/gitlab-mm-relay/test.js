@@ -18,6 +18,17 @@ assert.match(mr, /새 MR/);
 assert.match(mr, /gitlab:7/); // 맵이 비어 있을 때의 폴백
 assert.match(mr, /develop/);
 
+// 머지와 빌드 성공은 표시가 달라야 한다. 둘 다 ✅ 면 채널에서 구분이 안 된다.
+const merged = render({
+  object_kind: "merge_request",
+  user: { name: "홍길동" },
+  object_attributes: { action: "merge", title: "MQTT 퍼블리셔", url: "https://lab.ssafy.com/x/-/merge_requests/1" },
+});
+assert.match(merged, /머지됨/);
+const mergeMark = merged.trim()[0];
+assert.notStrictEqual(mergeMark, "✅");
+assert.notStrictEqual(mergeMark, "❌");
+
 // 푸시마다 오는 update는 버려야 함
 assert.strictEqual(
   render({ object_kind: "merge_request", user: {}, object_attributes: { action: "update" } }),
