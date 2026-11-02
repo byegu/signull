@@ -257,10 +257,11 @@ export function PhotoImportPage() {
                   <div className="fields" style={{ gap: 12 }}>
                     <FloorPlan widthM={result.room.w} depthM={result.room.d} seats={seats} deskWM={result.desk.w} deskDM={result.desk.d} />
                     <p className="muted" style={{ fontSize: 12, margin: 0 }}>
+                      책상 위치는 사진에서 찾은 그대로예요.{' '}
                       {result.template
-                        ? `입력한 ${result.template.rows}행 × ${result.template.cols}석${result.template.pairs ? ' (짝꿍)' : ''} 격자에 맞췄어요. ` +
-                          (filledSeats(result) ? `사진에서 못 찾은 ${filledSeats(result)}자리는 줄 간격대로 채웠어요. ` : '')
-                        : '책상 위치는 사진에서 찾은 그대로예요. 줄이 삐뚤면 오른쪽 "좌석 배치"에 행·열 수를 넣고 다시 분석해 주세요. '}
+                        ? `좌석은 입력한 ${result.template.rows}행 × ${result.template.cols}석${result.template.pairs ? ' (짝꿍)' : ''}으로 나눴어요. ` +
+                          (filledSeats(result) ? `사진에서 못 찾은 ${filledSeats(result)}자리는 같은 행·열 책상 위치로 채웠어요. ` : '')
+                        : '좌석 수가 다르면 오른쪽 "좌석 배치"에 행·열 수를 넣고 다시 분석해 주세요. '}
                       좌석 번호는 칠판에서 가까운 줄부터 A, 왼쪽부터 1이에요. 틀린 자리는 확정한 뒤 배치 편집에서 고쳐 주세요.
                     </p>
                     {result.warnings.map((w) => (
@@ -334,7 +335,7 @@ export function PhotoImportPage() {
               </p>
             ) : (
               <p className="muted" style={{ fontSize: 12, margin: 0 }}>
-                칠판에서 뒤쪽으로 몇 줄인지, 한 줄에 몇 자리인지 넣으면 책상을 그 줄·칸에 맞추고 못 찾은 자리도 채워요.
+                칠판에서 뒤쪽으로 몇 줄인지, 한 줄에 몇 자리인지 넣으면 좌석이 정확히 그 수만큼 나와요. 위치는 사진에서 찾은 그대로예요.
               </p>
             )}
           </section>

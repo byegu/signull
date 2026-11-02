@@ -50,7 +50,7 @@ from desk_fit import (DeskSpec, camera_from_points, camera_from_refs, desk_corne
 from geometry import Desk
 from main import run, suppress_contained
 from markers import OFFSET_M, TAG_M, detect_frame, intrinsics_matrix, make_detector, pose_matrix, read_gray
-from twin import (OBJECT_CLASSES, TILT_WARN_DEG, align_photos, align_to_lattice, build_twin, dedupe, desk_tilt,
+from twin import (OBJECT_CLASSES, TILT_WARN_DEG, align_photos, build_twin, dedupe, desk_tilt,
                   fits_room, place_floor_object, place_wall_object)
 
 log = logging.getLogger("uvicorn.error")
@@ -716,14 +716,11 @@ def layout(photos: list[UploadFile] = File(...), meta: str = Form(...)):
             warnings.append(f"{no}에서 책상을 찾지 못했습니다. 기준점과 사진을 확인하세요.")
 
     # 사진마다 보정 오차로 밀린 만큼 맞춘 뒤 합친다 (같은 책상이 두 번 세어지지 않게)
-    # 좌석 배치(행·열)를 입력했으면 사진별 격자로 원점·축척까지 맞추고, 책상은 그 격자 칸에 놓는다.
-    # 입력하지 않았으면 위치는 검출 그대로, 행·열은 좌석 번호에만 쓴다
+    # 좌석 배치(행·열)를 입력했으면 좌석을 정확히 행 × 열 칸으로 나눈다. 위치는 어느 쪽이든 검출 그대로
     template = meta_ok["template"]
-    # 사진 간 맞춤 → 사진별 축별 변환 [ax, bx, ay, by]: 좌석 배치가 없거나 격자를 못 맞추면 가까운 책상끼리 평행이동.
+    # 사진 간 맞춤 → 사진별 축별 변환 [ax, bx, ay, by]: 가까운 책상끼리 평행이동.
     # 교실 크기를 모르면 사진마다 원점이 수 m 다를 수 있어 넓게 훑는다
-    tfs = align_to_lattice(all_desks, spec, template["rows"], template["cols"], template["pairs"]) if template else {}
-    if not tfs:
-        tfs = {p: [1.0, o[0], 1.0, o[1]] for p, o in align_photos(all_desks, search=3.0 if free else 0.0).items()}
+    tfs = {p: [1.0, o[0], 1.0, o[1]] for p, o in align_photos(all_desks, search=3.0 if free else 0.0).items()}
     for p, tf in tfs.items():
         calibration[p]["photo_transform"] = tf
         off, scl = np.hypot(tf[1], tf[3]), max(abs(tf[0] - 1), abs(tf[2] - 1))
@@ -748,8 +745,10 @@ def layout(photos: list[UploadFile] = File(...), meta: str = Form(...)):
     if template:
         missing = sum(1 for s in twin["seats"] if not s["detected"])
         if missing:
-            warnings.append(f"좌석 {len(twin['seats'])}칸 중 {missing}칸은 사진에서 책상을 찾지 못해 행·열 간격으로 채웠습니다. "
+            warnings.append(f"좌석 {len(twin['seats'])}칸 중 {missing}칸은 사진에서 책상을 찾지 못해 같은 행·열 책상 위치로 채웠습니다. "
                             "배치 편집에서 확인해 주세요.")
+        if twin["unplaced_detections"]:
+            warnings.append(f"{template['rows']}행 × {template['cols']}석 칸에 들어가지 않은 책상 {len(twin['unplaced_detections'])}개는 뺐습니다.")
     seats = signull_seats(twin)
     score = float(np.mean([s["score"] for s in seats])) if seats else 0.0
     return {"seats": seats, "grid": {"rows": twin["layout"]["rows"], "cols": twin["layout"]["cols"]},

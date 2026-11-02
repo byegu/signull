@@ -37,7 +37,7 @@ export interface LayoutRequest {
   room: { w: number | null; d: number | null; h: number };
   /** 책상 상판 규격 (m) */
   desk: { w: number; d: number; h: number };
-  /** 좌석 배치를 알면 책상을 그 행·열 격자에 맞춘다. null 이면 검출 위치 그대로 */
+  /** 좌석 배치를 알면 좌석을 정확히 행 × 열 칸으로 나눈다 (위치는 검출 그대로). null 이면 검출에서 행·열을 찾는다 */
   template: SeatTemplate | null;
 }
 
