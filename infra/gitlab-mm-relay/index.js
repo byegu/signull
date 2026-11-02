@@ -25,7 +25,8 @@ export function render(p) {
   // 1) MR 생성/재오픈/머지
   if (p.object_kind === "merge_request") {
     if (a.action === "merge") {
-      return `✅ **머지됨** [${a.title}](${a.url}) · ${p.user.name}`;
+      // 🎉 는 머지 전용. ✅/❌ 는 빌드 결과 한 쌍이라 섞으면 헷갈린다.
+      return `🎉 **머지됨** [${a.title}](${a.url}) · ${p.user.name}`;
     }
     if (a.action !== "open" && a.action !== "reopen") return null; // update는 푸시마다 와서 스팸
 
@@ -179,7 +180,7 @@ async function syncJira(env, p) {
     });
     await transition(env, key, env.STATUS_IN_REVIEW);
   } else if (a.action === "merge") {
-    await jira(env, `/issue/${key}/comment`, { body: `✅ 머지됨: [${linkText(a.title)}|${a.url}]` });
+    await jira(env, `/issue/${key}/comment`, { body: `🎉 머지됨: [${linkText(a.title)}|${a.url}]` });
     await transition(env, key, env.STATUS_DONE);
   }
 }
