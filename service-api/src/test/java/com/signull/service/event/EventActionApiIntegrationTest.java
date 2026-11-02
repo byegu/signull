@@ -68,7 +68,11 @@ class EventActionApiIntegrationTest {
         var listed=list(token("OPERATOR",1));code(listed,200,null);var row=listed.getBody().path("data").path("items").get(0);
         assertThat(row.path("actor").path("name").asText()).isEqualTo("본부");assertThat(row.path("recorderOperatorId").asText()).isEqualTo("1");
         assertThat(row.path("note").asText()).isEqualTo("현장 전달 전 확인");
-        assertThat(listed.getBody().toString()).doesNotContain("analysis_json","receipt","canonicalRequest","password","999");
+        // meta.requestId(난수 UUID)와 meta.serverTime(나노초)에 "999"가 우연히 들어가 무작위로 깨진다.
+        // 감시값은 data 가 돌려주면 안 되는 값이므로 data 안에서만 확인한다.
+        var listedData=listed.getBody().path("data");
+        assertThat(listedData.toString()).doesNotContain("analysis_json","receipt","canonicalRequest","password");
+        assertThat(listedData.findValuesAsText("recorderOperatorId")).doesNotContain("999");
     }
     @Test void hallwayAndHeadquartersAcknowledgementsRemainSeparate() {
         code(post(ack("HQ_ACK",1),token("OPERATOR",1)),201,null);

@@ -1,0 +1,21 @@
+[Unit]
+Description=GitLab -> Mattermost/Jira 중계기
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+# 전용 계정을 systemd 가 임시로 만든다. useradd 할 것 없고 쓰기 권한도 없다.
+DynamicUser=yes
+# 비밀값은 Git 이 아니라 여기에 있다. root:root 0600.
+EnvironmentFile=/etc/gitlab-mm-relay.env
+ExecStart=/usr/bin/node /opt/gitlab-mm-relay/server.js
+Restart=always
+RestartSec=2
+# 중계기는 파일을 읽을 일도, 권한을 올릴 일도 없다.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

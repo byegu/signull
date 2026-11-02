@@ -63,7 +63,10 @@ class SignalManagementApiIntegrationTest {
         assertThat(data.path("revokedAt").isNull()).isTrue();assertThat(data.path("signalKey").asText()).isEqualTo("session-key-A");
         var stored=jdbc.queryForMap("SELECT * FROM allowed_device");assertThat(stored.get("registered_by")).isNull();
         var actor=json.readTree(stored.get("actor_json").toString());assertThat(actor.path("type").asText()).isEqualTo("ORG");assertThat(actor.path("id").asText()).isEqualTo("1");
-        assertThat(response.getBody().toString()).doesNotContain("actor_json","registeredBy","password","999");
+        // meta.requestId(난수 UUID)와 meta.serverTime(나노초)에 "999"가 우연히 들어간다.
+        // 본문 전체를 훑으면 수십 번에 한 번씩 무작위로 깨지므로 data 안에서만 확인한다.
+        assertThat(data.toString()).doesNotContain("actor_json","registeredBy","password");
+        data.properties().forEach(f->assertThat(f.getValue().asText()).as(f.getKey()).isNotEqualTo("999"));
         assertThat(response.getHeaders().getCacheControl()).isEqualTo("no-store");
         assertThat(response.getHeaders().getLocation().toString()).isEqualTo(BASE+"/allowed-devices/1");
         assertPreserved(before,1);

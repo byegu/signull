@@ -9,7 +9,7 @@ Jira       작업의 단일 진실 소스
 GitLab     코드 + 리뷰
   │ 웹훅
   ▼
-중계기     Cloudflare Workers (infra/gitlab-mm-relay)
+중계기     EC2 relay.service (infra/gitlab-mm-relay)
   ├──▶ Mattermost #b104-알림   리뷰어 멘션 포함 알림
   └──▶ Jira 카드               MR 링크 코멘트 + 상태 전이
 
@@ -18,7 +18,7 @@ Notion     회의록 / 산출물 / 아키텍처 문서 (수동 링크)
 
 | 구성 요소 | 위치 |
 |---|---|
-| 중계기 | `infra/gitlab-mm-relay/` → `https://gitlab-mm-relay.gitlab-mm-relay.workers.dev` |
+| 중계기 | `infra/gitlab-mm-relay/` → `https://k15b104.p.ssafy.io/gitlab-webhook` |
 | commit-msg 훅 | `.githooks/commit-msg` |
 | 초기 설정 스크립트 | `.githooks/setup.sh` |
 | MR 템플릿 | `.gitlab/merge_request_templates/default.md` |
@@ -108,18 +108,42 @@ GitLab 내장 Mattermost 통합은 메시지 형식이 고정이라 **@멘션을
 ### 멘션 매핑
 
 `index.js` 상단 `MM` 객체 — GitLab user id → Mattermost 사용자명.
-맵에 없으면 메시지에 `(gitlab:12345)`로 찍히니, 그 숫자를 채우고 `npx wrangler deploy`.
+맵에 없으면 메시지에 `(gitlab:12345)`로 찍히니, 그 숫자를 채우고 아래 "배포"대로 올립니다.
 
-### 설정값
+### 어디서 도는가
+
+EC2(`k15b104.p.ssafy.io`)의 `relay.service`입니다. 2026-11-02에 Cloudflare Workers에서 옮겼습니다.
+
+```
+GitLab --https--> nginx :443 /gitlab-webhook --proxy--> relay.service 127.0.0.1:8787
+```
+
+중계기는 127.0.0.1에만 바인딩합니다. 바깥에서는 nginx를 거쳐야만 닿습니다.
+`index.js`는 Workers 핸들러 그대로고 `server.js`가 Node용 어댑터입니다 —
+Node 18+는 `fetch`·`Request`·`Response`·`btoa`가 전역이라 로직을 고치지 않았습니다.
 
 | 항목 | 값 |
 |---|---|
-| GitLab 웹훅 URL | `https://gitlab-mm-relay.gitlab-mm-relay.workers.dev` |
-| Trigger | Merge request events, Comments |
-| Secret token | Workers secret `SECRET`과 동일 |
+| GitLab 웹훅 URL | `https://k15b104.p.ssafy.io/gitlab-webhook` |
+| Trigger | Merge request events, Comments, **Pipeline events** |
+| Secret token | `/etc/gitlab-mm-relay.env`의 `SECRET`과 동일 |
+| 코드 | `/opt/gitlab-mm-relay/` |
+| 서비스 | `relay.service` (`DynamicUser`, `Restart=always`) |
+| TLS | Let's Encrypt. certbot이 60일마다 자동 갱신 |
+| `GITLAB_TOKEN` | 빌드 실패 시 잡 로그를 읽어 메시지에 요약을 붙입니다 |
 
-비밀값은 Cloudflare Workers secrets에 있습니다 (`MM_HOOK`, `SECRET`). 코드·레포에는 없습니다.
-확인: `npx wrangler secret list`
+비밀값은 `/etc/gitlab-mm-relay.env` (`root:root 0600`)에 있습니다. 레포에는 없습니다.
+확인: `sudo sed 's/=.\+/=<설정됨>/' /etc/gitlab-mm-relay.env`
+
+### 배포
+
+```bash
+scp -i K15B104T.pem infra/gitlab-mm-relay/{index.js,server.js} ubuntu@k15b104.p.ssafy.io:/tmp/
+ssh -i K15B104T.pem ubuntu@k15b104.p.ssafy.io   'sudo cp /tmp/{index.js,server.js} /opt/gitlab-mm-relay/ && sudo systemctl restart relay'
+```
+
+로그는 `journalctl -u relay -f`. 중계기는 **실패할 때만** 로그를 남깁니다 —
+`mattermost <상태코드>`가 보이면 웹훅이 폐기됐거나 채널이 지워진 겁니다.
 
 > GitLab Integrations의 Mattermost notifications는 **꺼야 합니다.** 켜면 알림이 두 번 옵니다.
 
@@ -133,7 +157,7 @@ MR이 열리면 Jira 카드에 코멘트가 달리고 상태가 전이됩니다.
 작성자: 양해미
 ```
 
-필요한 Workers secret:
+필요한 환경변수 (`/etc/gitlab-mm-relay.env`):
 
 | 이름 | 값 |
 |---|---|
@@ -180,51 +204,56 @@ GitLab 웹훅은 UTF-8 JSON을 HTTP로 직접 보내므로 실제 동작에는 �
 **셸 스크립트가 CRLF로 체크아웃되면 `bad interpreter`로 죽는다**
 → `.gitattributes`에서 `*.sh`, `.githooks/**`를 `eol=lf`로 고정해뒀습니다.
 
-**`wrangler secret put` 인자는 이름이지 값이 아니다**
-→ `npx wrangler secret put MM_HOOK` 후 프롬프트에 값 입력.
-비대화형 환경에서는 `printf '%s' '값' | npx wrangler secret put 이름`.
-
-**Cloudflare는 이메일 인증 전까지 Workers 배포를 거부한다** (`code: 10034`)
-
 **GitLab 웹훅 Test는 Push events로 한다**
 → MR이 하나도 없는 프로젝트에서 Merge request events 테스트는 에러가 납니다.
-Push events는 인증과 도달 여부만 깔끔하게 확인됩니다 (워커가 무시하고 `ok`만 반환).
+Push events는 인증과 도달 여부만 깔끔하게 확인됩니다 (중계기가 무시하고 `ok`만 반환).
 
-## 8. 나중에: 서버 받으면 CI 자동 리뷰
+**Mattermost 알림이 안 온다**
+→ `journalctl -u relay -n 50`. 아무 로그도 없으면 GitLab이 안 보낸 겁니다.
+GitLab 쪽 전송 기록은 Settings → Webhooks → Edit → Recent events 에서 봅니다.
+`401`이면 GitLab 웹훅의 Secret token과 `/etc/gitlab-mm-relay.env`의 `SECRET`이 다릅니다.
 
-지금 코드 리뷰는 `/mr-review <번호>` 를 사람이 치는 수동 방식입니다.
-EC2를 받으면 자동으로 올릴 수 있습니다.
+**`node test.js` 가 `skip server (소켓 listen 불가: EFAULT)` 를 찍는다**
+→ 정상입니다. 일부 Windows 환경은 소켓 listen 이 막혀 있어 그 검사만 건너뜁니다.
+중계기가 실제로 도는 Linux(CI·EC2)에서는 `ok server` 가 나옵니다.
+같은 증상을 `build.gradle` 의 테스트 설정과 Vite 에서도 겪었습니다.
 
-**왜 지금 안 했나:** 프로젝트에 GitLab Runner가 0개입니다. CI는 켜져 있지만
-일을 받아줄 머신이 없어서 파이프라인을 만들어도 `pending`으로 멈춥니다.
+## 8. CI (EC2 러너)
 
-**서버 받으면 할 일:**
+러너: `ec2-shell` (shell executor), `k15b104.p.ssafy.io`. 스테이지는 `test` → `review` 입니다.
 
-1. EC2에 GitLab Runner 설치 후 프로젝트에 등록
-   (배포에도 어차피 필요하므로 버리는 작업이 아닙니다)
-2. 러너에 Claude Code 설치
-3. `.gitlab-ci.yml`에 `review` 잡 추가. **빌드·테스트 잡 뒤에 둔다** —
-   컴파일도 안 되는 코드를 리뷰할 이유가 없고, 러너가 체크아웃을 이미 들고 있어
-   클론을 다시 하지 않는다. 파이프라인이 끝나면 트리거되므로 폴링이 필요 없다.
+| 잡 | 하는 일 | 도는 때 |
+|---|---|---|
+| `worker-test` | 중계기 단위 테스트 (`node test.js`) | MR, develop |
+| `backend-test` | `./gradlew --no-daemon check` — 단위 + Testcontainers 통합 테스트 | MR, develop |
+| `review` | `/mr-review` 자동 코드 리뷰 | MR (실패해도 머지를 막지 않음) |
 
-   ```yaml
-   review:
-     stage: review          # build, test 다음
-     rules:
-       - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-     script:
-       - claude -p "/mr-review $CI_MERGE_REQUEST_IID"
-     variables:
-       GITLAB_TOKEN: $REVIEW_BOT_TOKEN   # CI/CD Variables에 등록
-   ```
+`check` 는 `build.gradle` 에서 `integrationTest` 를 물고 있어 Testcontainers 가
+러너의 Docker 소켓으로 실제 PostgreSQL 컨테이너를 띄웁니다. H2 로 대체하지 않습니다.
+첫 실행은 Gradle 배포판·의존성·postgres 이미지를 받느라 오래 걸려 timeout 을 30분으로 뒀습니다
+(받고 나면 `~/.gradle` 이 러너 홈에 남아 3~4분대).
 
-   `/mr-review`는 `$CI_MERGE_REQUEST_IID`가 있으면 확인 없이 코멘트를 올린다.
-   사람이 로컬에서 돌릴 땐 토큰이 없어도 되고, 그때는 출력만 한다.
+테스트 리포트는 `artifacts.reports.junit` 으로 올라가 MR 화면에서 바로 보입니다.
 
-**먼저 확인해야 할 것:** CI 환경에서 Claude Code가 **구독으로 인증되는지**,
-아니면 `ANTHROPIC_API_KEY`가 필요한지. 후자라면 API 크레딧을 사야 하고,
-그러면 러너를 쓸 이유가 없어집니다 (이미 만들어둔 워커 쪽이 간단함).
-러너 설치 전에 이것부터 확인하세요.
+### 러너를 다시 세팅해야 하면
 
-워커에서 API를 직접 호출하던 자동 리뷰 코드는 커밋 `982a360`에 남아 있습니다.
-크레딧을 사기로 하면 그걸 되살리는 게 가장 빠릅니다.
+```bash
+sudo apt-get update
+sudo apt-get install -y openjdk-21-jdk docker.io
+sudo usermod -aG docker gitlab-runner   # Testcontainers 가 docker 소켓을 쓴다
+sudo systemctl enable --now docker
+sudo gitlab-runner restart              # 그룹 변경은 재시작해야 반영된다
+```
+
+확인: `sudo -u gitlab-runner docker ps` 가 에러 없이 나와야 합니다.
+
+`apt` 가 락에 걸리면 `unattended-upgrades` 가 돌고 있는 겁니다.
+`sudo fuser /var/lib/dpkg/lock-frontend` 가 빌 때까지 기다렸다가 다시 합니다.
+
+### 자동 리뷰 인증
+
+Claude Code 는 **구독 토큰**(`claude setup-token` → `CLAUDE_CODE_OAUTH_TOKEN`)으로 돌아갑니다.
+API 크레딧을 쓰지 않습니다. `GITLAB_TOKEN` 은 코멘트 작성용이고 둘 다
+Settings → CI/CD → Variables 에 masked 로 들어 있습니다.
+
+워커에서 API 를 직접 호출하던 옛 자동 리뷰 코드는 커밋 `982a360` 에 남아 있습니다.

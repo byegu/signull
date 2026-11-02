@@ -62,7 +62,68 @@ export function render(p) {
     ].join("\n");
   }
 
+  // 3) 파이프라인 완료
+  if (p.object_kind === "pipeline") {
+    const mark = { success: "✅", failed: "❌" }[a.status];
+    if (!mark) return null; // created·running·canceled·skipped은 알릴 가치가 없다
+
+    const secs = a.duration || 0;
+    const dur = secs >= 60 ? ` · ${Math.floor(secs / 60)}분 ${secs % 60}초` : secs ? ` · ${secs}초` : "";
+    const mr = p.merge_request;
+    const where = mr ? `[${mr.title}](${mr.url})` : `\`${a.ref}\``;
+    const link = `[파이프라인 #${a.id}](${p.project.web_url}/-/pipelines/${a.id})`;
+
+    if (a.status === "success") return `${mark} **빌드 성공** ${where}${dur}\n${link}`;
+
+    // review 잡은 allow_failure라 파이프라인을 실패시키지 않는다. 범인 목록에서도 뺀다.
+    const failed = (p.builds || [])
+      .filter((b) => b.status === "failed" && !b.allow_failure)
+      .map((b) => `- \`${b.name}\` [로그](${p.project.web_url}/-/jobs/${b.id})`)
+      .join("\n");
+
+    return [`${mark} **빌드 실패** ${where}${dur} · ${at(p.user?.id)}`, link, failed]
+      .filter(Boolean)
+      .join("\n");
+  }
+
   return null;
+}
+
+// ---------- 실패한 잡 로그 요약 ----------
+
+// GitLab 잡 로그는 ANSI 색과 "2026-11-02T04:52:41.185Z 01E " 같은 줄머리가 붙어 온다.
+const TRACE_HEAD = /^\S+Z \w{3}\+?\s?/;
+// 러너가 매번 찍는 준비·업로드 잡음. 실패 원인과 무관하다.
+const TRACE_NOISE = /^(Running with|Preparing|Getting source|Fetching changes|Checking out|Skipping|Reinitialized|Created fresh|Executing|Uploading|Cleaning|Restoring|section_|\$ |\[Incubating\]|> Task \S+ (UP-TO-DATE|NO-SOURCE|SKIPPED))/;
+// 사람이 실제로 보는 줄.
+const TRACE_SIGNAL = /tests? completed|FAILED|FAILURE|What went wrong|Error|Exception|assert|Caused by|ERR!|error:/i;
+
+/** 잡 로그에서 원인 줄만 추린다. 신호가 없으면 마지막 줄들로 떨어진다. */
+export function summarizeTrace(raw, max = 10) {
+  const lines = (raw || "")
+    .replace(/\u001b\[[0-9;]*[A-Za-z]/g, "") // 색(m) 뿐 아니라 줄 지우기(K) 같은 것도 온다
+    .split("\n")
+    .map((l) => l.replace(TRACE_HEAD, "").trimEnd())
+    .filter((l) => l && !TRACE_NOISE.test(l));
+  const signal = lines.filter((l) => TRACE_SIGNAL.test(l));
+  return (signal.length ? signal : lines).slice(-max).join("\n").slice(-1200);
+}
+
+// ponytail: GITLAB_TOKEN 은 로그를 읽기만 한다. 개인 토큰 대신 read_api 스코프의
+// 프로젝트 액세스 토큰으로 좁히는 게 맞지만, 지금은 이미 있는 토큰을 쓴다.
+async function traceBlock(env, p) {
+  const job = (p.builds || []).find((b) => b.status === "failed" && !b.allow_failure);
+  if (!job || !env.GITLAB_TOKEN) return "";
+  const api = `${new URL(p.project.web_url).origin}/api/v4`;
+  const r = await fetch(`${api}/projects/${p.project.id}/jobs/${job.id}/trace`, {
+    headers: { "private-token": env.GITLAB_TOKEN },
+  });
+  if (!r.ok) {
+    console.error("trace", r.status); // 토큰 만료·권한 부족이면 여기 남는다
+    return "";
+  }
+  const summary = summarizeTrace(await r.text());
+  return summary ? `\n\`\`\`\n${summary}\n\`\`\`` : "";
 }
 
 // ---------- Jira ----------
@@ -132,7 +193,11 @@ export default {
     }
     const p = await req.json();
 
-    const text = render(p);
+    let text = render(p);
+    // 실패 알림에는 왜 깨졌는지도 같이 보낸다. GitLab 은 웹훅에 로그를 담아주지 않는다.
+    if (text && p.object_kind === "pipeline" && p.object_attributes?.status === "failed") {
+      text += await traceBlock(env, p).catch((e) => (console.error("trace", e), ""));
+    }
     const mm = text
       ? fetch(env.MM_HOOK, {
           method: "POST",
