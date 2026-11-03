@@ -1,0 +1,97 @@
+"""영상 등록에 쓰는 모델 두 가지 (video.py 가 결과를 받아 계산한다). 처음 쓸 때 불러온다.
+
+- Sam3VideoTracker: SAM 3 영상 모드로 책상·칠판을 찾아 프레임 사이에서 같은 번호로 추적한다
+  가중치: models/sam3.1 이 있으면 그것, 없으면 models/sam3 (사진 등록과 같은 가중치)
+- MapAnythingReconstructor: 키프레임마다 카메라 자세·렌즈·깊이 (모델 단위 ≈ m)
+  설치: pip install git+https://github.com/facebookresearch/map-anything
+  가중치: LAYOUT_RECON_MODEL (기본 facebook/map-anything-apache)
+"""
+from __future__ import annotations
+
+import os
+import tempfile
+from pathlib import Path
+from typing import Callable
+
+import cv2
+import numpy as np
+
+from video import Track, View
+
+MODELS = Path(__file__).parent / "models"
+# 사진 등록과 같은 책상 프롬프트 (server.SAM3_DESK_PROMPT: "school desk" 는 거의 못 잡는다)
+PROMPTS = {"student desk": "desk", "blackboard": "board", "whiteboard": "board"}
+
+
+def _device():
+    import torch
+    cuda = torch.cuda.is_available()
+    return ("cuda" if cuda else "cpu"), (torch.bfloat16 if cuda else torch.float32)
+
+
+class Sam3VideoTracker:
+    def __init__(self, path: str | None = None, thr: float = 0.4):
+        from transformers import Sam3VideoModel, Sam3VideoProcessor
+        if path is None:
+            path = next((str(p) for p in (MODELS / "sam3.1", MODELS / "sam3") if p.exists()), "facebook/sam3")
+        self.name = Path(path).name
+        self.device, self.dtype = _device()
+        self.model = Sam3VideoModel.from_pretrained(path).to(self.device, dtype=self.dtype).eval()
+        self.processor = Sam3VideoProcessor.from_pretrained(path)
+        self.thr = thr
+
+    def track(self, frames: list[np.ndarray], keep: set[int],
+              progress: Callable[[float], None] | None = None) -> list[Track]:
+        """frames: RGB 연속 프레임. keep 에 든 프레임(키프레임)의 마스크만 돌려준다 (메모리)."""
+        import torch
+        session = self.processor.init_video_session(video=frames, inference_device=self.device,
+                                                    processing_device="cpu", video_storage_device="cpu",
+                                                    dtype=self.dtype)
+        session = self.processor.add_text_prompt(inference_session=session, text=list(PROMPTS))
+        out: list[Track] = []
+        with torch.inference_mode():
+            for o in self.model.propagate_in_video_iterator(inference_session=session,
+                                                            max_frame_num_to_track=len(frames)):
+                if progress:
+                    progress((o.frame_idx + 1) / len(frames))
+                if o.frame_idx not in keep:
+                    continue
+                r = self.processor.postprocess_outputs(session, o)
+                label = {oid: PROMPTS[p] for p, ids in r["prompt_to_obj_ids"].items() for oid in ids}
+                for oid, score, mask in zip(r["object_ids"].tolist(), r["scores"].tolist(), r["masks"]):
+                    if score >= self.thr and oid in label:
+                        out.append(Track(frame=o.frame_idx, id=int(oid), label=label[oid], score=float(score),
+                                         mask=mask.cpu().numpy().astype(bool)))
+        return out
+
+
+class MapAnythingReconstructor:
+    """주의: mapanything 의 load_images 가 사진을 자르면(crop) 마스크와 깊이가 어긋난다 → 실제 영상으로 확인 필요."""
+
+    def __init__(self, model_id: str | None = None):
+        from mapanything.models import MapAnything
+        self.name = model_id or os.environ.get("LAYOUT_RECON_MODEL", "facebook/map-anything-apache")
+        self.device, _ = _device()
+        self.model = MapAnything.from_pretrained(self.name).to(self.device).eval()
+
+    def reconstruct(self, frames: list[np.ndarray], indices: list[int]) -> list[View]:
+        """frames: RGB 키프레임, indices: 그 영상 프레임 번호."""
+        from mapanything.utils.image import load_images
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = []
+            for k, img in enumerate(frames):
+                p = os.path.join(tmp, f"{k:04d}.jpg")
+                cv2.imwrite(p, cv2.cvtColor(img, cv2.COLOR_RGB2BGR), [cv2.IMWRITE_JPEG_QUALITY, 92])
+                paths.append(p)
+            views = load_images(paths)
+            preds = self.model.infer(views, memory_efficient_inference=True, use_amp=True, amp_dtype="bf16",
+                                     apply_mask=True, mask_edges=True)
+        out = []
+        for idx, p in zip(indices, preds):
+            conf = p.get("conf")
+            out.append(View(frame=idx,
+                            K=p["intrinsics"][0].float().cpu().numpy(),
+                            pose=p["camera_poses"][0].float().cpu().numpy(),
+                            depth=p["depth_z"][0, ..., 0].float().cpu().numpy(),
+                            conf=None if conf is None else conf[0].float().cpu().numpy()))
+        return out

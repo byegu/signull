@@ -43,6 +43,20 @@ pip install -r requirements.txt
 - 사진은 HEIC 라 `pillow-heif` 가 필요하다. SAM 3·torch 는 쓰지 않는다
 - 103_test_3(사진 1,414장 중 353장): 센서 4개 모두, 전체 사진 실험값과 0.5 cm 이내. CPU 로 약 22초
 
+## 휴대폰 영상으로 등록 (`POST /api/video`, `video.py`·`video_models.py`)
+
+휴대폰으로 교실 둘레를 걸으며 찍은 영상에서 책상 배치를 찾는다. 바닥 기준점을 찍지 않는다.
+
+- 프런트가 영상에서 연속 프레임(초당 3~5장, 긴 변 768px 안팎)과 그중 키프레임 번호(40~80장)를 보낸다
+- 몇 분 걸리므로 작업으로 돈다: `POST /api/video` → `{"job"}` → `GET /api/video/{job}` 로 `status`·`step`·`progress`, 끝나면 `result`(`/api/layout` 응답 형식 + `video`·`preview`)
+- 모델
+  - 추적: SAM 3 영상 모드(`Sam3VideoModel`, 사진 등록과 같은 `models/sam3`. `models/sam3.1` 이 있으면 그것). 같은 책상은 영상 내내 같은 번호
+  - 재구성: MapAnything (키프레임마다 카메라 자세·깊이). 따로 설치한다
+    `pip install git+https://github.com/facebookresearch/map-anything` (가중치 `LAYOUT_RECON_MODEL`)
+- 계산(`video.py`): 바닥 평면 → 책상 번호마다 마스크 × 깊이로 상판 → 크기 보정(센서 시트 AprilTag → 책상 상판 높이 → 교실 실측 → 모델 값) → 붙은 책상 나누기·다시 보인 책상 합치기 → 책상 방향·칠판으로 교실 축과 원점
+- 합성 장면 테스트(`test_video.py`, 5행 × 6석): 책상 위치 중앙값 2 cm 안
+- 아직 실제 영상으로 확인하지 않았다. RTX 4050 노트북(6 GB)에서 SAM 3 추적은 768px 프레임 16장에 약 80초 (모델 불러오기 60초 별도)
+
 ## 환경 변수
 
 | 변수 | 기본값 | 설명 |
@@ -53,6 +67,9 @@ pip install -r requirements.txt
 | `LAYOUT_MAX_MARKER_PHOTOS` | `40` | 센서 마커 찾기에서 한 번에 받을 최대 사진 수 |
 | `LAYOUT_SAVE_LAST` | `0` | `1`일 때만 최근 업로드 원본을 `out/last_request`에 저장 |
 | `LAYOUT_DETECTOR` | `auto` | `auto`(SAM 3 → 안 되면 Grounding DINO) · `sam3` · `dino` |
+| `LAYOUT_MAX_VIDEO_FRAMES` | `360` | 영상 등록에서 한 번에 받을 최대 프레임 수 |
+| `LAYOUT_MAX_KEYFRAMES` | `80` | 영상 등록에서 3D 재구성에 쓸 최대 키프레임 수 |
+| `LAYOUT_RECON_MODEL` | `facebook/map-anything-apache` | 영상 등록 재구성 모델 (Hugging Face 이름 또는 경로) |
 
 개인정보 보호를 위해 업로드 원본은 기본적으로 디스크에 보관하지 않는다.
 
