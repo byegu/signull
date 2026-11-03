@@ -1,7 +1,11 @@
-"""영상 등록에 쓰는 모델 두 가지 (video.py 가 결과를 받아 계산한다). 처음 쓸 때 불러온다.
+"""영상 등록에 쓰는 모델 (video.py 가 결과를 받아 계산한다). 처음 쓸 때 불러온다.
 
-- Sam3VideoTracker: SAM 3 영상 모드로 책상·칠판을 찾아 프레임 사이에서 같은 번호로 추적한다
-  가중치: models/sam3.1 이 있으면 그것, 없으면 models/sam3 (사진 등록과 같은 가중치)
+책상·칠판 찾기 (둘 중 하나, server.py 의 LAYOUT_VIDEO_DETECT)
+- Sam3VideoTracker (기본): SAM 3 영상 모드로 연속 프레임 전체를 추적 (같은 책상 = 같은 번호).
+  느리다 (RTX 4050 에서 26초 영상 52장에 203초, 프레임 수에 비례) 대신 3D 재구성이 조금 어긋나도 같은 책상으로 모인다
+- Sam3KeyframeDetector: 키프레임에만 SAM 3 사진 모드. 사진 등록이 올려 둔 SAM 3 를 그대로 쓴다 (같은 영상 21초).
+  추적 번호가 없어 video.group_detections 가 상판 자리로 같은 책상을 묶는데, 재구성이 어긋나는 가장자리에서 겹치거나 흩어진다
+  SAM 3.1(멀티플렉스)은 transformers 형식이 없어(facebook/sam3.1 은 원본 체크포인트만) 쓸 수 없다
 - MapAnythingReconstructor: 키프레임마다 카메라 자세·렌즈·깊이 (모델 단위 ≈ m)
   설치: pip install git+https://github.com/facebookresearch/map-anything
   가중치: LAYOUT_RECON_MODEL (기본 facebook/map-anything-apache)
@@ -25,6 +29,8 @@ from video import Track, View
 MODELS = Path(__file__).parent / "models"
 # 사진 등록과 같은 책상 프롬프트 (server.SAM3_DESK_PROMPT: "school desk" 는 거의 못 잡는다)
 PROMPTS = {"student desk": "desk", "blackboard": "board", "whiteboard": "board"}
+# 키프레임 검출 임계값 (사진 등록과 같은 값: 책상 0.4, 칠판 0.3)
+THRESHOLDS = {"desk": 0.4, "board": 0.3}
 
 
 def _device():
@@ -56,11 +62,41 @@ def _on_device(model, device: str, offload: bool):
             torch.cuda.empty_cache()
 
 
+class Sam3KeyframeDetector:
+    """키프레임마다 SAM 3 사진 모드로 책상·칠판 마스크 (추적 없음, 검출마다 새 번호).
+    sam3 = detectors.Sam3Detector (사진 등록이 올려 둔 것). 같은 장면의 두 검출은 다른 책상으로 본다 (video.group_detections)."""
+    name = "sam3-keyframes"
+    offload = False  # 사진 등록용 모델이라 GPU 에 그대로 둔다
+
+    def __init__(self, sam3):
+        self.sam3 = sam3
+
+    def track(self, frames: list[np.ndarray], keep: set[int],
+              progress: Callable[[float], None] | None = None) -> list[Track]:
+        """Sam3VideoTracker.track 과 같은 모양: keep 에 든 프레임(키프레임)에서만 찾는다."""
+        prompts = {text: (text, THRESHOLDS[label]) for text, label in PROMPTS.items()}
+        keys = sorted(keep)
+        out: list[Track] = []
+        for n, idx in enumerate(keys):
+            img = frames[idx]
+            found = self.sam3.detect_many(cv2.cvtColor(img, cv2.COLOR_RGB2BGR), prompts)
+            for text, dets in found.items():
+                for d in dets:
+                    if d["polygon"] is None or len(d["polygon"]) < 3:
+                        continue
+                    mask = np.zeros(img.shape[:2], np.uint8)
+                    cv2.fillPoly(mask, [np.round(d["polygon"]).astype(np.int32)], 1)
+                    out.append(Track(frame=idx, id=len(out), label=PROMPTS[text], score=d["score"], mask=mask.astype(bool)))
+            if progress:
+                progress((n + 1) / len(keys))
+        return out
+
+
 class Sam3VideoTracker:
     def __init__(self, path: str | None = None, thr: float = 0.4):
         from transformers import Sam3VideoModel, Sam3VideoProcessor
         if path is None:
-            path = next((str(p) for p in (MODELS / "sam3.1", MODELS / "sam3") if p.exists()), "facebook/sam3")
+            path = str(MODELS / "sam3") if (MODELS / "sam3").exists() else "facebook/sam3"
         self.name = Path(path).name
         self.device, self.dtype = _device()
         self.offload = _offload()

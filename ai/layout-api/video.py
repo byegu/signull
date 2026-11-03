@@ -66,6 +66,10 @@ WALL_LOW = (0.3, 2.5)
 WALL_NEAR, WALL_MARGIN = 0.05, 0.6
 # 벽 찾기 히스토그램 칸(m), 뚜렷한 봉우리 = 그 방향 최대 칸의 이 비율 이상
 WALL_BIN, WALL_PEAK = 0.05, 0.2
+# 같은 책상으로 묶을 검출: 상판이 바닥에서 차지하는 칸(약 5 cm)이 작은 쪽의 이 비율 이상 겹치면
+GROUP_SHARE = 0.3
+# 묶은 상판의 긴 변이 책상 폭의 이 배수를 넘으면 다른 책상 (붙은 짝꿍 = 2배)
+GROUP_MAX = 1.4
 # 3D 점군: 3 cm 격자마다 점 하나, 최대 점 수 (positions int16 mm + colors uint8 → base64 약 1 MB)
 CLOUD_VOXEL, CLOUD_MAX = 0.03, 80000
 # 앞뒤 양쪽에 칠판이 보일 때, 작은 쪽이 큰 쪽의 이 비율 이상이면 앞쪽이 확실하지 않다고 알린다
@@ -241,6 +245,65 @@ def merge_close(items: list[dict], spec: DeskSpec) -> list[dict]:
     return out
 
 
+def group_detections(desk_pts: dict, frames: dict, spec: DeskSpec) -> dict[int, list]:
+    """같은 책상의 검출(번호)끼리 묶는다 → {묶음 번호: [검출 번호]}. 바닥 좌표, 모델 단위 점.
+
+    키프레임마다 따로 검출하면 번호가 매번 다르고(추적해도 다시 보이면 새 번호), 한 장면에서는 책상 일부만 보인다.
+    두 검출(묶음)의 상판이 바닥에서 차지하는 칸이 작은 쪽의 GROUP_SHARE 이상 겹치면 같은 책상으로 묶되,
+      - 같은 장면에 함께 나온 것은 묶지 않는다 (SAM 3 는 한 장면에서 책상마다 따로 잡는다 → 붙은 짝꿍도 따로)
+      - 묶었을 때 긴 변이 책상 폭의 GROUP_MAX 배를 넘으면 묶지 않는다
+    """
+    keys = list(desk_pts)
+    if len(keys) < 2:
+        return {k: [k] for k in keys}
+    tops = {k: np.percentile(p[:, 2], 90) for k, p in desk_pts.items()}
+    unit = float(np.median([t for t in tops.values() if t > 0] or [1.0]))  # ≈ 책상 높이 (모델 단위)
+    cell = 0.07 * unit  # ≈ 5 cm
+    cells = {}
+    for k, p in desk_pts.items():
+        top = p[(p[:, 2] >= tops[k] - 0.1 * unit) & (p[:, 2] <= tops[k] + 0.05 * unit)]
+        cells[k] = set(map(tuple, np.floor(top[:, :2] / cell).astype(np.int64)))
+    owners: dict[tuple, list] = {}
+    for k, cs in cells.items():
+        for c in cs:
+            owners.setdefault(c, []).append(k)
+    shared: dict[tuple, int] = {}
+    for ks in owners.values():
+        for i in range(len(ks)):
+            for j in range(i + 1, len(ks)):
+                pair = (ks[i], ks[j]) if str(ks[i]) < str(ks[j]) else (ks[j], ks[i])
+                shared[pair] = shared.get(pair, 0) + 1
+
+    parent = {k: k for k in keys}
+    group = {k: {"members": {k}, "cells": set(cells[k]), "frames": set(frames[k])} for k in keys}
+    limit = GROUP_MAX * spec.w / spec.h * unit  # 책상 폭 (모델 단위, 높이 비율로 환산)
+
+    def root(k):
+        while parent[k] != k:
+            parent[k] = parent[parent[k]]
+            k = parent[k]
+        return k
+
+    def long_side(cs) -> float:
+        xy = np.array(list(cs), np.float32) * cell
+        return max(cv2.minAreaRect(xy)[1]) + cell if len(xy) >= 3 else cell
+
+    # 많이 겹치는 쌍부터
+    for (a, b), n in sorted(shared.items(), key=lambda kv: -kv[1]):
+        ra, rb = root(a), root(b)
+        if ra == rb or n < GROUP_SHARE * max(1, min(len(cells[a]), len(cells[b]))):
+            continue
+        ga, gb = group[ra], group[rb]
+        if ga["frames"] & gb["frames"] or long_side(ga["cells"] | gb["cells"]) > limit:
+            continue
+        parent[ra] = rb
+        gb["members"] |= ga["members"]
+        gb["cells"] |= ga["cells"]
+        gb["frames"] |= ga["frames"]
+        del group[ra]
+    return {i: sorted(g["members"], key=str) for i, g in enumerate(group.values())}
+
+
 def desk_axes(desks: list[dict]) -> tuple[np.ndarray, np.ndarray]:
     """책상 긴 변(폭)은 칠판과 나란하다 → (칠판 쪽 후보 방향(부호 미정), 책상 묶음 중심). 바닥 좌표."""
     ang = np.array([np.arctan2(d["axis"][1], d["axis"][0]) for d in desks])
@@ -364,9 +427,16 @@ def analyze_video(views: list[View], tracks: list[Track], spec: DeskSpec, room: 
         if len(p) < 10:
             continue
         pts.setdefault(t.id, []).append(to_floor(p, basis, d))
-        info = meta.setdefault(t.id, {"label": t.label, "scores": []})
+        info = meta.setdefault(t.id, {"label": t.label, "scores": [], "frames": set()})
         info["scores"].append(t.score)
+        info["frames"].add(t.frame)
     desk_pts = {k: np.concatenate(v) for k, v in pts.items() if meta[k]["label"] == "desk"}
+    # 같은 책상 묶기 (추적 번호가 같으면 이미 한 검출, 키프레임마다 따로 검출해도 상판 자리로 묶는다)
+    n_detections = len(desk_pts)
+    groups = group_detections(desk_pts, {k: meta[k]["frames"] for k in desk_pts}, spec)
+    for g, members in groups.items():
+        meta[("desk", g)] = {"label": "desk", "scores": [x for m in members for x in meta[m]["scores"]]}
+    desk_pts = {("desk", g): np.concatenate([desk_pts[m] for m in members]) for g, members in groups.items()}
     board_pts = [np.concatenate(v)[:, :2] for k, v in pts.items() if meta[k]["label"] == "board"]
     tops = {k: float(np.percentile(p[:, 2], 90)) for k, p in desk_pts.items()}
     scene_pts = np.concatenate([to_floor(view_points(v, stride=4), basis, d) for v in views])
@@ -507,7 +577,7 @@ def analyze_video(views: list[View], tracks: list[Track], spec: DeskSpec, room: 
 
     cam_room = path @ to_room.T - lo
     board_room = None if P["board"] is None else P["board"] - lo
-    info = {"keyframes": len(views), "tracks": len(desk_pts), "scale": {"source": source, "value": round(scale, 4)},
+    info = {"keyframes": len(views), "tracks": n_detections, "desk_groups": len(desk_pts), "scale": {"source": source, "value": round(scale, 4)},
             "markers": len(marker_s), "camera_height": round(cam_h, 2), "path_m": round(spread, 2),
             "extra_desks": len(extra)}
     cloud = room_cloud(views, basis, d, scale, to_room, lo, out_room)

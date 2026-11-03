@@ -215,8 +215,9 @@ class FakeModels:
         self.views, self.tracks = views, tracks
 
     def reconstruct(self, frames, indices):
-        assert [v.frame for v in self.views] == indices
-        return self.views
+        """서버가 고른 키프레임(LAYOUT_RECON_VIEWS 로 줄였으면 그중 일부)만 돌려준다."""
+        assert len(frames) == len(indices) and set(indices) <= {v.frame for v in self.views}
+        return [v for v in self.views if v.frame in indices]
 
     def track(self, frames, keep, progress=None):
         progress and progress(1.0)
@@ -404,3 +405,39 @@ def test_room_cloud_in_room_coords():
     assert hist[1] > np.median(hist)
     assert len(c["path"]) == len(views) and abs(np.median([q[2] for q in c["path"]]) - 1.4) < 0.1
     assert c["board"] is not None and abs(c["board"][0] - 4.0) < 0.3 and abs(c["board"][1]) < 0.1
+
+
+def test_per_keyframe_detections_without_tracking():
+    """추적 없이 키프레임마다 따로 검출(번호가 매번 새것)해도 같은 책상끼리 묶여 추적과 같은 결과가 나온다.
+    같은 장면에 함께 나온 붙은 짝꿍은 따로 남는다."""
+    views, tracks, *_ = scene(walk(16), merge_pair=False, reid=False, extras=[FRONT_BOARD] + chairs(DESKS))
+    per_frame = [Track(frame=t.frame, id=i, label=t.label, score=t.score, mask=t.mask) for i, t in enumerate(tracks)]
+    res = analyze_video(views, per_frame, SPEC, ESTIMATE)
+    _, errs = match(res)
+    assert len(res["desks"]) == len(DESKS), len(res["desks"])
+    assert np.median(errs) < 0.05, errs
+    assert res["info"]["tracks"] == len(per_frame) - sum(t.label == "board" for t in per_frame)
+    assert res["info"]["desk_groups"] < res["info"]["tracks"] / 3  # 키프레임마다 본 같은 책상이 묶였다
+
+
+def test_keyframe_detector_turns_sam3_polygons_into_masks():
+    """키프레임 검출기: 키프레임에서만 SAM 3 를 부르고, 다각형을 마스크로, 검출마다 새 번호, 칠판 프롬프트는 board."""
+    from video_models import Sam3KeyframeDetector
+
+    class FakeSam3:
+        calls = []
+
+        def detect_many(self, image_bgr, prompts):
+            self.calls.append(image_bgr.shape)
+            box = np.array([[10, 10], [40, 10], [40, 30], [10, 30]], float)
+            return {name: ([{"bbox": (10, 10, 40, 30), "score": 0.9, "polygon": box}] if name in ("student desk", "blackboard")
+                           else []) for name in prompts}
+
+    sam3 = FakeSam3()
+    frames = [np.zeros((48, 64, 3), np.uint8) for _ in range(6)]
+    tracks = Sam3KeyframeDetector(sam3).track(frames, {0, 3})
+    assert len(sam3.calls) == 2
+    assert sorted((t.frame, t.label) for t in tracks) == [(0, "board"), (0, "desk"), (3, "board"), (3, "desk")]
+    assert len({t.id for t in tracks}) == 4
+    m = tracks[0].mask
+    assert m.shape == (48, 64) and m[20, 25] and not m[5, 5]
