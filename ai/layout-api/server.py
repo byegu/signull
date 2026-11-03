@@ -833,3 +833,173 @@ def markers(photos: list[UploadFile] = File(...), meta: str = Form(...)):
         raise HTTPException(400, "사진을 읽지 못했습니다. HEIC 사진이면 서버에 pillow-heif 가 설치돼 있는지 확인하세요.")
     return {"observations": observations, "photos": len(photos), "unreadable": unreadable,
             "elapsed": round(time.time() - t0, 2)}
+
+
+# ── 휴대폰 영상으로 등록 (video.py, video_models.py) ──────────────────────────────
+# 프런트가 영상에서 고른 프레임(JPEG)을 보내면 작업으로 돌리고(수 분 걸림), 진행 상황은 GET 으로 묻는다
+MAX_VIDEO_FRAMES = int(os.environ.get("LAYOUT_MAX_VIDEO_FRAMES", "360"))
+MAX_KEYFRAMES = int(os.environ.get("LAYOUT_MAX_KEYFRAMES", "80"))
+VIDEO_JOB_TTL = 30 * 60  # 끝난 작업 결과를 들고 있는 시간 (초)
+_video_jobs: dict[str, dict] = {}
+_video_models: dict = {}
+# 영상 작업은 GPU 를 오래 쓰므로 한 번에 하나씩
+_video_lock = threading.Lock()
+# 3D 재구성에 실제로 쓸 키프레임 수 상한. 더 많이 오면 고르게 골라 쓴다.
+# MapAnything 은 가중치만 약 4.9 GB 라 6 GB GPU 에서는 16장(최대 6.15 GB)이 넘칠 수 있다 → 8~10 으로
+RECON_VIEWS = int(os.environ.get("LAYOUT_RECON_VIEWS", "16"))
+
+
+def get_video_models():
+    """(추적기, 재구성 모델). 첫 영상 작업 때 불러온다 (사진 등록만 쓰는 서버는 불러오지 않음)."""
+    if not _video_models:
+        from video_models import MapAnythingReconstructor, Sam3VideoTracker
+        _video_models["tracker"] = Sam3VideoTracker()
+        _video_models["recon"] = MapAnythingReconstructor()
+    return _video_models["tracker"], _video_models["recon"]
+
+
+from contextlib import contextmanager  # noqa: E402 (영상 등록 부분에서만 씀)
+
+
+@contextmanager
+def _photo_detector_parked(models):
+    """GPU 가 작아 영상 모델을 쓸 때만 올리는 경우(offload), 사진 등록용 SAM 3(약 3.4 GB)도 그동안 CPU 로 내린다.
+    그동안 사진 분석은 기다린다(_lock). 6 GB GPU 에서 MapAnything(최대 6 GB)과 같이 올라가면 메모리가 넘친다."""
+    model = getattr(getattr(_detector, "base", None), "model", None)
+    if not any(getattr(m, "offload", False) for m in models) or model is None or _detector_name != "sam3":
+        yield
+        return
+    import torch
+    with _lock:
+        model.to("cpu")
+        torch.cuda.empty_cache()
+        try:
+            yield
+        finally:
+            model.to(_detector.base.device)
+
+
+def parse_video_meta(meta: str, n_files: int) -> dict:
+    """영상 요청 meta 검사. room·desk·template 은 /api/layout 과 같은 규칙. 형식이 틀리면 ValueError 등 (→ 400)."""
+    m = json.loads(meta)
+    if not isinstance(m, dict):
+        raise ValueError("meta 는 객체여야 합니다.")
+    base = parse_meta(json.dumps({**m, "photos": []}), 0)
+    keys = m.get("keyframes")
+    if not isinstance(keys, list) or not keys:
+        raise ValueError("keyframes 가 필요합니다.")
+    keys = sorted({int(_num(k, "keyframes")) for k in keys})
+    if keys[0] < 0 or keys[-1] >= n_files:
+        raise ValueError("keyframes 번호가 프레임 범위를 벗어났습니다.")
+    if not 3 <= len(keys) <= MAX_KEYFRAMES:
+        raise ValueError(f"키프레임은 3~{MAX_KEYFRAMES}장이어야 합니다.")
+    return {**base, "keyframes": keys}
+
+
+@app.post("/api/video")
+def video(frames: list[UploadFile] = File(...), meta: str = Form(...)):
+    """휴대폰으로 교실을 돌며 찍은 영상의 프레임으로 책상 배치 찾기를 시작한다.
+
+    frames: 영상 순서대로 연속 프레임 JPEG (초당 3~5장, 긴 변 768px 안팎, 3~LAYOUT_MAX_VIDEO_FRAMES 장)
+    meta:   {"keyframes": [0, 6, 12, …],                 # 3D 재구성에 쓸 프레임 (frames 안 번호, 3~LAYOUT_MAX_KEYFRAMES 개)
+             "room": …, "desk": …, "template": …}        # /api/layout 과 같다
+    응답:   {"job": "…"} → GET /api/video/{job}
+    """
+    import uuid
+    if not frames or not 3 <= len(frames) <= MAX_VIDEO_FRAMES:
+        raise HTTPException(400, f"프레임은 3~{MAX_VIDEO_FRAMES}장까지 보낼 수 있습니다.")
+    try:
+        vm = parse_video_meta(meta, len(frames))
+    except (KeyError, ValueError, TypeError, AttributeError) as e:
+        raise HTTPException(400, f"meta 형식 오류: {e}")
+    data = []
+    for k, f in enumerate(frames):
+        b = f.file.read(MAX_UPLOAD_BYTES + 1)
+        if not b:
+            raise HTTPException(400, f"{k + 1}번 프레임이 비어 있습니다.")
+        if len(b) > MAX_UPLOAD_BYTES:
+            raise HTTPException(413, f"{k + 1}번 프레임이 너무 큽니다 (최대 {MAX_UPLOAD_BYTES // (1024 * 1024)} MB).")
+        data.append(b)
+    now = time.time()
+    for old in [k for k, j in _video_jobs.items() if now - j["created"] > VIDEO_JOB_TTL]:
+        _video_jobs.pop(old, None)
+    job_id = uuid.uuid4().hex
+    job = {"status": "queued", "step": "대기 중", "progress": 0.0, "created": now, "result": None, "error": None}
+    _video_jobs[job_id] = job
+    log.info("video 요청: 프레임 %d장, 키프레임 %d장, 교실 %s, 책상 %s, 좌석 배치 %s",
+             len(frames), len(vm["keyframes"]), vm["room"], vm["spec"], vm["template"])
+    threading.Thread(target=run_video_job, args=(job, data, vm), daemon=True).start()
+    return {"job": job_id}
+
+
+@app.get("/api/video/{job_id}")
+def video_status(job_id: str):
+    """status: queued | running | done | error. done 이면 result 가 /api/layout 응답과 같은 형식 (+ video, preview)."""
+    job = _video_jobs.get(job_id)
+    if job is None:
+        raise HTTPException(404, "작업을 찾을 수 없습니다. 서버가 다시 시작됐거나 30분이 지났습니다.")
+    return {k: job[k] for k in ("status", "step", "progress", "result", "error")}
+
+
+def run_video_job(job: dict, data: list[bytes], vm: dict, models=None):
+    """작업 스레드. models = (추적기, 재구성 모델), 테스트에서 가짜를 넣는다."""
+    from video import analyze_video
+    t0 = time.time()
+
+    def step(name: str, p: float):
+        job.update(step=name, progress=round(p, 3))
+
+    try:
+        frames = []
+        for k, b in enumerate(data):
+            img = cv2.imdecode(np.frombuffer(b, np.uint8), cv2.IMREAD_COLOR)
+            if img is None:
+                raise ValueError(f"{k + 1}번 프레임을 읽을 수 없습니다.")
+            frames.append(cv2.cvtColor(img, cv2.COLOR_BGR2RGB))
+        if len({f.shape for f in frames}) > 1:
+            raise ValueError("프레임 크기가 서로 다릅니다.")
+        keys = vm["keyframes"]
+        if len(keys) > RECON_VIEWS:
+            keys = [keys[round(i * (len(keys) - 1) / (RECON_VIEWS - 1))] for i in range(RECON_VIEWS)]
+        with _video_lock:
+            job["status"] = "running"
+            step("모델 불러오는 중", 0.02)
+            tracker, recon = models or get_video_models()
+            with _photo_detector_parked((recon,)):
+                step("카메라 위치 계산 중", 0.1)
+                views = recon.reconstruct([frames[k] for k in keys], keys)
+            # 영상 추적은 따로 올린 SAM 3 라 그동안 사진용 SAM 3 를 잠시 CPU 로 내린다
+            with _photo_detector_parked((tracker,)):
+                step("책상 추적 중", 0.5)
+                tracks = tracker.track(frames, set(keys), progress=lambda p: step("책상 추적 중", 0.5 + 0.4 * p))
+        step("배치 계산 중", 0.92)
+        grays = {k: cv2.cvtColor(frames[k], cv2.COLOR_RGB2GRAY) for k in keys}
+        spec, template = vm["spec"], vm["template"]
+        res = analyze_video(views, tracks, spec, vm["room"], grays, template)
+        room, warnings = res["room"], res["warnings"]
+        if template and res["room_estimated"] and not fits_room(template["rows"], template["cols"], template["pairs"], spec, room):
+            warnings.append(f"{template['rows']}행 × {template['cols']}석은 추정한 교실 크기보다 커서 벽 쪽 줄이 겹칠 수 있습니다. "
+                            "교실 크기를 재서 넣어 주세요.")
+        twin = build_twin(res["desks"], [], spec, room, res["calibration"], template=template)
+        if template:
+            missing = sum(1 for s in twin["seats"] if not s["detected"])
+            if missing:
+                warnings.append(f"좌석 {len(twin['seats'])}칸 중 {missing}칸은 영상에서 책상을 찾지 못해 같은 행·열 책상 위치로 채웠습니다. "
+                                "배치 편집에서 확인해 주세요.")
+        seats = signull_seats(twin)
+        score = float(np.mean([s["score"] for s in seats])) if seats else 0.0
+        job["result"] = {"seats": seats, "grid": {"rows": twin["layout"]["rows"], "cols": twin["layout"]["cols"]},
+                         "score": round(score, 3), "twin": twin, "detector": f"{tracker.name} + {recon.name}",
+                         "desk": spec.__dict__, "template": template, "room": room,
+                         "room_estimated": res["room_estimated"], "video": res["info"],
+                         "preview": encode_preview(res["preview"]), "cloud": res["cloud"],
+                         "extra_desks": [{k: round(d[k], 2) for k in ("x", "y", "angle")} for d in res["extra"]],
+                         "warnings": warnings,
+                         "elapsed": round(time.time() - t0, 1)}
+        job.update(status="done", step="완료", progress=1.0)
+    except ValueError as e:
+        job.update(status="error", error=str(e))
+    except Exception as e:  # 모델 미설치·GPU 메모리 부족 등
+        log.exception("영상 분석 실패")
+        first = str(e).splitlines()[0] if str(e) else type(e).__name__
+        job.update(status="error", error=f"영상 분석 중 오류가 났습니다: {first}")

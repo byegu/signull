@@ -120,3 +120,63 @@ export interface MarkerResult {
   unreadable: number;
   elapsed: number;
 }
+
+/** POST /video: 휴대폰 영상에서 뽑은 프레임으로 책상 배치 찾기 (영상으로 등록하기) */
+export interface VideoLayoutRequest {
+  /** 영상 순서대로 연속 프레임 (JPEG) */
+  frames: Blob[];
+  /** 3D 재구성에 쓸 프레임 번호 (frames 안 번호) */
+  keyframes: number[];
+  room: LayoutRequest['room'];
+  desk: LayoutRequest['desk'];
+  template: SeatTemplate | null;
+}
+
+/** 영상 분석 정보: 크기를 무엇으로 맞췄는지, 촬영 높이·이동 거리 */
+export interface VideoInfo {
+  keyframes: number;
+  tracks: number;
+  /** marker = 센서 시트, desk_height = 책상 상판 높이, room = 교실 실측, model = 모델 추정 그대로 */
+  scale: { source: 'marker' | 'desk_height' | 'room' | 'model'; value: number };
+  markers: number;
+  camera_height: number;
+  path_m: number;
+  /** 좌석에서 뺀 책상 수 */
+  extra_desks: number;
+}
+
+/**
+ * 결과 확인용 3D 점군 (교실 좌표). positions = int16 mm (x 오른쪽, y 뒤쪽, z 위) base64,
+ * colors = uint8 RGB base64. 3 cm 격자로 줄여 최대 8만 점. 풀기는 lib/video/cloud.ts
+ */
+export interface VideoCloud {
+  count: number;
+  positions: string;
+  colors: string;
+  /** 걸은 경로 [x, y, 높이] m */
+  path: [number, number, number][];
+  /** 앞 칠판 가운데 [x, y] m (못 찾으면 null) */
+  board: [number, number] | null;
+}
+
+/** 사진 분석 결과와 같은 형식 (사진별 미리보기 대신 평면 미리보기 한 장 + 3D 점군) */
+export interface VideoLayoutResult extends LayoutResult {
+  video: VideoInfo;
+  /** 확인용 평면도 (data URL): 교실 테두리, 좌석 책상(파랑), 좌석에서 뺀 책상(회색), 카메라 경로(빨강), 칠판(초록) */
+  preview: string;
+  cloud: VideoCloud;
+  /** 좌석 배치에 맞는 묶음 바깥이라 좌석에서 뺀 책상 (벽 쪽 책상·교탁 등) */
+  extra_desks: { x: number; y: number; angle: number }[];
+  detector: string;
+}
+
+/** GET /video/{job} */
+export interface VideoJob {
+  status: 'queued' | 'running' | 'done' | 'error';
+  /** 지금 하는 일 (서버 문구) */
+  step: string;
+  /** 0~1 */
+  progress: number;
+  result: VideoLayoutResult | null;
+  error: string | null;
+}

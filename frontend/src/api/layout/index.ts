@@ -1,4 +1,5 @@
 import type { LayoutRequest, LayoutResult, MarkerFrame, MarkerResult } from './types';
+import type { VideoJob, VideoLayoutRequest, VideoLayoutResult } from './types';
 
 export type * from './types';
 
@@ -61,4 +62,56 @@ async function post<T>(path: string, form: FormData, signal?: AbortSignal): Prom
     throw new Error(typeof body?.detail === 'string' ? body.detail : `사진 분석에 실패했어요 (${res.status})`);
   }
   return (await res.json()) as T;
+}
+
+/** 영상 분석 상태를 물어보는 간격 (ms) */
+const VIDEO_POLL_MS = 2000;
+
+/** 휴대폰 영상 프레임을 보내 분석 작업을 시작한다. 작업 번호를 돌려준다 */
+export async function startVideoAnalysis(req: VideoLayoutRequest, signal?: AbortSignal): Promise<string> {
+  if (!LAYOUT_API) throw new Error(NO_SERVER);
+  const form = new FormData();
+  req.frames.forEach((f, i) => form.append('frames', f, `frame_${String(i).padStart(4, '0')}.jpg`));
+  form.append('meta', JSON.stringify({ keyframes: req.keyframes, room: req.room, desk: req.desk, template: req.template }));
+  return (await post<{ job: string }>('/video', form, signal)).job;
+}
+
+export async function getVideoJob(job: string, signal?: AbortSignal): Promise<VideoJob> {
+  if (!LAYOUT_API) throw new Error(NO_SERVER);
+  let res: Response;
+  try {
+    res = await fetch(`${LAYOUT_API}/video/${encodeURIComponent(job)}`, { signal });
+  } catch (err) {
+    if (signal?.aborted) throw err;
+    throw new Error(SERVER_DOWN);
+  }
+  if (!res.ok) {
+    const body = (await res.json().catch(() => null)) as { detail?: unknown } | null;
+    throw new Error(typeof body?.detail === 'string' ? body.detail : `영상 분석 상태를 받지 못했어요 (${res.status})`);
+  }
+  return (await res.json()) as VideoJob;
+}
+
+/**
+ * 영상 분석: 작업을 시작하고 끝날 때까지 상태를 물어본다 (몇 분 걸림). onProgress 로 서버 단계·진행률을 알린다.
+ * 서버 결과에는 사진별 미리보기가 없어 photos 는 빈 목록으로 채운다 (사진 결과와 같은 화면·확정 흐름을 쓰기 위해)
+ */
+export async function analyzeRoomVideo(
+  req: VideoLayoutRequest,
+  { signal, onProgress }: { signal?: AbortSignal; onProgress?: (job: VideoJob) => void } = {},
+): Promise<VideoLayoutResult> {
+  const job = await startVideoAnalysis(req, signal);
+  for (;;) {
+    await new Promise<void>((resolve, reject) => {
+      const t = setTimeout(resolve, VIDEO_POLL_MS);
+      signal?.addEventListener('abort', () => {
+        clearTimeout(t);
+        reject(new DOMException('aborted', 'AbortError'));
+      }, { once: true });
+    });
+    const s = await getVideoJob(job, signal);
+    onProgress?.(s);
+    if (s.status === 'error') throw new Error(s.error ?? '영상 분석에 실패했어요.');
+    if (s.status === 'done' && s.result) return { ...s.result, photos: s.result.photos ?? [] };
+  }
 }

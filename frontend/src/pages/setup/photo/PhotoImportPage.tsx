@@ -409,6 +409,9 @@ export function PhotoImportPage() {
             <p className="card-label" style={{ margin: 0 }}>
               다른 방법
             </p>
+            <Link to="/setup/room/video" className="btn btn-sm">
+              휴대폰 영상으로 등록하기
+            </Link>
             <Link to="/setup/room" className="btn btn-sm">
               스캔 파일로 등록하기
             </Link>

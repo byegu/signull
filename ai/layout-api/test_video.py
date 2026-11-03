@@ -1,0 +1,438 @@
+"""영상 등록 계산(video.py) 합성 테스트: 직육면체 책상·칠판이 있는 교실을 광선 추적으로 그려 모델 결과를 흉내 낸다.
+
+  .venv\\Scripts\\python -m pytest -q test_video.py
+"""
+import cv2
+import numpy as np
+import pytest
+
+from desk_fit import DeskSpec
+from video import (Track, View, analyze_video, desk_rect, fit_floor, pick_template_block, scale_from_markers,
+                   split_rect)
+
+SPEC = DeskSpec(0.6, 0.4, 0.72)
+ROOM_W, ROOM_D, ROOM_H = 8.0, 9.0, 2.8
+W, H, F = 160, 120, 130.0
+K = np.array([[F, 0, W / 2], [0, F, H / 2], [0, 0, 1.0]])
+# 5행 × 6석 (짝꿍 3묶음). 교실 좌표 (x 오른쪽, y 뒤쪽)
+DESKS = [(cx + s, 2.0 + 1.2 * r) for r in range(5) for cx in (1.5, 4.0, 6.5) for s in (-0.3, 0.3)]
+# 물체 번호: 책상 0~, 칠판 100~ (추적함), 의자 등 1000~ (추적하지 않고 가리기만)
+BOARD_ID, CLUTTER_ID = 100, 1000
+FRONT_BOARD = (BOARD_ID, (2.5, 0.0, 0.9), (5.5, 0.02, 2.0))
+
+
+def world(x, y, z):
+    """교실 좌표 (x, y 뒤쪽, 높이) → 오른손 world (y 를 뒤집는다: 칠판을 바라볼 때 x 가 오른쪽)."""
+    return np.array([x, -y, z], float)
+
+
+def boxes(desks, extras):
+    """(번호, world 아래 모서리, world 위 모서리). extras: (번호, 교실 좌표 한 모서리, 반대 모서리)."""
+    out = [(k, world(x - SPEC.w / 2, y + SPEC.d / 2, 0), world(x + SPEC.w / 2, y - SPEC.d / 2, SPEC.h))
+           for k, (x, y) in enumerate(desks)]
+    return out + [(k, world(*a), world(*b)) for k, a, b in extras]
+
+
+def chairs(desks):
+    """책상마다 뒤에 붙은 의자 (0.4 × 0.4, 높이 0.85) — 벽 찾기를 헷갈리게 하는 물체."""
+    return [(CLUTTER_ID + k, (x - 0.2, y + 0.25, 0.0), (x + 0.2, y + 0.65, 0.85)) for k, (x, y) in enumerate(desks)]
+
+
+def look_at(pos, target, roll=0.0):
+    """OpenCV 카메라 자세 (camera → world 4×4)."""
+    z = target - pos
+    z /= np.linalg.norm(z)
+    x = np.cross(z, [0, 0, 1.0])
+    x /= np.linalg.norm(x)
+    y = np.cross(z, x)
+    R = np.c_[x, y, z]
+    c, s = np.cos(roll), np.sin(roll)
+    R = R @ np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]])
+    T = np.eye(4)
+    T[:3, :3], T[:3, 3] = R, pos
+    return T
+
+
+def render(pose, desks=DESKS, extras=(FRONT_BOARD,), window=False):
+    """z 깊이와 물체 번호 지도 (-1 = 벽·바닥).
+    window: 오른쪽 벽 높이 1.0~2.3 m 가 창문 → 그 너머 6 m 밖 건물이 보인다."""
+    us, vs = np.meshgrid(np.arange(W), np.arange(H))
+    rays = (np.linalg.inv(K) @ np.vstack([us.ravel(), vs.ravel(), np.ones(W * H)]))  # z = 1
+    d = pose[:3, :3] @ rays
+    o = pose[:3, 3][:, None]
+    with np.errstate(divide="ignore", invalid="ignore"):
+        room_lo, room_hi = world(0, ROOM_D, 0), world(ROOM_W, 0, ROOM_H)
+        t1, t2 = (room_lo[:, None] - o) / d, (room_hi[:, None] - o) / d
+        depth = np.nanmin(np.where(np.isfinite(np.maximum(t1, t2)), np.maximum(t1, t2), np.inf), axis=0)
+        if window:
+            p = o + d * depth
+            glass = (np.abs(p[0] - ROOM_W) < 1e-6) & (p[2] > 1.0) & (p[2] < 2.3)
+            depth[glass] = ((ROOM_W + 6 - o[0]) / d[0])[glass]
+        ids = np.full(W * H, -1)
+        for k, a, b in boxes(desks, extras):
+            lo, hi = np.minimum(a, b)[:, None], np.maximum(a, b)[:, None]
+            t1, t2 = (lo - o) / d, (hi - o) / d
+            tmin = np.nanmax(np.minimum(t1, t2), axis=0)
+            tmax = np.nanmin(np.maximum(t1, t2), axis=0)
+            hit = (tmax >= tmin) & (tmin > 0.05) & (tmin < depth)
+            depth[hit], ids[hit] = tmin[hit], k
+    return depth.reshape(H, W), ids.reshape(H, W)
+
+
+def walk(n=24, height=1.4):
+    """교실 둘레를 걸으며 가운데를 보는 카메라들."""
+    path = []
+    corners = [(0.7, 0.9), (7.3, 0.9), (7.3, 8.4), (0.7, 8.4)]
+    per = np.cumsum([0] + [np.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(corners, corners[1:] + corners[:1])])
+    for s in np.linspace(0, per[-1], n, endpoint=False):
+        i = np.searchsorted(per, s, side="right") - 1
+        a, b = np.array(corners[i]), np.array(corners[(i + 1) % 4])
+        p = a + (b - a) * (s - per[i]) / (per[i + 1] - per[i])
+        path.append(look_at(world(*p, height), world(4.0, 4.5, 0.4), roll=0.05 * np.sin(s)))
+    return path
+
+
+def scene(poses, scale=0.8, seed=3, board=True, merge_pair=True, reid=True, desks=DESKS, extras=None,
+          window=False, noise=0.0, drift=None):
+    """모델 결과 흉내: 알 수 없는 회전·이동·크기(모델 단위)로 옮긴 키프레임과 추적 마스크.
+    noise: 깊이 오차. 모델 깊이 오차는 대부분 장면 전체 비율이라 키프레임마다 noise(0.01 = 1%)만큼 흔들고,
+    픽셀마다 그 절반을 더한다.
+    drift: 이 책상 번호가 영상 후반에 그 책상 뒤 의자로 옮겨 붙는다 (SAM 3 추적이 실제 영상에서 그랬다)."""
+    rng = np.random.default_rng(seed)
+    q = np.linalg.qr(rng.normal(size=(3, 3)))[0]
+    Rm = q * np.sign(np.linalg.det(q))  # det = +1 (손 방향 유지)
+    tm = rng.normal(size=3) * 3
+    if extras is None:
+        extras = [FRONT_BOARD] if board else []
+    views, tracks = [], []
+    for f, pose in enumerate(poses):
+        depth, ids = render(pose, desks, extras, window)
+        if noise:
+            depth = depth * (1 + rng.normal(0, noise)) * (1 + rng.normal(0, noise / 2, depth.shape))
+        P = np.eye(4)
+        P[:3, :3], P[:3, 3] = Rm @ pose[:3, :3], scale * Rm @ pose[:3, 3] + tm
+        views.append(View(frame=f * 3, K=K, pose=P, depth=depth * scale))
+        late = drift is not None and f >= len(poses) // 2
+        for k in np.unique(ids):
+            if late and k == CLUTTER_ID + drift:
+                tracks.append(Track(frame=f * 3, id=drift, label="desk", score=0.9, mask=ids == k))
+                continue
+            if k < 0 or k >= CLUTTER_ID or (late and k == drift):
+                continue
+            mask = ids == k
+            if mask.sum() < 30:
+                continue
+            tid = int(k)
+            if merge_pair and k == 1:
+                tid = 0  # 짝꿍 두 책상을 한 번호로 잡음
+            if reid and k == 10 and f >= len(poses) // 2:
+                tid = 210  # 다시 보여 새 번호
+            tracks.append(Track(frame=f * 3, id=tid, label="board" if k >= BOARD_ID else "desk", score=0.9, mask=mask))
+    # 같은 프레임·같은 번호는 마스크를 합친다 (추적기는 번호 하나에 마스크 하나)
+    merged: dict[tuple[int, int], Track] = {}
+    for t in tracks:
+        key = (t.frame, t.id)
+        if key in merged:
+            merged[key].mask = merged[key].mask | t.mask
+        else:
+            merged[key] = t
+    return views, list(merged.values()), Rm, tm
+
+
+def match(result, desks=DESKS):
+    got = np.array([[d["x"], d["y"]] for d in result["desks"]])
+    errs = [np.min(np.linalg.norm(got - np.array(p), axis=1)) for p in desks]
+    return got, np.array(errs)
+
+
+def test_floor_plane_found_in_model_frame():
+    views, _, Rm, tm = scene(walk(12))
+    n, d = fit_floor(views)
+    true_n = Rm @ np.array([0, 0, 1.0])
+    assert np.degrees(np.arccos(min(1.0, n @ true_n))) < 1.0
+    assert abs(n @ tm + d) < 0.02  # world 원점(바닥 위)은 높이 0
+
+
+def test_desks_from_walk():
+    views, tracks, *_ = scene(walk())
+    res = analyze_video(views, tracks, SPEC, {"w": None, "d": None, "h": ROOM_H})
+    got, errs = match(res)
+    assert res["info"]["scale"]["source"] == "desk_height"
+    assert abs(res["info"]["scale"]["value"] - 1 / 0.8) < 0.02
+    assert len(got) == len(DESKS)  # 짝꿍 한 번호는 나누고, 새 번호를 받은 책상은 합친다
+    # 160×120 합성 사진이라 먼 책상은 상판 점이 적다: 대부분 2 cm 안, 가장 큰 오차도 12 cm 안
+    assert errs.max() < 0.12 and np.median(errs) < 0.03, errs
+    assert abs(res["room"]["w"] - ROOM_W) < 0.3 and abs(res["room"]["d"] - ROOM_D) < 0.3
+    assert all(abs(d["angle"]) < 2 for d in res["desks"])
+    assert 1.3 < res["info"]["camera_height"] < 1.5
+    assert not [w for w in res["warnings"] if "칠판" in w or "제자리" in w]
+
+
+def test_room_size_input_anchors_front_at_board():
+    views, tracks, *_ = scene(walk())
+    res = analyze_video(views, tracks, SPEC, {"w": ROOM_W, "d": ROOM_D, "h": ROOM_H})
+    _, errs = match(res)
+    assert res["room"]["w"] == ROOM_W and not res["room_estimated"]
+    assert errs.max() < 0.15, errs
+
+
+def test_without_board_warns_front():
+    views, tracks, *_ = scene(walk(), board=False)
+    res = analyze_video(views, tracks, SPEC, {"w": None, "d": None, "h": ROOM_H})
+    assert any("칠판" in w for w in res["warnings"])
+    assert len(res["desks"]) == len(DESKS)
+
+
+def test_spinning_in_place_warns():
+    poses = [look_at(world(4.0, 1.0, 1.4), world(4.0 + 3 * np.sin(a), 1.0 + 3 * np.cos(a), 0.3))
+             for a in np.linspace(-1.2, 1.2, 12)]
+    views, tracks, *_ = scene(poses)
+    res = analyze_video(views, tracks, SPEC, {"w": None, "d": None, "h": ROOM_H})
+    assert any("제자리" in w for w in res["warnings"])
+
+
+def test_too_few_views():
+    views, tracks, *_ = scene(walk(2))
+    with pytest.raises(ValueError):
+        analyze_video(views, tracks, SPEC, {"w": None, "d": None, "h": ROOM_H})
+
+
+def test_marker_scale():
+    """바닥의 AprilTag 를 1 m 위에서 내려다본 사진: 실제 거리 ÷ 모델 깊이 = 모델 크기 보정값."""
+    gw, gh, f, model = 640, 480, 500.0, 0.8
+    Kg = np.array([[f, 0, gw / 2], [0, f, gh / 2], [0, 0, 1.0]])
+    tag = cv2.aruco.generateImageMarker(cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_APRILTAG_36h11), 3, 200)
+    side = f * 0.12 / 1.0
+    c = np.array([gw / 2 + 40, gh / 2 - 30])
+    dst = np.array([c + [-side / 2, -side / 2], c + [side / 2, -side / 2], c + [side / 2, side / 2], c + [-side / 2, side / 2]])
+    Hm = cv2.getPerspectiveTransform(np.float32([[0, 0], [200, 0], [200, 200], [0, 200]]), dst.astype(np.float32))
+    gray = cv2.warpPerspective(tag, Hm, (gw, gh), borderValue=255)
+    view = View(frame=0, K=Kg / [[4], [4], [1]], pose=np.eye(4), depth=np.full((gh // 4, gw // 4), 1.0 * model))
+    s = scale_from_markers([view], {0: gray})
+    assert len(s) == 1 and abs(s[0] - 1 / model) < 0.03
+
+
+class FakeModels:
+    """합성 장면 결과를 돌려주는 가짜 추적기·재구성 모델 (서버 작업 흐름 확인용)."""
+    name = "fake"
+
+    def __init__(self, views, tracks):
+        self.views, self.tracks = views, tracks
+
+    def reconstruct(self, frames, indices):
+        """서버가 고른 키프레임(LAYOUT_RECON_VIEWS 로 줄였으면 그중 일부)만 돌려준다."""
+        assert len(frames) == len(indices) and set(indices) <= {v.frame for v in self.views}
+        return [v for v in self.views if v.frame in indices]
+
+    def track(self, frames, keep, progress=None):
+        progress and progress(1.0)
+        return [t for t in self.tracks if t.frame in keep]
+
+
+def test_video_job_returns_layout_result():
+    import json
+
+    import server
+    views, tracks, *_ = scene(walk())
+    n_frames = views[-1].frame + 1
+    jpg = cv2.imencode(".jpg", np.zeros((48, 64, 3), np.uint8))[1].tobytes()
+    meta = json.dumps({"keyframes": [v.frame for v in views], "room": {"w": None, "d": None, "h": ROOM_H},
+                       "desk": {"w": 0.6, "d": 0.4, "h": 0.72}, "template": {"rows": 5, "cols": 6, "pairs": True}})
+    vm = server.parse_video_meta(meta, n_frames)
+    job = {"status": "queued", "step": "", "progress": 0.0, "result": None, "error": None}
+    fake = FakeModels(views, tracks)
+    server.run_video_job(job, [jpg] * n_frames, vm, models=(fake, fake))
+    assert job["status"] == "done", job["error"]
+    r = job["result"]
+    assert len(r["seats"]) == 30 and all(s["detected"] for s in r["seats"])
+    assert r["seats"][0]["label"] == "A1" and r["grid"] == {"rows": 5, "cols": 6}
+    assert r["video"]["scale"]["source"] == "desk_height" and r["preview"].startswith("data:image/jpeg")
+
+
+def test_video_meta_errors():
+    import json
+
+    import server
+    room = {"w": None, "d": None, "h": 2.8}
+    with pytest.raises(ValueError):
+        server.parse_video_meta(json.dumps({"room": room}), 10)  # keyframes 없음
+    with pytest.raises(ValueError):
+        server.parse_video_meta(json.dumps({"room": room, "keyframes": [0, 5, 10]}), 10)  # 범위 밖
+    with pytest.raises(ValueError):
+        server.parse_video_meta(json.dumps({"room": room, "keyframes": [0, 1]}), 10)  # 너무 적음
+
+
+# ── 실제 교실에서 흔한 상황 (설계 검증에서 찾은 문제들의 회귀 테스트) ──────────────────────
+
+ESTIMATE = {"w": None, "d": None, "h": ROOM_H}
+
+
+def test_window_does_not_enlarge_room():
+    """창문 너머 건물 점이 교실 범위·원점에 섞이지 않는다 (예전: 8×9 m → 14×17 m, 책상 오차 1.8 m)."""
+    views, tracks, *_ = scene(walk(), window=True)
+    res = analyze_video(views, tracks, SPEC, ESTIMATE)
+    _, errs = match(res)
+    assert abs(res["room"]["w"] - ROOM_W) < 0.3 and abs(res["room"]["d"] - ROOM_D) < 0.3, res["room"]
+    assert np.median(errs) < 0.05 and errs.max() < 0.15, errs
+
+
+def test_chairs_do_not_shrink_room():
+    """책상 뒤 의자는 벽으로 잡지 않는다."""
+    views, tracks, *_ = scene(walk(), extras=[FRONT_BOARD] + chairs(DESKS))
+    res = analyze_video(views, tracks, SPEC, ESTIMATE)
+    _, errs = match(res)
+    assert abs(res["room"]["d"] - ROOM_D) < 0.3, res["room"]
+    assert np.median(errs) < 0.05, errs
+
+
+def test_smaller_back_board_does_not_flip_front():
+    """뒤 벽 게시판(작음)이 같이 잡혀도 앞쪽은 큰 칠판 쪽, 경고 없음."""
+    back = (BOARD_ID + 1, (3.0, ROOM_D - 0.02, 1.0), (4.6, ROOM_D, 1.8))
+    views, tracks, *_ = scene(walk(), extras=[FRONT_BOARD, back])
+    res = analyze_video(views, tracks, SPEC, ESTIMATE)
+    _, errs = match(res)
+    assert np.median(errs) < 0.05, errs  # 뒤집혔으면 1 m 이상
+    assert not [w for w in res["warnings"] if "칠판" in w]
+
+
+def test_equal_boards_front_and_back_warns():
+    """앞뒤에 같은 크기 칠판이면 앞쪽이 확실하지 않다고 알린다."""
+    back = (BOARD_ID + 1, (2.5, ROOM_D - 0.02, 0.9), (5.5, ROOM_D, 2.0))
+    views, tracks, *_ = scene(walk(), extras=[FRONT_BOARD, back])
+    res = analyze_video(views, tracks, SPEC, ESTIMATE)
+    assert any("앞뒤" in w for w in res["warnings"])
+
+
+def test_asymmetric_layout_is_not_mirrored():
+    """좌우 비대칭 배치: 좌우가 뒤집히면 1 m 가까이 틀린다 (대칭 배치 테스트로는 못 잡는 실수)."""
+    desks = [(1.2 + 0.6 * c, 2.0 + 1.2 * r) for r in range(4) for c in range(4)] + [(6.2, 2.0), (6.2, 3.2)]
+    board = (BOARD_ID, (1.0, 0.0, 0.9), (4.0, 0.02, 2.0))
+    views, tracks, *_ = scene(walk(), desks=desks, extras=[board], merge_pair=False, reid=False)
+    res = analyze_video(views, tracks, SPEC, ESTIMATE)
+    _, errs = match(res, desks=desks)
+    assert len(res["desks"]) == len(desks)
+    assert np.median(errs) < 0.05, errs
+
+
+def test_depth_noise_does_not_split_desks():
+    """깊이 오차(키프레임마다 1% + 픽셀 0.5%) + 의자: 책상이 둘로 나뉘거나 사라지지 않는다.
+    위치 오차 중앙값은 8~11 cm (시드 3~6) — 사진 등록의 LiDAR 대비 오차(0.19~0.26 m)보다 작게."""
+    views, tracks, *_ = scene(walk(), extras=[FRONT_BOARD] + chairs(DESKS), noise=0.01)
+    res = analyze_video(views, tracks, SPEC, ESTIMATE)
+    _, errs = match(res)
+    assert len(res["desks"]) == len(DESKS), len(res["desks"])
+    assert np.median(errs) < 0.15 and errs.max() < 0.4, errs
+
+
+def test_room_size_beats_desk_height():
+    """교실 실측을 넣으면 책상 높이보다 우선한다. 책상 규격이 5% 틀려도 위치는 실측 기준."""
+    wrong = DeskSpec(0.6, 0.4, 0.76)  # 실제 0.72
+    views, tracks, *_ = scene(walk())
+    res = analyze_video(views, tracks, wrong, {"w": ROOM_W, "d": ROOM_D, "h": ROOM_H})
+    _, errs = match(res)
+    assert res["info"]["scale"]["source"] == "room"
+    assert abs(res["info"]["scale"]["value"] - 1 / 0.8) < 0.03
+    assert np.median(errs) < 0.05, errs
+    assert not [w for w in res["warnings"] if "실측" in w]  # 5% 는 알리지 않는다
+
+
+def test_room_size_and_desk_height_mismatch_warns():
+    views, tracks, *_ = scene(walk())
+    res = analyze_video(views, tracks, DeskSpec(0.6, 0.4, 0.82), {"w": ROOM_W, "d": ROOM_D, "h": ROOM_H})
+    assert res["info"]["scale"]["source"] == "room"
+    assert any("실측" in w and "책상 높이" in w for w in res["warnings"])
+
+
+def test_split_only_clearly_merged_desks():
+    """잡음으로 조금 커진 책상 하나는 그대로, 붙은 짝꿍(폭 2배)은 둘로."""
+    rng = np.random.default_rng(0)
+    one = rng.uniform([-0.3, -0.2], [0.3, 0.2], (3000, 2)) + rng.normal(0, 0.06, (3000, 2))
+    assert len(split_rect(*desk_rect(one), SPEC)) == 1
+    pair = rng.uniform([-0.6, -0.2], [0.6, 0.2], (3000, 2)) + rng.normal(0, 0.02, (3000, 2))
+    parts = split_rect(*desk_rect(pair), SPEC)
+    assert len(parts) == 2 and abs(abs(parts[0][0] - parts[1][0]) - 0.6) < 0.08
+
+
+# 좌석 3행 × 3석 + 실제로 있는 바깥 책상 (앞쪽 보조 책상 3, 왼쪽 벽 책상 4, 왼쪽 뒤 붙은 책상 3)
+SEATS_3X3 = [(x, y) for y in (3.0, 4.5, 6.0) for x in (3.5, 5.0, 6.5)]
+OUTER = ([(x, 1.5) for x in (2.4, 3.0, 3.6)] + [(0.6, y) for y in (2.6, 3.8, 5.0, 6.2)]
+         + [(x, 7.8) for x in (0.8, 1.4, 2.0)])
+
+
+def test_pick_template_block_ignores_outer_desks():
+    desks = [{"x": x, "y": y} for x, y in SEATS_3X3 + OUTER]
+    inside, outside = pick_template_block(desks, {"rows": 3, "cols": 3, "pairs": False}, SPEC)
+    assert sorted((d["x"], d["y"]) for d in inside) == sorted(SEATS_3X3)
+    assert len(outside) == len(OUTER)
+
+
+def test_pick_template_block_keeps_all_when_counts_match():
+    desks = [{"x": x, "y": y} for x, y in SEATS_3X3]
+    assert pick_template_block(desks, {"rows": 3, "cols": 3, "pairs": False}, SPEC) is None
+
+
+def test_video_job_with_outer_furniture_fills_template_from_seat_block():
+    """바깥 책상이 있어도 3 × 3 좌석은 모두 영상에서 찾은 책상으로 채운다 (예전: 9칸 중 5칸을 채움)."""
+    import json
+
+    import server
+    desks = SEATS_3X3 + OUTER
+    views, tracks, *_ = scene(walk(), desks=desks, merge_pair=False, reid=False)
+    n_frames = views[-1].frame + 1
+    jpg = cv2.imencode(".jpg", np.zeros((48, 64, 3), np.uint8))[1].tobytes()
+    meta = json.dumps({"keyframes": [v.frame for v in views], "room": {"w": None, "d": None, "h": ROOM_H},
+                       "desk": {"w": 0.6, "d": 0.4, "h": 0.72}, "template": {"rows": 3, "cols": 3, "pairs": False}})
+    job = {"status": "queued", "step": "", "progress": 0.0, "result": None, "error": None}
+    fake = FakeModels(views, tracks)
+    server.run_video_job(job, [jpg] * n_frames, server.parse_video_meta(meta, n_frames), models=(fake, fake))
+    assert job["status"] == "done", job["error"]
+    r = job["result"]
+    assert len(r["seats"]) == 9 and all(s["detected"] for s in r["seats"]), [s["detected"] for s in r["seats"]]
+    got = np.array([[s["desk"]["x"], s["desk"]["y"]] for s in r["seats"]])
+    assert max(np.min(np.linalg.norm(got - np.array(p), axis=1)) for p in SEATS_3X3) < 0.1
+    assert r["video"]["extra_desks"] == len(OUTER)
+    assert any("좌석에서 뺐어요" in w for w in r["warnings"])
+
+
+def test_room_cloud_in_room_coords():
+    """3D 점군: 교실 좌표(mm)로 줄여 보내고, 창밖 점은 빼고, 색이 없으면 높이로 칠한다."""
+    import base64
+    views, tracks, *_ = scene(walk(), window=True)
+    res = analyze_video(views, tracks, SPEC, ESTIMATE)
+    c = res["cloud"]
+    p = np.frombuffer(base64.b64decode(c["positions"]), "<i2").reshape(-1, 3) / 1000
+    col = np.frombuffer(base64.b64decode(c["colors"]), np.uint8).reshape(-1, 3)
+    assert c["count"] == len(p) == len(col) and 5000 < len(p) <= 80000
+    assert p[:, 0].max() < ROOM_W + 0.55  # 창밖 6 m 건물 점은 없다
+    assert np.percentile(p[:, 2], 1) > -0.06 and p[:, 2].max() < ROOM_H + 0.15
+    # 바닥 점은 높이 0 근처, 책상 상판 점은 0.72 근처에 몰린다
+    hist = np.histogram(p[:, 2], bins=np.arange(-0.05, ROOM_H + 0.1, 0.05))[0]
+    assert hist[1] > np.median(hist)
+    assert len(c["path"]) == len(views) and abs(np.median([q[2] for q in c["path"]]) - 1.4) < 0.1
+    assert c["board"] is not None and abs(c["board"][0] - 4.0) < 0.3 and abs(c["board"][1]) < 0.1
+
+
+def test_desks_grouped_even_if_every_detection_has_new_id():
+    """추적 번호가 장면마다 바뀌는 가장 나쁜 경우(검출마다 새 번호)에도 상판 자리로 같은 책상끼리 묶여 결과가 같다.
+    같은 장면에 함께 나온 붙은 짝꿍은 따로 남는다."""
+    views, tracks, *_ = scene(walk(16), merge_pair=False, reid=False, extras=[FRONT_BOARD] + chairs(DESKS))
+    per_frame = [Track(frame=t.frame, id=i, label=t.label, score=t.score, mask=t.mask) for i, t in enumerate(tracks)]
+    res = analyze_video(views, per_frame, SPEC, ESTIMATE)
+    _, errs = match(res)
+    assert len(res["desks"]) == len(DESKS), len(res["desks"])
+    assert np.median(errs) < 0.05, errs
+    assert res["info"]["tracks"] == len(per_frame) - sum(t.label == "board" for t in per_frame)
+    assert res["info"]["desk_groups"] < res["info"]["tracks"] / 3  # 여러 장면에서 본 같은 책상이 묶였다
+
+
+def test_track_drifting_onto_chair_is_dropped():
+    """추적 번호가 영상 후반에 책상에서 뒤 의자로 옮겨 붙어도(실제 영상에서 생긴 일) 그 책상 자리에
+    비스듬한 가짜 자리가 생기지 않고, 책상은 제자리에 하나로 남는다."""
+    k = 14  # 가운데 짝꿍 줄 책상
+    views, tracks, *_ = scene(walk(), merge_pair=False, reid=False, extras=[FRONT_BOARD] + chairs(DESKS), drift=k)
+    res = analyze_video(views, tracks, SPEC, ESTIMATE)
+    got, errs = match(res)
+    assert len(res["desks"]) == len(DESKS), len(res["desks"])
+    assert errs[k] < 0.1 and np.median(errs) < 0.05, errs
+    near = min(res["desks"], key=lambda d: np.hypot(d["x"] - DESKS[k][0], d["y"] - DESKS[k][1]))
+    assert abs(near["angle"]) < 5  # 예전: 책상·의자를 감싼 사각형이라 40° 기울어짐
