@@ -353,3 +353,60 @@ docker compose logs -f api
 - WebSocket 경로는 nginx 에 없습니다. 서버에 엔드포인트가 생길 때 넣습니다.
 - 무중단 배포가 아닙니다. 재시작하는 동안 수십 초 끊깁니다. 감독관 한 명이
   보는 화면이라 지금은 받아들입니다.
+
+## 10. 고사실 분석 서버 연결 (`/layout/`)
+
+`ai/layout-api` 는 SAM 3 와 MapAnything 을 씁니다. **EC2(t3.xlarge)에는 GPU 가 없습니다.**
+CPU 로는 사진 한 장에 약 1분이고 영상은 사실상 못 돌립니다. 그래서 분석은 GPU 가 있는
+장비가 하고, EC2 는 **넘기기만** 합니다.
+
+```
+브라우저 ──https──▶ EC2 nginx ──┬─ /              정적 파일
+                                ├─ /api/          Spring
+                                └─ /layout/  ──터널──▶ GPU 장비 127.0.0.1:8100
+```
+
+브라우저가 보는 주소는 이 도메인 하나뿐입니다. 그래서 **CORS 도, 혼합 콘텐츠도,
+보는 사람 PC 에 VPN 을 까는 일도 없습니다.** `LAYOUT_CORS_ORIGINS` 도 필요 없습니다.
+
+`https` 화면에서 `http://127.0.0.1:8100` 을 직접 부르면 브라우저가 막습니다. 막지
+않더라도 그건 **보는 사람의 PC** 를 부르는 것이라 틀립니다.
+
+### 터널 띄우기
+
+GPU 장비에서 **한 줄**입니다. 이러면 EC2 의 `127.0.0.1:8100` 이 그 장비의 8100 이 됩니다.
+
+```bash
+ssh -N -R 8100:localhost:8100 -i K15B104T.pem ubuntu@k15b104.p.ssafy.io
+```
+
+끊기면 다시 붙게 `autossh` 로 감쌉니다.
+
+```bash
+autossh -M 0 -f -N -R 8100:localhost:8100 \
+  -o ServerAliveInterval=30 -o ServerAliveCountDown=3 -o ExitOnForwardFailure=yes \
+  -i K15B104T.pem ubuntu@k15b104.p.ssafy.io
+```
+
+장비가 네트워크를 자주 옮기거나 GPU 장비가 여러 대가 되면 Tailscale 이 낫습니다.
+그때는 `signull.conf` 의 `proxy_pass` 대상만 그 장비의 테일넷 주소로 바꿉니다.
+**다만 EC2 는 인터넷에 열려 있고 CI 가 Bash 를 제한 없이 돌립니다.** EC2 를 테일넷에
+넣을 거면 ACL 로 **8100 포트 하나만** 열어야 합니다. SSH 역터널은 구조상 이미 그 포트
+하나만 열립니다.
+
+### 확인
+
+```bash
+curl -sS -o /dev/null -w "%{http_code}\n" https://k15b104.p.ssafy.io/layout/api/health
+```
+
+- `502` = 터널이 없습니다. 화면에는 "분석 서버에 연결할 수 없어요" 가 뜹니다 (정상 동작)
+- 화면에 "분석 서버 주소가 설정되지 않았어요" 가 뜨면 **빌드에 `VITE_LAYOUT_API` 가 안 들어간 것**입니다
+
+### 아직 안 된 것
+
+- **`facebook/sam3` 는 `gated: manual`** 입니다. 사람이 승인해야 받을 수 있어서 시간이
+  걸립니다. 미리 신청하거나, 이미 받은 PC 의 `ai/layout-api/models/sam3` 를 복사합니다.
+  (`facebook/map-anything-apache` 는 게이팅 없음 · Apache-2.0)
+- **GPU 장비가 꺼지면 이 기능이 죽습니다.** 단일 장애점입니다. 시연 전에 절전과
+  화면보호기를 끕니다.
