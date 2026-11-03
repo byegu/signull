@@ -28,6 +28,13 @@ interface Slot {
 /** 숫자 칸: 비우면 null. 입력 중인 "0." 같은 글자는 그대로 둔다 */
 const num = (t: string) => (t.trim() === '' || !(Number(t) > 0) ? null : Number(t));
 
+/** 올릴 수 없는 파일이면 안내 문구 */
+function fileError(file: File): string | null {
+  if (!file.type.startsWith('image/')) return '사진 파일(JPG·PNG)만 올릴 수 있어요.';
+  if (file.size > 25 * MB) return `${file.name}: 25MB 이하 사진만 올릴 수 있어요.`;
+  return null;
+}
+
 function imageSize(url: string) {
   return new Promise<[number, number]>((resolve, reject) => {
     const img = new Image();
@@ -90,12 +97,9 @@ export function PhotoImportPage() {
     setError(null);
     const list = Array.from(files).slice(0, MAX_PHOTOS - slots.length);
     for (const file of list) {
-      if (!file.type.startsWith('image/')) {
-        setError('사진 파일(JPG·PNG)만 올릴 수 있어요.');
-        continue;
-      }
-      if (file.size > 25 * MB) {
-        setError(`${file.name}: 25MB 이하 사진만 올릴 수 있어요.`);
+      const bad = fileError(file);
+      if (bad) {
+        setError(bad);
         continue;
       }
       const url = URL.createObjectURL(file);
@@ -111,6 +115,28 @@ export function PhotoImportPage() {
       }
     }
     changed();
+  };
+
+  /** 기준 지정 창에서 사진 바꾸기: 같은 자리에 넣고 기준점은 새로 찍는다. 실패하면 안내 문구 (기존 사진 그대로) */
+  const replacePhoto = async (id: number, file: File): Promise<string | null> => {
+    const bad = fileError(file);
+    if (bad) return bad;
+    const url = URL.createObjectURL(file);
+    try {
+      const natural = await imageSize(url);
+      urls.current.add(url);
+      const old = slots.find((x) => x.id === id)?.url;
+      setSlots((s) => s.map((x) => (x.id === id ? { ...x, file, url, natural, corners: [], wallPoints: [] } : x)));
+      if (old) {
+        URL.revokeObjectURL(old);
+        urls.current.delete(old);
+      }
+      changed();
+      return null;
+    } catch (err) {
+      URL.revokeObjectURL(url);
+      return errorMessage(err);
+    }
   };
 
   const removeSlot = (id: number) => {
@@ -426,12 +452,13 @@ export function PhotoImportPage() {
 
       {pickingSlot && (
         <FloorPointsPicker
-          key={pickingSlot.id}
+          key={pickingSlot.url}
           url={pickingSlot.url}
           name={pickingSlot.file.name}
           natural={pickingSlot.natural}
           corners={pickingSlot.corners}
           wallPoints={pickingSlot.wallPoints}
+          onReplace={(file) => replacePhoto(pickingSlot.id, file)}
           onClose={() => setPicking(null)}
           onSave={(v) => {
             setSlots((s) => s.map((x) => (x.id === pickingSlot.id ? { ...x, ...v } : x)));
