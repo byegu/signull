@@ -224,7 +224,8 @@ class FakeModels:
         assert len(frames) == len(indices) and set(indices) <= {v.frame for v in self.views}
         return [v for v in self.views if v.frame in indices]
 
-    def track(self, frames, keep, progress=None):
+    def track(self, frames, keep, progress=None, check=None):
+        check and check()
         progress and progress(1.0)
         return [t for t in self.tracks if t.frame in keep]
 
@@ -436,3 +437,159 @@ def test_track_drifting_onto_chair_is_dropped():
     assert errs[k] < 0.1 and np.median(errs) < 0.05, errs
     near = min(res["desks"], key=lambda d: np.hypot(d["x"] - DESKS[k][0], d["y"] - DESKS[k][1]))
     assert abs(near["angle"]) < 5  # 예전: 책상·의자를 감싼 사각형이라 40° 기울어짐
+
+
+def test_video_job_gpu_out_of_memory_fails_only_that_job():
+    """GPU 메모리가 넘치면 그 작업만 알아보기 쉬운 오류로 끝나고, 다음 작업은 그대로 돈다."""
+    import json
+
+    import server
+    views, tracks, *_ = scene(walk())
+    n_frames = views[-1].frame + 1
+    jpg = cv2.imencode(".jpg", np.zeros((48, 64, 3), np.uint8))[1].tobytes()
+    meta = json.dumps({"keyframes": [v.frame for v in views], "room": {"w": None, "d": None, "h": ROOM_H}})
+    vm = server.parse_video_meta(meta, n_frames)
+
+    class OutOfMemory(FakeModels):
+        def reconstruct(self, frames, indices):
+            raise RuntimeError("CUDA error: out of memory")
+
+    def new_job():
+        return {"status": "queued", "step": "", "progress": 0.0, "result": None, "error": None}
+
+    job = new_job()
+    server.run_video_job(job, [jpg] * n_frames, vm, models=(FakeModels(views, tracks), OutOfMemory(views, tracks)))
+    assert job["status"] == "error" and "GPU 메모리가 부족" in job["error"], job["error"]
+    job = new_job()
+    fake = FakeModels(views, tracks)
+    server.run_video_job(job, [jpg] * n_frames, vm, models=(fake, fake))
+    assert job["status"] == "done", job["error"]
+
+
+def _video_request():
+    import json
+
+    import server
+    views, tracks, *_ = scene(walk())
+    n_frames = views[-1].frame + 1
+    jpg = cv2.imencode(".jpg", np.zeros((48, 64, 3), np.uint8))[1].tobytes()
+    meta = json.dumps({"keyframes": [v.frame for v in views], "room": {"w": None, "d": None, "h": ROOM_H}})
+    return views, tracks, [jpg] * n_frames, server.parse_video_meta(meta, n_frames)
+
+
+def _new_job(**kw):
+    return {"status": "queued", "step": "", "progress": 0.0, "created": 0.0, "ended": None, "cancel": False,
+            "result": None, "error": None, **kw}
+
+
+def test_cancelled_job_stops_before_models():
+    """화면에서 그만둔 작업은 차례가 와도 모델을 돌리지 않는다."""
+    import server
+    views, tracks, data, vm = _video_request()
+
+    class Boom(FakeModels):
+        def reconstruct(self, frames, indices):
+            raise AssertionError("그만둔 작업이 모델을 돌렸다")
+
+    job = _new_job(cancel=True)
+    server.run_video_job(job, data, vm, models=(Boom(views, tracks), Boom(views, tracks)))
+    assert job["status"] == "error" and "그만" in job["error"] and job["ended"]
+
+
+def test_cancel_during_tracking():
+    import server
+    views, tracks, data, vm = _video_request()
+    job = _new_job()
+
+    class CancelWhileTracking(FakeModels):
+        def track(self, frames, keep, progress=None, check=None):
+            job["cancel"] = True
+            check()
+            raise AssertionError("check 에서 멈춰야 한다")
+
+    fake = CancelWhileTracking(views, tracks)
+    server.run_video_job(job, data, vm, models=(fake, fake))
+    assert job["status"] == "error" and "그만" in job["error"]
+
+
+def test_queue_limit_and_cancel_endpoint(monkeypatch):
+    """기다리는 작업이 있으면 새 요청은 429, 그만둔 작업은 세지 않는다. 끝난 작업만 30분 뒤 지운다."""
+    import io
+    import json
+    import time
+
+    import pytest
+    from fastapi import HTTPException
+
+    import server
+    _, _, data, vm = _video_request()
+    now = time.time()
+    monkeypatch.setattr(server, "_video_jobs", {"wait": _new_job(created=now),
+                                                "old_running": _new_job(status="running", created=now - 3600),
+                                                "old_done": _new_job(status="done", ended=now - 3600)})
+    monkeypatch.setattr(server, "run_video_job", lambda *a, **k: None)  # 스레드에서 모델을 부르지 않게
+    meta = json.dumps({"keyframes": vm["keyframes"], "room": {"w": None, "d": None, "h": ROOM_H}})
+
+    def upload():
+        return [type("Upload", (), {"file": io.BytesIO(b)})() for b in data]
+
+    with pytest.raises(HTTPException) as e:
+        server.video(upload(), meta)
+    assert e.value.status_code == 429
+    assert "old_done" not in server._video_jobs and "old_running" in server._video_jobs
+    server.video_cancel("wait")
+    assert server._video_jobs["wait"]["cancel"]
+    assert "job" in server.video(upload(), meta)
+
+
+def test_video_models_loaded_together(monkeypatch):
+    """재구성 모델을 못 불러오면 추적기만 남기지 않는다 (다음 요청이 KeyError 대신 다시 불러온다)."""
+    import pytest
+
+    import server
+    import video_models
+    monkeypatch.setattr(server, "_video_models", {})
+    monkeypatch.setattr(video_models, "Sam3VideoTracker", lambda: "tracker")
+
+    def fail():
+        raise RuntimeError("map-anything 미설치")
+    monkeypatch.setattr(video_models, "MapAnythingReconstructor", fail)
+    with pytest.raises(RuntimeError):
+        server.get_video_models()
+    assert server._video_models == {}
+    monkeypatch.setattr(video_models, "MapAnythingReconstructor", lambda: "recon")
+    assert server.get_video_models() == ("tracker", "recon")
+
+
+def test_photo_detector_back_on_cpu_when_gpu_full(monkeypatch):
+    """영상 작업 뒤 사진용 SAM 3 를 GPU 로 못 올리면 반쯤 걸친 채 두지 않고 CPU 로 모아 사진 등록이 계속 되게 한다."""
+    import types
+
+    import server
+
+    class Model:
+        def __init__(self):
+            self.where = "cuda"
+
+        def to(self, d):
+            if d == "cuda" and self.fail:
+                self.where = "half"
+                raise RuntimeError("CUDA error: out of memory")
+            self.where = d
+            return self
+
+    model = Model()
+    model.fail = False
+    base = types.SimpleNamespace(model=model, device="cuda")
+    monkeypatch.setattr(server, "_detector", types.SimpleNamespace(base=base))
+    monkeypatch.setattr(server, "_detector_name", "sam3")
+    video = types.SimpleNamespace(offload=True)
+    with server._photo_detector_parked((video,)):
+        assert model.where == "cpu"
+        model.fail = True
+    assert model.where == "cpu" and base.device == "cpu"
+    # 다음 영상 작업이 끝나면 다시 GPU 로 올려 본다
+    model.fail = False
+    with server._photo_detector_parked((video,)):
+        pass
+    assert model.where == "cuda" and base.device == "cuda"

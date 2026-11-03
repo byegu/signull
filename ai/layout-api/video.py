@@ -656,7 +656,7 @@ def room_cloud(views: list[View], basis: np.ndarray, d: float, scale: float, to_
     gray = c[:, 0] < 0
     c[gray] = (np.clip(80 + p[gray, 2:3] / room["h"] * 150, 0, 255)).astype(int)
     return {"count": int(len(p)),
-            "positions": base64.b64encode(np.round(p * 1000).astype("<i2").tobytes()).decode(),
+            "positions": base64.b64encode(np.clip(np.round(p * 1000), -32768, 32767).astype("<i2").tobytes()).decode(),
             "colors": base64.b64encode(c.astype(np.uint8).tobytes()).decode()}
 
 

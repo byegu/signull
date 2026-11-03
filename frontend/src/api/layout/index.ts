@@ -101,17 +101,50 @@ export async function analyzeRoomVideo(
   { signal, onProgress }: { signal?: AbortSignal; onProgress?: (job: VideoJob) => void } = {},
 ): Promise<VideoLayoutResult> {
   const job = await startVideoAnalysis(req, signal);
-  for (;;) {
-    await new Promise<void>((resolve, reject) => {
-      const t = setTimeout(resolve, VIDEO_POLL_MS);
-      signal?.addEventListener('abort', () => {
-        clearTimeout(t);
-        reject(new DOMException('aborted', 'AbortError'));
-      }, { once: true });
-    });
-    const s = await getVideoJob(job, signal);
-    onProgress?.(s);
-    if (s.status === 'error') throw new Error(s.error ?? '영상 분석에 실패했어요.');
-    if (s.status === 'done' && s.result) return { ...s.result, photos: s.result.photos ?? [] };
+  // 화면을 떠나거나 다시 분석하면 서버 작업도 그만두게 한다 (안 그러면 몇 분 동안 GPU 를 쥐고 다음 분석이 기다린다)
+  // 새로고침·탭 닫기·주소 이동은 화면 정리(abort)가 돌지 않으므로 pagehide 에서도 보낸다 (keepalive: 페이지가 닫혀도 전송)
+  const cancel = () => {
+    void fetch(`${LAYOUT_API}/video/${encodeURIComponent(job)}/cancel`, { method: 'POST', keepalive: true }).catch(() => undefined);
+  };
+  signal?.addEventListener('abort', cancel, { once: true });
+  globalThis.addEventListener?.('pagehide', cancel);
+  try {
+    let misses = 0;
+    for (;;) {
+      await sleep(VIDEO_POLL_MS, signal);
+      let s: VideoJob;
+      try {
+        s = await getVideoJob(job, signal);
+        misses = 0;
+      } catch (err) {
+        // 몇 분짜리 작업이라 한두 번 못 물어본 것으로 버리지 않는다 (서버가 꺼졌거나 작업이 없어졌으면 그만)
+        if (signal?.aborted || !(err instanceof Error) || err.message !== SERVER_DOWN || ++misses > VIDEO_POLL_RETRIES) throw err;
+        continue;
+      }
+      onProgress?.(s);
+      if (s.status === 'error') throw new Error(s.error ?? '영상 분석에 실패했어요.');
+      if (s.status === 'done' && s.result) return { ...s.result, photos: s.result.photos ?? [] };
+    }
+  } finally {
+    signal?.removeEventListener('abort', cancel);
+    globalThis.removeEventListener?.('pagehide', cancel);
   }
+}
+
+/** 상태를 못 받았을 때 다시 물어보는 횟수 (2초 간격) */
+const VIDEO_POLL_RETRIES = 5;
+
+function sleep(ms: number, signal?: AbortSignal) {
+  return new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) return reject(new DOMException('aborted', 'AbortError'));
+    const onAbort = () => {
+      clearTimeout(t);
+      reject(new DOMException('aborted', 'AbortError'));
+    };
+    const t = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
 }

@@ -44,18 +44,33 @@ def _offload() -> bool:
     return torch.cuda.is_available() and torch.cuda.get_device_properties(0).total_memory < 16 * 2**30
 
 
+def free_gpu():
+    """버려진 텐서(실패한 작업의 중간값 등)까지 치우고 PyTorch 가 쥔 GPU 캐시를 돌려준다.
+    6 GB GPU 에서는 이걸 안 하면 다음 작업이 모델을 옮기다가 메모리가 넘친다."""
+    import gc
+
+    import torch
+    gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+
+
+def is_gpu_oom(e: BaseException) -> bool:
+    """GPU 메모리 부족 (torch.OutOfMemoryError 또는 CUDA error: out of memory)"""
+    return "out of memory" in str(e).lower()
+
+
 @contextmanager
 def _on_device(model, device: str, offload: bool):
     """offload 면 이 안에서만 모델을 GPU 에 두고, 끝나면(실패해도) CPU 로 내려 메모리를 비운다."""
-    import torch
-    if offload:
-        model.to(device)
     try:
+        if offload:
+            model.to(device)  # 올리다 넘쳐도 아래에서 CPU 로 모은다 (반만 GPU 에 남지 않게)
         yield
     finally:
         if offload:
             model.to("cpu")
-            torch.cuda.empty_cache()
+            free_gpu()
 
 
 class Sam3VideoTracker:
@@ -72,8 +87,11 @@ class Sam3VideoTracker:
         self.thr = thr
 
     def track(self, frames: list[np.ndarray], keep: set[int],
-              progress: Callable[[float], None] | None = None) -> list[Track]:
-        """frames: RGB 연속 프레임. keep 에 든 프레임(키프레임)의 마스크만 돌려준다 (메모리)."""
+              progress: Callable[[float], None] | None = None,
+              check: Callable[[], None] | None = None) -> list[Track]:
+        """frames: RGB 연속 프레임. keep 에 든 프레임(키프레임)의 마스크만 돌려준다 (메모리).
+        check: 프레임마다 부른다. 예외를 내면 멈춘다 (취소). SAM 3 는 처음 몇 장을 모아 두었다 내보내서
+        progress 만으로는 첫 결과까지(약 1분 반) 멈출 수 없다."""
         import torch
         # 추적 상태(프레임·물체마다 쌓이는 기억)는 GPU 가 작으면 CPU 에 둔다 (영상 길이 × 책상 수만큼 늘어남)
         session = self.processor.init_video_session(video=frames, inference_device=self.device,
@@ -82,19 +100,24 @@ class Sam3VideoTracker:
                                                     dtype=self.dtype)
         session = self.processor.add_text_prompt(inference_session=session, text=list(PROMPTS))
         out: list[Track] = []
-        with _on_device(self.model, self.device, self.offload), torch.inference_mode():
-            for o in self.model.propagate_in_video_iterator(inference_session=session,
-                                                            max_frame_num_to_track=len(frames)):
-                if progress:
-                    progress((o.frame_idx + 1) / len(frames))
-                if o.frame_idx not in keep:
-                    continue
-                r = self.processor.postprocess_outputs(session, o)
-                label = {oid: PROMPTS[p] for p, ids in r["prompt_to_obj_ids"].items() for oid in ids}
-                for oid, score, mask in zip(r["object_ids"].tolist(), r["scores"].tolist(), r["masks"]):
-                    if score >= self.thr and oid in label:
-                        out.append(Track(frame=o.frame_idx, id=int(oid), label=label[oid], score=float(score),
-                                         mask=mask.cpu().numpy().astype(bool)))
+        hook = self.model.register_forward_pre_hook(lambda *_: check()) if check else None
+        try:
+            with _on_device(self.model, self.device, self.offload), torch.inference_mode():
+                for o in self.model.propagate_in_video_iterator(inference_session=session,
+                                                                max_frame_num_to_track=len(frames)):
+                    if progress:
+                        progress((o.frame_idx + 1) / len(frames))
+                    if o.frame_idx not in keep:
+                        continue
+                    r = self.processor.postprocess_outputs(session, o)
+                    label = {oid: PROMPTS[p] for p, ids in r["prompt_to_obj_ids"].items() for oid in ids}
+                    for oid, score, mask in zip(r["object_ids"].tolist(), r["scores"].tolist(), r["masks"]):
+                        if score >= self.thr and oid in label:
+                            out.append(Track(frame=o.frame_idx, id=int(oid), label=label[oid], score=float(score),
+                                             mask=mask.cpu().numpy().astype(bool)))
+        finally:
+            if hook:
+                hook.remove()
         return out
 
 
@@ -137,4 +160,6 @@ class MapAnythingReconstructor:
                             conf=None if conf is None else conf[0].float().cpu().numpy(),
                             # 3D 점군 색: 보낸 키프레임을 깊이 해상도로 (미리 같은 비율로 맞춰 보내서 잘린 곳이 없다)
                             rgb=cv2.resize(img, depth.shape[::-1], interpolation=cv2.INTER_AREA)))
+        del preds  # 결과 텐서는 GPU 에 남아 있으므로 numpy 로 옮긴 뒤 바로 비운다
+        free_gpu()
         return out
