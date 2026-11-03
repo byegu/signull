@@ -47,15 +47,24 @@ pip install -r requirements.txt
 
 휴대폰으로 교실 둘레를 걸으며 찍은 영상에서 책상 배치를 찾는다. 바닥 기준점을 찍지 않는다.
 
-- 프런트가 영상에서 연속 프레임(초당 3~5장, 긴 변 768px 안팎)과 그중 키프레임 번호(40~80장)를 보낸다
+- 프런트가 영상에서 연속 프레임(초당 2장, 최대 120장, 긴 변 768px)과 그중 키프레임 번호(16장)를 보낸다
 - 몇 분 걸리므로 작업으로 돈다: `POST /api/video` → `{"job"}` → `GET /api/video/{job}` 로 `status`·`step`·`progress`, 끝나면 `result`(`/api/layout` 응답 형식 + `video`·`preview`)
 - 모델
   - 추적: SAM 3 영상 모드(`Sam3VideoModel`, 사진 등록과 같은 `models/sam3`. `models/sam3.1` 이 있으면 그것). 같은 책상은 영상 내내 같은 번호
   - 재구성: MapAnything (키프레임마다 카메라 자세·깊이). 따로 설치한다
-    `pip install git+https://github.com/facebookresearch/map-anything` (가중치 `LAYOUT_RECON_MODEL`)
-- 계산(`video.py`): 바닥 평면 → 책상 번호마다 마스크 × 깊이로 상판 → 크기 보정(센서 시트 AprilTag → 책상 상판 높이 → 교실 실측 → 모델 값) → 붙은 책상 나누기·다시 보인 책상 합치기 → 책상 방향·칠판으로 교실 축과 원점
-- 합성 장면 테스트(`test_video.py`, 5행 × 6석): 책상 위치 중앙값 2 cm 안
-- 아직 실제 영상으로 확인하지 않았다. RTX 4050 노트북(6 GB)에서 SAM 3 추적은 768px 프레임 16장에 약 80초 (모델 불러오기 60초 별도)
+    그냥 설치하면 `opencv-python-headless` 4.x 가 같이 깔려 OpenCV 5 를 덮어쓴다 → 의존성 없이 설치하고 필요한 것만 넣는다
+    `pip install --no-deps git+https://github.com/facebookresearch/map-anything uniception==0.1.7`
+    `pip install einops hydra-core omegaconf jaxtyping natsort python-box timm torchmetrics trimesh plyfile`
+    (가중치 `LAYOUT_RECON_MODEL`, 처음 실행 때 Hugging Face 에서 약 5 GB)
+  - GPU 가 16 GB 보다 작으면 두 모델을 동시에 올리지 않는다: 쓸 때만 GPU 로 올리고 끝나면 CPU 로 내린다 (`LAYOUT_VIDEO_OFFLOAD`)
+- 계산(`video.py`): 바닥 평면 → 책상 번호마다 마스크 × 깊이로 상판 → 크기 보정(센서 시트 AprilTag → 교실 실측 → 책상 상판 높이 → 모델 값)
+  → 붙은 책상 나누기(규격 1.6배 넘을 때만)·다시 보인 책상 합치기 → 책상 방향·칠판으로 교실 축과 앞쪽 → 책상 묶음 바깥 첫 벽 봉우리로 교실 범위
+  - 창문: 창밖 점은 벽보다 멀어 첫 봉우리만 쓰면 빠진다. 칠판: 추적 번호별로 보고, 앞뒤 양쪽에 비슷하게 보이면 경고
+- 합성 장면 테스트(`test_video.py`, 18개): 창문·의자·뒤 게시판·비대칭 배치·깊이 오차·책상 규격 오차
+  - 깊이 오차 없을 때 책상 위치 중앙값 3 cm 안, 키프레임마다 1% + 픽셀 0.5% 오차면 8~11 cm
+- 아직 실제 교실 영상으로 확인하지 않았다. RTX 4050 노트북(6 GB)
+  - SAM 3 추적: 768px 프레임 16장에 약 80초 (모델 불러오기 60초 별도)
+  - MapAnything: 키프레임 8장 7초(5.5 GB) · 16장 38초(6.2 GB) · 32장 332초(7.4 GB, GPU 메모리를 넘어 느려짐)
 
 ## 환경 변수
 
@@ -70,6 +79,7 @@ pip install -r requirements.txt
 | `LAYOUT_MAX_VIDEO_FRAMES` | `360` | 영상 등록에서 한 번에 받을 최대 프레임 수 |
 | `LAYOUT_MAX_KEYFRAMES` | `80` | 영상 등록에서 3D 재구성에 쓸 최대 키프레임 수 |
 | `LAYOUT_RECON_MODEL` | `facebook/map-anything-apache` | 영상 등록 재구성 모델 (Hugging Face 이름 또는 경로) |
+| `LAYOUT_VIDEO_OFFLOAD` | `auto` | 영상 모델을 쓸 때만 GPU 에 올리기. `auto` = GPU 16 GB 미만이면 · `1` · `0` |
 
 개인정보 보호를 위해 업로드 원본은 기본적으로 디스크에 보관하지 않는다.
 

@@ -2,18 +2,18 @@ import { describe, expect, it } from 'vitest';
 import { checkDuration, fitSize, frameTimes, pickKeyframes, sharpness } from './frames';
 
 describe('frameTimes', () => {
-  it('짧은 영상은 초당 4장', () => {
+  it('짧은 영상은 초당 2장', () => {
     const t = frameTimes(30);
-    expect(t).toHaveLength(120);
-    expect(t[1] - t[0]).toBeCloseTo(0.25);
+    expect(t).toHaveLength(60);
+    expect(t[1] - t[0]).toBeCloseTo(0.5);
     expect(t.at(-1)!).toBeLessThan(30);
   });
 
   it('긴 영상은 최대 장 수를 넘지 않게 간격을 넓힌다', () => {
-    const t = frameTimes(120, 4, 240);
-    expect(t.length).toBeLessThanOrEqual(240);
-    expect(t.length).toBeGreaterThan(235);
-    expect(t[1] - t[0]).toBeCloseTo(0.5);
+    const t = frameTimes(120);
+    expect(t.length).toBeLessThanOrEqual(120);
+    expect(t.length).toBeGreaterThan(115);
+    expect(t[1] - t[0]).toBeCloseTo(1);
   });
 
   it('길이를 모르면 빈 목록', () => {

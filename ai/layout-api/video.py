@@ -50,12 +50,23 @@ FLOOR_TILT = 30.0
 TOP_BAND = (0.06, 0.03)
 # 상판 높이가 이 범위(m) 밖이면 학생 책상이 아니다 (사물함·바닥에 잘못 잡힌 것)
 DESK_TOP = (0.5, 1.0)
-# 다시 보여 새 번호를 받은 같은 책상: 중심이 이보다 가까우면 합친다 (붙은 짝꿍 책상 중심 간격 0.6 m 보다 충분히 작게)
-MERGE_DIST = 0.25
+# 한 번호의 상판이 책상 규격의 이 배수를 넘을 때만 여러 책상으로 나눈다 (점 잡음으로 조금 커진 책상 하나는 그대로)
+SPLIT_RATIO = 1.6
+# 다시 보여 새 번호를 받은 같은 책상: 책상 방향 기준 폭 방향은 폭의 절반, 깊이 방향은 깊이만큼 안이면 합친다.
+# 붙은 짝꿍 책상은 폭 방향으로 폭만큼 떨어져 있어 합쳐지지 않는다
+MERGE_W, MERGE_D = 0.5, 1.0
 # 마커 한 변이 이보다 작게 보이면 크기 기준으로 쓰지 않는다 (px)
 MARKER_MIN_PX = 20.0
-# 벽으로 볼 높이(m): 책상·의자 위, 천장 아래
-WALL_BAND = (1.1, 2.2)
+# 벽으로 볼 높이(m): 바닥 걸레받이 위 ~ 천장 아래. 창문 아래 벽까지 넣어야 창문 쪽 벽도 잡힌다
+WALL_BAND = (0.3, 2.5)
+# 책상 묶음 바깥 이 거리(m)부터 벽을 찾는다 (뒤에 붙은 의자는 넘는다)
+WALL_MARGIN = 0.6
+# 벽 찾기 히스토그램 칸(m), 뚜렷한 봉우리 = 그 방향 최대 칸의 이 비율 이상
+WALL_BIN, WALL_PEAK = 0.05, 0.2
+# 앞뒤 양쪽에 칠판이 보일 때, 작은 쪽이 큰 쪽의 이 비율 이상이면 앞쪽이 확실하지 않다고 알린다
+BOARD_AMBIGUOUS = 0.6
+# 교실 실측으로 잰 크기와 책상 높이로 잰 크기가 이만큼 다르면 알린다
+SCALE_MISMATCH = 0.1
 # 카메라가 이 범위(m) 안에서만 움직였으면 제자리에서 돈 것 → 거리 계산이 약하다
 MIN_PATH = 1.0
 
@@ -173,29 +184,43 @@ def scale_from_markers(views: list[View], grays: dict[int, np.ndarray], tag_m: f
 
 
 def desk_rect(xy: np.ndarray) -> tuple[np.ndarray, float, float, np.ndarray]:
-    """상판 점 → 최소 사각형 (중심, 긴 변, 짧은 변, 긴 변 방향 단위벡터). 먼 점 5% 는 뺀다."""
-    dist = np.linalg.norm(xy - np.median(xy, axis=0), axis=1)
-    xy = xy[dist <= np.percentile(dist, 95)]
+    """상판 점 → 사각형 (중심, 긴 변, 짧은 변, 긴 변 방향 단위벡터).
+    방향은 최소 사각형으로, 길이·중심은 그 두 축 위 3~97% 범위로 잰다 (점 잡음·튀는 점에 덜 부풀게)."""
     box = cv2.boxPoints(cv2.minAreaRect(xy.astype(np.float32))).astype(float)
     e0, e1 = box[1] - box[0], box[2] - box[1]
     if np.linalg.norm(e0) < np.linalg.norm(e1):
-        e0, e1 = e1, e0
-    return box.mean(axis=0), float(np.linalg.norm(e0)), float(np.linalg.norm(e1)), e0 / (np.linalg.norm(e0) + 1e-12)
+        e0 = e1
+    a = e0 / (np.linalg.norm(e0) + 1e-12)
+    b = np.array([-a[1], a[0]])
+    (a_lo, a_hi), (b_lo, b_hi) = np.percentile(xy @ a, [3, 97]), np.percentile(xy @ b, [3, 97])
+    center = a * (a_lo + a_hi) / 2 + b * (b_lo + b_hi) / 2
+    long, short = a_hi - a_lo, b_hi - b_lo
+    if short > long:
+        long, short, a = short, long, b
+    return center, float(long), float(short), a
 
 
 def split_rect(center, long, short, axis, spec: DeskSpec) -> list[np.ndarray]:
-    """두 책상 이상을 한 번호로 잡았으면(붙은 짝꿍·모둠) 책상 규격으로 나눈 중심들."""
-    nl, ns = max(1, round(long / spec.w)), max(1, round(short / spec.d))
+    """두 책상 이상을 한 번호로 잡았으면(붙은 짝꿍·모둠) 책상 규격으로 나눈 중심들.
+    규격의 SPLIT_RATIO 배를 넘는 방향만 나눈다 (잡음으로 조금 커진 책상 하나는 그대로)."""
+    nl = max(1, round(long / spec.w)) if long > SPLIT_RATIO * spec.w else 1
+    ns = max(1, round(short / spec.d)) if short > SPLIT_RATIO * spec.d else 1
     perp = np.array([-axis[1], axis[0]])
     return [center + (i - (nl - 1) / 2) * (long / nl) * axis + (j - (ns - 1) / 2) * (short / ns) * perp
             for i in range(nl) for j in range(ns)]
 
 
-def merge_close(items: list[dict], dist: float = MERGE_DIST) -> list[dict]:
-    """가까운 책상끼리 점 수로 가중 평균. 점이 많은(잘 보인) 것부터."""
+def merge_close(items: list[dict], spec: DeskSpec) -> list[dict]:
+    """같은 책상끼리 점 수로 가중 평균. 점이 많은(잘 보인) 것부터.
+    책상 방향 기준 폭 방향 MERGE_W × 폭, 깊이 방향 MERGE_D × 깊이 안이면 같은 책상 (붙은 짝꿍은 폭만큼 떨어져 있어 따로)."""
+    def same(o, it):
+        dv = o["c"] - it["c"]
+        ax = o["axis"]
+        return abs(dv @ ax) < MERGE_W * spec.w and abs(dv @ np.array([-ax[1], ax[0]])) < MERGE_D * spec.d
+
     out: list[dict] = []
     for it in sorted(items, key=lambda q: -q["n"]):
-        near = [o for o in out if np.linalg.norm(o["c"] - it["c"]) < dist]
+        near = [o for o in out if same(o, it)]
         if near:
             o = min(near, key=lambda q: np.linalg.norm(q["c"] - it["c"]))
             w = o["n"] + it["n"]
@@ -207,35 +232,65 @@ def merge_close(items: list[dict], dist: float = MERGE_DIST) -> list[dict]:
     return out
 
 
-def room_axes(desks: list[dict], board: np.ndarray | None, floor_xy: np.ndarray) -> tuple[np.ndarray, bool]:
-    """칠판을 바라보는 방향(바닥 좌표 단위벡터)과 칠판으로 정했는지.
+def desk_axes(desks: list[dict]) -> tuple[np.ndarray, np.ndarray]:
+    """책상 긴 변(폭)은 칠판과 나란하다 → (칠판 쪽 후보 방향(부호 미정), 책상 묶음 중심). 바닥 좌표."""
+    ang = np.array([np.arctan2(d["axis"][1], d["axis"][0]) for d in desks])
+    w = np.array([d["n"] for d in desks], float)
+    a = np.arctan2((w * np.sin(4 * ang)).sum(), (w * np.cos(4 * ang)).sum()) / 4
+    d0, d1 = np.array([np.cos(a), np.sin(a)]), np.array([-np.sin(a), np.cos(a)])
+    # 긴 변이 d0 쪽인 책상이 많으면 칠판은 d1 방향(±)
+    along0 = sum(abs(d["axis"] @ d0) > abs(d["axis"] @ d1) for d in desks)
+    return (d1 if along0 >= len(desks) / 2 else d0), np.mean([d["c"] for d in desks], axis=0)
 
-    책상 긴 변(폭)은 칠판과 나란하다 → 교실 축은 책상 방향의 90° 주기 대표값, 앞쪽은 긴 변에 수직인 두 방향 중 칠판 쪽.
+
+def choose_front(fwd: np.ndarray, center: np.ndarray, boards: list[np.ndarray]) -> tuple[np.ndarray, np.ndarray | None, bool]:
+    """칠판 추적 번호별 점(바닥 좌표 m) → (칠판을 바라보는 방향, 앞 칠판 위치, 앞뒤가 애매한지).
+
+    번호마다 따로 본다: 뒤 벽 게시판·뒤칠판이 같이 잡혀도 섞지 않는다. 옆 벽에 붙은 것은 뺀다.
+    앞뒤 중 점이 많은 쪽이 앞, 다른 쪽도 BOARD_AMBIGUOUS 이상이면 애매하다고 알린다.
     """
-    if desks:
-        ang = np.array([np.arctan2(d["axis"][1], d["axis"][0]) for d in desks])
-        w = np.array([d["n"] for d in desks], float)
-        a = np.arctan2((w * np.sin(4 * ang)).sum(), (w * np.cos(4 * ang)).sum()) / 4
-        d0, d1 = np.array([np.cos(a), np.sin(a)]), np.array([-np.sin(a), np.cos(a)])
-        # 긴 변이 d0 쪽인 책상이 많으면 칠판은 d1 방향(±)
-        along0 = sum(abs(d["axis"] @ d0) > abs(d["axis"] @ d1) for d in desks)
-        fwd = d1 if along0 >= len(desks) / 2 else d0
-        center = np.mean([d["c"] for d in desks], axis=0)
-    else:
-        box = cv2.boxPoints(cv2.minAreaRect(floor_xy.astype(np.float32))).astype(float)
-        e = box[1] - box[0]
-        fwd = np.array([-e[1], e[0]]) / (np.linalg.norm(e) + 1e-12)
-        center = floor_xy.mean(axis=0)
-    if board is None:
-        return fwd, False
-    return (fwd if (board - center) @ fwd >= 0 else -fwd), True
+    perp = np.array([-fwd[1], fwd[0]])
+    side: dict[int, list[np.ndarray]] = {1: [], -1: []}
+    for p in boards:
+        c = np.median(p, axis=0) - center
+        if abs(c @ fwd) <= abs(c @ perp):
+            continue
+        side[1 if c @ fwd > 0 else -1].append(p)
+    count = {s: sum(len(p) for p in ps) for s, ps in side.items()}
+    if not count[1] and not count[-1]:
+        return fwd, None, False
+    s = 1 if count[1] >= count[-1] else -1
+    main = max(side[s], key=len)
+    return s * fwd, np.median(main, axis=0), count[-s] >= BOARD_AMBIGUOUS * count[s]
+
+
+def wall_bounds(vals: np.ndarray, lo: float, hi: float) -> tuple[float | None, float | None]:
+    """한 축 위 벽 높이 점 좌표 → (안쪽 벽, 바깥쪽 벽). 책상 묶음 [lo, hi] 바깥 WALL_MARGIN 부터 바깥으로 가며
+    처음 나오는 뚜렷한 봉우리. 창문 너머 점은 벽보다 멀리 있어 첫 봉우리만 쓰면 빠진다. 못 찾으면 None."""
+    def first(dist: np.ndarray) -> float | None:
+        if len(dist) < 30:
+            return None
+        hist, edges = np.histogram(dist, bins=np.arange(0, dist.max() + 2 * WALL_BIN, WALL_BIN))
+        idx = np.nonzero(hist >= max(15, WALL_PEAK * hist.max()))[0]
+        if not len(idx):
+            return None
+        # 깊이 잡음으로 벽 봉우리가 퍼지면 첫 칸은 봉우리 앞자락이다 → 0.4 m 안 가장 높은 칸으로 옮겨 그 둘레 중앙값
+        k = idx[0]
+        k += int(np.argmax(hist[k:k + int(round(0.4 / WALL_BIN)) + 1]))
+        mid = (edges[k] + edges[k + 1]) / 2
+        near = dist[np.abs(dist - mid) < 0.15]
+        return float(np.median(near))
+
+    a, b = lo - WALL_MARGIN, hi + WALL_MARGIN
+    d_lo, d_hi = first(a - vals[vals < a]), first(vals[vals > b] - b)
+    return (None if d_lo is None else a - d_lo), (None if d_hi is None else b + d_hi)
 
 
 def analyze_video(views: list[View], tracks: list[Track], spec: DeskSpec, room: dict,
                   grays: dict[int, np.ndarray] | None = None) -> dict:
     """키프레임 재구성 + 추적 마스크 → 교실 좌표 책상 목록·교실 크기·확인용 정보.
 
-    room = {"w", "d", "h"} (w·d 는 None 이면 바닥 점으로 추정). 책상 dict 는 build_twin 입력 형식.
+    room = {"w", "d", "h"} (w·d 는 None 이면 영상으로 추정). 책상 dict 는 build_twin 입력 형식.
     """
     if len(views) < 3:
         raise ValueError("영상에서 쓸 수 있는 장면이 너무 적어요. 30초 이상 천천히 찍어 주세요.")
@@ -261,27 +316,14 @@ def analyze_video(views: list[View], tracks: list[Track], spec: DeskSpec, room: 
         pts.setdefault(t.id, []).append(to_floor(p, basis, d))
         info = meta.setdefault(t.id, {"label": t.label, "scores": []})
         info["scores"].append(t.score)
-    desk_ids = [k for k in pts if meta[k]["label"] == "desk"]
-    board_ids = [k for k in pts if meta[k]["label"] == "board"]
-    desk_pts = {k: np.concatenate(pts[k]) for k in desk_ids}
+    desk_pts = {k: np.concatenate(v) for k, v in pts.items() if meta[k]["label"] == "desk"}
+    board_pts = [np.concatenate(v)[:, :2] for k, v in pts.items() if meta[k]["label"] == "board"]
     tops = {k: float(np.percentile(p[:, 2], 90)) for k, p in desk_pts.items()}
-
-    # 2) 크기 보정 (모델 단위 → m)
+    scene_pts = np.concatenate([to_floor(view_points(v, stride=4), basis, d) for v in views])
     cams = to_floor(np.array([v.pose[:3, 3] for v in views]), basis, d)
-    marker_s = scale_from_markers(views, grays or {})
-    good_tops = [h for h in tops.values() if h > 0]
-    desk_s = spec.h / float(np.median(good_tops)) if len(good_tops) >= 3 else None
-    if marker_s:
-        scale, source = float(np.median(marker_s)), "marker"
-        if desk_s and abs(desk_s / scale - 1) > 0.15:
-            warnings.append(f"센서 시트로 잰 크기와 책상 높이로 잰 크기가 {abs(desk_s / scale - 1) * 100:.0f}% 달라요. "
-                            "책상 규격을 확인해 주세요.")
-    elif desk_s:
-        scale, source = desk_s, "desk_height"
-    else:
-        scale, source = 1.0, "model"
 
     def rects(s: float) -> list[dict]:
+        """크기 s(모델 단위 → m)로 책상 상판 사각형 → 나누기 → 같은 책상 합치기. 바닥 좌표 m."""
         out = []
         for k, p in desk_pts.items():
             top = tops[k] * s
@@ -296,61 +338,102 @@ def analyze_video(views: list[View], tracks: list[Track], spec: DeskSpec, room: 
             for c2 in parts:
                 out.append({"c": c2, "axis": axis, "n": int(sel.sum()) / len(parts), "top": top,
                             "score": float(np.mean(meta[k]["scores"])), "tracks": {k}})
-        return merge_close(out)
+        return merge_close(out, spec)
 
-    desks = rects(scale)
-    floor_all = np.concatenate([to_floor(view_points(v, stride=4), basis, d) for v in views])
-    board = None
-    if board_ids:
-        bp = np.concatenate([np.concatenate(pts[k]) for k in board_ids])
-        board = np.median(bp[:, :2], axis=0) * scale
-    floor_xy = floor_all[np.abs(floor_all[:, 2] * scale) < 0.05][:, :2] * scale
-    if len(floor_xy) < 50:
-        raise ValueError("바닥이 거의 보이지 않아요. 바닥이 화면에 들어오게 다시 찍어 주세요.")
-    fwd, by_board = room_axes(desks, board, floor_xy)
-    if not by_board:
+    def place(s: float) -> dict:
+        """크기 s 로 책상·교실 축·앞쪽·벽을 정한다. 좌표는 교실 축(원점 이동 전) m."""
+        desks = rects(s)
+        if not desks:
+            raise ValueError("영상에서 책상을 찾지 못했어요. 책상이 화면에 크게 들어오게 다시 찍어 주세요.")
+        fwd0, center = desk_axes(desks)
+        fwd, board, ambiguous = choose_front(fwd0, center, [b * s for b in board_pts])
+        to_room = np.array([[fwd[1], -fwd[0]], -fwd])  # 바닥 좌표 → (교실 x = 칠판 따라 오른쪽, 교실 y = 뒤쪽)
+        q = scene_pts * s
+        wall_uv = q[(q[:, 2] > WALL_BAND[0]) & (q[:, 2] < WALL_BAND[1])][:, :2] @ to_room.T
+        floor_uv = q[np.abs(q[:, 2]) < 0.05][:, :2] @ to_room.T
+        desk_uv = np.array([to_room @ dk["c"] for dk in desks])
+        half = np.array([spec.w, spec.d]) / 2
+        block_lo, block_hi = desk_uv.min(axis=0) - half, desk_uv.max(axis=0) + half
+        walls, found = [], []
+        for ax in range(2):
+            w_lo, w_hi = wall_bounds(wall_uv[:, ax], block_lo[ax], block_hi[ax])
+            found.append((w_lo is not None, w_hi is not None))
+            # 벽을 못 찾은 쪽은 바닥 점 범위, 그것도 없으면 책상 묶음 + 0.5 m
+            if len(floor_uv) >= 50:
+                f_lo, f_hi = np.percentile(floor_uv[:, ax], [0.5, 99.5])
+            else:
+                f_lo, f_hi = block_lo[ax] - 0.5, block_hi[ax] + 0.5
+            walls.append([w_lo if w_lo is not None else min(f_lo, block_lo[ax]),
+                          w_hi if w_hi is not None else max(f_hi, block_hi[ax])])
+        board_uv = None if board is None else to_room @ board
+        if board_uv is not None:
+            walls[1][0] = float(board_uv[1])  # 앞 벽 = 칠판
+            found[1] = (True, found[1][1])
+        return {"desks": desks, "to_room": to_room, "board": board_uv, "ambiguous": ambiguous,
+                "walls": np.array(walls), "found": found}
+
+    # 2) 크기 보정 (모델 단위 → m): 센서 시트 → 교실 실측 → 책상 상판 높이 → 모델 값
+    marker_s = scale_from_markers(views, grays or {})
+    good_tops = [h for h in tops.values() if h > 0]
+    desk_s = spec.h / float(np.median(good_tops)) if len(good_tops) >= 3 else None
+    s0 = float(np.median(marker_s)) if marker_s else (desk_s or 1.0)
+    P = place(s0)
+    if marker_s:
+        scale, source = s0, "marker"
+        if desk_s and abs(desk_s / scale - 1) > 0.15:
+            warnings.append(f"센서 시트로 잰 크기와 책상 높이로 잰 크기가 {abs(desk_s / scale - 1) * 100:.0f}% 달라요. "
+                            "책상 규격을 확인해 주세요.")
+    else:
+        # 양쪽 벽을 다 찾은 축만 교실 실측과 비교한다 (못 찾은 축은 바닥 점 범위라 믿기 어렵다)
+        ratios = [size / (P["walls"][ax][1] - P["walls"][ax][0])
+                  for ax, size in enumerate((room.get("w"), room.get("d"))) if size and all(P["found"][ax])]
+        if ratios:
+            scale, source = s0 * float(np.mean(ratios)), "room"
+            if desk_s and abs(desk_s / scale - 1) > SCALE_MISMATCH:
+                warnings.append(f"교실 실측으로 잰 크기와 책상 높이로 잰 크기가 {abs(desk_s / scale - 1) * 100:.0f}% 달라요. "
+                                "책상 높이(규격)나 교실 크기를 확인해 주세요.")
+        elif desk_s:
+            scale, source = desk_s, "desk_height"
+        else:
+            scale, source = 1.0, "model"
+            warnings.append("크기 기준(센서 시트·책상·교실 크기)이 없어 모델이 추정한 크기를 그대로 썼어요. "
+                            "교실 크기를 입력하면 정확해집니다.")
+    if scale != s0:
+        P = place(scale)
+    if P["board"] is None:
         warnings.append("칠판을 찾지 못해 교실 앞쪽을 짐작했어요. 배치 편집에서 앞쪽을 확인해 주세요.")
-    right, back = np.array([fwd[1], -fwd[0]]), -fwd
-    to_room = np.array([right, back])  # 바닥 좌표 → (교실 x, 교실 y), 원점 이동 전
+    elif P["ambiguous"]:
+        warnings.append("칠판(게시판)이 교실 앞뒤 양쪽에서 보여 앞쪽이 확실하지 않아요. 배치 편집에서 앞쪽을 확인해 주세요.")
 
-    # 3) 교실 범위: 책상보다 높은 벽 점의 1~99% (벽 아래 바닥은 둘레를 걸으면 등 뒤라 잘 안 보이고 먼 쪽은 책상에 가린다).
-    #    벽 점이 적으면 바닥 점. 앞 벽은 칠판이 있으면 칠판 위치
-    wall = floor_all[(floor_all[:, 2] * scale > WALL_BAND[0]) & (floor_all[:, 2] * scale < WALL_BAND[1])][:, :2] * scale
-    uv = (wall if len(wall) >= 200 else floor_xy) @ to_room.T
-    q = 1.0 if len(wall) >= 200 else 0.5
-    lo, hi = np.percentile(uv, q, axis=0), np.percentile(uv, 100 - q, axis=0)
-    if board is not None:
-        lo[1] = min(lo[1], float(board @ to_room[1]))
-    est = hi - lo
-    if source == "model" and room.get("w"):
-        s2 = float(np.mean([room["w"] / est[0], room["d"] / est[1]]))
-        scale, source = scale * s2, "room"
-        desks = rects(scale)
-        uv, lo, hi, est = uv * s2, lo * s2, hi * s2, est * s2
-        if board is not None:
-            board = board * s2
-    if source == "model":
-        warnings.append("크기 기준(센서 시트·책상)이 없어 모델이 추정한 크기를 그대로 썼어요. "
-                        "교실 크기를 입력하면 정확해집니다.")
+    # 3) 교실 범위·원점: 찾은 벽. 실측 크기를 넣었으면 크기는 실측, 위치는 찾은 벽에 맞춘다
+    walls, found, to_room = P["walls"], P["found"], P["to_room"]
+    lo = walls[:, 0].copy()
     if room.get("w"):
-        # 실측 크기를 쓰되, 바닥 점 범위의 가운데에 맞춘다 (앞쪽은 칠판이 있으면 칠판에)
-        mid = (lo + hi) / 2
-        lo = np.array([mid[0] - room["w"] / 2, lo[1] if board is not None else mid[1] - room["d"] / 2])
+        size = np.array([room["w"], room["d"]])
+        for ax in range(2):
+            has_lo, has_hi = found[ax]
+            if has_lo and has_hi and not (ax == 1 and P["board"] is not None):
+                lo[ax] = walls[ax].mean() - size[ax] / 2
+            elif has_hi and not has_lo:
+                lo[ax] = walls[ax][1] - size[ax]
         out_room = {"w": room["w"], "d": room["d"], "h": room["h"]}
     else:
+        est = walls[:, 1] - walls[:, 0]
         out_room = {"w": round(float(est[0]), 2), "d": round(float(est[1]), 2), "h": room["h"]}
 
     # 4) 교실 좌표 책상 (build_twin 입력 형식)
-    result = []
-    for k, dk in enumerate(desks):
+    result, outside = [], 0
+    for dk in P["desks"]:
         x, y = to_room @ dk["c"] - lo
         ax = to_room @ dk["axis"]
-        ang = np.degrees(np.arctan2(ax[1], ax[0]))
-        ang = (ang + 45) % 90 - 45
+        ang = (np.degrees(np.arctan2(ax[1], ax[0])) + 45) % 90 - 45
         if not (-0.3 <= x <= out_room["w"] + 0.3 and -0.3 <= y <= out_room["d"] + 0.3):
+            outside += 1
             continue
         result.append({"x": float(x), "y": float(y), "angle": float(ang), "score": dk["score"],
                        "weight": 1.0, "photo": 0, "top": dk["top"]})
+    if outside:
+        warnings.append(f"교실 범위 밖으로 계산된 책상 {outside}개는 뺐어요. 교실 크기를 확인해 주세요.")
     if not result:
         raise ValueError("영상에서 책상을 찾지 못했어요. 책상이 화면에 크게 들어오게 다시 찍어 주세요.")
 
@@ -363,8 +446,8 @@ def analyze_video(views: list[View], tracks: list[Track], spec: DeskSpec, room: 
         warnings.append("제자리에서 돌며 찍은 것 같아요. 벽을 따라 걸으며 찍으면 위치가 정확해집니다.")
 
     cam_room = path @ to_room.T - lo
-    board_room = None if board is None else board @ to_room.T - lo
-    info = {"keyframes": len(views), "tracks": len(desk_ids), "scale": {"source": source, "value": round(scale, 4)},
+    board_room = None if P["board"] is None else P["board"] - lo
+    info = {"keyframes": len(views), "tracks": len(desk_pts), "scale": {"source": source, "value": round(scale, 4)},
             "markers": len(marker_s), "camera_height": round(cam_h, 2), "path_m": round(spread, 2)}
     return {"desks": result, "room": out_room, "room_estimated": not room.get("w"), "warnings": warnings,
             "info": info, "calibration": [{"method": "video", **info}],

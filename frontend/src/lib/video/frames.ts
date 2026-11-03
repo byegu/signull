@@ -5,11 +5,17 @@
  * - 키프레임: 그중 고르게 퍼진 선명한 장면. 서버가 카메라 위치·깊이(3D 재구성)를 구하는 데 쓴다
  */
 
-/** 초당 뽑을 장 수, 최대 장 수 (분석 서버 LAYOUT_MAX_VIDEO_FRAMES 기본 360 보다 작게) */
-export const FRAME_FPS = 4;
-export const MAX_FRAMES = 240;
-/** 키프레임 수. 많으면 한 바퀴 돈 장면이 두 겹으로 어긋나기 쉽다 (MapAnything 논문) → 32장 */
-export const KEYFRAMES = 32;
+/**
+ * 초당 뽑을 장 수, 최대 장 수 (분석 서버 LAYOUT_MAX_VIDEO_FRAMES 기본 360 보다 작게).
+ * SAM 3 추적은 프레임 수에 비례해 느려진다 (RTX 4050 6 GB: 16장 약 80초) → 초당 2장, 최대 120장
+ */
+export const FRAME_FPS = 2;
+export const MAX_FRAMES = 120;
+/**
+ * 키프레임 수. 많으면 한 바퀴 돈 장면이 두 겹으로 어긋나기 쉽고(MapAnything 논문) GPU 메모리도 모자란다
+ * (6 GB 에서 16장 38초 · 32장 332초) → 16장
+ */
+export const KEYFRAMES = 16;
 export const FRAME_LONG_SIDE = 768;
 /** 이보다 짧으면 교실 한 바퀴가 안 된다 (초) */
 export const MIN_SECONDS = 15;

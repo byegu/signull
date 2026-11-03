@@ -5,12 +5,16 @@
 - MapAnythingReconstructor: 키프레임마다 카메라 자세·렌즈·깊이 (모델 단위 ≈ m)
   설치: pip install git+https://github.com/facebookresearch/map-anything
   가중치: LAYOUT_RECON_MODEL (기본 facebook/map-anything-apache)
+
+GPU 메모리가 작으면(16 GB 미만, LAYOUT_VIDEO_OFFLOAD=auto) 두 모델을 동시에 GPU 에 두지 않는다:
+쓸 때만 GPU 로 올리고 끝나면 CPU 로 내린다 (6 GB 노트북에서 SAM 3 3.4 GB + MapAnything 5~6 GB).
 """
 from __future__ import annotations
 
 import os
 import tempfile
 from pathlib import Path
+from contextlib import contextmanager
 from typing import Callable
 
 import cv2
@@ -29,6 +33,29 @@ def _device():
     return ("cuda" if cuda else "cpu"), (torch.bfloat16 if cuda else torch.float32)
 
 
+def _offload() -> bool:
+    """모델을 쓸 때만 GPU 에 올릴지. LAYOUT_VIDEO_OFFLOAD = auto(기본: GPU 16 GB 미만이면) | 1 | 0"""
+    import torch
+    mode = os.environ.get("LAYOUT_VIDEO_OFFLOAD", "auto")
+    if mode != "auto":
+        return mode == "1"
+    return torch.cuda.is_available() and torch.cuda.get_device_properties(0).total_memory < 16 * 2**30
+
+
+@contextmanager
+def _on_device(model, device: str, offload: bool):
+    """offload 면 이 안에서만 모델을 GPU 에 두고, 끝나면(실패해도) CPU 로 내려 메모리를 비운다."""
+    import torch
+    if offload:
+        model.to(device)
+    try:
+        yield
+    finally:
+        if offload:
+            model.to("cpu")
+            torch.cuda.empty_cache()
+
+
 class Sam3VideoTracker:
     def __init__(self, path: str | None = None, thr: float = 0.4):
         from transformers import Sam3VideoModel, Sam3VideoProcessor
@@ -36,7 +63,9 @@ class Sam3VideoTracker:
             path = next((str(p) for p in (MODELS / "sam3.1", MODELS / "sam3") if p.exists()), "facebook/sam3")
         self.name = Path(path).name
         self.device, self.dtype = _device()
-        self.model = Sam3VideoModel.from_pretrained(path).to(self.device, dtype=self.dtype).eval()
+        self.offload = _offload()
+        self.model = Sam3VideoModel.from_pretrained(path).to("cpu" if self.offload else self.device,
+                                                             dtype=self.dtype).eval()
         self.processor = Sam3VideoProcessor.from_pretrained(path)
         self.thr = thr
 
@@ -44,12 +73,14 @@ class Sam3VideoTracker:
               progress: Callable[[float], None] | None = None) -> list[Track]:
         """frames: RGB 연속 프레임. keep 에 든 프레임(키프레임)의 마스크만 돌려준다 (메모리)."""
         import torch
+        # 추적 상태(프레임·물체마다 쌓이는 기억)는 GPU 가 작으면 CPU 에 둔다 (영상 길이 × 책상 수만큼 늘어남)
         session = self.processor.init_video_session(video=frames, inference_device=self.device,
+                                                    inference_state_device="cpu" if self.offload else None,
                                                     processing_device="cpu", video_storage_device="cpu",
                                                     dtype=self.dtype)
         session = self.processor.add_text_prompt(inference_session=session, text=list(PROMPTS))
         out: list[Track] = []
-        with torch.inference_mode():
+        with _on_device(self.model, self.device, self.offload), torch.inference_mode():
             for o in self.model.propagate_in_video_iterator(inference_session=session,
                                                             max_frame_num_to_track=len(frames)):
                 if progress:
@@ -74,7 +105,8 @@ class MapAnythingReconstructor:
         from mapanything.models import MapAnything
         self.name = model_id or os.environ.get("LAYOUT_RECON_MODEL", "facebook/map-anything-apache")
         self.device, _ = _device()
-        self.model = MapAnything.from_pretrained(self.name).to(self.device).eval()
+        self.offload = _offload()
+        self.model = MapAnything.from_pretrained(self.name).to("cpu" if self.offload else self.device).eval()
 
     def reconstruct(self, frames: list[np.ndarray], indices: list[int]) -> list[View]:
         """frames: RGB 키프레임, indices: 그 영상 프레임 번호."""
@@ -89,8 +121,9 @@ class MapAnythingReconstructor:
                 paths.append(p)
             views = load_images(paths)
             # 키프레임마다 따로 풀어내(minibatch 1) GPU 메모리를 가장 적게 쓴다. 논문 기준 속도 손해는 거의 없다
-            preds = self.model.infer(views, memory_efficient_inference=True, minibatch_size=1, use_amp=True,
-                                     amp_dtype="bf16", apply_mask=True, mask_edges=True)
+            with _on_device(self.model, self.device, self.offload):
+                preds = self.model.infer(views, memory_efficient_inference=True, minibatch_size=1, use_amp=True,
+                                         amp_dtype="bf16", apply_mask=True, mask_edges=True)
         out = []
         for idx, p in zip(indices, preds):
             conf = p.get("conf")

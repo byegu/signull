@@ -839,6 +839,27 @@ def get_video_models():
     return _video_models["tracker"], _video_models["recon"]
 
 
+from contextlib import contextmanager  # noqa: E402 (영상 등록 부분에서만 씀)
+
+
+@contextmanager
+def _photo_detector_parked(models):
+    """GPU 가 작아 영상 모델을 쓸 때만 올리는 경우(offload), 사진 등록용 SAM 3(약 3.4 GB)도 그동안 CPU 로 내린다.
+    그동안 사진 분석은 기다린다(_lock). 6 GB GPU 에서 MapAnything(최대 6 GB)과 같이 올라가면 메모리가 넘친다."""
+    model = getattr(getattr(_detector, "base", None), "model", None)
+    if not any(getattr(m, "offload", False) for m in models) or model is None or _detector_name != "sam3":
+        yield
+        return
+    import torch
+    with _lock:
+        model.to("cpu")
+        torch.cuda.empty_cache()
+        try:
+            yield
+        finally:
+            model.to(_detector.base.device)
+
+
 def parse_video_meta(meta: str, n_files: int) -> dict:
     """영상 요청 meta 검사. room·desk·template 은 /api/layout 과 같은 규칙. 형식이 틀리면 ValueError 등 (→ 400)."""
     m = json.loads(meta)
@@ -923,6 +944,7 @@ def run_video_job(job: dict, data: list[bytes], vm: dict, models=None):
             job["status"] = "running"
             step("모델 불러오는 중", 0.02)
             tracker, recon = models or get_video_models()
+        with _video_lock, _photo_detector_parked((tracker, recon)):
             step("카메라 위치 계산 중", 0.1)
             views = recon.reconstruct([frames[k] for k in keys], keys)
             step("책상 추적 중", 0.4)
