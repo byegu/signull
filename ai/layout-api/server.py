@@ -952,7 +952,7 @@ def run_video_job(job: dict, data: list[bytes], vm: dict, models=None):
         step("배치 계산 중", 0.92)
         grays = {k: cv2.cvtColor(frames[k], cv2.COLOR_RGB2GRAY) for k in keys}
         spec, template = vm["spec"], vm["template"]
-        res = analyze_video(views, tracks, spec, vm["room"], grays)
+        res = analyze_video(views, tracks, spec, vm["room"], grays, template)
         room, warnings = res["room"], res["warnings"]
         if template and res["room_estimated"] and not fits_room(template["rows"], template["cols"], template["pairs"], spec, room):
             warnings.append(f"{template['rows']}행 × {template['cols']}석은 추정한 교실 크기보다 커서 벽 쪽 줄이 겹칠 수 있습니다. "

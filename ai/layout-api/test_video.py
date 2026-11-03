@@ -7,7 +7,8 @@ import numpy as np
 import pytest
 
 from desk_fit import DeskSpec
-from video import Track, View, analyze_video, desk_rect, fit_floor, scale_from_markers, split_rect
+from video import (Track, View, analyze_video, desk_rect, fit_floor, pick_template_block, scale_from_markers,
+                   split_rect)
 
 SPEC = DeskSpec(0.6, 0.4, 0.72)
 ROOM_W, ROOM_D, ROOM_H = 8.0, 9.0, 2.8
@@ -344,3 +345,44 @@ def test_split_only_clearly_merged_desks():
     pair = rng.uniform([-0.6, -0.2], [0.6, 0.2], (3000, 2)) + rng.normal(0, 0.02, (3000, 2))
     parts = split_rect(*desk_rect(pair), SPEC)
     assert len(parts) == 2 and abs(abs(parts[0][0] - parts[1][0]) - 0.6) < 0.08
+
+
+# 좌석 3행 × 3석 + 실제로 있는 바깥 책상 (앞쪽 보조 책상 3, 왼쪽 벽 책상 4, 왼쪽 뒤 붙은 책상 3)
+SEATS_3X3 = [(x, y) for y in (3.0, 4.5, 6.0) for x in (3.5, 5.0, 6.5)]
+OUTER = ([(x, 1.5) for x in (2.4, 3.0, 3.6)] + [(0.6, y) for y in (2.6, 3.8, 5.0, 6.2)]
+         + [(x, 7.8) for x in (0.8, 1.4, 2.0)])
+
+
+def test_pick_template_block_ignores_outer_desks():
+    desks = [{"x": x, "y": y} for x, y in SEATS_3X3 + OUTER]
+    inside, outside = pick_template_block(desks, {"rows": 3, "cols": 3, "pairs": False}, SPEC)
+    assert sorted((d["x"], d["y"]) for d in inside) == sorted(SEATS_3X3)
+    assert len(outside) == len(OUTER)
+
+
+def test_pick_template_block_keeps_all_when_counts_match():
+    desks = [{"x": x, "y": y} for x, y in SEATS_3X3]
+    assert pick_template_block(desks, {"rows": 3, "cols": 3, "pairs": False}, SPEC) is None
+
+
+def test_video_job_with_outer_furniture_fills_template_from_seat_block():
+    """바깥 책상이 있어도 3 × 3 좌석은 모두 영상에서 찾은 책상으로 채운다 (예전: 9칸 중 5칸을 채움)."""
+    import json
+
+    import server
+    desks = SEATS_3X3 + OUTER
+    views, tracks, *_ = scene(walk(), desks=desks, merge_pair=False, reid=False)
+    n_frames = views[-1].frame + 1
+    jpg = cv2.imencode(".jpg", np.zeros((48, 64, 3), np.uint8))[1].tobytes()
+    meta = json.dumps({"keyframes": [v.frame for v in views], "room": {"w": None, "d": None, "h": ROOM_H},
+                       "desk": {"w": 0.6, "d": 0.4, "h": 0.72}, "template": {"rows": 3, "cols": 3, "pairs": False}})
+    job = {"status": "queued", "step": "", "progress": 0.0, "result": None, "error": None}
+    fake = FakeModels(views, tracks)
+    server.run_video_job(job, [jpg] * n_frames, server.parse_video_meta(meta, n_frames), models=(fake, fake))
+    assert job["status"] == "done", job["error"]
+    r = job["result"]
+    assert len(r["seats"]) == 9 and all(s["detected"] for s in r["seats"]), [s["detected"] for s in r["seats"]]
+    got = np.array([[s["desk"]["x"], s["desk"]["y"]] for s in r["seats"]])
+    assert max(np.min(np.linalg.norm(got - np.array(p), axis=1)) for p in SEATS_3X3) < 0.1
+    assert r["video"]["extra_desks"] == len(OUTER)
+    assert any("좌석에서 뺐어요" in w for w in r["warnings"])

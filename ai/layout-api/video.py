@@ -57,10 +57,11 @@ SPLIT_RATIO = 1.6
 MERGE_W, MERGE_D = 0.5, 1.0
 # 마커 한 변이 이보다 작게 보이면 크기 기준으로 쓰지 않는다 (px)
 MARKER_MIN_PX = 20.0
-# 벽으로 볼 높이(m): 바닥 걸레받이 위 ~ 천장 아래. 창문 아래 벽까지 넣어야 창문 쪽 벽도 잡힌다
-WALL_BAND = (0.3, 2.5)
-# 책상 묶음 바깥 이 거리(m)부터 벽을 찾는다 (뒤에 붙은 의자는 넘는다)
-WALL_MARGIN = 0.6
+# 벽 찾기는 두 번: 먼저 책상·의자보다 높은 점(WALL_HIGH)으로 책상 묶음 바로 바깥(WALL_NEAR)부터 → 벽에 붙은 책상도 된다.
+# 못 찾으면(창문 벽 등) 창문 아래 벽까지 넣은 점(WALL_LOW)으로, 의자를 넘어선 WALL_MARGIN 부터
+WALL_HIGH = (0.9, 2.5)
+WALL_LOW = (0.3, 2.5)
+WALL_NEAR, WALL_MARGIN = 0.05, 0.6
 # 벽 찾기 히스토그램 칸(m), 뚜렷한 봉우리 = 그 방향 최대 칸의 이 비율 이상
 WALL_BIN, WALL_PEAK = 0.05, 0.2
 # 앞뒤 양쪽에 칠판이 보일 때, 작은 쪽이 큰 쪽의 이 비율 이상이면 앞쪽이 확실하지 않다고 알린다
@@ -264,8 +265,8 @@ def choose_front(fwd: np.ndarray, center: np.ndarray, boards: list[np.ndarray]) 
     return s * fwd, np.median(main, axis=0), count[-s] >= BOARD_AMBIGUOUS * count[s]
 
 
-def wall_bounds(vals: np.ndarray, lo: float, hi: float) -> tuple[float | None, float | None]:
-    """한 축 위 벽 높이 점 좌표 → (안쪽 벽, 바깥쪽 벽). 책상 묶음 [lo, hi] 바깥 WALL_MARGIN 부터 바깥으로 가며
+def wall_bounds(vals: np.ndarray, lo: float, hi: float, margin: float = WALL_MARGIN) -> tuple[float | None, float | None]:
+    """한 축 위 벽 높이 점 좌표 → (안쪽 벽, 바깥쪽 벽). 책상 묶음 [lo, hi] 바깥 margin 부터 바깥으로 가며
     처음 나오는 뚜렷한 봉우리. 창문 너머 점은 벽보다 멀리 있어 첫 봉우리만 쓰면 빠진다. 못 찾으면 None."""
     def first(dist: np.ndarray) -> float | None:
         if len(dist) < 30:
@@ -281,16 +282,57 @@ def wall_bounds(vals: np.ndarray, lo: float, hi: float) -> tuple[float | None, f
         near = dist[np.abs(dist - mid) < 0.15]
         return float(np.median(near))
 
-    a, b = lo - WALL_MARGIN, hi + WALL_MARGIN
+    a, b = lo - margin, hi + margin
     d_lo, d_hi = first(a - vals[vals < a]), first(vals[vals > b] - b)
     return (None if d_lo is None else a - d_lo), (None if d_hi is None else b + d_hi)
 
 
+def _groups(vals: np.ndarray, gap: float) -> int:
+    """1차원 값들을 gap 보다 넓게 벌어진 곳에서 끊었을 때 묶음 수 (행·열 개수 세기)."""
+    v = np.sort(vals)
+    return int(1 + (np.diff(v) > gap).sum()) if len(v) else 0
+
+
+def pick_template_block(desks: list[dict], template: dict, spec: DeskSpec) -> tuple[list[dict], list[dict]] | None:
+    """좌석 배치(행 × 열)를 넣었을 때, 그에 맞는 책상 묶음만 좌석으로 쓴다 → (묶음 안, 밖). 맞는 묶음이 없으면 None.
+
+    영상은 교실 전체를 훑어 벽 쪽 책상·교탁·보조 책상까지 책상으로 잡는다. 이것까지 행 × 열 격자에 넣으면
+    격자가 끌려가 좌석 책상이 칸에 못 들어간다. 책상 좌표로 만들 수 있는 모든 직사각형 중
+    ① 책상 수가 행 × 열에 가장 가깝고 ② 행·열 묶음 수가 맞고 ③ 가장 작은 것을 고른다.
+    """
+    n = template["rows"] * template["cols"]
+    if len(desks) <= n:
+        return None
+    xy = np.array([[d["x"], d["y"]] for d in desks])
+    xs, ys = np.unique(xy[:, 0]), np.unique(xy[:, 1])
+    best, best_key = None, None
+    for i, x0 in enumerate(xs):
+        for x1 in xs[i:]:
+            in_x = (xy[:, 0] >= x0 - 1e-6) & (xy[:, 0] <= x1 + 1e-6)
+            if in_x.sum() < n / 2:
+                continue
+            for j, y0 in enumerate(ys):
+                for y1 in ys[j:]:
+                    inside = in_x & (xy[:, 1] >= y0 - 1e-6) & (xy[:, 1] <= y1 + 1e-6)
+                    cnt = int(inside.sum())
+                    if cnt < n / 2 or cnt > n:
+                        continue
+                    shape = (abs(_groups(xy[inside, 1], spec.d / 2) - template["rows"])
+                             + abs(_groups(xy[inside, 0], spec.w / 2) - template["cols"]))
+                    key = (n - cnt, shape, (x1 - x0) * (y1 - y0))
+                    if best_key is None or key < best_key:
+                        best, best_key = inside, key
+    if best is None:
+        return None
+    return [d for d, k in zip(desks, best) if k], [d for d, k in zip(desks, best) if not k]
+
+
 def analyze_video(views: list[View], tracks: list[Track], spec: DeskSpec, room: dict,
-                  grays: dict[int, np.ndarray] | None = None) -> dict:
+                  grays: dict[int, np.ndarray] | None = None, template: dict | None = None) -> dict:
     """키프레임 재구성 + 추적 마스크 → 교실 좌표 책상 목록·교실 크기·확인용 정보.
 
     room = {"w", "d", "h"} (w·d 는 None 이면 영상으로 추정). 책상 dict 는 build_twin 입력 형식.
+    template = {"rows", "cols", "pairs"} 를 주면 그에 맞는 책상 묶음만 좌석 책상으로 돌려준다 (나머지는 extra).
     """
     if len(views) < 3:
         raise ValueError("영상에서 쓸 수 있는 장면이 너무 적어요. 30초 이상 천천히 찍어 주세요.")
@@ -349,14 +391,17 @@ def analyze_video(views: list[View], tracks: list[Track], spec: DeskSpec, room: 
         fwd, board, ambiguous = choose_front(fwd0, center, [b * s for b in board_pts])
         to_room = np.array([[fwd[1], -fwd[0]], -fwd])  # 바닥 좌표 → (교실 x = 칠판 따라 오른쪽, 교실 y = 뒤쪽)
         q = scene_pts * s
-        wall_uv = q[(q[:, 2] > WALL_BAND[0]) & (q[:, 2] < WALL_BAND[1])][:, :2] @ to_room.T
+        high_uv = q[(q[:, 2] > WALL_HIGH[0]) & (q[:, 2] < WALL_HIGH[1])][:, :2] @ to_room.T
+        low_uv = q[(q[:, 2] > WALL_LOW[0]) & (q[:, 2] < WALL_LOW[1])][:, :2] @ to_room.T
         floor_uv = q[np.abs(q[:, 2]) < 0.05][:, :2] @ to_room.T
         desk_uv = np.array([to_room @ dk["c"] for dk in desks])
         half = np.array([spec.w, spec.d]) / 2
         block_lo, block_hi = desk_uv.min(axis=0) - half, desk_uv.max(axis=0) + half
         walls, found = [], []
         for ax in range(2):
-            w_lo, w_hi = wall_bounds(wall_uv[:, ax], block_lo[ax], block_hi[ax])
+            near = wall_bounds(high_uv[:, ax], block_lo[ax], block_hi[ax], WALL_NEAR)
+            far = wall_bounds(low_uv[:, ax], block_lo[ax], block_hi[ax])
+            w_lo, w_hi = (near[0] if near[0] is not None else far[0]), (near[1] if near[1] is not None else far[1])
             found.append((w_lo is not None, w_hi is not None))
             # 벽을 못 찾은 쪽은 바닥 점 범위, 그것도 없으면 책상 묶음 + 0.5 m
             if len(floor_uv) >= 50:
@@ -436,6 +481,13 @@ def analyze_video(views: list[View], tracks: list[Track], spec: DeskSpec, room: 
         warnings.append(f"교실 범위 밖으로 계산된 책상 {outside}개는 뺐어요. 교실 크기를 확인해 주세요.")
     if not result:
         raise ValueError("영상에서 책상을 찾지 못했어요. 책상이 화면에 크게 들어오게 다시 찍어 주세요.")
+    extra: list[dict] = []
+    if template:
+        picked = pick_template_block(result, template, spec)
+        if picked:
+            result, extra = picked
+            warnings.append(f"좌석 배치({template['rows']}행 × {template['cols']}석)에 맞는 책상 묶음 바깥 책상 {len(extra)}개"
+                            "(벽 쪽 책상·교탁 등)는 좌석에서 뺐어요. 평면 미리보기에 회색으로 표시했어요.")
 
     cam_h = float(np.median(cams[:, 2]) * scale)
     if not 0.7 <= cam_h <= 2.2:
@@ -448,15 +500,16 @@ def analyze_video(views: list[View], tracks: list[Track], spec: DeskSpec, room: 
     cam_room = path @ to_room.T - lo
     board_room = None if P["board"] is None else P["board"] - lo
     info = {"keyframes": len(views), "tracks": len(desk_pts), "scale": {"source": source, "value": round(scale, 4)},
-            "markers": len(marker_s), "camera_height": round(cam_h, 2), "path_m": round(spread, 2)}
-    return {"desks": result, "room": out_room, "room_estimated": not room.get("w"), "warnings": warnings,
-            "info": info, "calibration": [{"method": "video", **info}],
-            "preview": draw_top(result, out_room, spec, cam_room, board_room)}
+            "markers": len(marker_s), "camera_height": round(cam_h, 2), "path_m": round(spread, 2),
+            "extra_desks": len(extra)}
+    return {"desks": result, "extra": extra, "room": out_room, "room_estimated": not room.get("w"),
+            "warnings": warnings, "info": info, "calibration": [{"method": "video", **info}],
+            "preview": draw_top(result, out_room, spec, cam_room, board_room, extra)}
 
 
 def draw_top(desks: list[dict], room: dict, spec: DeskSpec, cams: np.ndarray, board: np.ndarray | None,
-             px: int = 60) -> np.ndarray:
-    """확인용 평면도 (BGR): 교실 테두리, 책상, 카메라 경로, 칠판. 위쪽이 교실 앞."""
+             extra: list[dict] = (), px: int = 60) -> np.ndarray:
+    """확인용 평면도 (BGR): 교실 테두리, 좌석 책상(파랑), 좌석에서 뺀 책상(회색), 카메라 경로, 칠판. 위쪽이 교실 앞."""
     pad = 20
     w, h = int(room["w"] * px) + 2 * pad, int(room["d"] * px) + 2 * pad
     img = np.full((h, w, 3), 255, np.uint8)
@@ -464,9 +517,10 @@ def draw_top(desks: list[dict], room: dict, spec: DeskSpec, cams: np.ndarray, bo
     cv2.rectangle(img, to_px(0, 0), to_px(room["w"], room["d"]), (90, 90, 90), 2)
     if board is not None:
         cv2.line(img, to_px(board[0] - 1.5, 0), to_px(board[0] + 1.5, 0), (40, 140, 40), 6)
-    for dk in desks:
-        rect = ((pad + dk["x"] * px, pad + dk["y"] * px), (spec.w * px, spec.d * px), dk["angle"])
-        cv2.drawContours(img, [cv2.boxPoints(rect).astype(np.int32)], 0, (200, 120, 30), 2)
+    for group, color in ((extra, (175, 175, 175)), (desks, (200, 120, 30))):
+        for dk in group:
+            rect = ((pad + dk["x"] * px, pad + dk["y"] * px), (spec.w * px, spec.d * px), dk["angle"])
+            cv2.drawContours(img, [cv2.boxPoints(rect).astype(np.int32)], 0, color, 2)
     pts = np.array([to_px(x, y) for x, y in cams], np.int32)
     cv2.polylines(img, [pts], False, (40, 40, 220), 1)
     return img
