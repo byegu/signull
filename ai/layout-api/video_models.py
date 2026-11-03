@@ -63,9 +63,9 @@ def is_gpu_oom(e: BaseException) -> bool:
 @contextmanager
 def _on_device(model, device: str, offload: bool):
     """offload 면 이 안에서만 모델을 GPU 에 두고, 끝나면(실패해도) CPU 로 내려 메모리를 비운다."""
-    if offload:
-        model.to(device)
     try:
+        if offload:
+            model.to(device)  # 올리다 넘쳐도 아래에서 CPU 로 모은다 (반만 GPU 에 남지 않게)
         yield
     finally:
         if offload:

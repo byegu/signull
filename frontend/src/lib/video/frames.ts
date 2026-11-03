@@ -71,6 +71,9 @@ export function pickKeyframes(scores: number[], count = KEYFRAMES): number[] {
   return out;
 }
 
+export const NO_PICTURE =
+  '이 브라우저에서는 영상 화면을 열 수 없어요(아이폰 HEVC 영상 등). 휴대폰 설정 > 카메라 > 포맷에서 "높은 호환성"으로 찍거나 Safari·Edge 에서 올려 주세요.';
+
 export interface VideoFrames {
   frames: Blob[];
   keyframes: number[];
@@ -79,19 +82,28 @@ export interface VideoFrames {
 
 function once(target: HTMLVideoElement, ok: string, signal?: AbortSignal) {
   return new Promise<void>((resolve, reject) => {
-    const done = () => {
+    const off = () => {
       target.removeEventListener(ok, done);
       target.removeEventListener('error', fail);
+      signal?.removeEventListener('abort', stop);
+    };
+    const done = () => {
+      off();
       resolve();
     };
     const fail = () => {
-      target.removeEventListener(ok, done);
-      target.removeEventListener('error', fail);
+      off();
       reject(new Error('영상을 열 수 없어요. 휴대폰 카메라로 찍은 MP4·MOV 영상을 올려 주세요.'));
+    };
+    // 기다리는 도중 그만둬도 끝나게 한다 (넘기기가 끝나지 않으면 영상·URL 을 놓지 못한다)
+    const stop = () => {
+      off();
+      reject(new DOMException('aborted', 'AbortError'));
     };
     if (signal?.aborted) return reject(new DOMException('aborted', 'AbortError'));
     target.addEventListener(ok, done);
     target.addEventListener('error', fail);
+    signal?.addEventListener('abort', stop);
   });
 }
 
@@ -128,6 +140,8 @@ export async function extractFrames(
     }
     const err = checkDuration(video.duration);
     if (err) throw new Error(err);
+    // 브라우저가 영상 코덱(아이폰 HEVC 등)을 못 풀면 소리만 열려 크기가 0 이다 → 검은 프레임을 보내지 않는다
+    if (!video.videoWidth || !video.videoHeight) throw new Error(NO_PICTURE);
     const [w, h] = fitSize(video.videoWidth, video.videoHeight);
     const canvas = document.createElement('canvas');
     canvas.width = w;

@@ -840,7 +840,9 @@ def markers(photos: list[UploadFile] = File(...), meta: str = Form(...)):
 MAX_VIDEO_FRAMES = int(os.environ.get("LAYOUT_MAX_VIDEO_FRAMES", "360"))
 MAX_KEYFRAMES = int(os.environ.get("LAYOUT_MAX_KEYFRAMES", "80"))
 VIDEO_JOB_TTL = 30 * 60  # 끝난 작업 결과를 들고 있는 시간 (초)
+MAX_VIDEO_QUEUE = int(os.environ.get("LAYOUT_MAX_VIDEO_QUEUE", "1"))  # 돌고 있는 작업 말고 기다릴 수 있는 작업 수
 _video_jobs: dict[str, dict] = {}
+_video_jobs_lock = threading.Lock()  # 요청 스레드 여럿이 동시에 넣고 지운다
 _video_models: dict = {}
 # 영상 작업은 GPU 를 오래 쓰므로 한 번에 하나씩
 _video_lock = threading.Lock()
@@ -853,8 +855,9 @@ def get_video_models():
     """(추적기, 재구성 모델). 첫 영상 작업 때 불러온다 (사진 등록만 쓰는 서버는 불러오지 않음)."""
     if not _video_models:
         from video_models import MapAnythingReconstructor, Sam3VideoTracker
-        _video_models["tracker"] = Sam3VideoTracker()
-        _video_models["recon"] = MapAnythingReconstructor()
+        # 둘 다 불러온 뒤에 넣는다 (하나만 들어가 있으면 다음 요청이 다시 불러오지 않고 KeyError 가 난다)
+        tracker, recon = Sam3VideoTracker(), MapAnythingReconstructor()
+        _video_models.update(tracker=tracker, recon=recon)
     return _video_models["tracker"], _video_models["recon"]
 
 
@@ -864,26 +867,57 @@ from contextlib import contextmanager  # noqa: E402 (영상 등록 부분에서�
 @contextmanager
 def _photo_detector_parked(models):
     """GPU 가 작아 영상 모델을 쓸 때만 올리는 경우(offload), 사진 등록용 SAM 3(약 3.4 GB)도 그동안 CPU 로 내린다.
-    그동안 사진 분석은 기다린다(_lock). 6 GB GPU 에서 MapAnything(최대 6 GB)과 같이 올라가면 메모리가 넘친다."""
-    model = getattr(getattr(_detector, "base", None), "model", None)
-    if not any(getattr(m, "offload", False) for m in models) or model is None or _detector_name != "sam3":
+    그동안 사진 분석은 기다린다(_lock). 6 GB GPU 에서 MapAnything(최대 6 GB)과 같이 올라가면 메모리가 넘친다.
+    사진 모델을 아직 안 불렀어도 _lock 은 잡는다 (그동안 사진 요청이 SAM 3 를 GPU 에 새로 올리지 않게)."""
+    if not any(getattr(m, "offload", False) for m in models):
         yield
         return
+    import traceback
+
     from video_models import free_gpu
     with _lock:
+        base = getattr(_detector, "base", None)
+        model = getattr(base, "model", None)
+        if model is None or _detector_name != "sam3":
+            yield
+            return
+        # 원래 자리. 지난번에 되돌리지 못해 CPU 에 남았으면 이번에 다시 GPU 로 올린다
+        home = getattr(base, "home_device", base.device)
         free_gpu()
         try:
             model.to("cpu")
         except Exception:
-            # 옮기다 실패하면 일부만 CPU 로 간 채 남지 않게 되돌린다 (사진 등록이 계속 되게)
-            model.to(_detector.base.device)
+            _restore_photo_detector(base, model, home)
             raise
         free_gpu()
         try:
             yield
+        except BaseException as e:
+            # 실패한 모델 호출의 중간값(GPU 텐서)을 예외가 쥐고 있으면 비워도 안 풀린다 → 먼저 놓는다
+            traceback.clear_frames(e.__traceback__)
+            raise
         finally:
             free_gpu()
-            model.to(_detector.base.device)
+            _restore_photo_detector(base, model, home)
+
+
+def _restore_photo_detector(base, model, home: str):
+    """사진용 SAM 3 를 원래 자리로. GPU 가 모자라 실패하면 반만 올라간 채 두지 않고 CPU 로 모은다
+    (사진 등록은 느려도 되고, 다음 영상 작업이 끝날 때 다시 GPU 로 올려 본다)."""
+    from video_models import free_gpu
+    base.home_device = home
+    try:
+        model.to(home)
+        base.device = home
+    except Exception as e:
+        log.warning("사진용 SAM 3 를 %s 로 되돌리지 못해 CPU 에 둡니다: %s", home, str(e).splitlines()[0])
+        model.to("cpu")
+        base.device = "cpu"
+        free_gpu()
+
+
+class VideoCancelled(Exception):
+    """화면에서 분석을 그만뒀다 (DELETE /api/video/{job})"""
 
 
 def parse_video_meta(meta: str, n_files: int) -> dict:
@@ -928,11 +962,17 @@ def video(frames: list[UploadFile] = File(...), meta: str = Form(...)):
             raise HTTPException(413, f"{k + 1}번 프레임이 너무 큽니다 (최대 {MAX_UPLOAD_BYTES // (1024 * 1024)} MB).")
         data.append(b)
     now = time.time()
-    for old in [k for k, j in _video_jobs.items() if now - j["created"] > VIDEO_JOB_TTL]:
-        _video_jobs.pop(old, None)
-    job_id = uuid.uuid4().hex
-    job = {"status": "queued", "step": "대기 중", "progress": 0.0, "created": now, "result": None, "error": None}
-    _video_jobs[job_id] = job
+    with _video_jobs_lock:
+        # 끝난 작업만 끝난 시각부터 센다 (오래 기다리거나 도는 작업을 지우면 화면이 404 를 받는다)
+        for old in [k for k, j in _video_jobs.items() if j.get("ended") and now - j["ended"] > VIDEO_JOB_TTL]:
+            _video_jobs.pop(old, None)
+        # 대기 작업은 프레임을 통째로 들고 있으므로 줄 수를 막는다
+        if sum(1 for j in _video_jobs.values() if j["status"] == "queued" and not j["cancel"]) >= MAX_VIDEO_QUEUE:
+            raise HTTPException(429, "다른 영상 분석이 진행 중이에요. 끝난 뒤 다시 시도해 주세요.")
+        job_id = uuid.uuid4().hex
+        job = {"status": "queued", "step": "대기 중", "progress": 0.0, "created": now, "ended": None,
+               "cancel": False, "result": None, "error": None}
+        _video_jobs[job_id] = job
     log.info("video 요청: 프레임 %d장, 키프레임 %d장, 교실 %s, 책상 %s, 좌석 배치 %s",
              len(frames), len(vm["keyframes"]), vm["room"], vm["spec"], vm["template"])
     threading.Thread(target=run_video_job, args=(job, data, vm), daemon=True).start()
@@ -948,28 +988,41 @@ def video_status(job_id: str):
     return {k: job[k] for k in ("status", "step", "progress", "result", "error")}
 
 
+@app.delete("/api/video/{job_id}")
+def video_cancel(job_id: str):
+    """분석 그만두기 (화면을 떠나거나 다시 분석할 때). 기다리던 작업은 바로, 도는 작업은 다음 단계 사이에 멈춘다."""
+    job = _video_jobs.get(job_id)
+    if job is not None and job["status"] in ("queued", "running"):
+        job["cancel"] = True
+    return {"ok": True}
+
+
 def run_video_job(job: dict, data: list[bytes], vm: dict, models=None):
     """작업 스레드. models = (추적기, 재구성 모델), 테스트에서 가짜를 넣는다."""
     from video import analyze_video
     t0 = time.time()
 
     def step(name: str, p: float):
+        if job.get("cancel"):
+            raise VideoCancelled()
         job.update(step=name, progress=round(p, 3))
 
     try:
-        frames = []
-        for k, b in enumerate(data):
-            img = cv2.imdecode(np.frombuffer(b, np.uint8), cv2.IMREAD_COLOR)
-            if img is None:
-                raise ValueError(f"{k + 1}번 프레임을 읽을 수 없습니다.")
-            frames.append(cv2.cvtColor(img, cv2.COLOR_BGR2RGB))
-        if len({f.shape for f in frames}) > 1:
-            raise ValueError("프레임 크기가 서로 다릅니다.")
-        keys = vm["keyframes"]
-        if len(keys) > RECON_VIEWS:
-            keys = [keys[round(i * (len(keys) - 1) / (RECON_VIEWS - 1))] for i in range(RECON_VIEWS)]
         with _video_lock:
+            step("대기 중", 0.0)  # 기다리는 동안 그만뒀으면 여기서 끝
             job["status"] = "running"
+            # 프레임은 차례가 온 뒤에 푼다 (기다리는 작업이 RGB 배열을 들고 있지 않게)
+            frames = []
+            for k, b in enumerate(data):
+                img = cv2.imdecode(np.frombuffer(b, np.uint8), cv2.IMREAD_COLOR)
+                if img is None:
+                    raise ValueError(f"{k + 1}번 프레임을 읽을 수 없습니다.")
+                frames.append(cv2.cvtColor(img, cv2.COLOR_BGR2RGB))
+            if len({f.shape for f in frames}) > 1:
+                raise ValueError("프레임 크기가 서로 다릅니다.")
+            keys = vm["keyframes"]
+            if len(keys) > RECON_VIEWS:
+                keys = [keys[round(i * (len(keys) - 1) / (RECON_VIEWS - 1))] for i in range(RECON_VIEWS)]
             step("모델 불러오는 중", 0.02)
             tracker, recon = models or get_video_models()
             with _photo_detector_parked((recon,)):
@@ -1004,6 +1057,8 @@ def run_video_job(job: dict, data: list[bytes], vm: dict, models=None):
                          "warnings": warnings,
                          "elapsed": round(time.time() - t0, 1)}
         job.update(status="done", step="완료", progress=1.0)
+    except VideoCancelled:
+        job.update(status="error", error="분석을 그만뒀습니다.")
     except ValueError as e:
         job.update(status="error", error=str(e))
     except Exception as e:  # 모델 미설치·GPU 메모리 부족 등
@@ -1017,5 +1072,6 @@ def run_video_job(job: dict, data: list[bytes], vm: dict, models=None):
             job.update(status="error", error=f"영상 분석 중 오류가 났습니다: {first}")
     finally:
         # 실패한 작업의 중간값이 GPU 에 남아 다음 작업이 넘치지 않게 비운다
+        job["ended"] = time.time()
         from video_models import free_gpu
         free_gpu()
