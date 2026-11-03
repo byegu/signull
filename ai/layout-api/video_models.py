@@ -87,8 +87,11 @@ class Sam3VideoTracker:
         self.thr = thr
 
     def track(self, frames: list[np.ndarray], keep: set[int],
-              progress: Callable[[float], None] | None = None) -> list[Track]:
-        """frames: RGB 연속 프레임. keep 에 든 프레임(키프레임)의 마스크만 돌려준다 (메모리)."""
+              progress: Callable[[float], None] | None = None,
+              check: Callable[[], None] | None = None) -> list[Track]:
+        """frames: RGB 연속 프레임. keep 에 든 프레임(키프레임)의 마스크만 돌려준다 (메모리).
+        check: 프레임마다 부른다. 예외를 내면 멈춘다 (취소). SAM 3 는 처음 몇 장을 모아 두었다 내보내서
+        progress 만으로는 첫 결과까지(약 1분 반) 멈출 수 없다."""
         import torch
         # 추적 상태(프레임·물체마다 쌓이는 기억)는 GPU 가 작으면 CPU 에 둔다 (영상 길이 × 책상 수만큼 늘어남)
         session = self.processor.init_video_session(video=frames, inference_device=self.device,
@@ -97,19 +100,24 @@ class Sam3VideoTracker:
                                                     dtype=self.dtype)
         session = self.processor.add_text_prompt(inference_session=session, text=list(PROMPTS))
         out: list[Track] = []
-        with _on_device(self.model, self.device, self.offload), torch.inference_mode():
-            for o in self.model.propagate_in_video_iterator(inference_session=session,
-                                                            max_frame_num_to_track=len(frames)):
-                if progress:
-                    progress((o.frame_idx + 1) / len(frames))
-                if o.frame_idx not in keep:
-                    continue
-                r = self.processor.postprocess_outputs(session, o)
-                label = {oid: PROMPTS[p] for p, ids in r["prompt_to_obj_ids"].items() for oid in ids}
-                for oid, score, mask in zip(r["object_ids"].tolist(), r["scores"].tolist(), r["masks"]):
-                    if score >= self.thr and oid in label:
-                        out.append(Track(frame=o.frame_idx, id=int(oid), label=label[oid], score=float(score),
-                                         mask=mask.cpu().numpy().astype(bool)))
+        hook = self.model.register_forward_pre_hook(lambda *_: check()) if check else None
+        try:
+            with _on_device(self.model, self.device, self.offload), torch.inference_mode():
+                for o in self.model.propagate_in_video_iterator(inference_session=session,
+                                                                max_frame_num_to_track=len(frames)):
+                    if progress:
+                        progress((o.frame_idx + 1) / len(frames))
+                    if o.frame_idx not in keep:
+                        continue
+                    r = self.processor.postprocess_outputs(session, o)
+                    label = {oid: PROMPTS[p] for p, ids in r["prompt_to_obj_ids"].items() for oid in ids}
+                    for oid, score, mask in zip(r["object_ids"].tolist(), r["scores"].tolist(), r["masks"]):
+                        if score >= self.thr and oid in label:
+                            out.append(Track(frame=o.frame_idx, id=int(oid), label=label[oid], score=float(score),
+                                             mask=mask.cpu().numpy().astype(bool)))
+        finally:
+            if hook:
+                hook.remove()
         return out
 
 

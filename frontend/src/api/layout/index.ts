@@ -102,10 +102,12 @@ export async function analyzeRoomVideo(
 ): Promise<VideoLayoutResult> {
   const job = await startVideoAnalysis(req, signal);
   // 화면을 떠나거나 다시 분석하면 서버 작업도 그만두게 한다 (안 그러면 몇 분 동안 GPU 를 쥐고 다음 분석이 기다린다)
+  // 새로고침·탭 닫기·주소 이동은 화면 정리(abort)가 돌지 않으므로 pagehide 에서도 보낸다 (keepalive: 페이지가 닫혀도 전송)
   const cancel = () => {
-    void fetch(`${LAYOUT_API}/video/${encodeURIComponent(job)}`, { method: 'DELETE' }).catch(() => undefined);
+    void fetch(`${LAYOUT_API}/video/${encodeURIComponent(job)}/cancel`, { method: 'POST', keepalive: true }).catch(() => undefined);
   };
   signal?.addEventListener('abort', cancel, { once: true });
+  globalThis.addEventListener?.('pagehide', cancel);
   try {
     let misses = 0;
     for (;;) {
@@ -125,6 +127,7 @@ export async function analyzeRoomVideo(
     }
   } finally {
     signal?.removeEventListener('abort', cancel);
+    globalThis.removeEventListener?.('pagehide', cancel);
   }
 }
 

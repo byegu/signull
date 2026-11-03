@@ -224,7 +224,8 @@ class FakeModels:
         assert len(frames) == len(indices) and set(indices) <= {v.frame for v in self.views}
         return [v for v in self.views if v.frame in indices]
 
-    def track(self, frames, keep, progress=None):
+    def track(self, frames, keep, progress=None, check=None):
+        check and check()
         progress and progress(1.0)
         return [t for t in self.tracks if t.frame in keep]
 
@@ -501,10 +502,10 @@ def test_cancel_during_tracking():
     job = _new_job()
 
     class CancelWhileTracking(FakeModels):
-        def track(self, frames, keep, progress=None):
+        def track(self, frames, keep, progress=None, check=None):
             job["cancel"] = True
-            progress(0.5)
-            raise AssertionError("progress 에서 멈춰야 한다")
+            check()
+            raise AssertionError("check 에서 멈춰야 한다")
 
     fake = CancelWhileTracking(views, tracks)
     server.run_video_job(job, data, vm, models=(fake, fake))

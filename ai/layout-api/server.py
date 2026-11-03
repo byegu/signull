@@ -917,7 +917,7 @@ def _restore_photo_detector(base, model, home: str):
 
 
 class VideoCancelled(Exception):
-    """화면에서 분석을 그만뒀다 (DELETE /api/video/{job})"""
+    """화면에서 분석을 그만뒀다 (POST /api/video/{job}/cancel)"""
 
 
 def parse_video_meta(meta: str, n_files: int) -> dict:
@@ -988,9 +988,10 @@ def video_status(job_id: str):
     return {k: job[k] for k in ("status", "step", "progress", "result", "error")}
 
 
-@app.delete("/api/video/{job_id}")
+@app.post("/api/video/{job_id}/cancel")
 def video_cancel(job_id: str):
-    """분석 그만두기 (화면을 떠나거나 다시 분석할 때). 기다리던 작업은 바로, 도는 작업은 다음 단계 사이에 멈춘다."""
+    """분석 그만두기 (화면을 떠나거나 다시 분석할 때). 기다리던 작업은 바로, 도는 작업은 다음 프레임에서 멈춘다.
+    본문 없는 POST 라 CORS 사전 확인이 없어 페이지를 닫을 때(keepalive)도 보낼 수 있다."""
     job = _video_jobs.get(job_id)
     if job is not None and job["status"] in ("queued", "running"):
         job["cancel"] = True
@@ -1009,7 +1010,7 @@ def run_video_job(job: dict, data: list[bytes], vm: dict, models=None):
 
     try:
         with _video_lock:
-            step("대기 중", 0.0)  # 기다리는 동안 그만뒀으면 여기서 끝
+            step("영상 읽는 중", 0.01)  # 기다리는 동안 그만뒀으면 여기서 끝
             job["status"] = "running"
             # 프레임은 차례가 온 뒤에 푼다 (기다리는 작업이 RGB 배열을 들고 있지 않게)
             frames = []
@@ -1031,7 +1032,8 @@ def run_video_job(job: dict, data: list[bytes], vm: dict, models=None):
             # 영상 추적은 따로 올린 SAM 3 라 그동안 사진용 SAM 3 를 잠시 CPU 로 내린다
             with _photo_detector_parked((tracker,)):
                 step("책상 추적 중", 0.5)
-                tracks = tracker.track(frames, set(keys), progress=lambda p: step("책상 추적 중", 0.5 + 0.4 * p))
+                tracks = tracker.track(frames, set(keys), progress=lambda p: step("책상 추적 중", 0.5 + 0.4 * p),
+                                       check=lambda: step(job["step"], job["progress"]))
         step("배치 계산 중", 0.92)
         grays = {k: cv2.cvtColor(frames[k], cv2.COLOR_RGB2GRAY) for k in keys}
         spec, template = vm["spec"], vm["template"]

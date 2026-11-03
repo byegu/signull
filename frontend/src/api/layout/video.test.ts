@@ -33,6 +33,21 @@ describe('analyzeRoomVideo', () => {
     await vi.advanceTimersByTimeAsync(10);
     ctrl.abort();
     expect(await settled).toMatchObject({ name: 'AbortError' });
-    expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/video/j2'), { method: 'DELETE' });
+    expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/video/j2/cancel'), { method: 'POST', keepalive: true });
+  });
+
+  it('페이지를 닫아도 서버 작업을 취소한다', async () => {
+    vi.useFakeTimers();
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(json({ job: 'j3' }))
+      .mockResolvedValue(json({ status: 'running', step: '책상 추적 중', progress: 0.5, result: null, error: null }));
+    vi.stubGlobal('fetch', fetch);
+    const page = new EventTarget();
+    vi.stubGlobal('addEventListener', page.addEventListener.bind(page));
+    vi.stubGlobal('removeEventListener', page.removeEventListener.bind(page));
+    void analyzeRoomVideo(req).catch(() => undefined);
+    await vi.advanceTimersByTimeAsync(10);
+    page.dispatchEvent(new Event('pagehide'));
+    expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/video/j3/cancel'), { method: 'POST', keepalive: true });
   });
 });
