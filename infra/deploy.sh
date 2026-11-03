@@ -18,12 +18,29 @@ test -f "$dir/.env" || {
 jar=$(ls service-api/build/libs/*.jar 2>/dev/null | grep -v -- '-plain' | head -1)
 test -n "$jar" || { echo "service-api/build/libs 에 jar 이 없습니다."; exit 1; }
 
-cp "$jar" "$dir/app.jar"
 cp infra/compose.server.yml "$dir/compose.yaml"
+
+# 먼저 멈춥니다. 두 가지 이유가 있습니다.
+#  1. docker compose up -d 는 "설정"이 바뀌어야 컨테이너를 다시 만듭니다. jar 은
+#     바인드 마운트라 파일만 바뀌고 설정은 그대로여서, 멈추지 않으면 새 jar 을
+#     올려놓고도 옛 JVM 이 계속 돕니다. 파이프라인은 초록인데 서버는 옛 코드가 됩니다.
+#  2. 도는 JVM 밑에서 jar 을 덮어쓰면 아직 안 읽은 클래스를 로딩할 때 깨집니다.
+(cd "$dir" && docker compose stop api) || true
+
+cp "$jar" "$dir/app.jar"
 rsync -a --delete frontend/dist/ "$dir/web/"
 
 cd "$dir"
 docker compose up -d --remove-orphans
+
+# 새 jar 보다 먼저 뜬 컨테이너면 재시작이 안 된 겁니다. 헬스체크는 이걸 못 잡습니다 —
+# 옛 코드도 200 을 주기 때문입니다. 위의 stop 이 사라지면 여기서 걸립니다.
+jar_at=$(stat -c %Y app.jar)
+api_at=$(date -d "$(docker inspect -f '{{.State.StartedAt}}' "$(docker compose ps -q api)")" +%s)
+if [ "$api_at" -lt "$jar_at" ]; then
+  echo "api 컨테이너가 새 jar 보다 먼저 떴습니다. 옛 코드가 돌고 있습니다."
+  exit 1
+fi
 
 # docker 는 컨테이너가 떴다는 것만 알려줍니다. 앱이 부팅에 실패해도 성공을 돌려줍니다.
 # 헬스체크까지 봐야 "파이프라인은 초록인데 서버는 죽어 있음"을 막습니다.

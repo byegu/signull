@@ -291,7 +291,13 @@ backend-test  ──jar(artifacts)──▶  deploy-dev / deploy-prod
                                           /actuator/health 가 200 줄 때까지 대기
 ```
 
-**헬스체크가 핵심입니다.** `docker compose up` 은 컨테이너가 떴다는 것만 알려주고,
+**배포 전에 `docker compose stop api` 를 먼저 합니다.** `up -d` 는 *설정*이 바뀌어야
+컨테이너를 다시 만듭니다. jar 은 바인드 마운트라 파일만 바뀌고 설정은 그대로여서,
+멈추지 않으면 새 jar 을 올려놓고도 옛 JVM 이 계속 돕니다. 헬스체크는 이걸 못 잡습니다 —
+옛 코드도 200 을 주기 때문입니다. 그래서 `deploy.sh` 가 컨테이너 기동 시각과 jar 의
+수정 시각을 비교해서, 컨테이너가 더 오래됐으면 잡을 실패시킵니다.
+
+**헬스체크도 핵심입니다.** `docker compose up` 은 컨테이너가 떴다는 것만 알려주고,
 앱이 부팅에 실패해도 성공을 돌려줍니다. 2분 안에 `/actuator/health` 가 200 을
 주지 않으면 `deploy.sh` 가 컨테이너 로그를 찍고 잡을 실패시킵니다.
 
