@@ -74,7 +74,6 @@ export function pickKeyframes(scores: number[], count = KEYFRAMES): number[] {
 export interface VideoFrames {
   frames: Blob[];
   keyframes: number[];
-  size: [number, number];
   duration: number;
 }
 
@@ -163,7 +162,7 @@ export async function extractFrames(
       onProgress?.(frames.length, times.length);
     }
     if (frames.length < KEYFRAMES / 2) throw new Error('영상에서 프레임을 충분히 뽑지 못했어요. 다른 영상으로 해 주세요.');
-    return { frames, keyframes: pickKeyframes(scores), size: [w, h], duration: video.duration };
+    return { frames, keyframes: pickKeyframes(scores), duration: video.duration };
   } finally {
     video.removeAttribute('src');
     video.load();

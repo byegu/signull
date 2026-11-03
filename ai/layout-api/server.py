@@ -828,27 +828,18 @@ _video_jobs: dict[str, dict] = {}
 _video_models: dict = {}
 # 영상 작업은 GPU 를 오래 쓰므로 한 번에 하나씩
 _video_lock = threading.Lock()
-# 책상 찾기: track(기본) = SAM 3 영상 추적 | keyframe = 키프레임에만 SAM 3 사진 모드(사진 등록이 올린 모델 재사용).
-# 실제 교실 영상(26초)에서 keyframe 은 10배 빠르지만(21초 / 203초) 경로에서 먼 가장자리 책상이 겹치거나 흩어졌다
-# (3D 재구성이 장면마다 조금씩 어긋나면 위치만으로는 같은 책상을 못 묶는다. 추적은 장면 사이를 이어 번호를 준다)
-VIDEO_DETECT = os.environ.get("LAYOUT_VIDEO_DETECT", "track")
 # 3D 재구성에 실제로 쓸 키프레임 수 상한. 더 많이 오면 고르게 골라 쓴다.
 # MapAnything 은 가중치만 약 4.9 GB 라 6 GB GPU 에서는 16장(최대 6.15 GB)이 넘칠 수 있다 → 8~10 으로
 RECON_VIEWS = int(os.environ.get("LAYOUT_RECON_VIEWS", "16"))
 
 
 def get_video_models():
-    """(책상 찾기, 재구성 모델). 첫 영상 작업 때 불러온다 (사진 등록만 쓰는 서버는 불러오지 않음).
-    사진 모델이 SAM 3 가 아니면(Grounding DINO 는 마스크가 없음) 영상 추적으로 대신한다."""
+    """(추적기, 재구성 모델). 첫 영상 작업 때 불러온다 (사진 등록만 쓰는 서버는 불러오지 않음)."""
     if not _video_models:
-        from video_models import MapAnythingReconstructor, Sam3KeyframeDetector, Sam3VideoTracker
-        detector = get_detector()
-        if VIDEO_DETECT == "keyframe" and _detector_name == "sam3":
-            _video_models["finder"] = Sam3KeyframeDetector(detector.base)
-        else:
-            _video_models["finder"] = Sam3VideoTracker()
+        from video_models import MapAnythingReconstructor, Sam3VideoTracker
+        _video_models["tracker"] = Sam3VideoTracker()
         _video_models["recon"] = MapAnythingReconstructor()
-    return _video_models["finder"], _video_models["recon"]
+    return _video_models["tracker"], _video_models["recon"]
 
 
 from contextlib import contextmanager  # noqa: E402 (영상 등록 부분에서만 씀)
@@ -935,9 +926,7 @@ def video_status(job_id: str):
 
 
 def run_video_job(job: dict, data: list[bytes], vm: dict, models=None):
-    """작업 스레드. models = (책상 찾기, 재구성 모델), 테스트에서 가짜를 넣는다."""
-    from contextlib import nullcontext
-
+    """작업 스레드. models = (추적기, 재구성 모델), 테스트에서 가짜를 넣는다."""
     from video import analyze_video
     t0 = time.time()
 
@@ -963,12 +952,10 @@ def run_video_job(job: dict, data: list[bytes], vm: dict, models=None):
             with _photo_detector_parked((recon,)):
                 step("카메라 위치 계산 중", 0.1)
                 views = recon.reconstruct([frames[k] for k in keys], keys)
-            # 키프레임 검출은 사진 등록용 SAM 3 를 같이 쓰므로 그동안 사진 분석은 기다린다(_lock).
-            # 영상 추적은 따로 올린 SAM 3 라 사진용을 잠시 CPU 로 내린다
-            shares_photo_model = getattr(tracker, "sam3", None) is not None and models is None
-            with (_lock if shares_photo_model else nullcontext()), _photo_detector_parked((tracker,)):
-                step("책상 찾는 중", 0.5)
-                tracks = tracker.track(frames, set(keys), progress=lambda p: step("책상 찾는 중", 0.5 + 0.4 * p))
+            # 영상 추적은 따로 올린 SAM 3 라 그동안 사진용 SAM 3 를 잠시 CPU 로 내린다
+            with _photo_detector_parked((tracker,)):
+                step("책상 추적 중", 0.5)
+                tracks = tracker.track(frames, set(keys), progress=lambda p: step("책상 추적 중", 0.5 + 0.4 * p))
         step("배치 계산 중", 0.92)
         grays = {k: cv2.cvtColor(frames[k], cv2.COLOR_RGB2GRAY) for k in keys}
         spec, template = vm["spec"], vm["template"]

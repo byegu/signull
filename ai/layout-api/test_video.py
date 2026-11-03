@@ -134,7 +134,7 @@ def scene(poses, scale=0.8, seed=3, board=True, merge_pair=True, reid=True, desk
     return views, list(merged.values()), Rm, tm
 
 
-def match(result, tol=None, desks=DESKS):
+def match(result, desks=DESKS):
     got = np.array([[d["x"], d["y"]] for d in result["desks"]])
     errs = [np.min(np.linalg.norm(got - np.array(p), axis=1)) for p in desks]
     return got, np.array(errs)
@@ -151,7 +151,7 @@ def test_floor_plane_found_in_model_frame():
 def test_desks_from_walk():
     views, tracks, *_ = scene(walk())
     res = analyze_video(views, tracks, SPEC, {"w": None, "d": None, "h": ROOM_H})
-    got, errs = match(res, 0.1)
+    got, errs = match(res)
     assert res["info"]["scale"]["source"] == "desk_height"
     assert abs(res["info"]["scale"]["value"] - 1 / 0.8) < 0.02
     assert len(got) == len(DESKS)  # 짝꿍 한 번호는 나누고, 새 번호를 받은 책상은 합친다
@@ -166,7 +166,7 @@ def test_desks_from_walk():
 def test_room_size_input_anchors_front_at_board():
     views, tracks, *_ = scene(walk())
     res = analyze_video(views, tracks, SPEC, {"w": ROOM_W, "d": ROOM_D, "h": ROOM_H})
-    _, errs = match(res, 0.1)
+    _, errs = match(res)
     assert res["room"]["w"] == ROOM_W and not res["room_estimated"]
     assert errs.max() < 0.15, errs
 
@@ -407,8 +407,8 @@ def test_room_cloud_in_room_coords():
     assert c["board"] is not None and abs(c["board"][0] - 4.0) < 0.3 and abs(c["board"][1]) < 0.1
 
 
-def test_per_keyframe_detections_without_tracking():
-    """추적 없이 키프레임마다 따로 검출(번호가 매번 새것)해도 같은 책상끼리 묶여 추적과 같은 결과가 나온다.
+def test_desks_grouped_even_if_every_detection_has_new_id():
+    """추적 번호가 장면마다 바뀌는 가장 나쁜 경우(검출마다 새 번호)에도 상판 자리로 같은 책상끼리 묶여 결과가 같다.
     같은 장면에 함께 나온 붙은 짝꿍은 따로 남는다."""
     views, tracks, *_ = scene(walk(16), merge_pair=False, reid=False, extras=[FRONT_BOARD] + chairs(DESKS))
     per_frame = [Track(frame=t.frame, id=i, label=t.label, score=t.score, mask=t.mask) for i, t in enumerate(tracks)]
@@ -417,27 +417,4 @@ def test_per_keyframe_detections_without_tracking():
     assert len(res["desks"]) == len(DESKS), len(res["desks"])
     assert np.median(errs) < 0.05, errs
     assert res["info"]["tracks"] == len(per_frame) - sum(t.label == "board" for t in per_frame)
-    assert res["info"]["desk_groups"] < res["info"]["tracks"] / 3  # 키프레임마다 본 같은 책상이 묶였다
-
-
-def test_keyframe_detector_turns_sam3_polygons_into_masks():
-    """키프레임 검출기: 키프레임에서만 SAM 3 를 부르고, 다각형을 마스크로, 검출마다 새 번호, 칠판 프롬프트는 board."""
-    from video_models import Sam3KeyframeDetector
-
-    class FakeSam3:
-        calls = []
-
-        def detect_many(self, image_bgr, prompts):
-            self.calls.append(image_bgr.shape)
-            box = np.array([[10, 10], [40, 10], [40, 30], [10, 30]], float)
-            return {name: ([{"bbox": (10, 10, 40, 30), "score": 0.9, "polygon": box}] if name in ("student desk", "blackboard")
-                           else []) for name in prompts}
-
-    sam3 = FakeSam3()
-    frames = [np.zeros((48, 64, 3), np.uint8) for _ in range(6)]
-    tracks = Sam3KeyframeDetector(sam3).track(frames, {0, 3})
-    assert len(sam3.calls) == 2
-    assert sorted((t.frame, t.label) for t in tracks) == [(0, "board"), (0, "desk"), (3, "board"), (3, "desk")]
-    assert len({t.id for t in tracks}) == 4
-    m = tracks[0].mask
-    assert m.shape == (48, 64) and m[20, 25] and not m[5, 5]
+    assert res["info"]["desk_groups"] < res["info"]["tracks"] / 3  # 여러 장면에서 본 같은 책상이 묶였다
