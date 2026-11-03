@@ -57,6 +57,11 @@ review:
   stage: deploy
   needs: ["backend-test"] # jar 를 artifacts 로 받는다
   timeout: 15m
+  variables:
+    # 고사실 사진·영상 분석 서버 주소. 같은 origin 의 상대 경로라서 CORS 도
+    # 혼합 콘텐츠도 안 생긴다. nginx 가 /layout/ 을 터널 너머 GPU 장비로 넘긴다.
+    # 비워두면 배포 화면에서 "분석 서버 주소가 설정되지 않았어요" 가 뜬다.
+    VITE_LAYOUT_API: /layout/api
   script:
     - cd frontend
     - npm ci
