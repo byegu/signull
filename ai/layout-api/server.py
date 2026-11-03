@@ -50,6 +50,7 @@ from desk_fit import (DeskSpec, camera_from_points, camera_from_refs, desk_corne
 from geometry import Desk
 from main import run, suppress_contained
 from markers import OFFSET_M, TAG_M, detect_frame, intrinsics_matrix, make_detector, pose_matrix, read_gray
+from photo_check import marker_height, photo_problem, pick_photos
 from twin import (OBJECT_CLASSES, TILT_WARN_DEG, align_photos, build_twin, dedupe, desk_tilt,
                   fits_room, place_floor_object, place_wall_object)
 
@@ -708,12 +709,27 @@ def layout(photos: list[UploadFile] = File(...), meta: str = Form(...)):
             "camera": {"x": round(float(cx), 2), "y": round(float(cy), 2), "z": round(cam.height, 2)},
             **({"room_estimate": {"w": round(room_w, 2), "d": round(room_d, 2)}} if free else {}),
         })
+        calibration[-1]["image_size"] = [w, h]
+        calibration[-1]["marker_h"] = marker_height(img, cam.K)
         previews.append({"index": i, "raw": n_before, "excluded_wood": n_wood, "kept": len(fitted), "objects": len(objs),
                          "focal_px": round(cam.f),
                          "focal_src": f_src, "camera": [round(float(cx), 2), round(float(cy), 2)],
                          "camera_h": round(cam.height, 2), "image": encode_preview(vis)})
         if not fitted:
             warnings.append(f"{no}에서 책상을 찾지 못했습니다. 기준점과 사진을 확인하세요.")
+
+    # 기준점이 틀린 사진은 빼고 합친다 (photo_check). 괜찮은 사진이 하나도 없으면 빼지 않고 경고만 남긴다
+    problems = {c["photo"]: photo_problem(c, c["image_size"], None if free else (room["w"], room["d"])) for c in calibration}
+    for p in sorted(pick_photos(problems, {pv["index"]: pv["kept"] for pv in previews})):
+        all_desks = [d for d in all_desks if d["photo"] != p]
+        all_objects = [o for o in all_objects if o.get("photo") != p]
+        room_est = [e for e in room_est if e["photo"] != p]
+        calibration[p]["excluded"] = problems[p]
+        # 이 사진의 다른 경고(기준점 오차·카메라 높이 등)는 아래 한 줄로 대신한다
+        warnings = [x for x in warnings if not x.startswith(f"{p + 1}번 사진")]
+        warnings.append(f"{p + 1}번 사진은 기준점이 맞지 않아 빼고 계산했습니다 ({problems[p]}). "
+                        "모서리·벽 지정을 고치면 다시 쓸 수 있습니다.")
+        log.info("%d번 사진 제외: %s", p + 1, problems[p])
 
     # 사진마다 보정 오차로 밀린 만큼 맞춘 뒤 합친다 (같은 책상이 두 번 세어지지 않게)
     # 좌석 배치(행·열)를 입력했으면 좌석을 정확히 행 × 열 칸으로 나눈다. 위치는 어느 쪽이든 검출 그대로
