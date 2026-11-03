@@ -257,3 +257,99 @@ API 크레딧을 쓰지 않습니다. `GITLAB_TOKEN` 은 코멘트 작성용이�
 Settings → CI/CD → Variables 에 masked 로 들어 있습니다.
 
 워커에서 API 를 직접 호출하던 옛 자동 리뷰 코드는 커밋 `982a360` 에 남아 있습니다.
+
+## 9. CD (EC2 배포)
+
+git flow 그대로입니다. **`develop` 머지 → 개발 서버, `master` 머지 → 운영 서버.**
+
+| | 주소 | API | 컨테이너 |
+|---|---|---|---|
+| 운영 | `https://k15b104.p.ssafy.io` | `127.0.0.1:8080` | `signull-prod-*` |
+| 개발 | `https://k15b104.p.ssafy.io:8443` | `127.0.0.1:8081` | `signull-dev-*` |
+
+두 환경이 같은 EC2 한 대에 뜹니다. 인증서가 `k15b104.p.ssafy.io` 한 장뿐이라
+서브도메인을 못 써서 개발 서버는 **포트**로 나눴습니다.
+
+MR 에서도 `deploy-dev` 를 버튼으로 돌릴 수 있습니다. 머지 전에 화면을 봐야 할 때 씁니다.
+
+### 왜 scp 도 레지스트리도 없는가
+
+러너가 **배포 대상 EC2 안에서** shell executor 로 돕니다. 그래서 배포가 그냥
+로컬 파일 복사입니다. 러너는 이미 `docker` 그룹이라 **새로 준 sudo 권한이 없습니다.**
+
+API 도 전용 이미지를 만들지 않습니다. `eclipse-temurin:21-jre` 에 러너가 빌드한
+jar 를 바인드 마운트합니다. Dockerfile 도, 이미지 빌드 시간도, 레지스트리도 없습니다.
+
+```
+backend-test  ──jar(artifacts)──▶  deploy-dev / deploy-prod
+                                     │
+                                     ├─ npm ci && npm run build
+                                     └─ infra/deploy.sh <env>
+                                          jar  →  /srv/signull/<env>/app.jar
+                                          dist →  /srv/signull/<env>/web/
+                                          docker compose up -d
+                                          /actuator/health 가 200 줄 때까지 대기
+```
+
+**헬스체크가 핵심입니다.** `docker compose up` 은 컨테이너가 떴다는 것만 알려주고,
+앱이 부팅에 실패해도 성공을 돌려줍니다. 2분 안에 `/actuator/health` 가 200 을
+주지 않으면 `deploy.sh` 가 컨테이너 로그를 찍고 잡을 실패시킵니다.
+
+### 서버 1회 설정
+
+이미 되어 있습니다. 서버를 새로 받으면 이것만 하면 됩니다.
+
+```bash
+sudo apt-get install -y docker-compose-v2
+
+# 러너가 sudo 없이 쓰도록 소유권을 넘긴다
+for e in dev prod; do
+  sudo install -d -o gitlab-runner -g gitlab-runner -m 755 /srv/signull/$e/web
+done
+
+# 포트·비밀값. 레포에는 없다. 운영과 개발의 값을 다르게 둔다.
+sudo tee /srv/signull/dev/.env <<'ENV'
+COMPOSE_PROJECT_NAME=signull-dev
+API_PORT=8081
+DB_PASSWORD=<openssl rand -hex 24>
+AUTH_JWT_SECRET_BASE64=<openssl rand -base64 48>
+AUTH_JWT_ISSUER=signull-service-api
+AUTH_JWT_AUDIENCE=signull-web
+AUTH_ACCESS_TOKEN_TTL=PT15M
+ENV
+sudo chown gitlab-runner:gitlab-runner /srv/signull/dev/.env
+sudo chmod 600 /srv/signull/dev/.env
+# prod 도 같은 방식, API_PORT=8080
+
+# nginx. infra/nginx/signull.conf 가 원본이다.
+scp -i K15B104T.pem infra/nginx/signull.conf ubuntu@k15b104.p.ssafy.io:/tmp/
+sudo cp /tmp/signull.conf /etc/nginx/sites-available/signull
+sudo mv /etc/nginx/sites-enabled/default /etc/nginx/default.disabled-by-cd
+sudo ln -sfn /etc/nginx/sites-available/signull /etc/nginx/sites-enabled/signull
+sudo nginx -t && sudo systemctl reload nginx
+
+sudo ufw allow 8443/tcp   # AWS 보안그룹에서도 8443 을 열어야 한다
+```
+
+> `sites-enabled/default` 를 내리는 이유: 거기 있던 443 블록이 `default_server` 를
+> 잡고 있어서 그대로 두면 `signull` 과 충돌합니다. `/gitlab-webhook` 은
+> `signull.conf` 안으로 그대로 옮겼습니다. 원본은 `default.disabled-by-cd` 에 있습니다.
+
+### 상태 보기 · 롤백
+
+```bash
+cd /srv/signull/dev && docker compose ps
+docker compose logs -f api
+```
+
+롤백은 **되돌릴 커밋을 머지하는 것**입니다. 파이프라인이 다시 돌면서 배포합니다.
+급하면 직전 jar 로 손으로 되돌릴 수 있지만, 그러면 서버와 `develop` 이 어긋나므로
+반드시 뒤에 되돌림 MR 을 올립니다.
+
+### 아직 없는 것
+
+- **`master` 는 초기 커밋 이후 손댄 적이 없습니다.** 운영 배포가 의미를 가지려면
+  `develop` → `master` 릴리스 MR 을 한 번 올려야 합니다.
+- WebSocket 경로는 nginx 에 없습니다. 서버에 엔드포인트가 생길 때 넣습니다.
+- 무중단 배포가 아닙니다. 재시작하는 동안 수십 초 끊깁니다. 감독관 한 명이
+  보는 화면이라 지금은 받아들입니다.
