@@ -222,6 +222,7 @@ export function ScanImportPage() {
               </ol>
             </section>
             <Link to="/setup/room/photo" className="btn btn-sm">LiDAR 기기가 없으면 · 사진으로 등록하기 →</Link>
+            <Link to="/setup/room/video" className="btn btn-sm">LiDAR 기기가 없으면 · 휴대폰 영상으로 등록하기 →</Link>
           </div>
         </div>
       </Page>
