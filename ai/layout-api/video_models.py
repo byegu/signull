@@ -66,7 +66,9 @@ class Sam3VideoTracker:
 
 
 class MapAnythingReconstructor:
-    """주의: mapanything 의 load_images 가 사진을 자르면(crop) 마스크와 깊이가 어긋난다 → 실제 영상으로 확인 필요."""
+    """load_images 는 평균 비율에 가장 가까운 해상도(긴 변 518)로 줄인 뒤 남는 부분을 잘라낸다(crop).
+    잘리면 추적 마스크와 깊이가 어긋나므로, 그 해상도로 미리 늘려 보내 자르는 부분이 없게 한다.
+    늘린 비율은 깊이·렌즈(K)에 그대로 반영되고, 마스크도 깊이 해상도로 같이 늘어나므로 계산은 맞는다."""
 
     def __init__(self, model_id: str | None = None):
         from mapanything.models import MapAnything
@@ -76,16 +78,19 @@ class MapAnythingReconstructor:
 
     def reconstruct(self, frames: list[np.ndarray], indices: list[int]) -> list[View]:
         """frames: RGB 키프레임, indices: 그 영상 프레임 번호."""
-        from mapanything.utils.image import load_images
+        from mapanything.utils.image import find_closest_aspect_ratio, load_images
+        h, w = frames[0].shape[:2]
+        size = find_closest_aspect_ratio(w / h, 518)
         with tempfile.TemporaryDirectory() as tmp:
             paths = []
             for k, img in enumerate(frames):
-                p = os.path.join(tmp, f"{k:04d}.jpg")
-                cv2.imwrite(p, cv2.cvtColor(img, cv2.COLOR_RGB2BGR), [cv2.IMWRITE_JPEG_QUALITY, 92])
+                p = os.path.join(tmp, f"{k:04d}.png")
+                cv2.imwrite(p, cv2.cvtColor(cv2.resize(img, size, interpolation=cv2.INTER_AREA), cv2.COLOR_RGB2BGR))
                 paths.append(p)
             views = load_images(paths)
-            preds = self.model.infer(views, memory_efficient_inference=True, use_amp=True, amp_dtype="bf16",
-                                     apply_mask=True, mask_edges=True)
+            # 키프레임마다 따로 풀어내(minibatch 1) GPU 메모리를 가장 적게 쓴다. 논문 기준 속도 손해는 거의 없다
+            preds = self.model.infer(views, memory_efficient_inference=True, minibatch_size=1, use_amp=True,
+                                     amp_dtype="bf16", apply_mask=True, mask_edges=True)
         out = []
         for idx, p in zip(indices, preds):
             conf = p.get("conf")
