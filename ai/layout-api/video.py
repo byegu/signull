@@ -66,6 +66,10 @@ WALL_LOW = (0.3, 2.5)
 WALL_NEAR, WALL_MARGIN = 0.05, 0.6
 # 벽 찾기 히스토그램 칸(m), 뚜렷한 봉우리 = 그 방향 최대 칸의 이 비율 이상
 WALL_BIN, WALL_PEAK = 0.05, 0.2
+# 추적 관측 중 상판 높이가 책상 관측 중앙값의 이 배수를 넘으면 의자 등을 잡은 것으로 보고 뺀다 (의자 등받이 ≈ 1.18배)
+TRACK_TOP_MAX = 1.15
+# 한 번호 안의 관측 높이가 이만큼(중앙값 대비) 넘게 벌어진 두 무리면 다른 물체 (책상 0.73 · 의자 등받이 0.86 m)
+TRACK_TOP_GAP = 0.06
 # 같은 책상으로 묶을 검출: 상판이 바닥에서 차지하는 칸(약 5 cm)이 작은 쪽의 이 비율 이상 겹치면
 GROUP_SHARE = 0.3
 # 묶은 상판의 긴 변이 책상 폭의 이 배수를 넘으면 다른 책상 (붙은 짝꿍 = 2배)
@@ -245,6 +249,40 @@ def merge_close(items: list[dict], spec: DeskSpec) -> list[dict]:
     return out
 
 
+def drop_off_desk(obs: dict) -> dict:
+    """추적 번호마다 장면별 관측 [(장면, 점수, 점)] 중 책상이 아닌 물체를 잡은 관측을 뺀다. 바닥 좌표, 모델 단위.
+
+    SAM 3 영상 추적은 도중에 번호를 옆 의자로 옮겨 붙이기도 한다 (실제 영상: 책상 → 사무용 의자, 상판 높이 0.73 → 0.86).
+    그대로 두면 책상과 의자 점을 감싼 비스듬한 사각형이 책상(길면 나뉘어 두 자리)이 된다.
+    - 관측의 상판 높이가 모든 책상 관측 중앙값의 TRACK_TOP_MAX 배를 넘으면(의자 등받이 ≈ 1.18배) 뺀다
+    - 한 번호 안의 관측 높이가 TRACK_TOP_GAP(중앙값 대비) 넘게 벌어진 두 무리로 갈리면, 책상 높이(중앙값)에 가까운
+      무리만 남긴다. 의자를 비스듬히·일부만 본 장면은 높이가 덜 높게 잡혀 첫 기준을 빠져나가기 때문
+    낮은 쪽은 빼지 않는다: 비스듬히·멀리서 본 책상은 상판이 낮게 잡히기도 해서, 빼면 벽 쪽 책상 줄이 흐트러졌다.
+    위치가 튀는 관측을 나누는 것도 시험했지만 장면마다 재구성이 조금씩 어긋나(같은 책상도 0.4 m 안팎) 진짜 책상이 흩어졌다.
+    """
+    def top(p):
+        return float(np.percentile(p[:, 2], 90))
+
+    heights = [top(p) for ob in obs.values() for _, _, p in ob]
+    heights = [h for h in heights if h > 0]
+    if not heights:
+        return obs
+    unit = float(np.median(heights))
+    out = {}
+    for k, ob in obs.items():
+        hs = [(top(p), o) for o in ob for p in (o[2],)]
+        hs = sorted([(h, o) for h, o in hs if h <= TRACK_TOP_MAX * unit], key=lambda x: x[0])
+        if len(hs) >= 2:
+            gaps = np.diff([h for h, _ in hs])
+            i = int(np.argmax(gaps))
+            if gaps[i] > TRACK_TOP_GAP * unit:
+                low, high = hs[:i + 1], hs[i + 1:]
+                hs = min((low, high), key=lambda g: abs(np.median([h for h, _ in g]) - unit))
+        if hs:
+            out[k] = [o for _, o in hs]
+    return out
+
+
 def group_detections(desk_pts: dict, frames: dict, spec: DeskSpec) -> dict[int, list]:
     """같은 책상의 검출(번호)끼리 묶는다 → {묶음 번호: [검출 번호]}. 바닥 좌표, 모델 단위 점.
 
@@ -416,6 +454,7 @@ def analyze_video(views: list[View], tracks: list[Track], spec: DeskSpec, room: 
     kernel = np.ones((3, 3), np.uint8)
     pts: dict[int, list[np.ndarray]] = {}
     meta: dict[int, dict] = {}
+    obs: dict[int, list[tuple[int, float, np.ndarray]]] = {}  # 책상 번호 → [(장면, 점수, 점)]
     for t in tracks:
         v = by_frame.get(t.frame)
         if v is None:
@@ -426,13 +465,17 @@ def analyze_video(views: list[View], tracks: list[Track], spec: DeskSpec, room: 
         p = view_points(v, m)
         if len(p) < 10:
             continue
+        if t.label == "desk":
+            obs.setdefault(t.id, []).append((t.frame, t.score, to_floor(p, basis, d)))
+            continue
         pts.setdefault(t.id, []).append(to_floor(p, basis, d))
-        info = meta.setdefault(t.id, {"label": t.label, "scores": [], "frames": set()})
-        info["scores"].append(t.score)
-        info["frames"].add(t.frame)
-    desk_pts = {k: np.concatenate(v) for k, v in pts.items() if meta[k]["label"] == "desk"}
+        meta.setdefault(t.id, {"label": t.label, "scores": [], "frames": set()})
+    # 추적이 도중에 옆 의자로 옮겨 간 관측은 뺀다 (상판 높이가 책상보다 눈에 띄게 높음)
+    desk_pts = {}
+    for k, ob in drop_off_desk(obs).items():
+        desk_pts[k] = np.concatenate([p for _, _, p in ob])
+        meta[k] = {"label": "desk", "scores": [sc for _, sc, _ in ob], "frames": {f for f, _, _ in ob}}
     # 같은 책상 묶기 (추적 번호가 같으면 이미 한 검출, 다시 보여 새 번호를 받은 책상은 상판 자리로 묶는다)
-    n_detections = len(desk_pts)
     groups = group_detections(desk_pts, {k: meta[k]["frames"] for k in desk_pts}, spec)
     for g, members in groups.items():
         meta[("desk", g)] = {"label": "desk", "scores": [x for m in members for x in meta[m]["scores"]]}
@@ -479,7 +522,9 @@ def analyze_video(views: list[View], tracks: list[Track], spec: DeskSpec, room: 
         for ax in range(2):
             near = wall_bounds(high_uv[:, ax], block_lo[ax], block_hi[ax], WALL_NEAR)
             far = wall_bounds(low_uv[:, ax], block_lo[ax], block_hi[ax])
-            w_lo, w_hi = (near[0] if near[0] is not None else far[0]), (near[1] if near[1] is not None else far[1])
+            # 둘 다 찾으면 책상에 더 가까운 쪽 (창문 벽은 높은 점에 창밖 건물이 잡히고, 창문 아래 벽은 낮은 점에만 있다)
+            w_lo = max((x for x in (near[0], far[0]) if x is not None), default=None)
+            w_hi = min((x for x in (near[1], far[1]) if x is not None), default=None)
             found.append((w_lo is not None, w_hi is not None))
             # 벽을 못 찾은 쪽은 바닥 점 범위, 그것도 없으면 책상 묶음 + 0.5 m
             if len(floor_uv) >= 50:
@@ -577,7 +622,7 @@ def analyze_video(views: list[View], tracks: list[Track], spec: DeskSpec, room: 
 
     cam_room = path @ to_room.T - lo
     board_room = None if P["board"] is None else P["board"] - lo
-    info = {"keyframes": len(views), "tracks": n_detections, "desk_groups": len(desk_pts), "scale": {"source": source, "value": round(scale, 4)},
+    info = {"keyframes": len(views), "tracks": len(obs), "desk_groups": len(desk_pts), "scale": {"source": source, "value": round(scale, 4)},
             "markers": len(marker_s), "camera_height": round(cam_h, 2), "path_m": round(spread, 2),
             "extra_desks": len(extra)}
     cloud = room_cloud(views, basis, d, scale, to_room, lo, out_room)

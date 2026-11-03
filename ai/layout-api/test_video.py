@@ -93,10 +93,11 @@ def walk(n=24, height=1.4):
 
 
 def scene(poses, scale=0.8, seed=3, board=True, merge_pair=True, reid=True, desks=DESKS, extras=None,
-          window=False, noise=0.0):
+          window=False, noise=0.0, drift=None):
     """모델 결과 흉내: 알 수 없는 회전·이동·크기(모델 단위)로 옮긴 키프레임과 추적 마스크.
     noise: 깊이 오차. 모델 깊이 오차는 대부분 장면 전체 비율이라 키프레임마다 noise(0.01 = 1%)만큼 흔들고,
-    픽셀마다 그 절반을 더한다."""
+    픽셀마다 그 절반을 더한다.
+    drift: 이 책상 번호가 영상 후반에 그 책상 뒤 의자로 옮겨 붙는다 (SAM 3 추적이 실제 영상에서 그랬다)."""
     rng = np.random.default_rng(seed)
     q = np.linalg.qr(rng.normal(size=(3, 3)))[0]
     Rm = q * np.sign(np.linalg.det(q))  # det = +1 (손 방향 유지)
@@ -111,8 +112,12 @@ def scene(poses, scale=0.8, seed=3, board=True, merge_pair=True, reid=True, desk
         P = np.eye(4)
         P[:3, :3], P[:3, 3] = Rm @ pose[:3, :3], scale * Rm @ pose[:3, 3] + tm
         views.append(View(frame=f * 3, K=K, pose=P, depth=depth * scale))
+        late = drift is not None and f >= len(poses) // 2
         for k in np.unique(ids):
-            if k < 0 or k >= CLUTTER_ID:
+            if late and k == CLUTTER_ID + drift:
+                tracks.append(Track(frame=f * 3, id=drift, label="desk", score=0.9, mask=ids == k))
+                continue
+            if k < 0 or k >= CLUTTER_ID or (late and k == drift):
                 continue
             mask = ids == k
             if mask.sum() < 30:
@@ -418,3 +423,16 @@ def test_desks_grouped_even_if_every_detection_has_new_id():
     assert np.median(errs) < 0.05, errs
     assert res["info"]["tracks"] == len(per_frame) - sum(t.label == "board" for t in per_frame)
     assert res["info"]["desk_groups"] < res["info"]["tracks"] / 3  # 여러 장면에서 본 같은 책상이 묶였다
+
+
+def test_track_drifting_onto_chair_is_dropped():
+    """추적 번호가 영상 후반에 책상에서 뒤 의자로 옮겨 붙어도(실제 영상에서 생긴 일) 그 책상 자리에
+    비스듬한 가짜 자리가 생기지 않고, 책상은 제자리에 하나로 남는다."""
+    k = 14  # 가운데 짝꿍 줄 책상
+    views, tracks, *_ = scene(walk(), merge_pair=False, reid=False, extras=[FRONT_BOARD] + chairs(DESKS), drift=k)
+    res = analyze_video(views, tracks, SPEC, ESTIMATE)
+    got, errs = match(res)
+    assert len(res["desks"]) == len(DESKS), len(res["desks"])
+    assert errs[k] < 0.1 and np.median(errs) < 0.05, errs
+    near = min(res["desks"], key=lambda d: np.hypot(d["x"] - DESKS[k][0], d["y"] - DESKS[k][1]))
+    assert abs(near["angle"]) < 5  # 예전: 책상·의자를 감싼 사각형이라 40° 기울어짐
