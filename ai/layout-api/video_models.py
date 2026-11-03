@@ -44,10 +44,25 @@ def _offload() -> bool:
     return torch.cuda.is_available() and torch.cuda.get_device_properties(0).total_memory < 16 * 2**30
 
 
+def free_gpu():
+    """버려진 텐서(실패한 작업의 중간값 등)까지 치우고 PyTorch 가 쥔 GPU 캐시를 돌려준다.
+    6 GB GPU 에서는 이걸 안 하면 다음 작업이 모델을 옮기다가 메모리가 넘친다."""
+    import gc
+
+    import torch
+    gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+
+
+def is_gpu_oom(e: BaseException) -> bool:
+    """GPU 메모리 부족 (torch.OutOfMemoryError 또는 CUDA error: out of memory)"""
+    return "out of memory" in str(e).lower()
+
+
 @contextmanager
 def _on_device(model, device: str, offload: bool):
     """offload 면 이 안에서만 모델을 GPU 에 두고, 끝나면(실패해도) CPU 로 내려 메모리를 비운다."""
-    import torch
     if offload:
         model.to(device)
     try:
@@ -55,7 +70,7 @@ def _on_device(model, device: str, offload: bool):
     finally:
         if offload:
             model.to("cpu")
-            torch.cuda.empty_cache()
+            free_gpu()
 
 
 class Sam3VideoTracker:
@@ -137,4 +152,6 @@ class MapAnythingReconstructor:
                             conf=None if conf is None else conf[0].float().cpu().numpy(),
                             # 3D 점군 색: 보낸 키프레임을 깊이 해상도로 (미리 같은 비율로 맞춰 보내서 잘린 곳이 없다)
                             rgb=cv2.resize(img, depth.shape[::-1], interpolation=cv2.INTER_AREA)))
+        del preds  # 결과 텐서는 GPU 에 남아 있으므로 numpy 로 옮긴 뒤 바로 비운다
+        free_gpu()
         return out

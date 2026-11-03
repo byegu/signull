@@ -436,3 +436,30 @@ def test_track_drifting_onto_chair_is_dropped():
     assert errs[k] < 0.1 and np.median(errs) < 0.05, errs
     near = min(res["desks"], key=lambda d: np.hypot(d["x"] - DESKS[k][0], d["y"] - DESKS[k][1]))
     assert abs(near["angle"]) < 5  # 예전: 책상·의자를 감싼 사각형이라 40° 기울어짐
+
+
+def test_video_job_gpu_out_of_memory_fails_only_that_job():
+    """GPU 메모리가 넘치면 그 작업만 알아보기 쉬운 오류로 끝나고, 다음 작업은 그대로 돈다."""
+    import json
+
+    import server
+    views, tracks, *_ = scene(walk())
+    n_frames = views[-1].frame + 1
+    jpg = cv2.imencode(".jpg", np.zeros((48, 64, 3), np.uint8))[1].tobytes()
+    meta = json.dumps({"keyframes": [v.frame for v in views], "room": {"w": None, "d": None, "h": ROOM_H}})
+    vm = server.parse_video_meta(meta, n_frames)
+
+    class OutOfMemory(FakeModels):
+        def reconstruct(self, frames, indices):
+            raise RuntimeError("CUDA error: out of memory")
+
+    def new_job():
+        return {"status": "queued", "step": "", "progress": 0.0, "result": None, "error": None}
+
+    job = new_job()
+    server.run_video_job(job, [jpg] * n_frames, vm, models=(FakeModels(views, tracks), OutOfMemory(views, tracks)))
+    assert job["status"] == "error" and "GPU 메모리가 부족" in job["error"], job["error"]
+    job = new_job()
+    fake = FakeModels(views, tracks)
+    server.run_video_job(job, [jpg] * n_frames, vm, models=(fake, fake))
+    assert job["status"] == "done", job["error"]

@@ -869,13 +869,20 @@ def _photo_detector_parked(models):
     if not any(getattr(m, "offload", False) for m in models) or model is None or _detector_name != "sam3":
         yield
         return
-    import torch
+    from video_models import free_gpu
     with _lock:
-        model.to("cpu")
-        torch.cuda.empty_cache()
+        free_gpu()
+        try:
+            model.to("cpu")
+        except Exception:
+            # 옮기다 실패하면 일부만 CPU 로 간 채 남지 않게 되돌린다 (사진 등록이 계속 되게)
+            model.to(_detector.base.device)
+            raise
+        free_gpu()
         try:
             yield
         finally:
+            free_gpu()
             model.to(_detector.base.device)
 
 
@@ -1000,6 +1007,15 @@ def run_video_job(job: dict, data: list[bytes], vm: dict, models=None):
     except ValueError as e:
         job.update(status="error", error=str(e))
     except Exception as e:  # 모델 미설치·GPU 메모리 부족 등
+        from video_models import is_gpu_oom
         log.exception("영상 분석 실패")
-        first = str(e).splitlines()[0] if str(e) else type(e).__name__
-        job.update(status="error", error=f"영상 분석 중 오류가 났습니다: {first}")
+        if is_gpu_oom(e):
+            job.update(status="error", error="GPU 메모리가 부족해 분석하지 못했습니다. "
+                                             "GPU 를 쓰는 다른 프로그램을 끄고 다시 시도해 주세요.")
+        else:
+            first = str(e).splitlines()[0] if str(e) else type(e).__name__
+            job.update(status="error", error=f"영상 분석 중 오류가 났습니다: {first}")
+    finally:
+        # 실패한 작업의 중간값이 GPU 에 남아 다음 작업이 넘치지 않게 비운다
+        from video_models import free_gpu
+        free_gpu()
