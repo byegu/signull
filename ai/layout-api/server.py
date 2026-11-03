@@ -969,7 +969,9 @@ def run_video_job(job: dict, data: list[bytes], vm: dict, models=None):
                          "score": round(score, 3), "twin": twin, "detector": f"{tracker.name} + {recon.name}",
                          "desk": spec.__dict__, "template": template, "room": room,
                          "room_estimated": res["room_estimated"], "video": res["info"],
-                         "preview": encode_preview(res["preview"]), "warnings": warnings,
+                         "preview": encode_preview(res["preview"]), "cloud": res["cloud"],
+                         "extra_desks": [{k: round(d[k], 2) for k in ("x", "y", "angle")} for d in res["extra"]],
+                         "warnings": warnings,
                          "elapsed": round(time.time() - t0, 1)}
         job.update(status="done", step="완료", progress=1.0)
     except ValueError as e:

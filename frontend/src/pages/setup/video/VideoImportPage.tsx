@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../../../api';
 import { analyzeRoomVideo, type VideoJob, type VideoLayoutResult } from '../../../api/layout';
@@ -11,6 +11,9 @@ import { errorMessage, useAsync } from '../../../lib/useAsync';
 import { extractFrames, MAX_SECONDS, MIN_SECONDS, type VideoFrames } from '../../../lib/video/frames';
 import '../photo/photo.css';
 import './video.css';
+
+// three.js 는 3D 보기를 열 때만 받는다
+const RoomCloud = lazy(() => import('./RoomCloud').then((m) => ({ default: m.RoomCloud })));
 
 const MB = 1024 * 1024;
 /** 원본 영상 최대 용량. 브라우저에서 프레임만 뽑아 보내므로 서버로 가지는 않는다 */
@@ -56,6 +59,7 @@ export function VideoImportPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<VideoLayoutResult | null>(null);
+  const [view, setView] = useState<'plan' | '3d'>('plan');
   const extractor = useRef<AbortController | null>(null);
   const aborter = useRef<AbortController | null>(null);
   const urls = useRef(new Set<string>());
@@ -309,7 +313,23 @@ export function VideoImportPage() {
               ) : (
                 result && (
                   <div className="fields" style={{ gap: 12 }}>
-                    <FloorPlan widthM={result.room.w} depthM={result.room.d} seats={seats} deskWM={result.desk.w} deskDM={result.desk.d} />
+                    {result.cloud?.count > 0 && (
+                      <div className="seg seg-sm" role="group" aria-label="결과 보기" style={{ alignSelf: 'flex-start' }}>
+                        <button type="button" className={view === 'plan' ? 'on' : ''} onClick={() => setView('plan')}>
+                          평면
+                        </button>
+                        <button type="button" className={view === '3d' ? 'on' : ''} onClick={() => setView('3d')}>
+                          실제 교실 3D
+                        </button>
+                      </div>
+                    )}
+                    {view === '3d' && result.cloud?.count > 0 ? (
+                      <Suspense fallback={<div className="room3d center-msg">3D 불러오는 중…</div>}>
+                        <RoomCloud result={result} />
+                      </Suspense>
+                    ) : (
+                      <FloorPlan widthM={result.room.w} depthM={result.room.d} seats={seats} deskWM={result.desk.w} deskDM={result.desk.d} />
+                    )}
                     <p className="muted" style={{ fontSize: 12, margin: 0 }}>
                       크기 기준 {SCALE_SOURCE[result.video.scale.source]} · 촬영 높이 {result.video.camera_height.toFixed(1)} m · 걸은 범위{' '}
                       {result.video.path_m.toFixed(1)} m

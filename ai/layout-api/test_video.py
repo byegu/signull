@@ -386,3 +386,21 @@ def test_video_job_with_outer_furniture_fills_template_from_seat_block():
     assert max(np.min(np.linalg.norm(got - np.array(p), axis=1)) for p in SEATS_3X3) < 0.1
     assert r["video"]["extra_desks"] == len(OUTER)
     assert any("좌석에서 뺐어요" in w for w in r["warnings"])
+
+
+def test_room_cloud_in_room_coords():
+    """3D 점군: 교실 좌표(mm)로 줄여 보내고, 창밖 점은 빼고, 색이 없으면 높이로 칠한다."""
+    import base64
+    views, tracks, *_ = scene(walk(), window=True)
+    res = analyze_video(views, tracks, SPEC, ESTIMATE)
+    c = res["cloud"]
+    p = np.frombuffer(base64.b64decode(c["positions"]), "<i2").reshape(-1, 3) / 1000
+    col = np.frombuffer(base64.b64decode(c["colors"]), np.uint8).reshape(-1, 3)
+    assert c["count"] == len(p) == len(col) and 5000 < len(p) <= 80000
+    assert p[:, 0].max() < ROOM_W + 0.55  # 창밖 6 m 건물 점은 없다
+    assert np.percentile(p[:, 2], 1) > -0.06 and p[:, 2].max() < ROOM_H + 0.15
+    # 바닥 점은 높이 0 근처, 책상 상판 점은 0.72 근처에 몰린다
+    hist = np.histogram(p[:, 2], bins=np.arange(-0.05, ROOM_H + 0.1, 0.05))[0]
+    assert hist[1] > np.median(hist)
+    assert len(c["path"]) == len(views) and abs(np.median([q[2] for q in c["path"]]) - 1.4) < 0.1
+    assert c["board"] is not None and abs(c["board"][0] - 4.0) < 0.3 and abs(c["board"][1]) < 0.1

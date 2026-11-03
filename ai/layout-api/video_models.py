@@ -125,11 +125,14 @@ class MapAnythingReconstructor:
                 preds = self.model.infer(views, memory_efficient_inference=True, minibatch_size=1, use_amp=True,
                                          amp_dtype="bf16", apply_mask=True, mask_edges=True)
         out = []
-        for idx, p in zip(indices, preds):
+        for idx, img, p in zip(indices, frames, preds):
             conf = p.get("conf")
+            depth = p["depth_z"][0, ..., 0].float().cpu().numpy()
             out.append(View(frame=idx,
                             K=p["intrinsics"][0].float().cpu().numpy(),
                             pose=p["camera_poses"][0].float().cpu().numpy(),
-                            depth=p["depth_z"][0, ..., 0].float().cpu().numpy(),
-                            conf=None if conf is None else conf[0].float().cpu().numpy()))
+                            depth=depth,
+                            conf=None if conf is None else conf[0].float().cpu().numpy(),
+                            # 3D 점군 색: 보낸 키프레임을 깊이 해상도로 (미리 같은 비율로 맞춰 보내서 잘린 곳이 없다)
+                            rgb=cv2.resize(img, depth.shape[::-1], interpolation=cv2.INTER_AREA)))
         return out

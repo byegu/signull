@@ -15,6 +15,7 @@
 """
 from __future__ import annotations
 
+import base64
 from dataclasses import dataclass
 
 import cv2
@@ -32,6 +33,7 @@ class View:
     pose: np.ndarray      # 4×4, camera(OpenCV: x 오른쪽, y 아래, z 앞) → world
     depth: np.ndarray     # (H, W) 카메라 z 깊이, 0 이하 = 없음
     conf: np.ndarray | None = None
+    rgb: np.ndarray | None = None  # (H, W, 3) uint8, depth 해상도 — 3D 점군 색 (없으면 높이로 칠함)
 
 
 @dataclass
@@ -64,6 +66,8 @@ WALL_LOW = (0.3, 2.5)
 WALL_NEAR, WALL_MARGIN = 0.05, 0.6
 # 벽 찾기 히스토그램 칸(m), 뚜렷한 봉우리 = 그 방향 최대 칸의 이 비율 이상
 WALL_BIN, WALL_PEAK = 0.05, 0.2
+# 3D 점군: 3 cm 격자마다 점 하나, 최대 점 수 (positions int16 mm + colors uint8 → base64 약 1 MB)
+CLOUD_VOXEL, CLOUD_MAX = 0.03, 80000
 # 앞뒤 양쪽에 칠판이 보일 때, 작은 쪽이 큰 쪽의 이 비율 이상이면 앞쪽이 확실하지 않다고 알린다
 BOARD_AMBIGUOUS = 0.6
 # 교실 실측으로 잰 크기와 책상 높이로 잰 크기가 이만큼 다르면 알린다
@@ -72,8 +76,9 @@ SCALE_MISMATCH = 0.1
 MIN_PATH = 1.0
 
 
-def view_points(v: View, mask: np.ndarray | None = None, stride: int = 1) -> np.ndarray:
-    """키프레임 깊이 → world 점 (N×3). mask 가 있으면 그 안만 (해상도가 다르면 깊이에 맞춘다)."""
+def view_points(v: View, mask: np.ndarray | None = None, stride: int = 1, colors: bool = False):
+    """키프레임 깊이 → world 점 (N×3). mask 가 있으면 그 안만 (해상도가 다르면 깊이에 맞춘다).
+    colors 면 (점, 그 픽셀 색 N×3 또는 None)."""
     h, w = v.depth.shape
     ok = v.depth > 0
     if v.conf is not None and ok.any():
@@ -89,7 +94,10 @@ def view_points(v: View, mask: np.ndarray | None = None, stride: int = 1) -> np.
     vs, us = np.nonzero(ok)
     z = v.depth[vs, us]
     cam = (np.linalg.inv(v.K) @ np.vstack([us, vs, np.ones_like(us)])) * z
-    return (v.pose[:3, :3] @ cam).T + v.pose[:3, 3]
+    pts = (v.pose[:3, :3] @ cam).T + v.pose[:3, 3]
+    if colors:
+        return pts, None if v.rgb is None else v.rgb[vs, us]
+    return pts
 
 
 def camera_up(views: list[View]) -> np.ndarray:
@@ -502,9 +510,39 @@ def analyze_video(views: list[View], tracks: list[Track], spec: DeskSpec, room: 
     info = {"keyframes": len(views), "tracks": len(desk_pts), "scale": {"source": source, "value": round(scale, 4)},
             "markers": len(marker_s), "camera_height": round(cam_h, 2), "path_m": round(spread, 2),
             "extra_desks": len(extra)}
+    cloud = room_cloud(views, basis, d, scale, to_room, lo, out_room)
+    cloud["path"] = [[round(float(x), 2), round(float(y), 2), round(float(z * scale), 2)]
+                     for (x, y), z in zip(cam_room, cams[:, 2])]
+    cloud["board"] = None if board_room is None else [round(float(board_room[0]), 2), round(float(board_room[1]), 2)]
     return {"desks": result, "extra": extra, "room": out_room, "room_estimated": not room.get("w"),
             "warnings": warnings, "info": info, "calibration": [{"method": "video", **info}],
-            "preview": draw_top(result, out_room, spec, cam_room, board_room, extra)}
+            "preview": draw_top(result, out_room, spec, cam_room, board_room, extra), "cloud": cloud}
+
+
+def room_cloud(views: list[View], basis: np.ndarray, d: float, scale: float, to_room: np.ndarray, lo: np.ndarray,
+               room: dict, seed: int = 0) -> dict:
+    """결과 확인용 3D 점군: 키프레임 점을 교실 좌표(x 오른쪽, y 뒤쪽, z 위, m)로 옮겨 3 cm 격자로 줄인다.
+    창밖 등 교실 범위 0.5 m 밖·천장 위 점은 뺀다. positions = int16 mm (x, y, z), colors = uint8 RGB, 둘 다 base64."""
+    pts, cols = [], []
+    for v in views:
+        p, c = view_points(v, stride=2, colors=True)
+        q = to_floor(p, basis, d) * scale
+        pts.append(np.c_[q[:, :2] @ to_room.T - lo, q[:, 2]])
+        cols.append(c if c is not None else np.full((len(p), 3), -1))
+    p, c = np.concatenate(pts), np.concatenate(cols)
+    keep = ((p[:, 0] > -0.5) & (p[:, 0] < room["w"] + 0.5) & (p[:, 1] > -0.5) & (p[:, 1] < room["d"] + 0.5)
+            & (p[:, 2] > -0.05) & (p[:, 2] < room["h"] + 0.1))
+    p, c = p[keep], c[keep]
+    _, first = np.unique(np.floor(p / CLOUD_VOXEL).astype(np.int64), axis=0, return_index=True)
+    if len(first) > CLOUD_MAX:
+        first = np.random.default_rng(seed).choice(first, CLOUD_MAX, replace=False)
+    p, c = p[first], c[first]
+    # 색이 없으면(합성 테스트 등) 높이로 회색 단계
+    gray = c[:, 0] < 0
+    c[gray] = (np.clip(80 + p[gray, 2:3] / room["h"] * 150, 0, 255)).astype(int)
+    return {"count": int(len(p)),
+            "positions": base64.b64encode(np.round(p * 1000).astype("<i2").tobytes()).decode(),
+            "colors": base64.b64encode(c.astype(np.uint8).tobytes()).decode()}
 
 
 def draw_top(desks: list[dict], room: dict, spec: DeskSpec, cams: np.ndarray, board: np.ndarray | None,

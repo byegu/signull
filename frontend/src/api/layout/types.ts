@@ -141,13 +141,32 @@ export interface VideoInfo {
   markers: number;
   camera_height: number;
   path_m: number;
+  /** 좌석에서 뺀 책상 수 */
+  extra_desks: number;
 }
 
-/** 사진 분석 결과와 같은 형식 (사진별 미리보기 대신 평면 미리보기 한 장) */
+/**
+ * 결과 확인용 3D 점군 (교실 좌표). positions = int16 mm (x 오른쪽, y 뒤쪽, z 위) base64,
+ * colors = uint8 RGB base64. 3 cm 격자로 줄여 최대 8만 점. 풀기는 lib/video/cloud.ts
+ */
+export interface VideoCloud {
+  count: number;
+  positions: string;
+  colors: string;
+  /** 걸은 경로 [x, y, 높이] m */
+  path: [number, number, number][];
+  /** 앞 칠판 가운데 [x, y] m (못 찾으면 null) */
+  board: [number, number] | null;
+}
+
+/** 사진 분석 결과와 같은 형식 (사진별 미리보기 대신 평면 미리보기 한 장 + 3D 점군) */
 export interface VideoLayoutResult extends LayoutResult {
   video: VideoInfo;
-  /** 확인용 평면도 (data URL): 교실 테두리, 책상, 카메라 경로(빨강), 칠판(초록) */
+  /** 확인용 평면도 (data URL): 교실 테두리, 좌석 책상(파랑), 좌석에서 뺀 책상(회색), 카메라 경로(빨강), 칠판(초록) */
   preview: string;
+  cloud: VideoCloud;
+  /** 좌석 배치에 맞는 묶음 바깥이라 좌석에서 뺀 책상 (벽 쪽 책상·교탁 등) */
+  extra_desks: { x: number; y: number; angle: number }[];
   detector: string;
 }
 
