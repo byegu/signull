@@ -465,3 +465,35 @@ a { color: inherit; }
   .shell { display: block; }
   body, .card { background: #fff; }
 }
+/* 01 · 공통 접속 */
+.login { --ink: #0e1b34; --muted: #5a6275; --line: #e2e5eb; background: #fff; }
+.login-hero { background: #faf9f5; padding: 0 32px; gap: 0; align-items: center; }
+.login-brand { margin-top: max(80px, calc(50vh - 166.25px)); text-align: center; }
+.login-brand img { display: block; width: 336px; height: auto; max-width: 100%; }
+.login-brand p { margin: 0; font-size: 16px; line-height: 24px; color: var(--muted); }
+.login-form { padding: 64px 40px; }
+.login-form form { position: relative; max-width: 460px; gap: 0; }
+.login-form h1 { font-size: 25px; line-height: 30px; margin: 0 0 15px; }
+.login-form .login-intro { font-size: 14px; line-height: 20px; margin-bottom: 36px; }
+.login-form .field { gap: 12px; font-size: 13px; line-height: 16px; margin-bottom: 23px; }
+.login-form .field input { height: 50px; padding: 14px 16px; border-radius: 12px; font-size: 14px; }
+.login-form .field input::placeholder { color: var(--muted); opacity: 1; }
+.login-form .field .help { margin-top: 6px; font-size: 12px; line-height: 18px; color: var(--muted); }
+.login-form .btn-primary { margin-top: 4px; height: 46px; padding: 0 22px; border-radius: 23px; }
+.login-form .login-support { margin-top: 19px; font-size: 12px; line-height: 18px; }
+.login-form .error-text { color: var(--red); margin: 0 0 12px; font-size: 13px; }
+.login-demo { position: absolute; top: calc(100% + 24px); font-size: 12px; color: var(--muted); }
+.login-demo summary { cursor: pointer; margin-bottom: 8px; }
+.logout-modal { --ink: #0e1b34; --muted: #5a6275; --line: #e2e5eb; padding: 30px 32px 40px; min-height: 264px; gap: 0; box-shadow: 0 8px 32px rgba(13,20,38,.16); }
+.logout-modal h2 { font-size: 22px; line-height: 28px; margin-bottom: 20px; }
+.logout-modal .modal-body { font-size: 13px; line-height: 20px; }
+.logout-modal .modal-actions { margin-top: auto; padding-top: 32px; gap: 16px; }
+.logout-modal .btn { height: 48px; border-radius: 9px; font-weight: 700; }
+@media (max-width: 760px) {
+  .login-hero { padding: 40px 24px 28px; }
+  .login-brand { margin-top: 0; }
+  .login-brand img { width: 220px; margin: auto; }
+  .login-brand p { font-size: 13px; }
+  .login-form { padding: 40px 24px 100px; align-items: flex-start; }
+  .logout-modal { padding: 28px 24px; }
+}
