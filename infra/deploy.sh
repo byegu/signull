@@ -27,6 +27,10 @@ cp infra/compose.server.yml "$dir/compose.yaml"
 #  2. 도는 JVM 밑에서 jar 을 덮어쓰면 아직 안 읽은 클래스를 로딩할 때 깨집니다.
 (cd "$dir" && docker compose stop api) || true
 
+# 새 jar 이 못 뜨면 되돌릴 수 있게 직전 것을 남깁니다. 위에서 이미 멈췄으므로
+# 되돌릴 때도 이 파일만 다시 덮으면 됩니다.
+test -f "$dir/app.jar" && cp "$dir/app.jar" "$dir/app.jar.prev"
+
 cp "$jar" "$dir/app.jar"
 rsync -a --delete frontend/dist/ "$dir/web/"
 
@@ -57,4 +61,25 @@ done
 
 echo "헬스체크가 2분 동안 응답하지 않았습니다: $url"
 docker compose logs --tail=80 api
+
+# 여기까지 왔으면 api 는 멈춰 있거나 부팅에 실패한 상태입니다. 그대로 두면 서비스가
+# 내려간 채 파이프라인만 끝납니다. 직전 jar 으로 되돌려 최소한 살려 둡니다.
+#
+# 한계: 스키마는 되돌아가지 않습니다. Flyway 가 이미 새 migration 을 적용했다면
+# 옛 jar 은 ddl-auto: validate 에서 멈춰 이것도 못 뜹니다. 그때는 사람이 봐야 합니다.
+if [ -f app.jar.prev ]; then
+  echo "직전 jar 으로 되돌립니다. 스키마는 되돌아가지 않습니다."
+  docker compose stop api || true
+  cp app.jar.prev app.jar
+  docker compose up -d
+  if curl -fsS --retry 30 --retry-delay 2 --retry-all-errors "$url" >/dev/null 2>&1; then
+    echo "직전 jar 으로 복구했습니다. 서비스는 살아 있지만 이번 배포는 실패입니다."
+  else
+    echo "직전 jar 으로도 못 떴습니다. 서버를 직접 보세요."
+  fi
+else
+  echo "직전 jar 이 없습니다(첫 배포). api 가 내려가 있습니다."
+fi
+
+# 복구 여부와 상관없이 배포는 실패입니다. 초록으로 끝내면 아무도 안 봅니다.
 exit 1

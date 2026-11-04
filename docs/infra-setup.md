@@ -398,6 +398,28 @@ docker compose logs -f api
 급하면 직전 jar 로 손으로 되돌릴 수 있지만, 그러면 서버와 `develop` 이 어긋나므로
 반드시 뒤에 되돌림 MR 을 올립니다.
 
+```bash
+cd /srv/signull/dev
+docker compose stop api
+cp app.jar.prev app.jar     # 배포 때마다 직전 jar 이 여기 남습니다
+docker compose up -d
+```
+
+#### 배포가 실패하면 스크립트가 알아서 되돌립니다
+
+`deploy.sh` 는 새 jar 을 넣기 전에 컨테이너를 멈춥니다. 그래서 새 jar 이 못 뜨면
+서비스가 내려간 채로 끝납니다. 이걸 막으려고 헬스체크가 실패하면 `app.jar.prev` 로
+되돌리고 다시 띄웁니다. **되돌려도 파이프라인은 실패로 끝납니다.** 초록으로 끝내면
+아무도 안 보기 때문입니다.
+
+**스키마는 되돌아가지 않습니다.** Flyway 가 이미 새 migration 을 적용했다면 옛 jar 은
+`ddl-auto: validate` 에서 멈춰 이것도 못 뜹니다. 그때는 사람이 직접 봐야 합니다.
+로그에 "직전 jar 으로도 못 떴습니다"가 찍힙니다.
+
+배포 잡에는 `resource_group` 이 붙어 있어 같은 환경의 배포가 동시에 돌지 않습니다.
+러너가 EC2 한 대뿐이라, 겹치면 jar 교체와 재시작이 섞여서 어느 쪽이 올라갔는지
+알 수 없게 됩니다.
+
 ### 아직 없는 것
 
 - **`master` 는 초기 커밋 이후 손댄 적이 없습니다.** 운영 배포가 의미를 가지려면
