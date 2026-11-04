@@ -1,10 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api, type DetectionTestEvent, type Unsubscribe } from '../../api';
 import { FloorPlan, layoutPlanProps, type FloorHit } from '../../components/FloorPlan';
 import { Page } from '../../components/Shell';
 import { SETUP_STEPS, Stepper } from '../../components/Stepper';
 import { errorMessage, useAsync } from '../../lib/useAsync';
+
+// Three.js 는 3D 를 처음 열 때만 불러온다
+const Room3D = lazy(() => import('../../components/Room3D').then((m) => ({ default: m.Room3D })));
 
 type Result = Extract<DetectionTestEvent, { type: 'detected' }>;
 
@@ -32,6 +35,8 @@ function DetectTestHead({ roomName }: { roomName?: string }) {
 export function DetectTestPage() {
   const navigate = useNavigate();
   const home = useAsync(() => api.getHome());
+  const cloud = useAsync(() => api.getRoomCloud());
+  const [planView, setPlanView] = useState<'2d' | '3d'>('2d');
   const [elapsed, setElapsed] = useState<number | null>(null);
   const [result, setResult] = useState<Result | null>(null);
   const [verdict, setVerdict] = useState<'ok' | 'wrong' | null>(null);
@@ -105,8 +110,25 @@ export function DetectTestPage() {
       </ol>
       <div className="grid-main grid-scan">
         <section className="card">
-          <p className="card-label">평면도 · 실시간</p>
-          <FloorPlan widthM={room.widthM} depthM={room.depthM} {...layoutPlanProps(layout)} seats={layout.seats} sensors={layout.sensors} sensorNodes={sensors} hits={hits} />
+          <div className="room-card-head">
+            <p className="card-label" style={{ margin: 0 }}>
+              평면도 · 실시간
+            </p>
+            <span className="seg seg-sm" role="group" aria-label="평면도 보기">
+              {(['2d', '3d'] as const).map((v) => (
+                <button key={v} type="button" className={planView === v ? 'on' : ''} onClick={() => setPlanView(v)}>
+                  {v.toUpperCase()}
+                </button>
+              ))}
+            </span>
+          </div>
+          {planView === '3d' ? (
+            <Suspense fallback={<div className="room3d center-msg">3D 불러오는 중…</div>}>
+              <Room3D widthM={room.widthM} depthM={room.depthM} layout={layout} sensors={layout.sensors} sensorNodes={sensors} cloud={cloud.data} hits={hits} />
+            </Suspense>
+          ) : (
+            <FloorPlan widthM={room.widthM} depthM={room.depthM} {...layoutPlanProps(layout)} seats={layout.seats} sensors={layout.sensors} sensorNodes={sensors} hits={hits} />
+          )}
         </section>
         <section className={`card detect-result ${verdict === 'ok' ? 'ok' : verdict === 'wrong' ? 'wrong' : ''}`}>
           {!result ? (

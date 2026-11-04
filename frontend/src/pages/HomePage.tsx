@@ -48,6 +48,8 @@ function StepIcon({ step, index }: { step: SetupStep; index: number }) {
 export function HomePage() {
   const navigate = useNavigate();
   const { data: home, error } = useAsync(() => api.getHome());
+  // 영상으로 등록한 교실은 실제 교실 점군을 3D 배경으로 쓴다
+  const { data: cloud } = useAsync(() => api.getRoomCloud());
   const [roomView, setRoomView] = useState<'2d' | '3d'>('2d');
   const [expanded, setExpanded] = useState(false);
 
@@ -75,7 +77,7 @@ export function HomePage() {
   const room3d =
     room && layout ? (
       <Suspense fallback={<div className="room3d center-msg">3D 불러오는 중…</div>}>
-        <Room3D widthM={room.widthM} depthM={room.depthM} layout={layout} sensors={layout.sensors} sensorNodes={sensors} />
+        <Room3D widthM={room.widthM} depthM={room.depthM} layout={layout} sensors={layout.sensors} sensorNodes={sensors} cloud={cloud} />
       </Suspense>
     ) : null;
 

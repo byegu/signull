@@ -206,7 +206,10 @@ export function VideoImportPage() {
     setBusy(true);
     setError(null);
     try {
-      await api.importScanLayout(toScanLayoutInput(result, name, markerSensors));
+      // 점군은 홈·대시보드 3D 배경으로 같이 저장한다 (걸은 경로는 확인용이라 뺀다)
+      const { count, positions, colors, board } = result.cloud ?? {};
+      const cloud = count ? { count, positions: positions!, colors: colors!, board: board ?? null } : undefined;
+      await api.importScanLayout({ ...toScanLayoutInput(result, name, markerSensors), cloud });
       navigate('/setup/layout');
     } catch (err) {
       setError(errorMessage(err));
