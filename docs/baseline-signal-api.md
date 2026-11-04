@@ -1,5 +1,6 @@
 # 기준선 신호 검토·세션 허용 기기 관리
 
+> 2026-11-04 갱신: 준비 완료·실제 교시 제어의 현재 동작은 [MVP 정책](control-mvp-policy.md), [준비 API](session-preparation-api.md), [교시 API](period-control-api.md), [내부 계약](service-interface.md)을 우선합니다. 아래 초기 검증 단계의 미정/차단 설명과 구분합니다. 기준선 요청 자체는 계속 영속 접수만 제공하며, 인증된 증거가 있는 baseline GET은 VERIFIED를 구분합니다.
 기준: BASE-03 / ALLOW-01·02 초안, 현재 Flyway V1과 기존 [기준선 접수·조회](baseline-api.md). **실제 분석/센서/FE 연동은 포함하지 않습니다.** 추적: [S15P31B104-104](https://ssafy.atlassian.net/browse/S15P31B104-104), 에픽44 / 강병구 / High / 현재4주차 / 검토 목표2026-10-30 / 초기3SP(팀 확정 전).
 
 ## 구현 범위
