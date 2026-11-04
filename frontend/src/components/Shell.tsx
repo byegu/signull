@@ -79,15 +79,16 @@ export function Shell() {
   if (!user) return null;
   const home = ROLE_HOME[user.role];
   const isProctorHome = pathname === '/' && user.role === 'proctor';
+  const isLayoutEditor = pathname === '/setup/layout' && user.role === 'proctor';
   const isVideoImport = pathname === '/setup/room' && user.role === 'proctor';
   // 영상 등록은 감독관 홈의 사이드바 모양을 같이 쓰고, 색 등 다른 부분만 video-import-shell 로 덮는다
-  const shellClass = isProctorHome ? 'proctor-home-shell' : isVideoImport ? 'proctor-home-shell video-import-shell' : '';
+  const shellClass = isProctorHome ? 'proctor-home-shell' : isVideoImport ? 'proctor-home-shell video-import-shell' : isLayoutEditor ? 'proctor-home-shell layout-editor-shell' : '';
 
   return (
     <div className={`shell ${shellClass}`}>
       <aside className="sidebar">
         <Link to={home} aria-label="홈">
-          {isProctorHome || isVideoImport ? <img className="home-logo" src="/images/signull-logo.png" width="82" height="48" alt="Signull" /> : <Logo />}
+          {isProctorHome || isVideoImport || isLayoutEditor ? <img className="home-logo" src="/images/signull-logo.png" width="82" height="48" alt="Signull" /> : <Logo />}
         </Link>
         <p className="side-label">MENU</p>
         <nav className="side-nav">
