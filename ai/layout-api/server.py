@@ -1056,6 +1056,7 @@ def run_video_job(job: dict, data: list[bytes], vm: dict, models=None):
                          "room_estimated": res["room_estimated"], "video": res["info"],
                          "preview": encode_preview(res["preview"]), "cloud": res["cloud"],
                          "extra_desks": [{k: round(d[k], 2) for k in ("x", "y", "angle")} for d in res["extra"]],
+                         "sensors": res["sensors"],
                          "warnings": warnings,
                          "elapsed": round(time.time() - t0, 1)}
         job.update(status="done", step="완료", progress=1.0)

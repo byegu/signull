@@ -9,6 +9,7 @@ import { CEILING_H, DESK_D, DESK_H, DESK_W } from '../../../lib/grid';
 import { MAX_COLS, MAX_ROWS, photoSeats, seatTemplate, toScanLayoutInput } from '../../../lib/photo/toLayout';
 import { errorMessage, useAsync } from '../../../lib/useAsync';
 import { extractFrames, MAX_SECONDS, MIN_SECONDS, type VideoFrames } from '../../../lib/video/frames';
+import { foundPlacements, videoSensors } from '../../../lib/video/sensors';
 import '../photo/photo.css';
 import './video.css';
 
@@ -92,6 +93,10 @@ export function VideoImportPage() {
   const tplError = 'error' in tpl ? tpl.error : null;
   const canAnalyze = !!frames && roomOk && !tplError && !analyzing && !extracting;
   const seats = useMemo(() => (result ? photoSeats(result) : []), [result]);
+  // 센서 시트로 찾은 센서 (마커 번호 = 센서 번호). 평면도에는 찾은 센서만 그린다
+  const sensorNodes = home.data?.sensors ?? [];
+  const markerSensors = useMemo(() => (result ? videoSensors(result) : []), [result]);
+  const placements = useMemo(() => foundPlacements(markerSensors, sensorNodes), [markerSensors, sensorNodes]);
 
   /** 영상·크기를 바꾸면 이전 분석 결과는 맞지 않으니 지운다 */
   const changed = () => setResult(null);
@@ -185,7 +190,7 @@ export function VideoImportPage() {
     setBusy(true);
     setError(null);
     try {
-      await api.importScanLayout(toScanLayoutInput(result, name));
+      await api.importScanLayout(toScanLayoutInput(result, name, markerSensors));
       navigate('/setup/layout');
     } catch (err) {
       setError(errorMessage(err));
@@ -328,7 +333,40 @@ export function VideoImportPage() {
                         <RoomCloud result={result} />
                       </Suspense>
                     ) : (
-                      <FloorPlan widthM={result.room.w} depthM={result.room.d} seats={seats} deskWM={result.desk.w} deskDM={result.desk.d} />
+                      <FloorPlan
+                        widthM={result.room.w}
+                        depthM={result.room.d}
+                        seats={seats}
+                        deskWM={result.desk.w}
+                        deskDM={result.desk.d}
+                        sensors={placements}
+                        sensorNodes={sensorNodes}
+                      />
+                    )}
+                    {sensorNodes.length > 0 && (
+                      <div className="fields" style={{ gap: 4 }}>
+                        <p className="card-label" style={{ margin: 0 }}>
+                          센서 위치 (센서 시트){' '}
+                          <span className={`badge ${placements.length ? 'badge-green' : 'badge-orange'}`}>
+                            {placements.length} / {sensorNodes.length} 찾음
+                          </span>
+                        </p>
+                        <div style={{ fontSize: 13, lineHeight: 1.8 }}>
+                          {sensorNodes.map((n) => {
+                            const s = result.sensors?.find((x) => x.id === n.sensorNodeId);
+                            return (
+                              <div key={n.sensorNodeId} className="kv" style={{ padding: '2px 0' }}>
+                                <b>{n.name}</b>
+                                <span className="muted" style={{ fontSize: 12 }}>
+                                  {s
+                                    ? `${s.x.toFixed(2)}, ${s.y.toFixed(2)} m · 높이 ${s.h.toFixed(2)} m · 장면 ${s.detections}장`
+                                    : '못 찾음 · 기본 위치(모서리)로 두고 배치 편집에서 옮겨요'}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
                     )}
                     <p className="muted" style={{ fontSize: 12, margin: 0 }}>
                       크기 기준 {SCALE_SOURCE[result.video.scale.source]} · 촬영 높이 {result.video.camera_height.toFixed(1)} m · 걸은 범위{' '}

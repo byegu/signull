@@ -1,5 +1,5 @@
 import type { LayoutDeskObject, LayoutResult, SeatTemplate } from '../../api/layout';
-import type { ScanLayoutInput, Seat } from '../../api/types';
+import type { MarkerSensor, ScanLayoutInput, Seat } from '../../api/types';
 import { DESK_FORWARD, round2 } from '../grid';
 
 const isDesk = (o: { type: string }): o is LayoutDeskObject => o.type === 'desk';
@@ -49,8 +49,11 @@ export function photoSeats(result: LayoutResult): Seat[] {
   });
 }
 
-/** 확정할 때 기존 고사실 등록 API(importScanLayout)에 그대로 넘길 값. 벽은 교실 사각형, 구역은 다음 단계에서 잡는다 */
-export function toScanLayoutInput(result: LayoutResult, name: string): ScanLayoutInput {
+/**
+ * 확정할 때 기존 고사실 등록 API(importScanLayout)에 그대로 넘길 값. 벽은 교실 사각형, 구역은 다음 단계에서 잡는다.
+ * sensors: 센서 시트로 찾은 센서 위치 (영상 등록). 없으면 센서는 기본 위치(네 모서리)
+ */
+export function toScanLayoutInput(result: LayoutResult, name: string, sensors?: MarkerSensor[]): ScanLayoutInput {
   return {
     name,
     widthM: round2(result.room.w),
@@ -62,5 +65,6 @@ export function toScanLayoutInput(result: LayoutResult, name: string): ScanLayou
     walls: [],
     seats: photoSeats(result),
     zones: [],
+    ...(sensors?.length ? { sensors } : {}),
   };
 }

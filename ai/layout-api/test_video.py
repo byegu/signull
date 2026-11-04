@@ -7,8 +7,8 @@ import numpy as np
 import pytest
 
 from desk_fit import DeskSpec
-from video import (Track, View, analyze_video, desk_rect, fit_floor, pick_template_block, scale_from_markers,
-                   split_rect)
+from video import (Track, View, analyze_video, desk_rect, fit_floor, marker_hits, pick_template_block,
+                   scale_from_markers, sensor_positions, split_rect)
 
 SPEC = DeskSpec(0.6, 0.4, 0.72)
 ROOM_W, ROOM_D, ROOM_H = 8.0, 9.0, 2.8
@@ -210,6 +210,79 @@ def test_marker_scale():
     view = View(frame=0, K=Kg / [[4], [4], [1]], pose=np.eye(4), depth=np.full((gh // 4, gw // 4), 1.0 * model))
     s = scale_from_markers([view], {0: gray})
     assert len(s) == 1 and abs(s[0] - 1 / model) < 0.03
+
+
+def test_marker_hits_sensor_in_model_units():
+    """같은 사진에서 센서 자리 = 마커 중심 + 마커 +X 13 cm 를 모델 단위(실제 × 0.8)로.
+    정면 마커는 기울기 추정이 몇 도 흔들려 2.5 cm 까지 본다."""
+    gw, gh, f, model = 640, 480, 500.0, 0.8
+    Kg = np.array([[f, 0, gw / 2], [0, f, gh / 2], [0, 0, 1.0]])
+    tag = cv2.aruco.generateImageMarker(cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_APRILTAG_36h11), 3, 200)
+    side = f * 0.12 / 1.0
+    c = np.array([gw / 2 + 40, gh / 2 - 30])
+    dst = np.array([c + [-side / 2, -side / 2], c + [side / 2, -side / 2], c + [side / 2, side / 2], c + [-side / 2, side / 2]])
+    Hm = cv2.getPerspectiveTransform(np.float32([[0, 0], [200, 0], [200, 200], [0, 200]]), dst.astype(np.float32))
+    gray = cv2.warpPerspective(tag, Hm, (gw, gh), borderValue=255)
+    view = View(frame=0, K=Kg / [[4], [4], [1]], pose=np.eye(4), depth=np.full((gh // 4, gw // 4), 1.0 * model))
+    (hit,) = marker_hits([view], {0: gray})
+    assert hit["id"] == 3
+    assert np.allclose(hit["sensor"], model * np.array([0.08 + 0.13, -0.06, 1.0]), atol=0.025), hit["sensor"]
+
+
+def test_sensor_positions_median_and_outside():
+    """마커별 중앙값·흩어짐, 교실 밖 마커는 빼고 알린다."""
+    hits = [{"id": 2, "scale": 1.0, "sensor": np.array([1.0 + e, 2.0, 0.7])} for e in (-0.02, 0.0, 0.03)]
+    hits.append({"id": 9, "scale": 1.0, "sensor": np.array([20.0, 1.0, 0.7])})
+    warnings: list[str] = []
+    out = sensor_positions(hits, np.eye(3), 0.0, 1.0, np.eye(2), np.zeros(2), {"w": 8.0, "d": 9.0}, warnings)
+    assert out == [{"id": 2, "x": 1.0, "y": 2.0, "h": 0.7, "detections": 3, "spread_cm": 2.0}]
+    assert warnings == ["마커 9번이 교실 밖에 있어 센서 위치로 쓰지 않았어요"]
+
+
+def paint_markers(poses, markers, up=8):
+    """책상 위에 평평하게 놓은 센서 시트 마커를 키프레임 흑백 사진(깊이의 up 배 해상도)에 그린다.
+    markers: (번호, 교실 x, 교실 y, 높이). 마커 +X 는 교실 x 방향. 네 모서리가 다 보이는 장면에만 그린다."""
+    dictionary = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_APRILTAG_36h11)
+    Kg = np.diag([up, up, 1.0]) @ K
+    h = 0.06
+    grays = {}
+    for f, pose in enumerate(poses):
+        gray = np.full((H * up, W * up), 255, np.uint8)
+        for tag_id, x, y, z in markers:
+            c = world(x, y, z)
+            corners = [c + [a, b, 0] for a, b in ((-h, h), (h, h), (h, -h), (-h, -h))]  # 왼위·오른위·오른아래·왼아래
+            cam = np.array([pose[:3, :3].T @ (p - pose[:3, 3]) for p in corners])
+            if (cam[:, 2] < 0.3).any():
+                continue
+            px = (Kg @ cam.T).T
+            px = px[:, :2] / px[:, 2:]
+            if (px < 4).any() or (px[:, 0] > W * up - 4).any() or (px[:, 1] > H * up - 4).any():
+                continue
+            tag = cv2.aruco.generateImageMarker(dictionary, tag_id, 200)
+            Hm = cv2.getPerspectiveTransform(np.float32([[0, 0], [200, 0], [200, 200], [0, 200]]), px.astype(np.float32))
+            gray = np.minimum(gray, cv2.warpPerspective(tag, Hm, (W * up, H * up), borderValue=255))
+        grays[f * 3] = gray
+    return grays
+
+
+def test_sensors_from_markers_on_desks():
+    """책상 위 센서 시트 두 장 → 크기 기준은 시트, 센서 자리는 마커 +X 13 cm 를 교실 좌표로."""
+    poses = walk()
+    views, tracks, *_ = scene(poses)
+    markers = [(3, 1.2, 2.0, SPEC.h), (7, 6.2, 6.8, SPEC.h)]
+    res = analyze_video(views, tracks, SPEC, {"w": None, "d": None, "h": ROOM_H}, paint_markers(poses, markers))
+    assert res["info"]["scale"]["source"] == "marker"
+    assert [s["id"] for s in res["sensors"]] == [3, 7]
+    for s, (_, x, y, z) in zip(res["sensors"], markers):
+        assert s["detections"] >= 1  # 1.4 m 높이에서 멀리 본 책상 위 마커는 납작해 대부분 못 찾는다
+        assert np.hypot(s["x"] - (x + 0.13), s["y"] - y) < 0.1, s
+        assert abs(s["h"] - z) < 0.05, s
+
+
+def test_no_markers_no_sensors():
+    views, tracks, *_ = scene(walk(12))
+    res = analyze_video(views, tracks, SPEC, {"w": None, "d": None, "h": ROOM_H})
+    assert res["sensors"] == []
 
 
 class FakeModels:
