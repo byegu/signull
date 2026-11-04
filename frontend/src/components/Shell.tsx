@@ -78,12 +78,13 @@ export function Shell() {
   const { pathname } = useLocation();
   if (!user) return null;
   const home = ROLE_HOME[user.role];
+  const isProctorHome = pathname === '/' && user.role === 'proctor';
 
   return (
-    <div className="shell">
+    <div className={`shell ${isProctorHome ? 'proctor-home-shell' : ''}`}>
       <aside className="sidebar">
         <Link to={home} aria-label="홈">
-          <Logo />
+          {isProctorHome ? <img className="home-logo" src="/images/signull-logo.png" width="82" height="48" alt="Signull" /> : <Logo />}
         </Link>
         <p className="side-label">MENU</p>
         <nav className="side-nav">
@@ -213,7 +214,7 @@ function SideUser({ user }: { user: User }) {
 
 const WEEK = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
 
-export function Page({ crumbs, children }: { crumbs: string[]; children: ReactNode }) {
+export function Page({ crumbs, children, className = '' }: { crumbs: string[]; children: ReactNode; className?: string }) {
   const now = new Date();
   const date = `${WEEK[now.getDay()]} · ${now.getFullYear()}.${String(now.getMonth() + 1).padStart(2, '0')}.${String(now.getDate()).padStart(2, '0')}`;
   const last = crumbs[crumbs.length - 1];
@@ -225,7 +226,7 @@ export function Page({ crumbs, children }: { crumbs: string[]; children: ReactNo
         </div>
         <span className="topbar-date">{date}</span>
       </header>
-      <main className="page">{children}</main>
+      <main className={`page ${className}`}>{children}</main>
     </>
   );
 }

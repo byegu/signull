@@ -497,3 +497,79 @@ a { color: inherit; }
   .login-form { padding: 40px 24px 100px; align-items: flex-start; }
   .logout-modal { padding: 28px 24px; }
 }
+/* 감독관 홈 — 첫 진입 / 준비 중 / 점검 완료 */
+.proctor-home-shell { --ink: #0e1b34; --muted: #5a6275; --line: #e2e5eb; background: #fff; }
+.proctor-home-shell .sidebar { background: #faf9f5; border-right: 1px solid var(--line); padding: 22px 24px; }
+.proctor-home-shell .home-logo { display: block; width: 82px; height: auto; margin-bottom: 58px; }
+.proctor-home-shell .side-label, .proctor-home-shell .side-sep, .proctor-home-shell .upcoming { display: none; }
+.proctor-home-shell .side-nav { gap: 12px; }
+.proctor-home-shell .side-nav a { padding: 8px 0; }
+.proctor-home-shell .side-nav a.active { background: transparent; }
+.proctor-home-shell .side-user { border-top: 1px solid #deded9; padding-top: 22px; gap: 10px; }
+.proctor-home-shell .side-user b { font-size: 13px; }
+.proctor-home-shell .side-logout { font-size: 13px; }
+.proctor-home-shell .topbar { background: #fff; padding: 0 30px; }
+.proctor-home-shell .crumbs, .proctor-home-shell .crumbs b { font-size: 14px; font-weight: 400; color: var(--muted); }
+.proctor-home-shell .topbar-date { display: none; }
+.proctor-home { padding-top: 44px; gap: 16px; }
+.proctor-home .home-head { align-items: flex-start; gap: 16px; }
+.proctor-home .home-head > div:first-child { min-width: 0; }
+.proctor-home .home-head h1 { font-size: 28px; line-height: 36px; margin: 0 0 10px; }
+.proctor-home .home-subtitle { margin: 0 0 7px; font-size: 14px; color: var(--muted); }
+.proctor-home .home-exam-detail { font-size: 12px; }
+.proctor-home .dday { flex-shrink: 0; white-space: nowrap; }
+.proctor-home .dday b { font-size: 26px; }
+.proctor-home .dday > span { display: none; }
+.proctor-home .home-grid { grid-template-columns: minmax(0, 720fr) minmax(300px, 380fr); align-items: start; gap: 20px; }
+.home-primary, .home-secondary { min-width: 0; display: flex; flex-direction: column; gap: 20px; }
+.proctor-home .card { border-radius: 10px; padding: 20px; }
+.proctor-home .home-next { display: flex; justify-content: space-between; align-items: center; gap: 24px; min-height: 102px; padding: 16px 20px; }
+.home-next h2 { margin: 0 0 8px; font-size: 16px; }
+.home-next p { font-size: 11px; color: var(--muted); margin: 0; line-height: 1.6; }
+.home-next .home-next-label { color: #c7472d; font-size: 12px; font-weight: 700; margin-bottom: 10px; }
+.home-next .btn { min-width: 170px; min-height: 46px; }
+.home-next-actions { display: flex; flex-direction: column; align-items: center; gap: 12px; flex-shrink: 0; }
+.home-next-actions > .link { font-size: 13px; }
+.proctor-home .steps-card { padding: 0 24px; }
+.proctor-home .home-steps-heading { font-size: 14px; margin: 18px 0 0; }
+.proctor-home .home-steps-heading span { color: var(--muted); }
+.proctor-home .step-row { min-height: 80px; padding: 16px 0; gap: 16px; border-color: var(--line); }
+.proctor-home .step-body { min-width: 0; }
+.proctor-home .step-body b { font-size: 14px; }
+.proctor-home .step-body > span { font-size: 12px; line-height: 1.6; }
+.proctor-home .step-row.warn .step-body { color: #c7472d; }
+.proctor-home .step-row > .link { margin-left: auto; flex-shrink: 0; font-size: 12px; }
+.proctor-home .step-body .badge { margin-left: 8px; font-size: 10px; }
+.home-step-note { margin: -4px 0 0; font-size: 11px; color: var(--muted); }
+.proctor-home .room-card { gap: 12px; min-height: 0; }
+.proctor-home .room-card-head { align-items: flex-start; gap: 8px; flex-wrap: wrap; }
+.proctor-home .card-label { font-size: 14px; color: var(--ink); }
+.proctor-home .room-tools { flex-wrap: wrap; gap: 6px; }
+.proctor-home .room-tools .btn { font-size: 11px; padding: 5px 8px; }
+.proctor-home .room-card .room-view { min-height: 180px; flex: none; border-radius: 8px; overflow: hidden; background: #eef0f4; }
+.proctor-home .room-facts { flex-wrap: wrap; font-size: 11px; gap: 6px 12px; }
+.proctor-home .home-schedule .card-label { font-size: 16px; margin: 0 0 16px; }
+.proctor-home .schedule-row { grid-template-columns: 56px minmax(0, 1fr) auto; gap: 8px; font-size: 13px; padding: 8px 0; }
+.proctor-home .schedule-row span:last-child { font-size: 12px; }
+.proctor-home .schedule-row.base { background: #f8f6f1; border-radius: 8px; padding: 12px; margin-bottom: 8px; }
+.proctor-home .schedule-row.base span:first-child { color: var(--muted); }
+.proctor-home .welcome { background: #f5f5f4; border-color: transparent; min-height: 130px; padding: 24px; }
+.home-next.welcome h2 { font-size: 20px; }
+.home-next.welcome p { font-size: 13px; }
+.assigned-room h2 { font-size: 16px; margin: 0 0 24px; }
+.assigned-room > b { font-size: 20px; }
+.assigned-room p { font-size: 12px; color: var(--muted); margin: 24px 0 32px; }
+.assigned-room .link { font-size: 13px; }
+@media (max-width: 1100px) { .proctor-home .home-grid { grid-template-columns: 1fr; } .home-secondary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 760px) {
+ .proctor-home-shell .sidebar { height: auto; position: static; gap: 16px; padding: 16px; }
+ .proctor-home-shell .home-logo { margin-bottom: 0; width: 70px; }
+ .proctor-home-shell .side-nav { flex-direction: row; }
+ .proctor-home-shell .side-user { padding-top: 12px; }
+ .proctor-home { padding: 24px 16px; }
+ .home-secondary { display: flex; }
+ .proctor-home .home-next { flex-direction: column; align-items: stretch; }
+ .proctor-home .step-row { flex-wrap: wrap; }
+ .proctor-home .step-body b { display: flex; flex-wrap: wrap; }
+ .proctor-home .schedule-row { font-size: 12px; }
+}
