@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import type { RoomLayout, SensorNode, SensorPlacement, WallSegment, Zone } from '../api';
+import type { RoomCloud, RoomLayout, SensorNode, SensorPlacement, WallSegment, Zone } from '../api';
 import { CEILING_H, CHAIR_D, CHAIR_W, DESK_H, seatParts } from '../lib/grid';
+import { decodeCloud, dropSparse, sortByHeight } from '../lib/video/cloud';
+import type { FloorHit } from './FloorPlan';
 
 interface Props {
   widthM: number;
@@ -10,6 +12,11 @@ interface Props {
   layout: RoomLayout;
   sensors?: SensorPlacement[];
   sensorNodes?: SensorNode[];
+  /** 영상 등록으로 재구성한 실제 교실 점군. 있으면 모형 뒤에 배경으로 깐다 */
+  cloud?: RoomCloud | null;
+  /** 2D 평면도와 같은 탐지 표시: 의심 좌석(책상을 빨갛게)과 신호 위치(바닥 원) */
+  alertSeatIds?: Set<string>;
+  hits?: FloorHit[];
 }
 
 type View = 'angle' | 'top';
@@ -31,7 +38,11 @@ const COLOR = {
   proctor: 0x1f9d55,
   sensor: 0x3b6fd8,
   offline: 0xe5484d,
+  alert: 0xe5484d,
 };
+
+/** 점군에서 이 높이(m) 위는 그리지 않는다: 카메라 쪽 벽 윗부분·천장이 교실 안을 가리지 않게 */
+const CLOUD_CUT_H = 1.6;
 
 /** 교실 좌표(m, 원점 = 칠판 쪽 왼쪽 모서리) → 장면 좌표. 교실 가운데를 원점에, 높이는 y 축 */
 const toScene = (w: number, d: number) => (x: number, y: number, z = 0) => new THREE.Vector3(x - w / 2, z, y - d / 2);
@@ -94,8 +105,9 @@ function panel(seg: WallSegment, bottom: number, height: number, thickness: numb
 /** 이 값보다 카메라 쪽을 향한 벽·문·창문은 숨긴다 */
 const CUTAWAY = 0.45;
 
-function buildRoom(props: Props): THREE.Group {
-  const { widthM: W, depthM: D, layout, sensors = [], sensorNodes = [] } = props;
+/** 교실 모형과, 탐지 표시 때 색을 바꿀 좌석별 책상 상판 */
+function buildRoom(props: Props): { room: THREE.Group; deskTops: Map<string, THREE.Mesh> } {
+  const { widthM: W, depthM: D, layout, sensors = [], sensorNodes = [], cloud } = props;
   const H = layout.heightM ?? CEILING_H;
   const deskH = layout.deskHM ?? DESK_H;
   const { deskWM: deskW, deskDM: deskD } = layout;
@@ -122,9 +134,9 @@ function buildRoom(props: Props): THREE.Group {
       ];
   for (const w of walls) room.add(edges(panel(w, 0, H, WALL_T, COLOR.wall, 0.28, at), COLOR.wallEdge, 0.5));
 
-  // 칠판: 2D 평면도처럼 앞쪽 벽 가운데
-  const board = box(W * 0.4, 1.1, 0.03, COLOR.board);
-  board.position.copy(at(W / 2, WALL_T, 1.5));
+  // 칠판: 영상에서 찾은 위치, 없으면 2D 평면도처럼 앞쪽 벽 가운데
+  const board = box(cloud?.board ? 3 : W * 0.4, 1.1, 0.03, COLOR.board);
+  board.position.copy(at(cloud?.board?.[0] ?? W / 2, WALL_T, 1.5));
   room.add(board);
 
   for (const z of layout.zones) {
@@ -162,10 +174,12 @@ function buildRoom(props: Props): THREE.Group {
       group.add(leg);
     }
   };
+  const deskTops = new Map<string, THREE.Mesh>();
   for (const s of layout.seats) {
     const { rad, desk, chair } = seatParts(s, deskD);
     const deskG = new THREE.Group();
     const top = box(deskW, 0.03, deskD, COLOR.desk);
+    deskTops.set(s.seatId, top);
     top.position.y = deskH - 0.015;
     deskG.add(top);
     legs(deskG, deskW, deskD, deskH - 0.03);
@@ -209,7 +223,125 @@ function buildRoom(props: Props): THREE.Group {
     room.add(tag);
   }
 
-  return room;
+  return { room, deskTops };
+}
+
+/** 바닥 점으로 보는 높이(m). 바닥은 면으로 그리므로 이 아래 점은 그리지 않는다 (바닥 평면 맞춤 오차를 넉넉히) */
+const FLOOR_H = 0.06;
+/** 카메라 가까이 가도 점이 이보다 크게(px, 화면 배율 1 기준) 그려지지 않게 한다 */
+const MAX_POINT_PX = 6;
+
+/**
+ * 점군: 잡음 점을 빼고 높이순으로 늘어놓아 바닥 위 ~ CLOUD_CUT_H 아래 점만 그린다 (책상·벽 점).
+ * 점은 둥글게, 거리에 따라 작아지게, 가까워도 MAX_POINT_PX 를 넘지 않게
+ */
+function buildCloud(cloud: RoomCloud, W: number, D: number): THREE.Points {
+  const c = sortByHeight(dropSparse(decodeCloud(cloud, W, D), W, D));
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(c.positions, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(c.colors, 3));
+  const start = c.below(FLOOR_H);
+  geo.setDrawRange(start, Math.max(0, c.below(CLOUD_CUT_H) - start));
+  const dot = document.createElement('canvas');
+  dot.width = dot.height = 64;
+  const g = dot.getContext('2d')!;
+  g.arc(32, 32, 30, 0, Math.PI * 2);
+  g.fillStyle = '#fff';
+  g.fill();
+  const mat = new THREE.PointsMaterial({ size: 0.06, sizeAttenuation: true, vertexColors: true, map: new THREE.CanvasTexture(dot), alphaTest: 0.5, transparent: true, opacity: 0.75 });
+  const maxPx = { value: MAX_POINT_PX * Math.min(window.devicePixelRatio, 2) };
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.maxPx = maxPx;
+    shader.vertexShader = shader.vertexShader
+      .replace('void main() {', 'uniform float maxPx;\nvoid main() {')
+      .replace('#include <fog_vertex>', 'gl_PointSize = min(gl_PointSize, maxPx);\n#include <fog_vertex>');
+  };
+  return new THREE.Points(geo, mat);
+}
+
+/** 탐지 신호 위치: 바닥의 반투명 원 + 퍼지는 고리 + 번호 (2D 평면도의 hit 와 같은 반지름 0.5 m) */
+function hitMarker(h: FloorHit, at: ReturnType<typeof toScene>) {
+  const g = new THREE.Group();
+  // 바닥 점군·책상에 묻히지 않게 깊이 검사 없이 맨 위에 그린다
+  const flat = { color: COLOR.alert, transparent: true, side: THREE.DoubleSide, depthTest: false, depthWrite: false };
+  const disk = new THREE.Mesh(new THREE.CircleGeometry(0.5, 48), new THREE.MeshBasicMaterial({ ...flat, opacity: 0.28 }));
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.44, 0.5, 64), new THREE.MeshBasicMaterial({ ...flat, opacity: 0.9 }));
+  ring.userData.pulse = true;
+  for (const m of [disk, ring]) {
+    m.rotation.x = -Math.PI / 2;
+    m.renderOrder = 5;
+    g.add(m);
+  }
+  g.position.copy(at(h.xM, h.yM, 0.015));
+  const tag = label(String(h.no), '#e5484d', 0.32);
+  tag.position.y = 1.3;
+  g.add(tag);
+  return g;
+}
+
+/**
+ * EDL(Eye-Dome Lighting): 깊이가 갑자기 바뀌는 곳(물체 테두리)을 어둡게 칠해 점군에 입체감을 준다.
+ * 장면을 깊이와 함께 render target 에 그린 뒤 화면 크기 사각형 하나로 음영을 입힌다
+ */
+function edlPass(camera: THREE.PerspectiveCamera) {
+  const target = new THREE.WebGLRenderTarget(1, 1, { samples: 4, type: THREE.HalfFloatType, depthTexture: new THREE.DepthTexture(1, 1, THREE.FloatType) });
+  const material = new THREE.ShaderMaterial({
+    uniforms: {
+      tColor: { value: target.texture },
+      tDepth: { value: target.depthTexture },
+      near: { value: camera.near },
+      far: { value: camera.far },
+      px: { value: new THREE.Vector2() },
+    },
+    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+    fragmentShader: `
+      uniform sampler2D tColor, tDepth;
+      uniform float near, far;
+      uniform vec2 px;
+      varying vec2 vUv;
+      float logZ(vec2 uv) {
+        float d = texture2D(tDepth, uv).x;
+        return log2(d >= 1.0 ? far : near * far / (far - d * (far - near)));
+      }
+      void main() {
+        // 배경은 음영을 넣지 않는다 (넣으면 점마다 검은 테두리가 생긴다)
+        if (texture2D(tDepth, vUv).x >= 1.0) {
+          gl_FragColor = vec4(texture2D(tColor, vUv).rgb, 1.0);
+          #include <colorspace_fragment>
+          return;
+        }
+        float z = logZ(vUv);
+        float s = 0.0;
+        for (int i = 0; i < 8; i++) {
+          float a = float(i) * 0.785398;
+          s += max(0.0, z - logZ(vUv + vec2(cos(a), sin(a)) * px * 1.6));
+        }
+        gl_FragColor = vec4(texture2D(tColor, vUv).rgb * max(exp(-s * 25.0), 0.6), 1.0);
+        #include <colorspace_fragment>
+      }`,
+    depthTest: false,
+    depthWrite: false,
+  });
+  const scene = new THREE.Scene();
+  scene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material));
+  const camera2 = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  return {
+    setSize(w: number, h: number) {
+      target.setSize(w, h);
+      material.uniforms.px.value.set(1 / w, 1 / h);
+    },
+    render(renderer: THREE.WebGLRenderer, main: THREE.Scene) {
+      renderer.setRenderTarget(target);
+      renderer.render(main, camera);
+      renderer.setRenderTarget(null);
+      renderer.render(scene, camera2);
+    },
+    dispose() {
+      target.depthTexture?.dispose();
+      target.dispose();
+      dispose(scene);
+    },
+  };
 }
 
 function dispose(obj: THREE.Object3D) {
@@ -227,11 +359,18 @@ function dispose(obj: THREE.Object3D) {
 /**
  * 고사실 3D 보기 (Three.js). 2D 평면도와 같은 배치 데이터로 벽·문·창문·좌석(책상+의자)·고정 구역·장애물·센서를 세운다.
  * 높이는 스캔 실측값을 쓰고, 예전 배치처럼 값이 없으면 표준 높이로 그린다.
+ * 영상으로 등록한 교실은 실제 교실 점군을 배경으로 깔고(하이브리드), 탐지 표시는 장면을 다시 만들지 않고 바꾼다.
  */
 export function Room3D(props: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<(v: View) => void>(() => {});
+  const cloudRef = useRef<(on: boolean) => void>(() => {});
+  const overlayRef = useRef<(alerts: Set<string> | undefined, hits: FloorHit[] | undefined) => void>(() => {});
+  const latest = useRef(props);
+  latest.current = props;
   const [view, setView] = useState<View>('angle');
+  // 평소에는 모형만 깔끔하게 보이고, "실제 교실"을 켜면 점군을 깐다
+  const [showCloud, setShowCloud] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -252,11 +391,37 @@ export function Room3D(props: Props) {
     const sun = new THREE.DirectionalLight(0xffffff, 1.4);
     sun.position.set(4, 10, 6);
     scene.add(sun);
-    const room = buildRoom(props);
+    const { room, deskTops } = buildRoom(props);
     scene.add(room);
 
     const span = Math.max(props.widthM, props.depthM);
     const camera = new THREE.PerspectiveCamera(42, 1, 0.05, 200);
+
+    // 실제 교실 점군 + 윤곽 음영. 점군을 끄면 음영 없이 모형만 그린다
+    const points = props.cloud?.count ? buildCloud(props.cloud, props.widthM, props.depthM) : null;
+    const edl = points ? edlPass(camera) : null;
+    if (points) scene.add(points);
+    cloudRef.current = (on) => {
+      if (points) points.visible = on;
+    };
+    cloudRef.current(showCloud);
+
+    // 탐지 표시: 의심 좌석 책상 상판 색과 신호 위치 원
+    const at = toScene(props.widthM, props.depthM);
+    const overlay = new THREE.Group();
+    scene.add(overlay);
+    overlayRef.current = (alerts, hits = []) => {
+      deskTops.forEach((top, seatId) => {
+        const mat = top.material as THREE.MeshStandardMaterial;
+        const on = !!alerts?.has(seatId);
+        mat.color.setHex(on ? COLOR.alert : COLOR.desk);
+        mat.emissive.setHex(on ? 0x5a1416 : 0x000000);
+      });
+      dispose(overlay);
+      overlay.clear();
+      for (const h of hits) overlay.add(hitMarker(h, at));
+    };
+    overlayRef.current(latest.current.alertSeatIds, latest.current.hits);
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.maxPolarAngle = Math.PI / 2 - 0.05;
@@ -293,6 +458,7 @@ export function Room3D(props: Props) {
       const h = host.clientHeight;
       if (!w || !h) return;
       renderer.setSize(w, h);
+      edl?.setSize(w * renderer.getPixelRatio(), h * renderer.getPixelRatio());
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       if (!touched) viewRef.current(current);
@@ -311,7 +477,15 @@ export function Room3D(props: Props) {
       const tilt = eye.length() / Math.max(camera.position.length(), 1e-6);
       eye.normalize();
       for (const o of cutaways) o.visible = tilt < 0.3 || (o.userData.outward as THREE.Vector2).dot(eye) < CUTAWAY;
-      renderer.render(scene, camera);
+      // 신호 위치 고리는 1.25초마다 바깥으로 퍼지며 옅어진다
+      const t = (performance.now() / 1250) % 1;
+      overlay.traverse((o) => {
+        if (!o.userData.pulse) return;
+        o.scale.set(1 + t * 0.4, 1 + t * 0.4, 1);
+        ((o as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = 0.9 * (1 - t);
+      });
+      if (edl && points?.visible) edl.render(renderer, scene);
+      else renderer.render(scene, camera);
       frame = requestAnimationFrame(loop);
     };
     loop();
@@ -320,12 +494,20 @@ export function Room3D(props: Props) {
       cancelAnimationFrame(frame);
       ro.disconnect();
       controls.dispose();
+      edl?.dispose();
       dispose(scene);
       renderer.dispose();
       renderer.domElement.remove();
     };
-    // 배치 데이터가 바뀔 때만 장면을 다시 만든다
-  }, [JSON.stringify([props.widthM, props.depthM, props.layout, props.sensors, props.sensorNodes?.map((n) => n.status)])]);
+    // 배치 데이터나 점군이 바뀔 때만 장면을 다시 만든다 (점군은 커서 문자열로 비교하지 않는다)
+  }, [JSON.stringify([props.widthM, props.depthM, props.layout, props.sensors, props.sensorNodes?.map((n) => n.status)]), props.cloud]);
+
+  // 탐지 표시는 장면을 그대로 두고 색과 원만 바꾼다
+  useEffect(
+    () => overlayRef.current(props.alertSeatIds, props.hits),
+    [JSON.stringify([[...(props.alertSeatIds ?? [])], props.hits])],
+  );
+  useEffect(() => cloudRef.current(showCloud), [showCloud]);
 
   return (
     <div className="room3d" ref={hostRef}>
@@ -351,6 +533,11 @@ export function Room3D(props: Props) {
               {text}
             </button>
           ))}
+          {!!props.cloud?.count && (
+            <button type="button" className={showCloud ? 'on' : ''} onClick={() => setShowCloud((v) => !v)} title="영상으로 재구성한 실제 교실 점을 모형 뒤에 깔기">
+              실제 교실
+            </button>
+          )}
         </div>
       )}
     </div>

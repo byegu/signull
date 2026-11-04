@@ -193,6 +193,20 @@ export interface ScanLayoutInput {
   zones: Zone[];
   /** 스캔 사진 마커로 찾은 센서 위치. 없는 센서는 기본 위치(네 모서리)로 둔다 */
   sensors?: MarkerSensor[];
+  /** 영상 등록으로 재구성한 실제 교실 점군. 없으면(LiDAR·사진 등록) 이전 점군을 지운다 */
+  cloud?: RoomCloud;
+}
+
+/**
+ * 영상 등록으로 재구성한 실제 교실 점군 (3D 보기 배경). 배치와 같은 교실 좌표다.
+ * positions = int16 mm (x 오른쪽, y 뒤쪽, z 위) · colors = uint8 RGB, 둘 다 base64 (분석 서버 결과 그대로)
+ */
+export interface RoomCloud {
+  count: number;
+  positions: string;
+  colors: string;
+  /** 앞 칠판 가운데 [x, y] m (못 찾으면 null) */
+  board: [number, number] | null;
 }
 
 export type SignalType = 'ble' | 'wifi';

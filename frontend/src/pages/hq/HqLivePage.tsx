@@ -71,23 +71,23 @@ export function HqLivePage() {
 }
 
 function PlanPanel({ incident }: { incident?: HqIncident }) {
-  const [view, setView] = useState<'히트맵' | '신호' | '기록'>('히트맵');
+  const [view, setView] = useState<'히트맵' | '3D' | '신호' | '기록'>('히트맵');
   return (
     <section className="card hq-card hq-plan">
       <div className="hq-card-head">
         <span className="hq-muted">평면도</span>
         <b>좌석 배치</b>
         <div className="hq-tabs">
-          {(['히트맵', '신호', '기록'] as const).map((item) => (
+          {(['히트맵', '3D', '신호', '기록'] as const).map((item) => (
             <button key={item} className={view === item ? 'active' : ''} onClick={() => setView(item)}>
               {item}
             </button>
           ))}
         </div>
       </div>
-      {view === '히트맵' && (
+      {(view === '히트맵' || view === '3D') && (
         <>
-          <Plan incidents={incident && isOpen(incident) ? [incident] : []} />
+          <Plan incidents={incident && isOpen(incident) ? [incident] : []} view3d={view === '3D'} />
           <p className="hq-caption">● 높음　 ● 의심　 ● 참고 · 좌석 및 센서 위치는 예시입니다</p>
         </>
       )}

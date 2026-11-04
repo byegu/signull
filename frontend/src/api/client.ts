@@ -6,6 +6,7 @@ import type {
   BaselineType,
   LoginHistory,
   ProctorHome,
+  RoomCloud,
   RoomLayout,
   ScanLayoutInput,
   SensorExcludeReason,
@@ -41,6 +42,8 @@ export interface Api {
   /** 스캔으로 고사실 크기와 배치를 한 번에 만든다 (source: scan) */
   importScanLayout(input: ScanLayoutInput): Promise<RoomLayout>;
   getLayout(): Promise<RoomLayout | null>;
+  /** 영상 등록 때 저장한 실제 교실 점군 (3D 배경). LiDAR·사진으로 등록했으면 null */
+  getRoomCloud(): Promise<RoomCloud | null>;
   saveLayout(layout: RoomLayout): Promise<RoomLayout>;
 
   listSensors(): Promise<SensorNode[]>;

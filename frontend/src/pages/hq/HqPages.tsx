@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { db } from '../../api/mock/db';
 import { FloorPlan } from '../../components/FloorPlan';
 import { EmptyState, LevelBadge, Modal, StatusDot } from '../../components/ui';
-import type { Seat, SensorPlacement, WallSegment, Zone } from '../../api';
+import type { RoomLayout, Seat, SensorPlacement, WallSegment, Zone } from '../../api';
+import { DESK_D, DESK_W } from '../../lib/grid';
 import { HQ_ASSIGNMENT, HQ_ROOMS, RESULT_LABEL, addHighAlert, endExam, isOpen, periodPills, roomOf, summaryLink, type HqIncident } from './hqMock';
 import { useHq } from './HqState';
 import './hq.css';
@@ -24,10 +25,21 @@ const walls: WallSegment[] = [
   { x1: 6.7, y1: 0.3, x2: 6.7, y2: 5.55 },
 ];
 const zones: Zone[] = [{ zoneId: 'collection', zoneType: 'collection', label: '수거함', xM: .45, yM: 1.45, wM: .9, hM: 1.3 }];
+// 3D 보기용으로 같은 예시 배치를 묶는다
+const layout: RoomLayout = { roomLayoutId: 0, versionNo: 1, source: 'scan', deskWM: DESK_W, deskDM: DESK_D, walls, seats, zones, sensors };
 
-/** 사건의 후보 좌석을 경고 표시한다. 예시 좌석은 번호와 seatId가 같다 */
-export function Plan({ incidents = [], compact = false }: { incidents?: HqIncident[]; compact?: boolean }) {
+// Three.js 는 3D 를 처음 열 때만 불러온다
+const Room3D = lazy(() => import('../../components/Room3D').then((m) => ({ default: m.Room3D })));
+
+/** 사건의 후보 좌석을 경고 표시한다. 예시 좌석은 번호와 seatId가 같다. view3d 면 같은 표시를 3D 교실에 */
+export function Plan({ incidents = [], compact = false, view3d = false }: { incidents?: HqIncident[]; compact?: boolean; view3d?: boolean }) {
   const alertSeatIds = new Set(incidents.flatMap((incident) => incident.candidates.map((candidate) => candidate.seatLabel)));
+  if (view3d)
+    return (
+      <Suspense fallback={<div className="room3d center-msg">3D 불러오는 중…</div>}>
+        <Room3D widthM={7} depthM={6.2} layout={layout} sensors={sensors} alertSeatIds={alertSeatIds} />
+      </Suspense>
+    );
   return (
     <div className={`hq-plan-canvas${alertSeatIds.size ? ' has-alert' : ''}`}>
       <FloorPlan

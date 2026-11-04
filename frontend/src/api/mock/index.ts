@@ -11,7 +11,7 @@ import {
   type SetupStep,
 } from '../types';
 import { defaultSensorPlacements, defaultZones, withMarkerSensors } from '../../lib/grid';
-import { db, emptyBaseline, save } from './db';
+import { db, emptyBaseline, loadCloud, save, saveCloud } from './db';
 import { getToken } from '../token';
 
 /** 네트워크처럼 보이게 약간 늦게 응답 */
@@ -215,12 +215,19 @@ export const mockApi: Api = {
     d.layoutConfirmed = false;
     d.placementSaved = false;
     save();
+    saveCloud(input.cloud ?? null);
     return delay(d.layout);
   },
 
   async getLayout() {
     currentUser();
     return delay(db().layout);
+  },
+
+  async getRoomCloud() {
+    currentUser();
+    // 1 MB 남짓이라 복사하지 않고 넘긴다 (화면은 읽기만 한다)
+    return new Promise((resolve) => setTimeout(() => resolve(loadCloud()), 250));
   },
 
   async saveLayout(layout) {

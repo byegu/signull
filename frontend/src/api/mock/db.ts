@@ -1,4 +1,4 @@
-import type { BaselineState, Exam, ExamPeriod, ExamRoom, RoomLayout, SensorNode, User } from '../types';
+import type { BaselineState, Exam, ExamPeriod, ExamRoom, RoomCloud, RoomLayout, SensorNode, User } from '../types';
 
 /** 목업 서버의 상태. localStorage 에 저장해서 새로고침해도 흐름이 이어진다 */
 export interface MockDb {
@@ -131,4 +131,30 @@ export function save() {
 export function resetMockDb() {
   cache = seed();
   save();
+  saveCloud(null);
+}
+
+/** 실제 교실 점군은 1 MB 남짓이라 배치와 따로 둔다 (배치를 저장할 때마다 다시 쓰지 않게) */
+const CLOUD_KEY = 'signull.mock.cloud';
+let cloudCache: RoomCloud | null | undefined;
+
+export function loadCloud(): RoomCloud | null {
+  if (cloudCache !== undefined) return cloudCache;
+  try {
+    const raw = localStorage.getItem(CLOUD_KEY);
+    cloudCache = raw ? (JSON.parse(raw) as RoomCloud) : null;
+  } catch {
+    cloudCache = null;
+  }
+  return cloudCache;
+}
+
+export function saveCloud(cloud: RoomCloud | null) {
+  cloudCache = cloud;
+  try {
+    if (cloud) localStorage.setItem(CLOUD_KEY, JSON.stringify(cloud));
+    else localStorage.removeItem(CLOUD_KEY);
+  } catch {
+    // 저장 공간이 모자라도 이번 탭에서는 메모리로 보인다
+  }
 }
