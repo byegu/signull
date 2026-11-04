@@ -27,6 +27,7 @@ sh .githooks/setup.sh
 - `docs/git-convention.md` — 브랜치·커밋·MR 규칙
 - `docs/infra-setup.md` — 인프라 구성과 트러블슈팅
 - [`docs/backend-bootstrap.md`](docs/backend-bootstrap.md) — 백엔드 실행·테스트·미정 정책·후속 구현
+- [`docs/backend-ci.md`](docs/backend-ci.md) — 실제 PostgreSQL CI·러너 진단·검증 결과와 임시 운영 설정
 - [`docs/organization-auth.md`](docs/organization-auth.md) — 기관 로그인·JWT·역할별 범위 가드와 미정 담당자 인증 경계
 - [`docs/db/erd.md`](docs/db/erd.md) — MVP v0.2 DB 모델과 제약
 - [`AGENTS.md`](AGENTS.md) — 개발 작업 시작 시 읽는 안내
