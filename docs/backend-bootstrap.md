@@ -94,7 +94,7 @@ docker compose -f infra/compose.local.yml exec postgres psql -U signull_dev -d s
 
 통합 테스트의 스키마 초기화는 Testcontainers가 만든 임시 DB에만 적용합니다. 로컬 Compose 볼륨이나 운영 DB에는 연결하지 않습니다. `ddl-auto=validate`는 이후 엔티티 매핑 검증용이며 현재 엔티티가 없는 상태에서 119개 컬럼 검증을 대신하지 않습니다.
 
-GitLab의 현재 shell runner에 Java 21·Docker 사용 권한이 확인되지 않아 CI 설정은 유지했습니다. MR 전 `check bootJar` 결과를 확인해야 하며, runner 확인 후 같은 명령을 BE 테스트 job으로 추가합니다.
+GitLab의 `ec2-shell` runner는 Jira115/MR32에서 Java21·Docker 기반 `backend-test`가 구성됐습니다. MR·develop·master에서 실제 PostgreSQL Testcontainers를 포함한 `clean check bootJar javadoc`을 실행합니다. Jira132의 호스트 환경 진단·실행 근거와 timeout/보관기간 등 조정 가능한 설정은 [백엔드 CI 운영 문서](backend-ci.md)를 참고합니다. JUnit/HTML 결과는 artifact로 남기며 Docker가 없을 때 H2나 건너뛰기로 대체하지 않습니다.
 
 ### Windows 소켓 기동 오류와 테스트 loopback
 

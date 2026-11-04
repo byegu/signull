@@ -25,14 +25,20 @@ backend-test:
   rules: *verified-branches
   timeout: 30m # 첫 실행은 Gradle 배포판·의존성·postgres 이미지를 받느라 오래 걸린다
   script:
+    # shell executor 는 image: 를 적용하지 않는다. 실제 호스트 JDK·Docker 접근을 먼저 확인한다.
+    - java -version
+    - javac -version
+    - docker version --format 'Docker client={{.Client.Version}} server={{.Server.Version}}'
     - cd service-api
-    # bootJar 까지 가야 패키징 실패를 CI 가 잡는다. AGENTS.md 의 검증 명령과 같다.
-    - ./gradlew --no-daemon check bootJar
+    # 이전 실행 리포트를 재사용하지 않고 실제 PostgreSQL 검증·패키징·DocLint 를 실행한다.
+    - ./gradlew --no-daemon --console=plain clean check bootJar javadoc
   artifacts:
     when: always # 실패했을 때야말로 리포트가 필요하다
     expire_in: 1 day
     paths:
       - service-api/build/libs/*.jar # deploy 잡이 다시 빌드하지 않게 넘긴다
+      - service-api/build/reports/tests/
+      - service-api/build/test-results/
     reports:
       junit: service-api/build/test-results/*/TEST-*.xml
 
