@@ -66,6 +66,9 @@ pip install -r requirements.txt
     `pip install einops hydra-core omegaconf jaxtyping natsort python-box timm torchmetrics trimesh plyfile`
     (가중치 `LAYOUT_RECON_MODEL`, 처음 실행 때 Hugging Face 에서 약 5 GB)
   - GPU 가 16 GB 보다 작으면 두 모델을 동시에 올리지 않는다: 쓸 때만 GPU 로 올리고 끝나면 CPU 로 내린다 (`LAYOUT_VIDEO_OFFLOAD`)
+  - GPU 메모리 부족: 추적 중 복구 가능한 OOM(`torch.OutOfMemoryError`)이면 프레임을 반으로 줄여 한 번 더 돌린다 (경고로 알림).
+    sticky 오류(`CUDA error: out of memory` 등)는 그 프로세스의 GPU 호출이 모두 실패하므로 서버를 끝내 다시 띄우게 한다
+    (`/api/health` 는 `ok: false`, `gpu_error`). RTX 4070 Laptop 8 GB 에서 120프레임은 offload 를 켜도 넘쳤다 → `LAYOUT_MAX_VIDEO_FRAMES=60`
 - 계산(`video.py`): 바닥 평면 → 책상 번호마다 마스크 × 깊이로 상판 → 크기 보정(센서 시트 AprilTag → 교실 실측 → 책상 상판 높이 → 모델 값)
   → 같은 책상 검출 묶기(상판 자리)·붙은 책상 나누기(규격 1.6배 넘을 때만)·다시 보인 책상 합치기 → 책상 방향·칠판으로 교실 축과 앞쪽 → 책상 묶음 바깥 첫 벽 봉우리로 교실 범위
   - 창문: 창밖 점은 벽보다 멀어 첫 봉우리만 쓰면 빠진다. 칠판: 추적 번호별로 보고, 앞뒤 양쪽에 비슷하게 보이면 경고
@@ -86,7 +89,10 @@ pip install -r requirements.txt
 | `LAYOUT_MAX_MARKER_PHOTOS` | `40` | 센서 마커 찾기에서 한 번에 받을 최대 사진 수 |
 | `LAYOUT_SAVE_LAST` | `0` | `1`일 때만 최근 업로드 원본을 `out/last_request`에 저장 |
 | `LAYOUT_DETECTOR` | `auto` | `auto`(SAM 3 → 안 되면 Grounding DINO) · `sam3` · `dino` |
-| `LAYOUT_MAX_VIDEO_FRAMES` | `360` | 영상 등록에서 한 번에 받을 최대 프레임 수 |
+| `LAYOUT_MAX_VIDEO_FRAMES` | `120` | 영상 등록에서 SAM 3 로 추적할 최대 프레임 수. 더 오면 키프레임은 남기고 고르게 골라 쓴다 (8 GB GPU 는 `60`) |
+| `LAYOUT_MAX_VIDEO_UPLOAD_FRAMES` | `360` | 영상 등록에서 한 번에 받을 최대 프레임 수 (넘으면 400) |
+| `LAYOUT_GPU_RESERVE_MB` | `auto` | PyTorch 가 쓰지 않고 남길 GPU 메모리(MB). 넘쳐도 sticky 오류 대신 복구 가능한 OOM 이 나게 한다. `auto` = 8 GB 이상이면 512, 작으면 0 |
+| `LAYOUT_EXIT_ON_CUDA_ERROR` | `1` | 복구할 수 없는 CUDA 오류(sticky)가 나면 5초 뒤 프로세스를 끝낸다 (작업 스케줄러가 다시 띄움). `0` 이면 살려 두고 사진·영상 요청에 503 |
 | `LAYOUT_MAX_KEYFRAMES` | `80` | 영상 등록에서 3D 재구성에 쓸 최대 키프레임 수 |
 | `LAYOUT_RECON_MODEL` | `facebook/map-anything-apache` | 영상 등록 재구성 모델 (Hugging Face 이름 또는 경로) |
 | `LAYOUT_RECON_VIEWS` | `16` | 영상 등록 3D 재구성에 실제로 쓸 키프레임 수 상한 (6 GB GPU 는 10, 8 GB 이상은 그대로). 프런트가 16장만 보내 더 올려도 차이 없음 |

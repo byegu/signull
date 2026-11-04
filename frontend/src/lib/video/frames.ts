@@ -6,7 +6,7 @@
  */
 
 /**
- * 초당 뽑을 장 수, 최대 장 수 (분석 서버 LAYOUT_MAX_VIDEO_FRAMES 기본 360 보다 작게).
+ * 초당 뽑을 장 수, 최대 장 수. 분석 서버는 LAYOUT_MAX_VIDEO_FRAMES(기본 120, 8 GB GPU 는 60)보다 많으면 고르게 골라 추적한다.
  * SAM 3 추적은 프레임 수에 비례해 느려진다 (RTX 4050 6 GB: 16장 약 80초) → 초당 2장, 최대 120장
  */
 export const FRAME_FPS = 2;
