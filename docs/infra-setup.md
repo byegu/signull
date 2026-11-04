@@ -346,6 +346,47 @@ sudo ufw allow 8443/tcp   # AWS 보안그룹에서도 8443 을 열어야 한다
 > 잡고 있어서 그대로 두면 `signull` 과 충돌합니다. `/gitlab-webhook` 은
 > `signull.conf` 안으로 그대로 옮겼습니다. 원본은 `default.disabled-by-cd` 에 있습니다.
 
+### 운영 첫 배포 뒤에 해야 하는 것 (기관 계정 만들기)
+
+**운영 DB 에는 기관 계정이 하나도 없습니다.** 개발 seed(`R__development_seed.sql`)는
+`dev` 프로필에서만 돌고, 운영 스키마 `V1` 에는 `INSERT` 가 없습니다. 가입 API 도
+없습니다. `SecurityConfig` 가 여는 공개 경로는 `POST /api/v1/auth/organization/login`
+하나뿐이고 나머지는 전부 인증이 필요합니다.
+
+그래서 **첫 기관은 사람이 손으로 넣습니다.** 배포가 초록이어도 이걸 안 하면 아무도
+로그인할 수 없습니다. `/actuator/health` 는 200 을 주므로 헬스체크로는 안 잡힙니다.
+
+비밀번호를 정하고 해시를 만듭니다. 비밀번호는 bcrypt 한계 때문에 **72자 이하**입니다.
+
+```bash
+sudo docker run --rm httpd:2.4-alpine htpasswd -nbBC 10 x '여기에-비밀번호' | cut -d: -f2
+```
+
+`$2y$10$...` 로 시작하는 60자가 나옵니다. Spring 의 `BCryptPasswordEncoder` 가 받는
+형식입니다. **이 해시도 비밀번호도 저장소에 넣지 않습니다.**
+
+그 해시로 기관을 하나 넣습니다.
+
+```bash
+cd /srv/signull/prod
+sudo -u gitlab-runner docker compose exec -T postgres   psql -U signull -d signull -c "INSERT INTO organization(name,login_id,password_hash) VALUES ('기관 이름','로그인아이디','위에서-나온-해시');"
+```
+
+로그인이 되는지 확인합니다. 토큰이 들어 있는 JSON 이 오면 끝입니다.
+
+```bash
+curl -s -X POST https://k15b104.p.ssafy.io/api/v1/auth/organization/login   -H 'Content-Type: application/json'   -d '{"loginId":"로그인아이디","password":"정한-비밀번호"}'
+```
+
+| 응답 | 뜻 |
+|---|---|
+| 토큰이 든 JSON | 정상입니다 |
+| `401` | 아이디나 비밀번호가 틀렸습니다. 해시를 다시 만들어 `UPDATE` 하세요 |
+| `429` | 로그인 시도 제한(`LoginRateLimitFilter`)에 걸렸습니다. 잠시 뒤 다시 합니다 |
+| `500` | 컨테이너 로그를 봅니다. `docker compose logs --tail=80 api` |
+
+개발 환경(`:8443`)은 seed 가 `signull-dev` 계정을 넣어 두므로 이 절차가 필요 없습니다.
+
 ### 상태 보기 · 롤백
 
 ```bash
@@ -361,6 +402,10 @@ docker compose logs -f api
 
 - **`master` 는 초기 커밋 이후 손댄 적이 없습니다.** 운영 배포가 의미를 가지려면
   `develop` → `master` 릴리스 MR 을 한 번 올려야 합니다.
+- **운영 배포 경로는 아직 한 번도 돈 적이 없습니다.** 같은 `deploy.sh` 가 개발에서
+  도는 것만 근거입니다. 첫 머지 때는 파이프라인을 보고 있어야 합니다.
+- 헬스체크가 `/actuator/health` 뿐이라 **DB 가 비어 있어도 초록입니다.** 위의 기관
+  계정 절차를 안 하면 배포는 성공인데 아무도 못 들어옵니다.
 - WebSocket 경로는 nginx 에 없습니다. 서버에 엔드포인트가 생길 때 넣습니다.
 - 무중단 배포가 아닙니다. 재시작하는 동안 수십 초 끊깁니다. 감독관 한 명이
   보는 화면이라 지금은 받아들입니다.
