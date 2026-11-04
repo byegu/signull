@@ -160,6 +160,18 @@ export interface VideoCloud {
 }
 
 /** 사진 분석 결과와 같은 형식 (사진별 미리보기 대신 평면 미리보기 한 장 + 3D 점군) */
+/** 영상의 센서 받침 시트로 찾은 센서 자리 하나 (교실 좌표 m). id = 마커 번호 = 센서 번호, h = 바닥 위 높이 */
+export interface VideoSensor {
+  id: number;
+  x: number;
+  y: number;
+  h: number;
+  /** 이 마커를 찾은 키프레임 수 */
+  detections: number;
+  /** 검출끼리 흩어진 정도 (cm) */
+  spread_cm: number;
+}
+
 export interface VideoLayoutResult extends LayoutResult {
   video: VideoInfo;
   /** 확인용 평면도 (data URL): 교실 테두리, 좌석 책상(파랑), 좌석에서 뺀 책상(회색), 카메라 경로(빨강), 칠판(초록) */
@@ -167,6 +179,8 @@ export interface VideoLayoutResult extends LayoutResult {
   cloud: VideoCloud;
   /** 좌석 배치에 맞는 묶음 바깥이라 좌석에서 뺀 책상 (벽 쪽 책상·교탁 등) */
   extra_desks: { x: number; y: number; angle: number }[];
+  /** 센서 시트로 찾은 센서 자리 (시트가 안 보였으면 빈 배열, 이전 분석 서버는 없음) */
+  sensors?: VideoSensor[];
   detector: string;
 }
 

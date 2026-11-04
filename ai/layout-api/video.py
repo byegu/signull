@@ -8,6 +8,7 @@
   1) 바닥 평면: 카메라 위쪽에 가까운 방향의 가장 낮은 평면 (RANSAC)
   2) 책상 추적 번호마다 마스크 × 깊이 → 3D 점 → 바닥 위 높이
   3) 크기 보정: 센서 시트 AprilTag → 책상 상판 높이 → 교실 실측 → 모델 값 그대로
+     센서 시트가 보이면 마커 번호 = 센서 번호로 센서 자리(마커 중심 +X 13 cm)도 교실 좌표로 낸다
   4) 상판 점 → 바닥 사각형(중심·방향). 두 책상을 한 번호로 잡았으면 나누고, 다시 보여 새 번호를 받은 같은 책상은 합친다
   5) 교실 축: 책상 방향으로 축을 맞추고 칠판 쪽이 앞, 바닥 점으로 앞-왼쪽 모서리(원점)를 정한다
 
@@ -22,7 +23,7 @@ import cv2
 import numpy as np
 
 from desk_fit import DeskSpec
-from markers import TAG_M, make_detector, marker_object
+from markers import OFFSET_M, TAG_M, make_detector, marker_object
 
 
 @dataclass
@@ -59,6 +60,8 @@ SPLIT_RATIO = 1.6
 MERGE_W, MERGE_D = 0.5, 1.0
 # 마커 한 변이 이보다 작게 보이면 크기 기준으로 쓰지 않는다 (px)
 MARKER_MIN_PX = 20.0
+# 센서 자리가 교실 밖으로 이만큼(m) 넘으면 다른 물건에 붙은 마커로 보고 뺀다 (스캔 등록 MARKER_MARGIN 과 같은 뜻)
+SENSOR_MARGIN = 0.5
 # 벽 찾기는 두 번: 먼저 책상·의자보다 높은 점(WALL_HIGH)으로 책상 묶음 바로 바깥(WALL_NEAR)부터 → 벽에 붙은 책상도 된다.
 # 못 찾으면(창문 벽 등) 창문 아래 벽까지 넣은 점(WALL_LOW)으로, 의자를 넘어선 WALL_MARGIN 부터
 WALL_HIGH = (0.9, 2.5)
@@ -169,8 +172,10 @@ def to_floor(pts: np.ndarray, basis: np.ndarray, d: float) -> np.ndarray:
     return out
 
 
-def scale_from_markers(views: list[View], grays: dict[int, np.ndarray], tag_m: float = TAG_M) -> list[float]:
-    """센서 받침 시트 AprilTag: 실제 거리(solvePnP, m) ÷ 모델 깊이. 검출마다 하나."""
+def marker_hits(views: list[View], grays: dict[int, np.ndarray], tag_m: float = TAG_M,
+                offset_m: float = OFFSET_M) -> list[dict]:
+    """센서 받침 시트 AprilTag 검출마다 크기 보정값(실제 거리 ÷ 모델 깊이)과 센서 자리 world 좌표(모델 단위).
+    센서 자리는 카메라 기준 실제 위치(m)를 그 검출의 보정값으로 나눠 모델 단위로 맞춘 뒤 카메라 자세로 올린다."""
     detector, obj, out = make_detector(), marker_object(tag_m), []
     for v in views:
         gray = grays.get(v.frame)
@@ -182,12 +187,12 @@ def scale_from_markers(views: list[View], grays: dict[int, np.ndarray], tag_m: f
         corners, ids, _ = detector.detectMarkers(gray)
         if ids is None:
             continue
-        for c in corners:
+        for c, tag_id in zip(corners, ids.ravel()):
             c = c.reshape(4, 2).astype(float)
             side = np.mean([np.linalg.norm(c[k] - c[(k + 1) % 4]) for k in range(4)])
             if side < MARKER_MIN_PX:
                 continue
-            ok, _, tvec = cv2.solvePnP(obj, c, K, None, flags=cv2.SOLVEPNP_IPPE_SQUARE)
+            ok, rvec, tvec = cv2.solvePnP(obj, c, K, None, flags=cv2.SOLVEPNP_IPPE_SQUARE)
             if not ok:
                 continue
             # 마커 안쪽 깊이 중앙값 (깊이 해상도로 줄인 다각형)
@@ -195,8 +200,34 @@ def scale_from_markers(views: list[View], grays: dict[int, np.ndarray], tag_m: f
             m = np.zeros((dh, dw), np.uint8)
             cv2.fillConvexPoly(m, poly, 1)
             z = v.depth[(m > 0) & (v.depth > 0)]
-            if len(z):
-                out.append(float(tvec.ravel()[2] / np.median(z)))
+            if not len(z):
+                continue
+            s = float(tvec.ravel()[2] / np.median(z))
+            cam = (tvec.ravel() + offset_m * cv2.Rodrigues(rvec)[0][:, 0]) / s
+            out.append({"id": int(tag_id), "scale": s, "sensor": v.pose[:3, :3] @ cam + v.pose[:3, 3]})
+    return out
+
+
+def scale_from_markers(views: list[View], grays: dict[int, np.ndarray], tag_m: float = TAG_M) -> list[float]:
+    """센서 받침 시트 AprilTag: 실제 거리(solvePnP, m) ÷ 모델 깊이. 검출마다 하나."""
+    return [h["scale"] for h in marker_hits(views, grays, tag_m)]
+
+
+def sensor_positions(hits: list[dict], basis: np.ndarray, d: float, scale: float, to_room: np.ndarray,
+                     lo: np.ndarray, room: dict, warnings: list[str]) -> list[dict]:
+    """마커별 센서 자리 → 교실 좌표 (x, y, 바닥 위 높이 m). 검출들의 축별 중앙값, 흩어짐은 중앙값까지 거리의 중앙값."""
+    out = []
+    for tag_id in sorted({h["id"] for h in hits}):
+        q = to_floor(np.array([h["sensor"] for h in hits if h["id"] == tag_id]), basis, d) * scale
+        p = np.c_[q[:, :2] @ to_room.T - lo, q[:, 2]]
+        x, y, h = np.median(p, axis=0)
+        if not (-SENSOR_MARGIN <= x <= room["w"] + SENSOR_MARGIN and -SENSOR_MARGIN <= y <= room["d"] + SENSOR_MARGIN):
+            warnings.append(f"마커 {tag_id}번이 교실 밖에 있어 센서 위치로 쓰지 않았어요")
+            continue
+        spread = float(np.median(np.linalg.norm(p - [x, y, h], axis=1)))
+        out.append({"id": tag_id, "x": round(float(np.clip(x, 0, room["w"])), 2),
+                    "y": round(float(np.clip(y, 0, room["d"])), 2), "h": round(float(max(h, 0.0)), 2),
+                    "detections": len(p), "spread_cm": round(spread * 100, 1)})
     return out
 
 
@@ -541,7 +572,8 @@ def analyze_video(views: list[View], tracks: list[Track], spec: DeskSpec, room: 
                 "walls": np.array(walls), "found": found}
 
     # 2) 크기 보정 (모델 단위 → m): 센서 시트 → 교실 실측 → 책상 상판 높이 → 모델 값
-    marker_s = scale_from_markers(views, grays or {})
+    hits = marker_hits(views, grays or {})
+    marker_s = [h["scale"] for h in hits]
     good_tops = [h for h in tops.values() if h > 0]
     desk_s = spec.h / float(np.median(good_tops)) if len(good_tops) >= 3 else None
     s0 = float(np.median(marker_s)) if marker_s else (desk_s or 1.0)
@@ -625,12 +657,13 @@ def analyze_video(views: list[View], tracks: list[Track], spec: DeskSpec, room: 
     info = {"keyframes": len(views), "tracks": len(obs), "desk_groups": len(desk_pts), "scale": {"source": source, "value": round(scale, 4)},
             "markers": len(marker_s), "camera_height": round(cam_h, 2), "path_m": round(spread, 2),
             "extra_desks": len(extra)}
+    sensors = sensor_positions(hits, basis, d, scale, to_room, lo, out_room, warnings)
     cloud = room_cloud(views, basis, d, scale, to_room, lo, out_room)
     cloud["path"] = [[round(float(x), 2), round(float(y), 2), round(float(z * scale), 2)]
                      for (x, y), z in zip(cam_room, cams[:, 2])]
     cloud["board"] = None if board_room is None else [round(float(board_room[0]), 2), round(float(board_room[1]), 2)]
     return {"desks": result, "extra": extra, "room": out_room, "room_estimated": not room.get("w"),
-            "warnings": warnings, "info": info, "calibration": [{"method": "video", **info}],
+            "sensors": sensors, "warnings": warnings, "info": info, "calibration": [{"method": "video", **info}],
             "preview": draw_top(result, out_room, spec, cam_room, board_room, extra), "cloud": cloud}
 
 
