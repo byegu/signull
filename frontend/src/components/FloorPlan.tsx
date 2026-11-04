@@ -25,6 +25,10 @@ interface Props {
   sensorNodes?: SensorNode[];
   zones?: Zone[];
   selectedSeatId?: string | null;
+  /** 여러 좌석을 함께 선택 표시 (배치 편집의 삭제 선택) */
+  selectedSeatIds?: ReadonlySet<string>;
+  /** 끌기가 끝났을 때 (놓았거나 브라우저가 취소했을 때) */
+  onMoveEnd?(): void;
   hits?: FloorHit[];
   /** 끌어서 옮길 수 있는 대상 */
   draggable?: Partial<Record<DragKind, boolean>>;
@@ -108,11 +112,20 @@ export function FloorPlan(props: Props) {
     }
     const d = drag.current;
     drag.current = null;
+    if (d) props.onMoveEnd?.();
     if (d && !d.moved && d.kind === 'seat') props.onSeatClick?.(d.id);
     if (!d && e.target === e.currentTarget.querySelector('.room-bg')) {
       const p = toRoom(e);
       props.onBackgroundClick?.(round2(clampX(p.x)), round2(clampY(p.y)));
     }
+  };
+
+  /** 터치가 끊기는 등 브라우저가 포인터를 취소하면 끌기·그리기를 끝낸다. 클릭으로 치지 않고 그리던 구역도 만들지 않는다 */
+  const onPointerCancel = () => {
+    setDraft(null);
+    const d = drag.current;
+    drag.current = null;
+    if (d) props.onMoveEnd?.();
   };
 
   const dots = [];
@@ -130,6 +143,7 @@ export function FloorPlan(props: Props) {
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
+      onPointerCancel={onPointerCancel}
       role="img"
       aria-label={`교실 평면도 ${widthM} × ${depthM} m, 좌석 ${seats.length}개`}
     >
@@ -190,7 +204,7 @@ export function FloorPlan(props: Props) {
       {seats.map((s) => (
         <g
           key={s.seatId}
-          className={`seat ${s.seatId === props.selectedSeatId ? 'selected' : ''} ${props.alertSeatIds?.has(s.seatId) ? 'alert' : ''} ${draggable.seat ? 'draggable' : ''}`}
+          className={`seat ${s.seatId === props.selectedSeatId || props.selectedSeatIds?.has(s.seatId) ? 'selected' : ''} ${props.alertSeatIds?.has(s.seatId) ? 'alert' : ''} ${draggable.seat ? 'draggable' : ''}`}
           onPointerDown={draggable.seat ? startDrag('seat', s.seatId, s.posXM, s.posYM) : undefined}
           onClick={!draggable.seat && props.onSeatClick ? () => props.onSeatClick!(s.seatId) : undefined}
         >
