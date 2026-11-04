@@ -6,6 +6,7 @@ import { saveDraft } from '../lib/scan/draftStore';
 import { useAuth } from '../app/authContext';
 import { ROLE_HOME, ROLE_LABEL, ROLE_NAV, type NavIcon } from '../app/roles';
 import { Logo } from './Logo';
+import { Modal } from './ui';
 import { HQ_ROOMS, isOpen, resetHqState } from '../pages/hq/hqMock';
 import { useHq } from '../pages/hq/HqState';
 
@@ -173,6 +174,8 @@ function HqSide() {
 
 function SideUser({ user }: { user: User }) {
   const { logout } = useAuth();
+  const [confirmLogout, setConfirmLogout] = useState(false);
+  const [busy, setBusy] = useState(false);
   const navigate = useNavigate();
   return (
     <div className="side-user">
@@ -185,13 +188,25 @@ function SideUser({ user }: { user: User }) {
       <button
         type="button"
         className="link side-logout"
-        onClick={async () => {
-          await logout();
-          navigate('/login', { replace: true });
-        }}
+        onClick={() => setConfirmLogout(true)}
       >
         로그아웃
       </button>
+      <Modal open={confirmLogout} title="로그아웃하시겠어요?" className="logout-modal" onClose={() => !busy && setConfirmLogout(false)} actions={<>
+        <button type="button" className="btn" disabled={busy} onClick={() => setConfirmLogout(false)}>취소</button>
+        <button type="button" className="btn btn-primary" disabled={busy} onClick={async () => {
+          setBusy(true);
+          try {
+            await logout();
+          } catch {
+            // AuthProvider가 서버 오류에도 로컬 인증 정보를 정리한다.
+          } finally {
+            navigate('/login', { replace: true });
+          }
+        }}>{busy ? '로그아웃 중…' : '로그아웃'}</button>
+      </>}>
+        현재 계정에서 로그아웃하고 접속 화면으로 이동합니다.
+      </Modal>
     </div>
   );
 }

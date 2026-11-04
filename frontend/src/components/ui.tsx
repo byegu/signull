@@ -47,12 +47,14 @@ export function ErrorState({ message, onRetry }: { message: string; onRetry?: ()
  */
 export function Modal({
   open,
+  className,
   title,
   children,
   actions,
   onClose,
 }: {
   open: boolean;
+  className?: string;
   title: string;
   children?: ReactNode;
   actions?: ReactNode;
@@ -88,7 +90,7 @@ export function Modal({
   if (!open) return null;
   return createPortal(
     <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div ref={boxRef} className="modal" role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}>
+      <div ref={boxRef} className={`modal ${className ?? ''}`} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}>
         <h2 id={titleId}>{title}</h2>
         {children && <div className="modal-body">{children}</div>}
         {actions && <div className="modal-actions">{actions}</div>}
