@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { api } from '../../../api';
+import { api, type RoomLayout } from '../../../api';
 import { analyzeRoomVideo, type VideoJob, type VideoLayoutResult } from '../../../api/layout';
 import { FloorPlan } from '../../../components/FloorPlan';
 import { Page } from '../../../components/Shell';
@@ -14,7 +14,7 @@ import '../photo/photo.css';
 import './video.css';
 
 // three.js 는 3D 보기를 열 때만 받는다
-const RoomCloud = lazy(() => import('./RoomCloud').then((m) => ({ default: m.RoomCloud })));
+const Room3D = lazy(() => import('../../../components/Room3D').then((m) => ({ default: m.Room3D })));
 
 const MB = 1024 * 1024;
 /** 원본 영상 최대 용량. 브라우저에서 프레임만 뽑아 보내므로 서버로 가지는 않는다 */
@@ -100,6 +100,29 @@ export function VideoImportPage() {
   const sensorNodes = home.data?.sensors ?? [];
   const markerSensors = useMemo(() => (result ? videoSensors(result) : []), [result]);
   const placements = useMemo(() => foundPlacements(markerSensors, sensorNodes), [markerSensors, sensorNodes]);
+  // 확정 전 검수용 3D: 확정하면 홈에 보일 배치 그대로 + 좌석이 아닌 책상(뺀 책상·못 넣은 후보)
+  const preview = useMemo(() => {
+    if (!result) return null;
+    const { deskWM, deskDM, deskHM, heightM, walls, seats: planSeats, zones } = toScanLayoutInput(result, '');
+    const layout: RoomLayout = {
+      deskWM,
+      deskDM,
+      deskHM,
+      heightM,
+      walls,
+      seats: planSeats,
+      zones,
+      roomLayoutId: 0,
+      versionNo: 0,
+      source: 'scan',
+      sensors: placements,
+    };
+    const extraDesks = [
+      ...(result.extra_desks ?? []).map((e) => ({ xM: e.x, yM: e.y, rotDeg: e.angle })),
+      ...(result.twin.unplaced_detections ?? []).map((u) => ({ xM: u.x, yM: u.y, rotDeg: 0 })),
+    ];
+    return { layout, extraDesks };
+  }, [result, placements]);
 
   // 안내·오류는 화면 위 한 줄에만 띄운다. 확정 버튼에서 난 오류도 보이게 그 줄로 올린다
   useEffect(() => {
@@ -384,13 +407,23 @@ export function VideoImportPage() {
                           평면
                         </button>
                         <button type="button" className={view === '3d' ? 'on' : ''} onClick={() => setView('3d')}>
-                          실제 교실 3D
+                          3D
                         </button>
                       </div>
                     )}
-                    {view === '3d' && result.cloud?.count > 0 ? (
+                    {view === '3d' && preview && result.cloud?.count > 0 ? (
                       <Suspense fallback={<div className="room3d center-msg">3D 불러오는 중…</div>}>
-                        <RoomCloud result={result} />
+                        <Room3D
+                          widthM={result.room.w}
+                          depthM={result.room.d}
+                          layout={preview.layout}
+                          sensors={placements}
+                          sensorNodes={sensorNodes}
+                          cloud={result.cloud}
+                          cloudOn
+                          extraDesks={preview.extraDesks}
+                          path={result.cloud.path}
+                        />
                       </Suspense>
                     ) : (
                       <FloorPlan
