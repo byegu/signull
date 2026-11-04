@@ -330,6 +330,11 @@ sudo chmod 600 /srv/signull/dev/.env
 # nginx. infra/nginx/signull.conf 가 원본이다.
 scp -i K15B104T.pem infra/nginx/signull.conf ubuntu@k15b104.p.ssafy.io:/tmp/
 sudo cp /tmp/signull.conf /etc/nginx/sites-available/signull
+
+# GPU 장비 주소. 개인 장비 주소라 저장소에 없고 서버에만 둔다.
+# 주소는 GPU 장비에서 `tailscale ip -4` 로 본다. 이 파일이 없으면
+# signull.conf 의 기본값(127.0.0.1)이 남아서 /layout/ 이 502 가 난다.
+echo 'set $layout_host 100.x.y.z:8100;' | sudo tee /etc/nginx/signull-layout-host.conf
 sudo mv /etc/nginx/sites-enabled/default /etc/nginx/default.disabled-by-cd
 sudo ln -sfn /etc/nginx/sites-available/signull /etc/nginx/sites-enabled/signull
 sudo nginx -t && sudo systemctl reload nginx
@@ -369,7 +374,7 @@ CPU 로는 사진 한 장에 약 1분이고 영상은 사실상 못 돌립니다
 ```
 브라우저 ──https──▶ EC2 nginx ──┬─ /              정적 파일
                                 ├─ /api/          Spring
-                                └─ /layout/  ──터널──▶ GPU 장비 127.0.0.1:8100
+                                └─ /layout/ ─테일넷─▶ GPU 장비 :8100
 ```
 
 브라우저가 보는 주소는 이 도메인 하나뿐입니다. 그래서 **CORS 도, 혼합 콘텐츠도,
@@ -378,41 +383,135 @@ CPU 로는 사진 한 장에 약 1분이고 영상은 사실상 못 돌립니다
 `https` 화면에서 `http://127.0.0.1:8100` 을 직접 부르면 브라우저가 막습니다. 막지
 않더라도 그건 **보는 사람의 PC** 를 부르는 것이라 틀립니다.
 
-### 터널 띄우기
+### 현재 구성 (Tailscale)
 
-GPU 장비에서 **한 줄**입니다. 이러면 EC2 의 `127.0.0.1:8100` 이 그 장비의 8100 이 됩니다.
+| 노드 | 무엇 |
+|---|---|
+| `signull-gpu` | 분석 장비 (RTX 4070 Laptop 8GB) |
+| `signull-ec2` | 배포 서버 |
 
-```bash
-ssh -N -R 8100:localhost:8100 -i K15B104T.pem ubuntu@k15b104.p.ssafy.io
+**테일넷 주소는 이 문서에 적지 않습니다.** 개인 장비 주소라 저장소에 넣지 않습니다.
+주소는 각 장비에서 `tailscale ip -4` 로 봅니다. `sudo tailscale status` 를 쓰면
+테일넷 전체가 한 번에 보입니다.
+
+주소를 두는 곳은 두 군데뿐입니다.
+
+| 어디 | 무엇 | 누가 씁니다 |
+|---|---|---|
+| EC2 의 `/etc/nginx/signull-layout-host.conf` | `set $layout_host 100.x.y.z:8100;` | nginx 의 `/layout/` |
+| 저장소 루트 `.env` 의 `LAYOUT_HOST` | `100.x.y.z` | `infra/layout-api-task.ps1` |
+
+둘 다 커밋되지 않습니다. **장비를 바꾸면 이 두 곳만 고칩니다.**
+
+### GPU 장비 쪽 설치
+
+Python 3.12 가 필요합니다. **3.10 으로는 안 됩니다** — `numpy 2.5` 가 `>=3.12` 입니다.
+
+```powershell
+python -m venv .venv
+# 드라이버의 CUDA 버전에 맞춰 torch 를 먼저 넣습니다 (nvidia-smi 로 확인)
+.\.venv\Scripts\python -m pip install torch==2.14.1 torchvision==0.29.1 --index-url https://download.pytorch.org/whl/cu130
+.\.venv\Scripts\python -m pip install -r requirements.txt
+$env:HF_TOKEN = "hf_..."   # facebook/sam3 는 gated: manual. 승인된 계정의 토큰이어야 합니다
+.\.venv\Scripts\python fetch_sam3.py          # 3.4 GB
+# 영상 등록을 쓸 때만. --no-deps 가 아니면 opencv-python-headless 가 OpenCV 5 를 덮어씁니다
+.\.venv\Scripts\python -m pip install --no-deps "git+https://github.com/facebookresearch/map-anything" uniception==0.1.7
+.\.venv\Scripts\python -m pip install einops hydra-core omegaconf jaxtyping natsort python-box timm torchmetrics trimesh plyfile
 ```
 
-끊기면 다시 붙게 `autossh` 로 감쌉니다.
+### 서버 띄우기
 
-```bash
-autossh -M 0 -f -N -R 8100:localhost:8100 \
-  -o ServerAliveInterval=30 -o ServerAliveCountDown=3 -o ExitOnForwardFailure=yes \
-  -i K15B104T.pem ubuntu@k15b104.p.ssafy.io
+**테일넷 주소에 바인딩합니다.** `127.0.0.1` 이면 EC2 가 못 보고, `0.0.0.0` 이면
+같은 공유기/와이파이의 아무나 8100 을 두드릴 수 있습니다.
+
+```powershell
+.\.venv\Scripts\python -m uvicorn server:app --host <이 장비의 테일넷 주소> --port 8100
 ```
 
-장비가 네트워크를 자주 옮기거나 GPU 장비가 여러 대가 되면 Tailscale 이 낫습니다.
-그때는 `signull.conf` 의 `proxy_pass` 대상만 그 장비의 테일넷 주소로 바꿉니다.
-**다만 EC2 는 인터넷에 열려 있고 CI 가 Bash 를 제한 없이 돌립니다.** EC2 를 테일넷에
-넣을 거면 ACL 로 **8100 포트 하나만** 열어야 합니다. SSH 역터널은 구조상 이미 그 포트
-하나만 열립니다.
+로그인하면 자동으로 뜨게 하려면 저장소 루트에서 아래를 한 번 실행합니다.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File infra\layout-api-task.ps1
+```
+
+작업 스케줄러에 `Signull layout-api` 로 등록됩니다. 배터리로도 돌고, 죽으면 1분
+간격으로 3번 다시 띄웁니다. 확인·중지·삭제는 `taskschd.msc` 에서 합니다.
+
+**로그인 1분 뒤에 뜹니다.** 로그인 직후에는 Tailscale 이 아직 주소를 안 붙여서,
+그때 띄우면 uvicorn 이 `WinError 10014` 로 죽습니다. 트리거에 지연을 넣은 이유입니다.
+
+작업이 실패하면 콘솔에 아무것도 안 남으므로 로그를 봅니다.
+
+```powershell
+Get-ScheduledTaskInfo 'Signull layout-api' | Select-Object LastRunTime, LastTaskResult
+Get-Content ai\layout-api\out\layout-api.log -Tail 20
+```
+
+| 로그에 보이는 것 | 뜻 |
+|---|---|
+| `WinError 10014` | 바인딩 실패. `tailscale ip -4` 로 주소가 살아 있는지 봅니다 |
+| `Address already in use` | 이미 떠 있습니다 |
+| `Application startup complete` 뒤 조용 | 정상입니다 |
 
 ### 확인
 
 ```bash
-curl -sS -o /dev/null -w "%{http_code}\n" https://k15b104.p.ssafy.io/layout/api/health
+curl -o /dev/null -w "%{http_code}
+" https://k15b104.p.ssafy.io:8443/layout/docs
 ```
 
-- `502` = 터널이 없습니다. 화면에는 "분석 서버에 연결할 수 없어요" 가 뜹니다 (정상 동작)
-- 화면에 "분석 서버 주소가 설정되지 않았어요" 가 뜨면 **빌드에 `VITE_LAYOUT_API` 가 안 들어간 것**입니다
+| 응답 | 뜻 |
+|---|---|
+| `200` | 정상 |
+| `504` (5초쯤 걸림) | GPU 장비가 꺼졌거나 layout-api 가 안 떠 있습니다 |
+| `404` | nginx 에 `/layout/` 이 없습니다 |
+| 화면에 "분석 서버 주소가 설정되지 않았어요" | 빌드에 `VITE_LAYOUT_API` 가 안 들어갔습니다 |
 
-### 아직 안 된 것
+테일넷 주소는 **거부가 아니라 무응답**이라 연결 실패가 504 로 옵니다. 502 가 아닙니다.
+`proxy_connect_timeout 5s` 를 둬서 사용자가 1분을 기다리지 않게 했습니다.
 
-- **`facebook/sam3` 는 `gated: manual`** 입니다. 사람이 승인해야 받을 수 있어서 시간이
-  걸립니다. 미리 신청하거나, 이미 받은 PC 의 `ai/layout-api/models/sam3` 를 복사합니다.
-  (`facebook/map-anything-apache` 는 게이팅 없음 · Apache-2.0)
+테일넷 자체는 EC2 에서 확인합니다.
+
+```bash
+sudo tailscale status
+sudo tailscale ping <GPU 장비 테일넷 주소>
+```
+
+### 접근 제한 (ACL)
+
+EC2 는 인터넷에 열려 있고 CI 가 Bash 를 제한 없이 돌립니다. EC2 가 뚫렸을 때
+개인 장비 전체가 테일넷으로 노출되지 않도록, 관리 콘솔의 정책 파일에서 EC2 가
+GPU 장비의 **8100 하나만** 보게 묶어 두었습니다.
+
+```json
+"grants": [
+  { "src": ["<EC2 주소>"],     "dst": ["<GPU 장비 주소>"], "ip": ["tcp:8100"] },
+  { "src": ["<GPU 장비 주소>"], "dst": ["*"],              "ip": ["*"]        }
+]
+```
+
+두 번째 규칙은 GPU 장비에서 테일넷으로 나가는 길입니다. Tailscale 은 적지 않은
+것을 전부 막으므로, 이게 없으면 GPU 장비가 EC2 로 SSH 도 못 합니다.
+
+장비를 바꾸면 **세 곳**을 같이 고칩니다. 정책 파일의 이 규칙 두 줄, EC2 의
+`/etc/nginx/signull-layout-host.conf`, 그리고 저장소 루트 `.env` 의 `LAYOUT_HOST`
+입니다. 정책 파일은 https://login.tailscale.com/admin/acls 에서 봅니다.
+
+EC2 에서 확인합니다. 8100 만 열려 있어야 합니다.
+
+```sh
+gpu=$(sudo tailscale status | awk '/signull-gpu/ {print $1}')
+for p in 8100 3389 445 22; do nc -z "$gpu" $p && echo "$p 열림" || echo "$p 막힘"; done
+```
+
+### 아직 안 된 것 · 알아둘 것
+
 - **GPU 장비가 꺼지면 이 기능이 죽습니다.** 단일 장애점입니다. 시연 전에 절전과
   화면보호기를 끕니다.
+- 테일넷이 **DERP 중계**(도쿄, 약 67ms)를 탑니다. 직결이 아닙니다. 영상 프레임
+  수십 MB 를 올릴 때 느리면 EC2 에 **UDP 41641** 을 열어 직결로 바꿉니다.
+- `facebook/sam3` 는 `gated: manual` 입니다. 사람이 승인해야 하므로 미리 신청하거나
+  이미 받은 PC 의 `ai/layout-api/models/sam3` 를 복사합니다.
+  (`facebook/map-anything-apache` 는 게이팅 없음 · Apache-2.0)
+- VRAM 8GB 에서는 SAM 3(3.1GB)와 MapAnything(5.5~6.2GB)이 동시에 안 올라갑니다.
+  `LAYOUT_VIDEO_OFFLOAD=auto` 가 16GB 미만을 보고 쓸 때만 올렸다 내립니다.
