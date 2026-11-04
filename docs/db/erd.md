@@ -1,6 +1,6 @@
 # Signull MVP 데이터 모델
 
-기준: 2026-10-28 API/ERD v0.2 · **14개 테이블 / 119개 컬럼**.
+기준: 2026-10-28 API/ERD v0.2 · **V1+V2: 17개 테이블 / 154개 컬럼**.
 
 현재 구현 기준은 [Copy of 자율 pjt](https://www.erdcloud.com/d/K6DRYoJQjYxnrS8hJ)와 [API 명세서](https://app.notion.com/p/API-829c59cf09c8832d8feb01b520de3eec)의 v0.2 검토 내용입니다. 이전 24개 테이블·191개 컬럼 모델은 Git 이력에 남으며 새 DB에 적용하지 않습니다.
 
@@ -8,7 +8,7 @@
 |---|---|
 | [`V1__create_mvp_schema.sql`](../../service-api/src/main/resources/db/migration/V1__create_mvp_schema.sql) | **실행 원본**. 앱이 Flyway로 적용합니다. 한글 논리명은 COMMENT ON에 있습니다. |
 | [`R__development_seed.sql`](../../service-api/src/main/resources/db/devmigration/R__development_seed.sql) | dev 전용 초기 데이터. 운영 location에 포함하지 않습니다. |
-| [`schema.sql`](schema.sql) | V1의 참조용 복사본. DB에 별도로 실행하지 않습니다. |
+| [`schema.sql`](schema.sql) | V1+V2의 누적 참조용 복사본. DB에 별도로 실행하지 않습니다. |
 | [`erdcloud-import.sql`](erdcloud-import.sql) | ERDCloud MySQL 파서용. 실제 PostgreSQL 실행용이 아닙니다. |
 | [`generate.py`](generate.py) | Flyway에서 위 참조 파일을 생성합니다. `--check`로 최신 여부를 확인합니다. |
 
@@ -17,7 +17,9 @@ python docs/db/generate.py
 python docs/db/generate.py --check
 ```
 
-ERDCloud용은 PK/FK/UNIQUE를 ALTER TABLE로 분리하고 논리명을 인라인 COMMENT로 옮깁니다. PostgreSQL의 JSONB/TIMESTAMPTZ/UUID는 시각화용 타입으로 변환합니다. CHECK·부분 UNIQUE·일반 인덱스·기본값은 변환하지 않으므로 **실제 제약은 Flyway를 기준으로 확인**합니다. 현재 생성기는 V1 CREATE/ALTER/COMMENT 형식만 지원하며 V2 이상 추가 시 누적 변환을 구현하지 않았다면 명시적으로 실패합니다. 이전 스키마를 조용히 최신으로 출력하지 않습니다.
+ERDCloud용은 PK/FK/UNIQUE를 ALTER TABLE로 분리하고 논리명을 인라인 COMMENT로 옮깁니다. PostgreSQL의 JSONB/TIMESTAMPTZ/UUID는 시각화용 타입으로 변환합니다. CHECK·부분 UNIQUE·일반 인덱스·기본값은 변환하지 않으므로 **실제 제약은 Flyway를 기준으로 확인**합니다. 현재 생성기는 누적 CREATE/COMMENT와 제약 추가를 지원합니다. ALTER COLUMN/ADD COLUMN/DROP/RENAME 변환은 지원하지 않고 명시적으로 실패합니다. 이전 스키마를 조용히 최신으로 출력하지 않습니다.
+
+V2는 기존 V1과 데이터를 수정하지 않고 제어용 테이블3개만 추가합니다. [MVP 정책](../control-mvp-policy.md)과 [내부 연동 계약](../service-interface.md)을 함께 확인합니다.
 
 ## 영역별 테이블
 
@@ -28,6 +30,9 @@ ERDCloud용은 PK/FK/UNIQUE를 ALTER TABLE로 분리하고 논리명을 인라�
 | 고사실·배치 | exam_room | 현재 편집 배치 JSON·배치 버전·확정 여부 |
 | 고사실·배치 | room_scan | 사진 분석 작업과 적용 전 결과. 배치를 자동 덮어쓰지 않습니다. |
 | 운영 | exam_room_session | 교시×고사실. 확정 배치·설정 snapshot, 기준선, 명령 기록, 데이터 출처 |
+| 제어 | session_preparation_evidence | 인증된 준비 증거의 불변 이력·이전 기준선 원문 |
+| 제어 | period_control_request | 교시 범위 UUID·generation·최초 접수 영수증·종료 cutoff |
+| 제어 | session_control_command | 고정 세션 명령·전송 임대·재시도·적용 결과 |
 | 운영 | exam_operator / operator_room | HQ/HALLWAY/PROCTOR 담당자와 고사실 배정. 기관 회원과 별도입니다. |
 | 센서 | sensor_node | 현재 기관·고사실·설치 위치·실측 검증 기능·서버 수신 시각 |
 | 신호 | allowed_device | 세션별 허용 신호와 해제 이력 |

@@ -52,6 +52,8 @@ public class SecurityConfig {
                         .requestMatchers(org.springframework.http.HttpMethod.PUT,"/api/v1/sensors/{nodeId}/placement").authenticated()
                         .requestMatchers(org.springframework.http.HttpMethod.POST,"/api/v1/periods/{periodId}/sessions").authenticated()
                         .requestMatchers(org.springframework.http.HttpMethod.POST,"/api/v1/periods/{periodId}/start","/api/v1/periods/{periodId}/stop").authenticated()
+                        .requestMatchers(org.springframework.http.HttpMethod.GET,"/api/v1/periods/{periodId}/commands/{commandId}").authenticated()
+                        .requestMatchers(org.springframework.http.HttpMethod.POST,"/api/v1/periods/{periodId}/commands/{commandId}/retry").authenticated()
                         .requestMatchers(org.springframework.http.HttpMethod.GET,"/api/v1/sessions/{sessionId}").authenticated()
                         .requestMatchers(org.springframework.http.HttpMethod.POST,"/api/v1/sessions/{sessionId}/ready").authenticated()
                         .requestMatchers(org.springframework.http.HttpMethod.POST,"/api/v1/sessions/{sessionId}/baseline-measurements").authenticated()

@@ -11,10 +11,10 @@ import java.sql.*;
  * @param roomId 고사실 BIGINT 문자열
  * @param state 저장된 세션 상태
  * @param version 저장된 자원 버전
- * @param readiness 미산출 준비 상태, 현재 null
+ * @param readiness 저장된 준비 검사 결과. 미산출 시 null
  * @param configSnapshot 저장된 확정 구성 또는 null
  * @param baseline 저장된 기준선 또는 null
- * @param analysisState 분석 연동 전 null
+ * @param analysisState 인증된 수명주기 상태. 미산출 시 null
  * @param dataKind 저장된 데이터 출처, 기본값으로 추정하지 않음
  */
 public record SessionView(String sessionId,String periodId,String roomId,String state,int version,
@@ -26,8 +26,10 @@ public record SessionView(String sessionId,String periodId,String roomId,String 
      * @throws SQLException 조회 컬럼을 읽을 수 없는 경우
      */
     public static SessionView fromRow(ResultSet row,ObjectMapper json) throws SQLException {
+        var control=read(row.getString("control_json"),json);var lifecycle=control==null?null:control.get("lifecycle");
+        boolean supported=lifecycle!=null&&lifecycle.path("schemaVersion").isIntegralNumber()&&lifecycle.path("schemaVersion").asInt()==1;
         return new SessionView(row.getString("session_id"),row.getString("period_id"),row.getString("exam_room_id"),row.getString("state"),
-                row.getInt("version"),null,read(row.getString("config_snapshot"),json),read(row.getString("baseline_json"),json),null,row.getString("data_kind"));
+                row.getInt("version"),supported?lifecycle.get("readiness"):null,read(row.getString("config_snapshot"),json),read(row.getString("baseline_json"),json),supported&&lifecycle.hasNonNull("analysisState")?lifecycle.path("analysisState").asText():null,row.getString("data_kind"));
     }
     private static JsonNode read(String value,ObjectMapper json) {
         try {return value==null?null:json.readTree(value);}

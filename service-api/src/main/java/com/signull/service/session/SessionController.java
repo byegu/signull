@@ -8,7 +8,7 @@ import org.springframework.http.*;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
-/** 기관의 교시별 세션 초안 생성과 역할별 단독 조회 HTTP 경계입니다. 준비 완료·시작은 제공하지 않습니다. */
+/** 교시별 세션 생성·조회와 증거에 근거한 준비 완료의 HTTP 경계입니다. */
 @RestController @RequestMapping("/api/v1")
 public class SessionController {
     private final SessionService service;
@@ -24,7 +24,7 @@ public class SessionController {
         return ApiResponse.of(service.detail(principal,ListQuery.id(sessionId)),request);
     }
     @PostMapping("/sessions/{sessionId}/ready")
-    void ready(@AuthenticationPrincipal SignullPrincipal principal,@PathVariable String sessionId,@Valid @RequestBody SessionModels.Ready input) {
-        preparation.requestReady(principal,ListQuery.id(sessionId),input);
+    ApiResponse<?> ready(@AuthenticationPrincipal SignullPrincipal principal,@PathVariable String sessionId,@Valid @RequestBody SessionModels.Ready input,HttpServletRequest request) {
+        return ApiResponse.of(preparation.requestReady(principal,ListQuery.id(sessionId),input),request);
     }
 }

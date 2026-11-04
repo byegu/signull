@@ -163,6 +163,50 @@ CREATE TABLE `exam_report` (
     `generated_at` DATETIME NULL COMMENT '생성 시각'
 ) COMMENT = '고사실·교시 리포트';
 
+CREATE TABLE `session_preparation_evidence` (
+    `session_id` BIGINT NOT NULL COMMENT '고사실 세션',
+    `report_id` VARCHAR(36) NOT NULL COMMENT '준비 보고 UUID',
+    `payload_hash` VARCHAR(64) NOT NULL COMMENT '보고 내용 정규화 해시',
+    `config_hash` VARCHAR(64) NOT NULL COMMENT '검사한 구성 해시',
+    `report_json` JSON NOT NULL COMMENT '인증된 노드·두 단계 측정·분석 준비 증거',
+    `accepted_version` INTEGER NOT NULL COMMENT '접수 이후 세션 버전. 최신 증거 선택 기준',
+    `prior_baseline_json` JSON NULL COMMENT '교체 전 기준선 원문 보존. 공개 응답에 포함하지 않음',
+    `accepted_at` DATETIME NOT NULL COMMENT '서비스 서버 접수 시각'
+) COMMENT = '분석 서비스 준비 증거의 불변 이력';
+
+CREATE TABLE `period_control_request` (
+    `request_record_id` BIGINT NOT NULL COMMENT '접수 레코드',
+    `period_id` BIGINT NOT NULL COMMENT '대상 교시',
+    `command_id` VARCHAR(36) NOT NULL COMMENT '교시 범위 클라이언트 명령 UUID',
+    `operation` VARCHAR(10) NOT NULL COMMENT '시작 또는 종료',
+    `generation` BIGINT NOT NULL COMMENT '교시 단조 증가 제어 세대',
+    `payload_hash` VARCHAR(64) NOT NULL COMMENT '요청 동일성 해시',
+    `receipt_json` JSON NOT NULL COMMENT '최초 접수 영수증. 중복 요청에 재사용',
+    `actor_json` JSON NOT NULL COMMENT '접수한 본부 담당자',
+    `accepted_at` DATETIME NOT NULL COMMENT '서비스 서버 접수 시각',
+    `effective_at` DATETIME NULL COMMENT '교시 공통 종료 기준 시각'
+) COMMENT = '교시 제어의 영속 접수';
+
+CREATE TABLE `session_control_command` (
+    `command_id` VARCHAR(36) NOT NULL COMMENT '고정 세션 명령 UUID',
+    `request_record_id` BIGINT NOT NULL COMMENT '부모 교시 접수',
+    `session_id` BIGINT NOT NULL COMMENT '대상 고사실 세션',
+    `generation` BIGINT NOT NULL COMMENT '명령 제어 세대',
+    `config_hash` VARCHAR(64) NOT NULL COMMENT '고정 구성 해시',
+    `operation` VARCHAR(10) NOT NULL COMMENT '시작 또는 종료',
+    `state` VARCHAR(20) NOT NULL COMMENT '전송·적용 상태. 세션 진행 상태와 구분',
+    `payload_json` JSON NOT NULL COMMENT '재전송해도 바뀌지 않는 명령 본문',
+    `attempts` INTEGER NOT NULL COMMENT '전체 전송 시도 횟수',
+    `round_attempts` INTEGER NOT NULL COMMENT '마지막 수동 재시도 이후 횟수',
+    `next_attempt_at` DATETIME NOT NULL COMMENT '다음 전송 또는 ACK 대기 만료',
+    `lease_id` VARCHAR(36) NULL COMMENT '전송 작업자 임대 UUID',
+    `lease_until` DATETIME NULL COMMENT '임대 만료. 서버 재시작 후 회수',
+    `last_error` VARCHAR(64) NULL COMMENT '안전한 전송·적용 오류 코드',
+    `result_hash` VARCHAR(64) NULL COMMENT '확정 적용 결과 동일성 해시',
+    `result_json` JSON NULL COMMENT '인증된 결과. 원시 관측과 자격은 제외',
+    `created_at` DATETIME NOT NULL COMMENT '서비스 서버 명령 생성 시각'
+) COMMENT = '세션별 전송·적용 명령';
+
 ALTER TABLE organization ADD CONSTRAINT pk_organization PRIMARY KEY (organization_id);
 ALTER TABLE exam ADD CONSTRAINT pk_exam PRIMARY KEY (exam_id);
 ALTER TABLE exam ADD CONSTRAINT fk_exam_organization_id FOREIGN KEY (organization_id) REFERENCES organization (organization_id);
@@ -206,3 +250,14 @@ ALTER TABLE operator_room ADD CONSTRAINT uq_operator_room UNIQUE (operator_id, e
 ALTER TABLE detection_event ADD CONSTRAINT uq_detection_event UNIQUE (session_id, source_event_id);
 ALTER TABLE event_action ADD CONSTRAINT uq_event_action UNIQUE (detection_event_id, request_id);
 ALTER TABLE exam_report ADD CONSTRAINT uq_exam_report UNIQUE (session_id, revision_no);
+ALTER TABLE session_preparation_evidence ADD CONSTRAINT pk_preparation_evidence PRIMARY KEY (report_id);
+ALTER TABLE session_preparation_evidence ADD CONSTRAINT fk_evidence_session FOREIGN KEY (session_id) REFERENCES exam_room_session (session_id);
+ALTER TABLE session_preparation_evidence ADD CONSTRAINT uq_evidence_version UNIQUE (session_id, accepted_version);
+ALTER TABLE period_control_request ADD CONSTRAINT pk_control_request PRIMARY KEY (request_record_id);
+ALTER TABLE period_control_request ADD CONSTRAINT fk_control_request_period FOREIGN KEY (period_id) REFERENCES exam_period (period_id);
+ALTER TABLE period_control_request ADD CONSTRAINT uq_control_request_id UNIQUE (period_id, command_id);
+ALTER TABLE period_control_request ADD CONSTRAINT uq_control_generation UNIQUE (period_id, generation);
+ALTER TABLE session_control_command ADD CONSTRAINT pk_control_command PRIMARY KEY (command_id);
+ALTER TABLE session_control_command ADD CONSTRAINT fk_command_request FOREIGN KEY (request_record_id) REFERENCES period_control_request (request_record_id);
+ALTER TABLE session_control_command ADD CONSTRAINT fk_command_session FOREIGN KEY (session_id) REFERENCES exam_room_session (session_id);
+ALTER TABLE session_control_command ADD CONSTRAINT uq_command_target UNIQUE (request_record_id, session_id);

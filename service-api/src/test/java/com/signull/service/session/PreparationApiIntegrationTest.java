@@ -50,8 +50,8 @@ class PreparationApiIntegrationTest {
         for(String bearer:List.of(org,token("OPERATOR",1),token("OPERATOR",3))) {
             var response=ready("1",Map.of("expectedVersion",0),bearer);code(response,409,"PREPARATION_INCOMPLETE");
             var details=response.getBody().path("error").path("details");
-            assertThat(details.path("currentVersion").asInt()).isZero();assertThat(details.path("policyResolved").asBoolean()).isFalse();
-            assertThat(blockers(response)).contains("BASELINE_REQUIRED","MINIMUM_SENSOR_COUNT_UNRESOLVED","SENSOR_READINESS_POLICY_UNRESOLVED","BASELINE_PASS_CRITERIA_UNRESOLVED","ANALYSIS_READINESS_UNVERIFIED");
+            assertThat(details.path("currentVersion").asInt()).isZero();assertThat(details.path("policyResolved").asBoolean()).isTrue();
+            assertThat(blockers(response)).contains("BASELINE_REQUIRED","MINIMUM_SENSOR_COUNT","TRUSTED_BASELINE_REQUIRED","ANALYSIS_READINESS_UNVERIFIED");
         }
         assertThat(jdbc.queryForObject("SELECT state FROM exam_room_session WHERE session_id=1",String.class)).isEqualTo("PREPARING");
         assertThat(jdbc.queryForObject("SELECT version FROM exam_room_session WHERE session_id=1",Integer.class)).isZero();
@@ -61,14 +61,14 @@ class PreparationApiIntegrationTest {
         jdbc.execute("UPDATE exam_room_session SET baseline_json='{\"valid\":true,\"unresolvedCount\":0}',control_json='{\"keep\":true}' WHERE session_id=1");
         var before=row(1);
         var result=ready("1",Map.of("expectedVersion",0,"forceReady",true,"minimumSensors",0,"baselinePassed",true,"state","READY","configSnapshot",Map.of("injected",true)),org);
-        code(result,409,"PREPARATION_INCOMPLETE");assertThat(blockers(result)).contains("BASELINE_PASS_CRITERIA_UNRESOLVED").doesNotContain("BASELINE_REQUIRED");
+        code(result,409,"PREPARATION_INCOMPLETE");assertThat(blockers(result)).contains("TRUSTED_BASELINE_REQUIRED").doesNotContain("BASELINE_REQUIRED");
         assertThat(row(1)).isEqualTo(before);
     }
     @Test void confirmedLayoutAndBaselinePresenceAreFactsRatherThanASuccessGuarantee() {
         jdbc.execute("UPDATE exam_room_session SET baseline_json='{}' WHERE session_id=1");
         var response=ready("1",Map.of("expectedVersion",0),org);code(response,409,"PREPARATION_INCOMPLETE");
         assertThat(blockers(response)).doesNotContain("LAYOUT_INVALID","LAYOUT_NOT_CONFIRMED","BASELINE_REQUIRED");
-        assertThat(blockers(response)).contains("MINIMUM_SENSOR_COUNT_UNRESOLVED","BASELINE_PASS_CRITERIA_UNRESOLVED");
+        assertThat(blockers(response)).contains("MINIMUM_SENSOR_COUNT","TRUSTED_BASELINE_REQUIRED");
     }
     @Test void invalidOrUnconfirmedStoredLayoutAddsActionableFactsAndNeverMutatesIt() {
         jdbc.execute("UPDATE exam_room SET layout_json='{}',layout_confirmed=false WHERE exam_room_id=1");
@@ -169,7 +169,7 @@ class PreparationApiIntegrationTest {
         var sessionBefore=row(1);var roomBefore=jdbc.queryForMap("SELECT * FROM exam_room WHERE exam_room_id=1");
         var result=ready("1",Map.of("expectedVersion",0),org);code(result,409,"PREPARATION_INCOMPLETE");
         if(outside) assertThat(blockers(result)).contains("LAYOUT_INVALID");else assertThat(blockers(result)).doesNotContain("LAYOUT_INVALID");
-        assertThat(blockers(result)).contains("BASELINE_PASS_CRITERIA_UNRESOLVED","MINIMUM_SENSOR_COUNT_UNRESOLVED");
+        assertThat(blockers(result)).contains("TRUSTED_BASELINE_REQUIRED","MINIMUM_SENSOR_COUNT");
         assertThat(row(1)).isEqualTo(sessionBefore);assertThat(jdbc.queryForMap("SELECT * FROM exam_room WHERE exam_room_id=1")).isEqualTo(roomBefore);
     }
     private List<String> blockers(ResponseEntity<JsonNode> r) {var list=new ArrayList<String>();r.getBody().path("error").path("details").path("blockers").forEach(v->list.add(v.asText()));return list;}
