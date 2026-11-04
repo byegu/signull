@@ -1,0 +1,22 @@
+# Python 3.12 에서 확인. 하한 버전 = 실제로 돌려 본 버전
+# 공통 (좌표 변환·배치 해석)
+numpy>=2.5
+opencv-python>=5.0   # 4점 클릭 창이 필요하므로 headless 가 아닌 일반 버전
+
+# 학습 없이 쓰는 Grounding DINO 백엔드
+# GPU(NVIDIA)가 있으면 이 파일보다 먼저 https://pytorch.org 에서 내 CUDA 버전용 torch·torchvision 을 설치한다
+torch>=2.14
+torchvision>=0.29     # SAM 3 이미지 전처리에 필요 (torch 와 같은 빌드로)
+transformers>=5.20    # Sam3Model·Sam3Processor 가 들어 있는 버전
+pillow>=13.0
+pillow-heif>=1.8   # 스캔 사진(HEIC)에서 센서 마커 찾기 (markers.py)
+huggingface-hub>=2.2
+scipy>=1.18               # 벽선 기준 카메라 자세 최적화(camera_from_refs)
+
+# 파인튜닝한 YOLO(-seg) 백엔드 (쓸 때만 설치)
+# ultralytics
+
+# 분석 API 서버 (server.py)
+fastapi>=0.159
+uvicorn>=0.54
+python-multipart>=0.0.32

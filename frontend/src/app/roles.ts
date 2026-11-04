@@ -1,0 +1,51 @@
+import type { Role } from '../api/types';
+
+/**
+ * 역할별 시작 화면과 사이드바 메뉴.
+ * 감독관은 고사실 사전 세팅만, 시험장 본부는 시험 진행(대시보드·실시간 탐지)과 리포트를 본다.
+ */
+export const ROLE_HOME: Record<Role, string> = {
+  proctor: '/',
+  hq_admin: '/hq',
+};
+
+export const ROLE_LABEL: Record<Role, string> = {
+  proctor: '감독관',
+  hq_admin: '본부 관리자',
+};
+
+export type NavIcon = 'home' | 'room' | 'dashboard' | 'live' | 'report';
+
+export interface NavItem {
+  to: string;
+  label: string;
+  icon: NavIcon;
+  /** 이 경로로 시작하는 하위 화면에서도 메뉴를 켠다 */
+  matchPrefix?: string;
+}
+
+export const ROLE_NAV: Record<Role, NavItem[]> = {
+  proctor: [
+    { to: '/', label: '홈', icon: 'home' },
+    // 고사실은 아직 안 끝난 다음 사전 세팅 단계로 보낸다 (pages/setup/SetupEntry)
+    { to: '/setup', label: '고사실', icon: 'room', matchPrefix: '/setup' },
+  ],
+  hq_admin: [
+    { to: '/hq', label: '대시보드', icon: 'dashboard' },
+    { to: '/hq/live', label: '실시간 탐지', icon: 'live' },
+    { to: '/hq/reports', label: '리포트', icon: 'report' },
+  ],
+};
+
+/** 로그인 전에 가려던 경로가 있으면 그리로, 없으면 역할의 시작 화면으로 */
+export function homeAfterLogin(role: Role, from: string | undefined) {
+  if (from && from !== '/login' && canVisit(role, from)) return from;
+  return ROLE_HOME[role];
+}
+
+/** 경로가 이 역할의 화면인지. 마이페이지는 두 역할 공통 */
+export function canVisit(role: Role, path: string) {
+  if (path.startsWith('/account')) return true;
+  const isHq = path === '/hq' || path.startsWith('/hq/');
+  return role === 'hq_admin' ? isHq : !isHq;
+}

@@ -1,0 +1,23 @@
+# 비밀값
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# 도구
+.aider*
+.claude/settings.local.json
+.idea/
+*.iml
+.gradle/
+**/build/
+.superpowers/
+
+# Node / Cloudflare Workers
+node_modules/
+.wrangler/
+
+# OS
+Thumbs.db
+.DS_Store

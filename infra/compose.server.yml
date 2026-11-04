@@ -1,0 +1,40 @@
+# 서버 배포용입니다. 로컬 개발은 compose.local.yml 을 쓰세요.
+# deploy.sh 가 이 파일을 /srv/signull/<env>/compose.yaml 로 복사해서 띄웁니다.
+# 포트와 비밀값은 같은 디렉터리의 .env 에서 옵니다. 레포에는 없습니다.
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: signull
+      POSTGRES_USER: signull
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?.env 에 DB_PASSWORD 가 없습니다}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U signull -d signull"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  # 전용 이미지를 만들지 않습니다. JRE 이미지에 러너가 빌드한 jar 를 얹기만 합니다.
+  # Dockerfile 도, 레지스트리도, 이미지 빌드 시간도 없습니다.
+  api:
+    image: eclipse-temurin:21-jre
+    command: java -jar /app/app.jar
+    volumes:
+      - ./app.jar:/app/app.jar:ro
+    env_file: .env
+    environment:
+      # DB 는 컨테이너 네트워크 안에서만 보입니다. 호스트로 포트를 열지 않습니다.
+      DB_URL: jdbc:postgresql://postgres:5432/signull
+      DB_USERNAME: signull
+    ports:
+      - "127.0.0.1:${API_PORT:?.env 에 API_PORT 가 없습니다}:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  postgres-data:

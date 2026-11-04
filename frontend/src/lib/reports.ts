@@ -1,0 +1,52 @@
+import type { ReportIncident, ReportRow } from '../api/report';
+
+export type ReportSort = 'latest' | 'incidents';
+
+export interface ReportFilter {
+  examName: string | null;
+  periodNo: number | null;
+  sort: ReportSort;
+}
+
+/** D-02 목록 필터·정렬. 최신순은 날짜 → 교시 내림차순, 같으면 고사실 이름 내림차순(B → A) */
+export function filterReports(rows: ReportRow[], f: ReportFilter): ReportRow[] {
+  const latest = (a: ReportRow, b: ReportRow) => b.examDate.localeCompare(a.examDate) || b.periodNo - a.periodNo || b.roomName.localeCompare(a.roomName);
+  return rows
+    .filter((r) => (f.examName === null || r.examName === f.examName) && (f.periodNo === null || r.periodNo === f.periodNo))
+    .sort(f.sort === 'incidents' ? (a, b) => b.incidentCount - a.incidentCount || latest(a, b) : latest);
+}
+
+/** 리포트 상단 지표: 사건 · 기기 발견 · 오탐 · 미처리 */
+export function incidentTotals(incidents: ReportIncident[]) {
+  return {
+    total: incidents.length,
+    found: incidents.filter((i) => i.result === 'found').length,
+    falsePositive: incidents.filter((i) => i.result === 'false_positive').length,
+    pending: incidents.filter((i) => i.result === 'pending').length,
+  };
+}
+
+/** 센서 가동률 평균 (소수 첫째 자리) */
+export function averageUptime(list: { pct: number }[]): number {
+  if (list.length === 0) return 0;
+  return Math.round((list.reduce((s, x) => s + x.pct, 0) / list.length) * 10) / 10;
+}
+
+/** 받침이 있으면 '이', 없으면 '가'. 예) 수학이, 국어가 */
+export function subjectParticle(word: string): '이' | '가' {
+  const code = word.charCodeAt(word.length - 1) - 0xac00;
+  if (code < 0 || code > 11171) return '이';
+  return code % 28 ? '이' : '가';
+}
+
+/** "2026 대학수학능력시험" → "2026 수능" */
+export const shortExamName = (name: string) => name.replace('대학수학능력시험', '수능');
+
+/** 시작·끝 시각 사이 분. 예) 10:30 – 12:10 → "1시간 40분" */
+export function durationText(startAt: string, endAt: string): string {
+  const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+  const m = toMin(endAt) - toMin(startAt);
+  if (m <= 0) return '';
+  const h = Math.floor(m / 60);
+  return h ? `${h}시간${m % 60 ? ` ${m % 60}분` : ''}` : `${m}분`;
+}

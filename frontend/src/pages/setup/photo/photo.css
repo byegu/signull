@@ -1,0 +1,36 @@
+/* 사진으로 등록하기 (/setup/room/photo) 전용. 공통 클래스(card·btn·field·dropzone·scrim)를 쓰고 모자란 것만 둔다 */
+.photo-slots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.photo-slot { border: 1px solid var(--line); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.photo-slot.empty { border: 1.5px dashed #c9ccd3; background: #fafafa; align-items: center; justify-content: center; min-height: 200px; cursor: pointer; text-align: center; }
+.photo-slot.empty.over { border-color: var(--blue); background: var(--blue-soft); }
+.photo-slot.empty input { display: none; }
+.photo-thumb { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 8px; background: var(--side); display: block; }
+.photo-name { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.photo-ref { font-size: 12px; font-weight: 600; }
+.photo-ref.ok { color: var(--green); }
+.photo-ref.need { color: var(--red); }
+.photo-btns { display: flex; gap: 6px; flex-wrap: wrap; }
+.photo-busy { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); }
+.photo-spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--ink); animation: photo-spin .8s linear infinite; flex: none; }
+@keyframes photo-spin { to { transform: rotate(360deg); } }
+.photo-previews { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; }
+.photo-previews img { width: 100%; border-radius: 8px; display: block; }
+.photo-size { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.photo-size .field input, .photo-size .field select { padding: 9px 10px; font-size: 14px; }
+
+/* 바닥 기준 지정 창 */
+.photo-picker { background: var(--card); border-radius: 16px; box-shadow: var(--shadow-pop); width: min(1180px, 96vw); max-height: 94vh; overflow: auto; padding: 24px; }
+.photo-picker-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
+.photo-picker-body { display: grid; gap: 20px; align-items: start; }
+.photo-stage { position: relative; border-radius: 10px; overflow: hidden; background: repeating-linear-gradient(45deg, #e6e7ea 0 8px, #eeeff1 8px 16px); }
+.photo-stage img { position: absolute; user-select: none; }
+.photo-stage svg { position: absolute; inset: 0; cursor: crosshair; touch-action: none; }
+.photo-walls { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.photo-guide { font-size: 13px; line-height: 1.6; color: var(--muted); margin: 0; }
+.photo-guide b { color: var(--ink); }
+@keyframes photo-pulse { 50% { opacity: .35; } }
+.photo-pulse { animation: photo-pulse 1.2s ease-in-out infinite; }
+
+@media (max-width: 1100px) {
+  .photo-slots, .photo-previews { grid-template-columns: 1fr 1fr; }
+}

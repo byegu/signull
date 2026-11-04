@@ -1,0 +1,21 @@
+/* 영상으로 등록하기 (/setup/room/video) 전용. 사진 등록(photo.css)의 클래스를 같이 쓰고 모자란 것만 둔다 */
+.video-drop { min-height: 220px; }
+.video-clip { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.video-player { width: 100%; max-height: 360px; border-radius: 10px; background: #111; display: block; }
+.video-side { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.video-bar { height: 6px; border-radius: 3px; background: #e6e6e3; overflow: hidden; }
+.video-bar div { height: 100%; background: var(--blue); transition: width .3s linear; }
+.video-thumbs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.video-thumbs img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 6px; display: block; background: var(--side); }
+.video-preview { width: 100%; max-width: 520px; border-radius: 8px; border: 1px solid var(--line); display: block; }
+.video-file.off { cursor: not-allowed; background: #e4e4e2; border-color: #e4e4e2; color: #8b8f99; pointer-events: none; }
+
+@media (max-width: 900px) {
+  .video-clip { grid-template-columns: 1fr; }
+}
+
+/* 촬영 가이드: 영상 올리기 전에는 영상 칸 위에 펼치고, 올린 뒤에는 접어 둔다 */
+.video-guide { background: var(--side); border-radius: 10px; padding: 14px 16px; margin-bottom: 12px; }
+.video-guide-more { margin-top: 12px; }
+.video-guide-more summary { cursor: pointer; font-size: 13px; color: var(--muted); }
+.video-guide-more[open] summary { margin-bottom: 8px; }

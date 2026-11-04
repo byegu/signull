@@ -1,0 +1,562 @@
+# 개발 인프라 세팅 기록
+
+GitLab · Jira · Mattermost · Notion 연동. 2026-10-19 구축.
+
+```
+Jira       작업의 단일 진실 소스
+  │ 이슈키(S15P31B104-123)를 브랜치·커밋·MR에 박음  ← 유일한 연결고리
+  ▼
+GitLab     코드 + 리뷰
+  │ 웹훅
+  ▼
+중계기     EC2 relay.service (infra/gitlab-mm-relay)
+  ├──▶ Mattermost #b104-알림   리뷰어 멘션 포함 알림
+  └──▶ Jira 카드               MR 링크 코멘트 + 상태 전이
+
+Notion     회의록 / 산출물 / 아키텍처 문서 (수동 링크)
+```
+
+| 구성 요소 | 위치 |
+|---|---|
+| 중계기 | `infra/gitlab-mm-relay/` → `https://k15b104.p.ssafy.io/gitlab-webhook` |
+| commit-msg 훅 | `.githooks/commit-msg` |
+| 초기 설정 스크립트 | `.githooks/setup.sh` |
+| MR 템플릿 | `.gitlab/merge_request_templates/default.md` |
+| 알림 채널 | Mattermost `#b104-알림` |
+
+---
+
+## 1. 브랜치 전략 (git flow)
+
+| 브랜치 | 용도 | 분기 기준 | 머지 대상 |
+|---|---|---|---|
+| `master` | 배포 | - | - |
+| `develop` | 통합 (**기본 브랜치**) | `master` | `master` |
+| `feature/*` | 기능 개발 | `develop` | `develop` |
+| `release/*` | 배포 준비 | `develop` | `master`, `develop` |
+| `hotfix/*` | 긴급 수정 | `master` | `master`, `develop` |
+
+`master`, `develop`은 보호 브랜치입니다. push `No one` / merge `Maintainers` / force push 금지.
+MR로만 머지합니다.
+
+**기본 브랜치를 `develop`으로 둔 이유:** MR 생성 시 타겟이 기본 브랜치로 자동 선택됩니다.
+`master`가 기본이면 매번 드롭다운을 바꿔야 하고, 한 번 깜빡하면 검증 안 된 코드가
+배포 브랜치로 바로 들어갑니다.
+
+## 2. 네이밍
+
+```
+브랜치:  feature/S15P31B104-123-mqtt-publisher
+커밋:    feat: MQTT 퍼블리셔 구현 (S15P31B104-123)
+MR 제목: MQTT 퍼블리셔 구현 (S15P31B104-123)
+```
+
+타입: `feat` / `fix` / `refactor` / `docs` / `test` / `chore`
+레포가 나뉘지 않으면 scope를 붙입니다 — `feat(fw):`, `feat(be):`, `feat(fe):`
+
+GitLab과 Jira가 자동 연동되지 않으므로 **이슈키가 둘을 잇는 유일한 수단**입니다.
+
+## 3. 로컬 설정 (클론 후 각자 1회)
+
+```bash
+sh .githooks/setup.sh
+```
+
+설정되는 것:
+
+- `core.hooksPath=.githooks` — commit-msg 훅 활성화
+- `push.default=current` — 현재 브랜치를 같은 이름으로 push
+- `push.pushOption` — push 시 MR 자동 생성, 타겟 `develop`, 머지 후 source 브랜치 삭제
+- `git feat` 별칭 — `git feat 123 mqtt` → `feature/S15P31B104-123-mqtt` 생성
+
+작업 흐름:
+
+```bash
+git feat 123 mqtt-publisher      # develop 기준 브랜치 생성
+git commit -m "feat: 재연결 로직"   # 훅이 끝에 (S15P31B104-123) 자동으로 붙임
+git push                          # 업스트림 등록 + MR 자동 생성
+```
+
+### commit-msg 훅 동작
+
+| 상황 | 결과 |
+|---|---|
+| 메시지 첫 줄에 이슈키 있음 | 통과 |
+| 없고 브랜치명에 있음 | 제목 끝에 ` (S15P31B104-123)` 자동으로 붙음 |
+| 둘 다 없음 | 거부 + 형식 안내 |
+| `Merge` / `Revert` / `fixup!` | 통과 |
+
+> `.git/hooks`는 커밋되지 않으므로 `setup.sh`를 안 돌리면 훅이 동작하지 않습니다.
+
+## 4. 알림 파이프라인
+
+GitLab 웹훅의 JSON과 Mattermost가 받는 `{"text": ...}`는 형식이 다릅니다.
+GitLab 내장 Mattermost 통합은 메시지 형식이 고정이라 **@멘션을 넣을 수 없어서**,
+중간에 변환하는 중계기를 뒀습니다.
+
+### 나가는 메시지 2종
+
+| 이벤트 | 내용 |
+|---|---|
+| MR 생성 / 재오픈 | 제목 + 링크, 브랜치, 작성자, **리뷰어 멘션** |
+| MR 코멘트 (코드 리뷰) | 파일 경로, MR 링크, 리뷰 내용 인용(5줄), **MR 작성자 멘션** |
+
+머지 시에도 한 줄 알림이 갑니다. push마다 오는 `update` 액션은 스팸이라 걸러집니다.
+
+> **멘션 알림을 받으려면 `#b104-알림` 채널에 들어가 있어야 합니다.**
+
+### 멘션 매핑
+
+`index.js` 상단 `MM` 객체 — GitLab user id → Mattermost 사용자명.
+맵에 없으면 메시지에 `(gitlab:12345)`로 찍히니, 그 숫자를 채우고 아래 "배포"대로 올립니다.
+
+### 어디서 도는가
+
+EC2(`k15b104.p.ssafy.io`)의 `relay.service`입니다. 2026-11-02에 Cloudflare Workers에서 옮겼습니다.
+
+```
+GitLab --https--> nginx :443 /gitlab-webhook --proxy--> relay.service 127.0.0.1:8787
+```
+
+중계기는 127.0.0.1에만 바인딩합니다. 바깥에서는 nginx를 거쳐야만 닿습니다.
+`index.js`는 Workers 핸들러 그대로고 `server.js`가 Node용 어댑터입니다 —
+Node 18+는 `fetch`·`Request`·`Response`·`btoa`가 전역이라 로직을 고치지 않았습니다.
+
+| 항목 | 값 |
+|---|---|
+| GitLab 웹훅 URL | `https://k15b104.p.ssafy.io/gitlab-webhook` |
+| Trigger | Merge request events, Comments, **Pipeline events** |
+| Secret token | `/etc/gitlab-mm-relay.env`의 `SECRET`과 동일 |
+| 코드 | `/opt/gitlab-mm-relay/` |
+| 서비스 | `relay.service` (`DynamicUser`, `Restart=always`) |
+| TLS | Let's Encrypt. certbot이 60일마다 자동 갱신 |
+| `GITLAB_TOKEN` | 빌드 실패 시 잡 로그를 읽어 메시지에 요약을 붙입니다 |
+
+비밀값은 `/etc/gitlab-mm-relay.env` (`root:root 0600`)에 있습니다. 레포에는 없습니다.
+확인: `sudo sed 's/=.\+/=<설정됨>/' /etc/gitlab-mm-relay.env`
+
+### 배포
+
+```bash
+scp -i K15B104T.pem infra/gitlab-mm-relay/{index.js,server.js} ubuntu@k15b104.p.ssafy.io:/tmp/
+ssh -i K15B104T.pem ubuntu@k15b104.p.ssafy.io   'sudo cp /tmp/{index.js,server.js} /opt/gitlab-mm-relay/ && sudo systemctl restart relay'
+```
+
+로그는 `journalctl -u relay -f`. 중계기는 **실패할 때만** 로그를 남깁니다 —
+`mattermost <상태코드>`가 보이면 웹훅이 폐기됐거나 채널이 지워진 겁니다.
+
+> GitLab Integrations의 Mattermost notifications는 **꺼야 합니다.** 켜면 알림이 두 번 옵니다.
+
+## 5. Jira 카드 동기화
+
+MR이 열리면 Jira 카드에 코멘트가 달리고 상태가 전이됩니다.
+
+```
+🔀 MR 생성: MQTT 퍼블리셔
+브랜치: feature/S15P31B104-123-mqtt → develop
+작성자: 양해미
+```
+
+필요한 환경변수 (`/etc/gitlab-mm-relay.env`):
+
+| 이름 | 값 |
+|---|---|
+| `JIRA_BASE` | `https://ssafy.atlassian.net` |
+| `JIRA_EMAIL` | Jira 로그인 이메일 |
+| `JIRA_TOKEN` | id.atlassian.com에서 발급 |
+| `STATUS_IN_REVIEW` | 보드의 상태 이름 **그대로** |
+| `STATUS_DONE` | 〃 |
+
+상태 이름이 안 맞으면 코멘트만 달리고 전이는 조용히 건너뜁니다 —
+틀린 상태로 카드를 옮기는 것보다 안 움직이는 게 낫다고 판단했습니다.
+`STATUS_*`를 비워두면 자동 전이 없이 코멘트만 달립니다.
+
+이슈키 없는 MR(`fix/typo` 같은 잡일)은 Jira 호출 자체를 하지 않습니다.
+Jira가 느리거나 죽어도 Mattermost 알림은 나갑니다 (`Promise.allSettled`).
+
+## 6. 연동하지 않은 것 (의도적)
+
+| 항목 | 이유 |
+|---|---|
+| Jira 개발(Development) 패널에 브랜치/커밋 표시 | GitLab **인스턴스 관리자** 권한 필요. 학생 계정으로 불가 |
+| Jira DVCS accounts 연결 | Bitbucket / GitHub만 지원 |
+| Development Information API 직접 호출 | Connect 앱 JWT 필요. API 토큰으로 안 됨 |
+| Notion 자동 동기화 | 돌릴 서버가 없음. 회의록에 "결정사항 → Jira 링크" 수동으로 충분 |
+| 코드 리뷰 코멘트를 Jira에 전달 | 카드가 리뷰 스레드로 도배됨. 리뷰는 Mattermost와 GitLab에서 |
+| CI/CD 파이프라인 | 코드가 있어야 의미 있음. 나중에 |
+
+**개발 패널은 포기하고 코멘트로 대체한 것**이 핵심 결정입니다.
+다시 시도하지 마세요 — 권한 문제라 우회로가 없습니다.
+
+## 7. 트러블슈팅
+
+세팅하면서 실제로 막혔던 지점들.
+
+**빈 레포에 처음 푸시한 브랜치가 기본 브랜치가 된다**
+→ 자동으로 보호되어 force push·삭제가 전부 막힙니다.
+Settings → Repository → Branch defaults에서 기본 브랜치를 옮긴 뒤에야 Unprotect가 됩니다.
+
+**Windows 셸에서 한글이 `???`나 `�`로 깨진다**
+→ 커맨드라인 인자나 PowerShell 문자열이 CP949로 인코딩되기 때문.
+GitLab 웹훅은 UTF-8 JSON을 HTTP로 직접 보내므로 실제 동작에는 영향이 없습니다.
+테스트할 때만 JSON을 파일로 저장해 `curl --data-binary @file`로 보내세요.
+
+**셸 스크립트가 CRLF로 체크아웃되면 `bad interpreter`로 죽는다**
+→ `.gitattributes`에서 `*.sh`, `.githooks/**`를 `eol=lf`로 고정해뒀습니다.
+
+**GitLab 웹훅 Test는 Push events로 한다**
+→ MR이 하나도 없는 프로젝트에서 Merge request events 테스트는 에러가 납니다.
+Push events는 인증과 도달 여부만 깔끔하게 확인됩니다 (중계기가 무시하고 `ok`만 반환).
+
+**Mattermost 알림이 안 온다**
+→ `journalctl -u relay -n 50`. 아무 로그도 없으면 GitLab이 안 보낸 겁니다.
+GitLab 쪽 전송 기록은 Settings → Webhooks → Edit → Recent events 에서 봅니다.
+`401`이면 GitLab 웹훅의 Secret token과 `/etc/gitlab-mm-relay.env`의 `SECRET`이 다릅니다.
+
+**`node test.js` 가 `skip server (소켓 listen 불가: EFAULT)` 를 찍는다**
+→ 정상입니다. 일부 Windows 환경은 소켓 listen 이 막혀 있어 그 검사만 건너뜁니다.
+중계기가 실제로 도는 Linux(CI·EC2)에서는 `ok server` 가 나옵니다.
+같은 증상을 `build.gradle` 의 테스트 설정과 Vite 에서도 겪었습니다.
+
+## 8. CI (EC2 러너)
+
+러너: `ec2-shell` (shell executor), `k15b104.p.ssafy.io`. 스테이지는 `test` → `review` 입니다.
+
+| 잡 | 하는 일 | 도는 때 |
+|---|---|---|
+| `worker-test` | 중계기 단위 테스트 (`node test.js`) | MR, develop |
+| `backend-test` | `./gradlew --no-daemon check` — 단위 + Testcontainers 통합 테스트 | MR, develop |
+| `review` | `/mr-review` 자동 코드 리뷰 | MR (실패해도 머지를 막지 않음) |
+
+`check` 는 `build.gradle` 에서 `integrationTest` 를 물고 있어 Testcontainers 가
+러너의 Docker 소켓으로 실제 PostgreSQL 컨테이너를 띄웁니다. H2 로 대체하지 않습니다.
+첫 실행은 Gradle 배포판·의존성·postgres 이미지를 받느라 오래 걸려 timeout 을 30분으로 뒀습니다
+(받고 나면 `~/.gradle` 이 러너 홈에 남아 3~4분대).
+
+테스트 리포트는 `artifacts.reports.junit` 으로 올라가 MR 화면에서 바로 보입니다.
+
+### 러너를 다시 세팅해야 하면
+
+```bash
+sudo apt-get update
+sudo apt-get install -y openjdk-21-jdk docker.io
+sudo usermod -aG docker gitlab-runner   # Testcontainers 가 docker 소켓을 쓴다
+sudo systemctl enable --now docker
+sudo gitlab-runner restart              # 그룹 변경은 재시작해야 반영된다
+```
+
+확인: `sudo -u gitlab-runner docker ps` 가 에러 없이 나와야 합니다.
+
+`apt` 가 락에 걸리면 `unattended-upgrades` 가 돌고 있는 겁니다.
+`sudo fuser /var/lib/dpkg/lock-frontend` 가 빌 때까지 기다렸다가 다시 합니다.
+
+### 자동 리뷰 인증
+
+Claude Code 는 **구독 토큰**(`claude setup-token` → `CLAUDE_CODE_OAUTH_TOKEN`)으로 돌아갑니다.
+API 크레딧을 쓰지 않습니다. `GITLAB_TOKEN` 은 코멘트 작성용이고 둘 다
+Settings → CI/CD → Variables 에 masked 로 들어 있습니다.
+
+워커에서 API 를 직접 호출하던 옛 자동 리뷰 코드는 커밋 `982a360` 에 남아 있습니다.
+
+## 9. CD (EC2 배포)
+
+git flow 그대로입니다. **`develop` 머지 → 개발 서버, `master` 머지 → 운영 서버.**
+
+| | 주소 | API | 컨테이너 |
+|---|---|---|---|
+| 운영 | `https://k15b104.p.ssafy.io` | `127.0.0.1:8080` | `signull-prod-*` |
+| 개발 | `https://k15b104.p.ssafy.io:8443` | `127.0.0.1:8081` | `signull-dev-*` |
+
+두 환경이 같은 EC2 한 대에 뜹니다. 인증서가 `k15b104.p.ssafy.io` 한 장뿐이라
+서브도메인을 못 써서 개발 서버는 **포트**로 나눴습니다.
+
+MR 에서도 `deploy-dev` 를 버튼으로 돌릴 수 있습니다. 머지 전에 화면을 봐야 할 때 씁니다.
+
+### 왜 scp 도 레지스트리도 없는가
+
+러너가 **배포 대상 EC2 안에서** shell executor 로 돕니다. 그래서 배포가 그냥
+로컬 파일 복사입니다. 러너는 이미 `docker` 그룹이라 **새로 준 sudo 권한이 없습니다.**
+
+API 도 전용 이미지를 만들지 않습니다. `eclipse-temurin:21-jre` 에 러너가 빌드한
+jar 를 바인드 마운트합니다. Dockerfile 도, 이미지 빌드 시간도, 레지스트리도 없습니다.
+
+```
+backend-test  ──jar(artifacts)──▶  deploy-dev / deploy-prod
+                                     │
+                                     ├─ npm ci && npm run build
+                                     └─ infra/deploy.sh <env>
+                                          jar  →  /srv/signull/<env>/app.jar
+                                          dist →  /srv/signull/<env>/web/
+                                          docker compose up -d
+                                          /actuator/health 가 200 줄 때까지 대기
+```
+
+**배포 전에 `docker compose stop api` 를 먼저 합니다.** `up -d` 는 *설정*이 바뀌어야
+컨테이너를 다시 만듭니다. jar 은 바인드 마운트라 파일만 바뀌고 설정은 그대로여서,
+멈추지 않으면 새 jar 을 올려놓고도 옛 JVM 이 계속 돕니다. 헬스체크는 이걸 못 잡습니다 —
+옛 코드도 200 을 주기 때문입니다. 그래서 `deploy.sh` 가 컨테이너 기동 시각과 jar 의
+수정 시각을 비교해서, 컨테이너가 더 오래됐으면 잡을 실패시킵니다.
+
+**헬스체크도 핵심입니다.** `docker compose up` 은 컨테이너가 떴다는 것만 알려주고,
+앱이 부팅에 실패해도 성공을 돌려줍니다. 2분 안에 `/actuator/health` 가 200 을
+주지 않으면 `deploy.sh` 가 컨테이너 로그를 찍고 잡을 실패시킵니다.
+
+### 서버 1회 설정
+
+이미 되어 있습니다. 서버를 새로 받으면 이것만 하면 됩니다.
+
+```bash
+sudo apt-get install -y docker-compose-v2
+
+# 러너가 sudo 없이 쓰도록 소유권을 넘긴다
+for e in dev prod; do
+  sudo install -d -o gitlab-runner -g gitlab-runner -m 755 /srv/signull/$e/web
+done
+
+# 포트·비밀값. 레포에는 없다. 운영과 개발의 값을 다르게 둔다.
+sudo tee /srv/signull/dev/.env <<'ENV'
+COMPOSE_PROJECT_NAME=signull-dev
+API_PORT=8081
+DB_PASSWORD=<openssl rand -hex 24>
+AUTH_JWT_SECRET_BASE64=<openssl rand -base64 48>
+AUTH_JWT_ISSUER=signull-service-api
+AUTH_JWT_AUDIENCE=signull-web
+AUTH_ACCESS_TOKEN_TTL=PT15M
+ENV
+sudo chown gitlab-runner:gitlab-runner /srv/signull/dev/.env
+sudo chmod 600 /srv/signull/dev/.env
+# prod 도 같은 방식, API_PORT=8080
+
+# nginx. infra/nginx/signull.conf 가 원본이다.
+scp -i K15B104T.pem infra/nginx/signull.conf ubuntu@k15b104.p.ssafy.io:/tmp/
+sudo cp /tmp/signull.conf /etc/nginx/sites-available/signull
+
+# GPU 장비 주소. 개인 장비 주소라 저장소에 없고 서버에만 둔다.
+# 주소는 GPU 장비에서 `tailscale ip -4` 로 본다. 이 파일이 없으면
+# signull.conf 의 기본값(127.0.0.1)이 남아서 /layout/ 이 502 가 난다.
+echo 'set $layout_host 100.x.y.z:8100;' | sudo tee /etc/nginx/signull-layout-host.conf
+sudo mv /etc/nginx/sites-enabled/default /etc/nginx/default.disabled-by-cd
+sudo ln -sfn /etc/nginx/sites-available/signull /etc/nginx/sites-enabled/signull
+sudo nginx -t && sudo systemctl reload nginx
+
+sudo ufw allow 8443/tcp   # AWS 보안그룹에서도 8443 을 열어야 한다
+```
+
+> `sites-enabled/default` 를 내리는 이유: 거기 있던 443 블록이 `default_server` 를
+> 잡고 있어서 그대로 두면 `signull` 과 충돌합니다. `/gitlab-webhook` 은
+> `signull.conf` 안으로 그대로 옮겼습니다. 원본은 `default.disabled-by-cd` 에 있습니다.
+
+### 운영 첫 배포 뒤에 해야 하는 것 (기관 계정 만들기)
+
+**운영 DB 에는 기관 계정이 하나도 없습니다.** 개발 seed(`R__development_seed.sql`)는
+`dev` 프로필에서만 돌고, 운영 스키마 `V1` 에는 `INSERT` 가 없습니다. 가입 API 도
+없습니다. `SecurityConfig` 가 여는 공개 경로는 `POST /api/v1/auth/organization/login`
+하나뿐이고 나머지는 전부 인증이 필요합니다.
+
+그래서 **첫 기관은 사람이 손으로 넣습니다.** 배포가 초록이어도 이걸 안 하면 아무도
+로그인할 수 없습니다. `/actuator/health` 는 200 을 주므로 헬스체크로는 안 잡힙니다.
+
+비밀번호를 정하고 해시를 만듭니다. 비밀번호는 bcrypt 한계 때문에 **72자 이하**입니다.
+
+```bash
+sudo docker run --rm httpd:2.4-alpine htpasswd -nbBC 10 x '여기에-비밀번호' | cut -d: -f2
+```
+
+`$2y$10$...` 로 시작하는 60자가 나옵니다. Spring 의 `BCryptPasswordEncoder` 가 받는
+형식입니다. **이 해시도 비밀번호도 저장소에 넣지 않습니다.**
+
+그 해시로 기관을 하나 넣습니다.
+
+```bash
+cd /srv/signull/prod
+sudo -u gitlab-runner docker compose exec -T postgres   psql -U signull -d signull -c "INSERT INTO organization(name,login_id,password_hash) VALUES ('기관 이름','로그인아이디','위에서-나온-해시');"
+```
+
+로그인이 되는지 확인합니다. 토큰이 들어 있는 JSON 이 오면 끝입니다.
+
+```bash
+curl -s -X POST https://k15b104.p.ssafy.io/api/v1/auth/organization/login   -H 'Content-Type: application/json'   -d '{"loginId":"로그인아이디","password":"정한-비밀번호"}'
+```
+
+| 응답 | 뜻 |
+|---|---|
+| 토큰이 든 JSON | 정상입니다 |
+| `401` | 아이디나 비밀번호가 틀렸습니다. 해시를 다시 만들어 `UPDATE` 하세요 |
+| `429` | 로그인 시도 제한(`LoginRateLimitFilter`)에 걸렸습니다. 잠시 뒤 다시 합니다 |
+| `500` | 컨테이너 로그를 봅니다. `docker compose logs --tail=80 api` |
+
+개발 환경(`:8443`)은 seed 가 `signull-dev` 계정을 넣어 두므로 이 절차가 필요 없습니다.
+
+### 상태 보기 · 롤백
+
+```bash
+cd /srv/signull/dev && docker compose ps
+docker compose logs -f api
+```
+
+롤백은 **되돌릴 커밋을 머지하는 것**입니다. 파이프라인이 다시 돌면서 배포합니다.
+급하면 직전 jar 로 손으로 되돌릴 수 있지만, 그러면 서버와 `develop` 이 어긋나므로
+반드시 뒤에 되돌림 MR 을 올립니다.
+
+### 아직 없는 것
+
+- **`master` 는 초기 커밋 이후 손댄 적이 없습니다.** 운영 배포가 의미를 가지려면
+  `develop` → `master` 릴리스 MR 을 한 번 올려야 합니다.
+- **운영 배포 경로는 아직 한 번도 돈 적이 없습니다.** 같은 `deploy.sh` 가 개발에서
+  도는 것만 근거입니다. 첫 머지 때는 파이프라인을 보고 있어야 합니다.
+- 헬스체크가 `/actuator/health` 뿐이라 **DB 가 비어 있어도 초록입니다.** 위의 기관
+  계정 절차를 안 하면 배포는 성공인데 아무도 못 들어옵니다.
+- WebSocket 경로는 nginx 에 없습니다. 서버에 엔드포인트가 생길 때 넣습니다.
+- 무중단 배포가 아닙니다. 재시작하는 동안 수십 초 끊깁니다. 감독관 한 명이
+  보는 화면이라 지금은 받아들입니다.
+
+## 10. 고사실 분석 서버 연결 (`/layout/`)
+
+`ai/layout-api` 는 SAM 3 와 MapAnything 을 씁니다. **EC2(t3.xlarge)에는 GPU 가 없습니다.**
+CPU 로는 사진 한 장에 약 1분이고 영상은 사실상 못 돌립니다. 그래서 분석은 GPU 가 있는
+장비가 하고, EC2 는 **넘기기만** 합니다.
+
+```
+브라우저 ──https──▶ EC2 nginx ──┬─ /              정적 파일
+                                ├─ /api/          Spring
+                                └─ /layout/ ─테일넷─▶ GPU 장비 :8100
+```
+
+브라우저가 보는 주소는 이 도메인 하나뿐입니다. 그래서 **CORS 도, 혼합 콘텐츠도,
+보는 사람 PC 에 VPN 을 까는 일도 없습니다.** `LAYOUT_CORS_ORIGINS` 도 필요 없습니다.
+
+`https` 화면에서 `http://127.0.0.1:8100` 을 직접 부르면 브라우저가 막습니다. 막지
+않더라도 그건 **보는 사람의 PC** 를 부르는 것이라 틀립니다.
+
+### 현재 구성 (Tailscale)
+
+| 노드 | 무엇 |
+|---|---|
+| `signull-gpu` | 분석 장비 (RTX 4070 Laptop 8GB) |
+| `signull-ec2` | 배포 서버 |
+
+**테일넷 주소는 이 문서에 적지 않습니다.** 개인 장비 주소라 저장소에 넣지 않습니다.
+주소는 각 장비에서 `tailscale ip -4` 로 봅니다. `sudo tailscale status` 를 쓰면
+테일넷 전체가 한 번에 보입니다.
+
+주소를 두는 곳은 두 군데뿐입니다.
+
+| 어디 | 무엇 | 누가 씁니다 |
+|---|---|---|
+| EC2 의 `/etc/nginx/signull-layout-host.conf` | `set $layout_host 100.x.y.z:8100;` | nginx 의 `/layout/` |
+| 저장소 루트 `.env` 의 `LAYOUT_HOST` | `100.x.y.z` | `infra/layout-api-task.ps1` |
+
+둘 다 커밋되지 않습니다. **장비를 바꾸면 이 두 곳만 고칩니다.**
+
+### GPU 장비 쪽 설치
+
+Python 3.12 가 필요합니다. **3.10 으로는 안 됩니다** — `numpy 2.5` 가 `>=3.12` 입니다.
+
+```powershell
+python -m venv .venv
+# 드라이버의 CUDA 버전에 맞춰 torch 를 먼저 넣습니다 (nvidia-smi 로 확인)
+.\.venv\Scripts\python -m pip install torch==2.14.1 torchvision==0.29.1 --index-url https://download.pytorch.org/whl/cu130
+.\.venv\Scripts\python -m pip install -r requirements.txt
+$env:HF_TOKEN = "hf_..."   # facebook/sam3 는 gated: manual. 승인된 계정의 토큰이어야 합니다
+.\.venv\Scripts\python fetch_sam3.py          # 3.4 GB
+# 영상 등록을 쓸 때만. --no-deps 가 아니면 opencv-python-headless 가 OpenCV 5 를 덮어씁니다
+.\.venv\Scripts\python -m pip install --no-deps "git+https://github.com/facebookresearch/map-anything" uniception==0.1.7
+.\.venv\Scripts\python -m pip install einops hydra-core omegaconf jaxtyping natsort python-box timm torchmetrics trimesh plyfile
+```
+
+### 서버 띄우기
+
+**테일넷 주소에 바인딩합니다.** `127.0.0.1` 이면 EC2 가 못 보고, `0.0.0.0` 이면
+같은 공유기/와이파이의 아무나 8100 을 두드릴 수 있습니다.
+
+```powershell
+.\.venv\Scripts\python -m uvicorn server:app --host <이 장비의 테일넷 주소> --port 8100
+```
+
+로그인하면 자동으로 뜨게 하려면 저장소 루트에서 아래를 한 번 실행합니다.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File infra\layout-api-task.ps1
+```
+
+작업 스케줄러에 `Signull layout-api` 로 등록됩니다. 배터리로도 돌고, 죽으면 1분
+간격으로 3번 다시 띄웁니다. 확인·중지·삭제는 `taskschd.msc` 에서 합니다.
+
+**로그인 1분 뒤에 뜹니다.** 로그인 직후에는 Tailscale 이 아직 주소를 안 붙여서,
+그때 띄우면 uvicorn 이 `WinError 10014` 로 죽습니다. 트리거에 지연을 넣은 이유입니다.
+
+작업이 실패하면 콘솔에 아무것도 안 남으므로 로그를 봅니다.
+
+```powershell
+Get-ScheduledTaskInfo 'Signull layout-api' | Select-Object LastRunTime, LastTaskResult
+Get-Content ai\layout-api\out\layout-api.log -Tail 20
+```
+
+| 로그에 보이는 것 | 뜻 |
+|---|---|
+| `WinError 10014` | 바인딩 실패. `tailscale ip -4` 로 주소가 살아 있는지 봅니다 |
+| `Address already in use` | 이미 떠 있습니다 |
+| `Application startup complete` 뒤 조용 | 정상입니다 |
+
+### 확인
+
+```bash
+curl -o /dev/null -w "%{http_code}
+" https://k15b104.p.ssafy.io:8443/layout/docs
+```
+
+| 응답 | 뜻 |
+|---|---|
+| `200` | 정상 |
+| `504` (5초쯤 걸림) | GPU 장비가 꺼졌거나 layout-api 가 안 떠 있습니다 |
+| `404` | nginx 에 `/layout/` 이 없습니다 |
+| 화면에 "분석 서버 주소가 설정되지 않았어요" | 빌드에 `VITE_LAYOUT_API` 가 안 들어갔습니다 |
+
+테일넷 주소는 **거부가 아니라 무응답**이라 연결 실패가 504 로 옵니다. 502 가 아닙니다.
+`proxy_connect_timeout 5s` 를 둬서 사용자가 1분을 기다리지 않게 했습니다.
+
+테일넷 자체는 EC2 에서 확인합니다.
+
+```bash
+sudo tailscale status
+sudo tailscale ping <GPU 장비 테일넷 주소>
+```
+
+### 접근 제한 (ACL)
+
+EC2 는 인터넷에 열려 있고 CI 가 Bash 를 제한 없이 돌립니다. EC2 가 뚫렸을 때
+개인 장비 전체가 테일넷으로 노출되지 않도록, 관리 콘솔의 정책 파일에서 EC2 가
+GPU 장비의 **8100 하나만** 보게 묶어 두었습니다.
+
+```json
+"grants": [
+  { "src": ["<EC2 주소>"],     "dst": ["<GPU 장비 주소>"], "ip": ["tcp:8100"] },
+  { "src": ["<GPU 장비 주소>"], "dst": ["*"],              "ip": ["*"]        }
+]
+```
+
+두 번째 규칙은 GPU 장비에서 테일넷으로 나가는 길입니다. Tailscale 은 적지 않은
+것을 전부 막으므로, 이게 없으면 GPU 장비가 EC2 로 SSH 도 못 합니다.
+
+장비를 바꾸면 **세 곳**을 같이 고칩니다. 정책 파일의 이 규칙 두 줄, EC2 의
+`/etc/nginx/signull-layout-host.conf`, 그리고 저장소 루트 `.env` 의 `LAYOUT_HOST`
+입니다. 정책 파일은 https://login.tailscale.com/admin/acls 에서 봅니다.
+
+EC2 에서 확인합니다. 8100 만 열려 있어야 합니다.
+
+```sh
+gpu=$(sudo tailscale status | awk '/signull-gpu/ {print $1}')
+for p in 8100 3389 445 22; do nc -z "$gpu" $p && echo "$p 열림" || echo "$p 막힘"; done
+```
+
+### 아직 안 된 것 · 알아둘 것
+
+- **GPU 장비가 꺼지면 이 기능이 죽습니다.** 단일 장애점입니다. 시연 전에 절전과
+  화면보호기를 끕니다.
+- 테일넷이 **DERP 중계**(도쿄, 약 67ms)를 탑니다. 직결이 아닙니다. 영상 프레임
+  수십 MB 를 올릴 때 느리면 EC2 에 **UDP 41641** 을 열어 직결로 바꿉니다.
+- `facebook/sam3` 는 `gated: manual` 입니다. 사람이 승인해야 하므로 미리 신청하거나
+  이미 받은 PC 의 `ai/layout-api/models/sam3` 를 복사합니다.
+  (`facebook/map-anything-apache` 는 게이팅 없음 · Apache-2.0)
+- VRAM 8GB 에서는 SAM 3(3.1GB)와 MapAnything(5.5~6.2GB)이 동시에 안 올라갑니다.
+  `LAYOUT_VIDEO_OFFLOAD=auto` 가 16GB 미만을 보고 쓸 때만 올렸다 내립니다.

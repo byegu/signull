@@ -1,0 +1,216 @@
+import { useEffect, useState, type ReactNode } from 'react';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { api, USE_MOCK, type Exam, type User } from '../api';
+import { resetMockDb } from '../api/mock/db';
+import { saveDraft } from '../lib/scan/draftStore';
+import { useAuth } from '../app/authContext';
+import { ROLE_HOME, ROLE_LABEL, ROLE_NAV, type NavIcon } from '../app/roles';
+import { Logo } from './Logo';
+import { HQ_ROOMS, isOpen, resetHqState } from '../pages/hq/hqMock';
+import { useHq } from '../pages/hq/HqState';
+
+function HomeIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden>
+      <path d="M2.5 7 8 2.5 13.5 7v6.5h-3.5V10h-4v3.5H2.5z" strokeLinejoin="round" />
+    </svg>
+  );
+}
+function RoomIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden>
+      <rect x="2" y="3" width="12" height="10" rx="1.5" />
+      <path d="M5 6.5h2M9 6.5h2M5 9.5h2M9 9.5h2" />
+    </svg>
+  );
+}
+function DashboardIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden>
+      <rect x="2" y="2" width="5" height="5" rx="1" />
+      <rect x="9" y="2" width="5" height="5" rx="1" />
+      <rect x="2" y="9" width="5" height="5" rx="1" />
+      <rect x="9" y="9" width="5" height="5" rx="1" />
+    </svg>
+  );
+}
+function LiveIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden>
+      <circle cx="8" cy="8" r="1.3" />
+      <path d="M5.2 5.2a4 4 0 0 0 0 5.6M10.8 5.2a4 4 0 0 1 0 5.6M3.1 3.1a7 7 0 0 0 0 9.8M12.9 3.1a7 7 0 0 1 0 9.8" />
+    </svg>
+  );
+}
+function ReportIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden>
+      <path d="M2 14h12M4.5 11.5V8M8 11.5V4M11.5 11.5V6.5" />
+    </svg>
+  );
+}
+
+const NAV_ICON: Record<NavIcon, () => ReactNode> = {
+  home: HomeIcon,
+  room: RoomIcon,
+  dashboard: DashboardIcon,
+  live: LiveIcon,
+  report: ReportIcon,
+};
+
+function CalendarIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden>
+      <rect x="2" y="3" width="12" height="11" rx="1.5" />
+      <path d="M2 6.5h12M5 1.5v3M11 1.5v3" />
+    </svg>
+  );
+}
+
+/** "2026 대학수학능력시험" → "2026 수능" */
+function shortExamName(name: string) {
+  return name.replace('대학수학능력시험', '수능');
+}
+
+export function Shell() {
+  const { user } = useAuth();
+  const { pathname } = useLocation();
+  if (!user) return null;
+  const home = ROLE_HOME[user.role];
+
+  return (
+    <div className="shell">
+      <aside className="sidebar">
+        <Link to={home} aria-label="홈">
+          <Logo />
+        </Link>
+        <p className="side-label">MENU</p>
+        <nav className="side-nav">
+          {ROLE_NAV[user.role].map((item) => {
+            const Icon = NAV_ICON[item.icon];
+            return (
+              <NavLink
+                key={item.to}
+                to={item.to}
+                end={!item.matchPrefix}
+                className={item.matchPrefix ? () => (pathname.startsWith(item.matchPrefix!) ? 'active' : '') : undefined}
+              >
+                <Icon /> {item.label}
+              </NavLink>
+            );
+          })}
+        </nav>
+        <hr className="side-sep" />
+        {user.role === 'proctor' ? <ProctorSide /> : <HqSide />}
+        <SideUser user={user} />
+      </aside>
+      <div className="main">
+        <Outlet />
+      </div>
+      {USE_MOCK && (
+        <button
+          className="mock-tag"
+          title="목업 데이터를 처음 상태로 되돌립니다"
+          onClick={() => {
+            if (confirm('목업 데이터를 초기화할까요? (로그아웃됩니다)')) {
+              resetMockDb();
+              resetHqState();
+              saveDraft(null);
+              localStorage.removeItem('signull.token');
+              location.href = '/login';
+            }
+          }}
+        >
+          MOCK · 초기화
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** 감독관: 다가오는 시험 */
+function ProctorSide() {
+  const [exam, setExam] = useState<Exam | null>(null);
+
+  useEffect(() => {
+    api.getHome().then((h) => setExam(h.exam)).catch(() => setExam(null));
+  }, []);
+
+  return (
+    <>
+      <p className="side-label">UPCOMING</p>
+      {exam && (
+        <div className="upcoming">
+          <span style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            <CalendarIcon /> {shortExamName(exam.name)}
+          </span>
+          <span>{exam.examDate.slice(5).replace('-', '.')}</span>
+        </div>
+      )}
+    </>
+  );
+}
+
+/** 시험장 본부: 고사실 목록과 상태가 들어갈 자리. 본부 API 계약(교시·고사실 상태)이 정해지면 채운다 */
+function HqSide() {
+  const { state } = useHq();
+  if (!USE_MOCK) return null;
+  return (
+    <>
+      <p className="side-label">고사실 · {HQ_ROOMS.length}</p>
+      {HQ_ROOMS.map((room) => {
+        const warning = state.incidents.some((incident) => incident.roomId === room.roomId && isOpen(incident));
+        return (
+          <Link key={room.roomId} className="hq-side-room" to={`/hq/live?room=${room.roomId}`}>
+            <span>{warning ? '🔴' : '🟢'}　{room.label}</span>
+            <small>{warning ? '확인 필요' : '정상'}</small>
+          </Link>
+        );
+      })}
+    </>
+  );
+}
+
+function SideUser({ user }: { user: User }) {
+  const { logout } = useAuth();
+  const navigate = useNavigate();
+  return (
+    <div className="side-user">
+      <Link to="/account">
+        <b>{user.name}</b>
+        <span>
+          {ROLE_LABEL[user.role]} · {user.organizationName}
+        </span>
+      </Link>
+      <button
+        type="button"
+        className="link side-logout"
+        onClick={async () => {
+          await logout();
+          navigate('/login', { replace: true });
+        }}
+      >
+        로그아웃
+      </button>
+    </div>
+  );
+}
+
+const WEEK = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+
+export function Page({ crumbs, children }: { crumbs: string[]; children: ReactNode }) {
+  const now = new Date();
+  const date = `${WEEK[now.getDay()]} · ${now.getFullYear()}.${String(now.getMonth() + 1).padStart(2, '0')}.${String(now.getDate()).padStart(2, '0')}`;
+  const last = crumbs[crumbs.length - 1];
+  return (
+    <>
+      <header className="topbar">
+        <div className="crumbs">
+          {crumbs.slice(0, -1).join(' / ')} /<b>{last}</b>
+        </div>
+        <span className="topbar-date">{date}</span>
+      </header>
+      <main className="page">{children}</main>
+    </>
+  );
+}

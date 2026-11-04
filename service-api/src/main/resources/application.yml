@@ -1,0 +1,58 @@
+spring:
+  application:
+    name: signull-service-api
+  datasource:
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+    hikari:
+      maximum-pool-size: ${DB_POOL_SIZE:5}
+      connection-timeout: 10000
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate.jdbc.time_zone: UTC
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    clean-disabled: true
+    baseline-on-migrate: false
+    validate-on-migrate: true
+  jackson:
+    time-zone: UTC
+    # 정수 버전/교시를 소수점에서 자르거나 문자열을 숫자·boolean으로 추정하지 않습니다.
+    deserialization:
+      ACCEPT_FLOAT_AS_INT: false
+      FAIL_ON_NUMBERS_FOR_ENUMS: true
+    mapper:
+      ALLOW_COERCION_OF_SCALARS: false
+  sql:
+    init:
+      mode: never
+server:
+  port: ${SERVER_PORT:8080}
+  error:
+    include-message: never
+    include-stacktrace: never
+    include-binding-errors: never
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+      probes:
+        enabled: true
+auth:
+  jwt:
+    secret-base64: ${AUTH_JWT_SECRET_BASE64:}
+    issuer: ${AUTH_JWT_ISSUER:signull-service-api}
+    audience: ${AUTH_JWT_AUDIENCE:signull-web}
+    access-token-ttl: ${AUTH_ACCESS_TOKEN_TTL:}
+  login:
+    max-attempts: ${AUTH_LOGIN_MAX_ATTEMPTS:20}
+    window: ${AUTH_LOGIN_WINDOW:PT1M}
