@@ -209,10 +209,33 @@ export function VideoImportPage() {
           ? '교실 가로·세로는 둘 다 넣거나 둘 다 비워 주세요'
           : (tplError ?? '');
   const pct = (v: number) => `${Math.round(Math.min(1, Math.max(0, v)) * 100)}%`;
+  // 찍기 전에 봐야 하므로 영상 칸 바로 위에 둔다. 영상을 올린 뒤에는 접어 둔다
+  const guide = (
+    <>
+      <ol className="guide">
+        <li>학생 없는 빈 교실, 조명 켜고 의자는 책상 안으로</li>
+        <li>휴대폰을 가로로 가슴 높이에 들고, 바닥과 책상이 함께 보이게</li>
+        <li>
+          <b>제자리에서 돌지 말고</b> 벽을 따라 천천히 한 바퀴 걷기 (30초~1분)
+        </li>
+        <li>네 모서리와 칠판이 한 번씩 화면에 들어오게</li>
+        <li>
+          센서 받침 시트가 깔려 있으면 크기가 더 정확해져요. 시트 옆을 지날 때 <b>1~2 m 거리에서 비스듬하지 않게
+          내려다보며 3~4초 멈추기</b> (실제 크기로 인쇄, 반사·가림 없이, 떨어진 곳에 여러 장이면 더 좋아요)
+        </li>
+      </ol>
+      <p className="muted" style={{ fontSize: 12, margin: '8px 0 0' }}>
+        결과의 크기 기준이 ‘센서 시트’가 아니면 시트를 못 찾은 거예요. 시트 가까이에서 더 오래 멈춰 다시 찍어 주세요.
+      </p>
+    </>
+  );
 
   return (
     <Page crumbs={['감독관', '고사실', '영상']}>
       <SetupHead step={0} title="영상으로 등록" roomName={home.data?.room?.name} />
+      <p className="muted" style={{ fontSize: 13, margin: '0 0 16px' }}>
+        {status}
+      </p>
       <div className="grid-main grid-scan">
         <div className="fields" style={{ gap: 20 }}>
           <section className="card">
@@ -268,6 +291,19 @@ export function VideoImportPage() {
                   </div>
                 </div>
               </div>
+            ) : (
+              <div className="video-guide">
+                <p className="card-label" style={{ margin: '0 0 8px' }}>
+                  촬영 가이드 <span>찍기 전에 확인해 주세요</span>
+                </p>
+                {guide}
+              </div>
+            )}
+            {clip ? (
+              <details className="video-guide-more">
+                <summary>촬영 가이드 다시 보기</summary>
+                {guide}
+              </details>
             ) : (
               <label
                 className={`photo-slot empty video-drop ${over ? 'over' : ''}`}
@@ -390,7 +426,7 @@ export function VideoImportPage() {
             <p className="card-label" style={{ margin: 0 }}>
               좌석 배치 <span>선택</span>
             </p>
-            <div className="photo-size">
+            <div className="photo-size" style={{ gridTemplateColumns: 'repeat(2, 1fr)' }}>
               <label className="field">
                 행 수
                 <input
@@ -417,19 +453,6 @@ export function VideoImportPage() {
                   }}
                 />
               </label>
-              <label className="field">
-                책상 놓임
-                <select
-                  value={grid.pairs ? 'pairs' : 'single'}
-                  onChange={(e) => {
-                    setGrid((g) => ({ ...g, pairs: e.target.value === 'pairs' }));
-                    changed();
-                  }}
-                >
-                  <option value="single">한 개씩</option>
-                  <option value="pairs">둘씩 붙음</option>
-                </select>
-              </label>
             </div>
             {tplError && grid.rows && grid.cols && (
               <p className="error-text" style={{ fontSize: 12, margin: 0 }}>
@@ -449,7 +472,6 @@ export function VideoImportPage() {
                   <input
                     inputMode="decimal"
                     value={room[k]}
-                    placeholder={k === 'h' ? String(CEILING_H) : '추정'}
                     onChange={(e) => {
                       setRoom((r) => ({ ...r, [k]: e.target.value.replace(/[^0-9.]/g, '') }));
                       changed();
@@ -468,7 +490,6 @@ export function VideoImportPage() {
                   <input
                     inputMode="decimal"
                     value={desk[k]}
-                    placeholder={String({ w: DESK_W, d: DESK_D, h: DESK_H }[k])}
                     onChange={(e) => {
                       setDesk((d) => ({ ...d, [k]: e.target.value.replace(/[^0-9.]/g, '') }));
                       changed();
@@ -478,50 +499,20 @@ export function VideoImportPage() {
               ))}
             </div>
           </section>
-
-          <section className="card">
-            <p className="card-label">촬영 가이드</p>
-            <ol className="guide">
-              <li>학생 없는 빈 교실, 조명 켜고 의자는 책상 안으로</li>
-              <li>휴대폰을 가로로 가슴 높이에 들고, 바닥과 책상이 함께 보이게</li>
-              <li>
-                <b>제자리에서 돌지 말고</b> 벽을 따라 천천히 한 바퀴 걷기 (30초~1분)
-              </li>
-              <li>네 모서리와 칠판이 한 번씩 화면에 들어오게</li>
-              <li>
-                센서 받침 시트가 깔려 있으면 크기가 더 정확해져요. 시트 옆을 지날 때 <b>1~2 m 거리에서 비스듬하지 않게
-                내려다보며 3~4초 멈추기</b> (실제 크기로 인쇄, 반사·가림 없이, 떨어진 곳에 여러 장이면 더 좋아요)
-              </li>
-            </ol>
-            <p className="muted" style={{ fontSize: 12, margin: '8px 0 0' }}>
-              결과의 크기 기준이 ‘센서 시트’가 아니면 시트를 못 찾은 거예요. 시트 가까이에서 더 오래 멈춰 다시 찍어 주세요.
-            </p>
-          </section>
-
-          <section className="card fields" style={{ gap: 8 }}>
-            <p className="card-label" style={{ margin: 0 }}>
-              다른 방법
-            </p>
-            <Link to="/setup/room/photo" className="btn btn-sm">
-              사진으로 등록하기
-            </Link>
-            <Link to="/setup/room" className="btn btn-sm">
-              스캔 파일로 등록하기
-            </Link>
-          </section>
         </div>
       </div>
 
       <div className="actions" style={{ marginTop: 20 }}>
-        <span className="muted" style={{ fontSize: 13 }}>
-          {status}
-        </span>
         <div className="right">
           {error && (
             <p className="error-text" role="alert">
               {error}
             </p>
           )}
+          {/* 영상 분석이 메인, LiDAR 는 부가 기능이라 글자 링크로만 둔다 */}
+          <Link to="/setup/room/lidar" className="link" style={{ fontSize: 13, color: 'var(--muted)' }}>
+            LiDAR로 측정
+          </Link>
           {result ? (
             <>
               <button type="button" className="btn" disabled={busy || !canAnalyze} onClick={analyze}>

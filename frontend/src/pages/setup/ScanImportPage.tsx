@@ -221,9 +221,12 @@ export function ScanImportPage() {
                 <li>Export → Full Dataset (ZIP) 또는 ZIP 속 room.json</li>
               </ol>
             </section>
-            <Link to="/setup/room/photo" className="btn btn-sm">LiDAR 기기가 없으면 · 사진으로 등록하기 →</Link>
-            <Link to="/setup/room/video" className="btn btn-sm">LiDAR 기기가 없으면 · 휴대폰 영상으로 등록하기 →</Link>
           </div>
+        </div>
+        <div className="actions">
+          <Link to="/setup/room" className="btn">
+            ← 이전
+          </Link>
         </div>
       </Page>
     );
@@ -552,6 +555,9 @@ export function ScanImportPage() {
 
       <div className="actions">
         <div style={{ display: 'flex', gap: 8 }}>
+          <Link to="/setup/room" className="btn">
+            ← 이전
+          </Link>
           <button
             type="button"
             className="btn"

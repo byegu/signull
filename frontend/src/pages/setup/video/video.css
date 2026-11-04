@@ -13,3 +13,9 @@
 @media (max-width: 900px) {
   .video-clip { grid-template-columns: 1fr; }
 }
+
+/* 촬영 가이드: 영상 올리기 전에는 영상 칸 위에 펼치고, 올린 뒤에는 접어 둔다 */
+.video-guide { background: var(--side); border-radius: 10px; padding: 14px 16px; margin-bottom: 12px; }
+.video-guide-more { margin-top: 12px; }
+.video-guide-more summary { cursor: pointer; font-size: 13px; color: var(--muted); }
+.video-guide-more[open] summary { margin-bottom: 8px; }
