@@ -52,7 +52,7 @@ function computeSteps(): SetupStep[] {
     {
       key: 'room',
       state: d.room ? 'done' : 'todo',
-      summary: d.room ? `${d.room.name} · 스캔 ${d.room.widthM.toFixed(1)} × ${d.room.depthM.toFixed(1)} m` : 'LiDAR 스캔 파일 올리기',
+      summary: d.room ? `${d.room.name} · 영상 등록 ${d.room.widthM.toFixed(1)} × ${d.room.depthM.toFixed(1)} m` : '교실 영상 등록하기',
     },
     {
       key: 'layout',
