@@ -64,9 +64,11 @@ export function App() {
               <Route element={<RequireRole role="proctor" />}>
                 <Route index element={<HomePage />} />
                 <Route path="setup" element={<SetupEntry />} />
-                <Route path="setup/room" element={<ScanImportPage />} />
+                {/* 고사실 스캔은 휴대폰 영상 등록이 기본. LiDAR 스캔 파일은 따로, 사진 등록은 버튼만 내렸다 */}
+                <Route path="setup/room" element={<VideoImportPage />} />
+                <Route path="setup/room/lidar" element={<ScanImportPage />} />
                 <Route path="setup/room/photo" element={<PhotoImportPage />} />
-                <Route path="setup/room/video" element={<VideoImportPage />} />
+                <Route path="setup/room/video" element={<Navigate to="/setup/room" replace />} />
                 <Route path="setup/scan" element={<Navigate to="/setup/room" replace />} />
                 <Route path="setup/layout" element={<LayoutEditPage />} />
                 <Route path="setup/sensors" element={<SensorConnectPage />} />
