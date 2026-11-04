@@ -14,6 +14,12 @@ interface Props {
   sensorNodes?: SensorNode[];
   /** 영상 등록으로 재구성한 실제 교실 점군. 있으면 모형 뒤에 배경으로 깐다 */
   cloud?: RoomCloud | null;
+  /** 처음에 점군을 켤지 (검수 화면은 켜고, 홈·대시보드는 끈다) */
+  cloudOn?: boolean;
+  /** 좌석이 아닌 책상(좌석에서 뺀 책상·좌석으로 못 넣은 후보). 회색 점선 상자로 그린다 (교실 좌표 m, 책상 가운데) */
+  extraDesks?: { xM: number; yM: number; rotDeg: number }[];
+  /** 영상을 찍으며 걸은 경로 [x, y, 높이] m. 있으면 켜고 끄는 버튼이 생긴다 (처음엔 끔) */
+  path?: [number, number, number][];
   /** 2D 평면도와 같은 탐지 표시: 의심 좌석(책상을 빨갛게)과 신호 위치(바닥 원) */
   alertSeatIds?: Set<string>;
   hits?: FloorHit[];
@@ -39,6 +45,8 @@ const COLOR = {
   sensor: 0x3b6fd8,
   offline: 0xe5484d,
   alert: 0xe5484d,
+  extra: 0x8a8d96,
+  path: 0xe5484d,
 };
 
 /** 점군에서 이 높이(m) 위는 그리지 않는다: 카메라 쪽 벽 윗부분·천장이 교실 안을 가리지 않게 */
@@ -223,6 +231,18 @@ function buildRoom(props: Props): { room: THREE.Group; deskTops: Map<string, THR
     room.add(tag);
   }
 
+  // 좌석이 아닌 책상: 좌석 책상과 같은 크기의 회색 점선 상자 (실제 좌석인데 빠졌는지 검수할 때 본다)
+  for (const e of props.extraDesks ?? []) {
+    const outline = new THREE.LineSegments(
+      new THREE.EdgesGeometry(new THREE.BoxGeometry(deskW, deskH, deskD)),
+      new THREE.LineDashedMaterial({ color: COLOR.extra, dashSize: 0.05, gapSize: 0.04 }),
+    );
+    outline.computeLineDistances();
+    outline.position.copy(at(e.xM, e.yM, deskH / 2));
+    outline.rotation.y = -THREE.MathUtils.degToRad(e.rotDeg);
+    room.add(outline);
+  }
+
   return { room, deskTops };
 }
 
@@ -365,12 +385,14 @@ export function Room3D(props: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<(v: View) => void>(() => {});
   const cloudRef = useRef<(on: boolean) => void>(() => {});
+  const pathRef = useRef<(on: boolean) => void>(() => {});
   const overlayRef = useRef<(alerts: Set<string> | undefined, hits: FloorHit[] | undefined) => void>(() => {});
   const latest = useRef(props);
   latest.current = props;
   const [view, setView] = useState<View>('angle');
   // 평소에는 모형만 깔끔하게 보이고, "실제 교실"을 켜면 점군을 깐다
-  const [showCloud, setShowCloud] = useState(false);
+  const [showCloud, setShowCloud] = useState(!!props.cloudOn);
+  const [showPath, setShowPath] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -406,8 +428,18 @@ export function Room3D(props: Props) {
     };
     cloudRef.current(showCloud);
 
-    // 탐지 표시: 의심 좌석 책상 상판 색과 신호 위치 원
+    // 걸은 경로 (영상 등록 결과 확인용)
     const at = toScene(props.widthM, props.depthM);
+    const pathLine = props.path && props.path.length > 1
+      ? new THREE.Line(new THREE.BufferGeometry().setFromPoints(props.path.map(([x, y, z]) => at(x, y, z))), new THREE.LineBasicMaterial({ color: COLOR.path }))
+      : null;
+    if (pathLine) scene.add(pathLine);
+    pathRef.current = (on) => {
+      if (pathLine) pathLine.visible = on;
+    };
+    pathRef.current(showPath);
+
+    // 탐지 표시: 의심 좌석 책상 상판 색과 신호 위치 원
     const overlay = new THREE.Group();
     scene.add(overlay);
     overlayRef.current = (alerts, hits = []) => {
@@ -500,7 +532,7 @@ export function Room3D(props: Props) {
       renderer.domElement.remove();
     };
     // 배치 데이터나 점군이 바뀔 때만 장면을 다시 만든다 (점군은 커서 문자열로 비교하지 않는다)
-  }, [JSON.stringify([props.widthM, props.depthM, props.layout, props.sensors, props.sensorNodes?.map((n) => n.status)]), props.cloud]);
+  }, [JSON.stringify([props.widthM, props.depthM, props.layout, props.sensors, props.sensorNodes?.map((n) => n.status), props.extraDesks, props.path]), props.cloud]);
 
   // 탐지 표시는 장면을 그대로 두고 색과 원만 바꾼다
   useEffect(
@@ -508,6 +540,7 @@ export function Room3D(props: Props) {
     [JSON.stringify([[...(props.alertSeatIds ?? [])], props.hits])],
   );
   useEffect(() => cloudRef.current(showCloud), [showCloud]);
+  useEffect(() => pathRef.current(showPath), [showPath]);
 
   return (
     <div className="room3d" ref={hostRef}>
@@ -536,6 +569,11 @@ export function Room3D(props: Props) {
           {!!props.cloud?.count && (
             <button type="button" className={showCloud ? 'on' : ''} onClick={() => setShowCloud((v) => !v)} title="영상으로 재구성한 실제 교실 점을 모형 뒤에 깔기">
               실제 교실
+            </button>
+          )}
+          {(props.path?.length ?? 0) > 1 && (
+            <button type="button" className={showPath ? 'on' : ''} onClick={() => setShowPath((v) => !v)} title="영상을 찍으며 걸은 경로">
+              걸은 경로
             </button>
           )}
         </div>
