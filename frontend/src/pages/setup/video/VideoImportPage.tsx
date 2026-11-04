@@ -61,6 +61,9 @@ export function VideoImportPage() {
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<VideoLayoutResult | null>(null);
   const [view, setView] = useState<'plan' | '3d'>('plan');
+  // 결과를 낸 뒤 입력값을 바꿨는지. 결과는 지우지 않고 다시 분석하라고만 알린다
+  const [stale, setStale] = useState(false);
+  const message = useRef<HTMLParagraphElement>(null);
   const extractor = useRef<AbortController | null>(null);
   const aborter = useRef<AbortController | null>(null);
   const urls = useRef(new Set<string>());
@@ -98,8 +101,13 @@ export function VideoImportPage() {
   const markerSensors = useMemo(() => (result ? videoSensors(result) : []), [result]);
   const placements = useMemo(() => foundPlacements(markerSensors, sensorNodes), [markerSensors, sensorNodes]);
 
-  /** 영상·크기를 바꾸면 이전 분석 결과는 맞지 않으니 지운다 */
-  const changed = () => setResult(null);
+  // 안내·오류는 화면 위 한 줄에만 띄운다. 확정 버튼에서 난 오류도 보이게 그 줄로 올린다
+  useEffect(() => {
+    if (error) message.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }, [error]);
+
+  /** 크기·좌석 값을 바꾸면 이전 결과와 맞지 않는다. 몇 분 걸린 결과라 지우지 않고 표시만 한다 */
+  const changed = () => setStale(true);
 
   const pickFile = async (file: File | undefined) => {
     if (!file) return;
@@ -145,7 +153,14 @@ export function VideoImportPage() {
     setExtracting(null);
     setAnalyzing(false);
     setJob(null);
-    changed();
+    setResult(null);
+  };
+
+  /** 분석 취소. 서버 작업도 같이 멈춘다 (analyzeRoomVideo 가 abort 때 cancel 을 보낸다) */
+  const cancelAnalysis = () => {
+    aborter.current?.abort();
+    setAnalyzing(false);
+    setJob(null);
   };
 
   const onDrop = (e: DragEvent) => {
@@ -177,6 +192,7 @@ export function VideoImportPage() {
       if (ctl.signal.aborted) return;
       if (!r.twin.seats.length) throw new Error('책상을 찾지 못했어요. 책상이 화면에 크게 들어오게 다시 찍어 주세요.');
       setResult(r);
+      setStale(false);
     } catch (err) {
       if (!ctl.signal.aborted) setError(errorMessage(err));
     } finally {
@@ -199,15 +215,20 @@ export function VideoImportPage() {
     }
   };
 
+  // 칸 하나에 대한 오류는 그 칸 아래에 띄우고, 여기에는 지금 할 일만 적는다
   const status = !clip
     ? '교실을 한 바퀴 돌며 찍은 영상을 올려 주세요'
     : extracting
       ? '영상에서 장면을 고르는 중이에요'
       : !frames
         ? '다른 영상을 올려 주세요'
-        : !roomOk
-          ? '교실 가로·세로는 둘 다 넣거나 둘 다 비워 주세요'
-          : (tplError ?? '');
+        : analyzing
+          ? '배치를 분석하는 중이에요 · 몇 분 걸릴 수 있어요'
+          : !result
+            ? '영상이 준비됐어요 · 배치 분석을 눌러 주세요'
+            : stale
+              ? '입력값이 바뀌었어요 · 다시 분석해야 반영돼요'
+              : '결과를 확인하고 배치를 확정해 주세요';
   const pct = (v: number) => `${Math.round(Math.min(1, Math.max(0, v)) * 100)}%`;
   // 찍기 전에 봐야 하므로 영상 칸 바로 위에 둔다. 영상을 올린 뒤에는 접어 둔다
   const guide = (
@@ -233,19 +254,15 @@ export function VideoImportPage() {
   return (
     <Page crumbs={['감독관', '고사실', '영상']}>
       <SetupHead step={0} title="영상으로 등록" roomName={home.data?.room?.name} />
-      <p className="muted" style={{ fontSize: 13, margin: '0 0 16px' }}>
-        {status}
+      <p ref={message} className={error ? 'error-text' : 'muted'} role={error ? 'alert' : undefined} style={{ fontSize: 13, margin: '0 0 16px', scrollMarginTop: 16 }}>
+        {error ?? status}
       </p>
       <div className="grid-main grid-scan">
         <div className="fields" style={{ gap: 20 }}>
           <section className="card">
             <p className="card-label">
               01 — 교실 영상
-              {frames && (
-                <span>
-                  {Math.round(frames.duration)}초 · 장면 {frames.frames.length}장 · 키프레임 {frames.keyframes.length}장
-                </span>
-              )}
+              {frames && <span>{Math.round(frames.duration)}초</span>}
             </p>
             {clip ? (
               <div className="video-clip">
@@ -350,10 +367,14 @@ export function VideoImportPage() {
                   <div className="video-bar">
                     <div style={{ width: pct(job?.progress ?? 0) }} />
                   </div>
+                  <button type="button" className="btn btn-sm" style={{ alignSelf: 'flex-start' }} onClick={cancelAnalysis}>
+                    분석 취소
+                  </button>
                 </div>
               ) : (
                 result && (
                   <div className="fields" style={{ gap: 12 }}>
+                    {stale && <p className="warn-box">입력값이 바뀌어 이 결과에는 아직 반영되지 않았어요. 다시 분석해 주세요.</p>}
                     {result.cloud?.count > 0 && (
                       <div className="seg seg-sm" role="group" aria-label="결과 보기" style={{ alignSelf: 'flex-start' }}>
                         <button type="button" className={view === 'plan' ? 'on' : ''} onClick={() => setView('plan')}>
@@ -394,9 +415,7 @@ export function VideoImportPage() {
                               <div key={n.sensorNodeId} className="kv" style={{ padding: '2px 0' }}>
                                 <b>{n.name}</b>
                                 <span className="muted" style={{ fontSize: 12 }}>
-                                  {s
-                                    ? `${s.x.toFixed(2)}, ${s.y.toFixed(2)} m · 높이 ${s.h.toFixed(2)} m · 장면 ${s.detections}장`
-                                    : '못 찾음 · 기본 위치(모서리)로 두고 배치 편집에서 옮겨요'}
+                                  {s ? '찾음 · 평면도에 표시했어요' : '못 찾음 · 기본 위치(모서리)로 두고 배치 편집에서 옮겨요'}
                                 </span>
                               </div>
                             );
@@ -405,8 +424,7 @@ export function VideoImportPage() {
                       </div>
                     )}
                     <p className="muted" style={{ fontSize: 12, margin: 0 }}>
-                      크기 기준 {SCALE_SOURCE[result.video.scale.source]} · 촬영 높이 {result.video.camera_height.toFixed(1)} m · 걸은 범위{' '}
-                      {result.video.path_m.toFixed(1)} m
+                      크기 기준 {SCALE_SOURCE[result.video.scale.source]}
                     </p>
                     {result.warnings.map((w) => (
                       <p key={w} className="warn-box">
@@ -424,7 +442,7 @@ export function VideoImportPage() {
         <div className="fields" style={{ gap: 16 }}>
           <section className="card fields" style={{ gap: 12 }}>
             <p className="card-label" style={{ margin: 0 }}>
-              좌석 배치 <span>선택</span>
+              좌석 배치 <span>선택 · 비우면 영상에서 찾아요</span>
             </p>
             <div className="photo-size" style={{ gridTemplateColumns: 'repeat(2, 1fr)' }}>
               <label className="field">
@@ -454,7 +472,7 @@ export function VideoImportPage() {
                 />
               </label>
             </div>
-            {tplError && grid.rows && grid.cols && (
+            {tplError && (grid.rows || grid.cols) && (
               <p className="error-text" style={{ fontSize: 12, margin: 0 }}>
                 {tplError}
               </p>
@@ -463,7 +481,7 @@ export function VideoImportPage() {
 
           <section className="card fields" style={{ gap: 12 }}>
             <p className="card-label" style={{ margin: 0 }}>
-              교실 크기 <span>선택</span>
+              교실 크기 <span>선택 · 비우면 영상으로 추정, 높이는 {CEILING_H} m</span>
             </p>
             <div className="photo-size">
               {(['w', 'd', 'h'] as const).map((k) => (
@@ -480,8 +498,16 @@ export function VideoImportPage() {
                 </label>
               ))}
             </div>
+            {!roomOk && (
+              <p className="error-text" style={{ fontSize: 12, margin: 0 }}>
+                가로·세로는 둘 다 넣거나 둘 다 비워 주세요
+              </p>
+            )}
             <p className="card-label" style={{ margin: '6px 0 0' }}>
-              책상 규격 <span>상판 기준 · 크기 기준이 돼요</span>
+              책상 규격{' '}
+              <span>
+                상판 기준 · 비우면 {DESK_W} × {DESK_D} × {DESK_H} m
+              </span>
             </p>
             <div className="photo-size">
               {(['w', 'd', 'h'] as const).map((k) => (
@@ -504,25 +530,20 @@ export function VideoImportPage() {
 
       <div className="actions" style={{ marginTop: 20 }}>
         <div className="right">
-          {error && (
-            <p className="error-text" role="alert">
-              {error}
-            </p>
-          )}
           {/* 영상 분석이 메인, LiDAR 는 부가 기능이라 글자 링크로만 둔다 */}
           <Link to="/setup/room/lidar" className="link" style={{ fontSize: 13, color: 'var(--muted)' }}>
             LiDAR로 측정
           </Link>
           {result ? (
             <>
-              <button type="button" className="btn" disabled={busy || !canAnalyze} onClick={analyze}>
+              <button type="button" className={`btn ${stale ? 'btn-primary' : ''}`} disabled={busy || !canAnalyze} onClick={analyze}>
                 다시 분석
               </button>
               <label className="field" style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                 고사실 이름
                 <input value={name} onChange={(e) => setName(e.target.value)} placeholder="교육장 A" style={{ width: 160 }} />
               </label>
-              <button type="button" className="btn btn-primary" disabled={busy || seats.length === 0} onClick={confirmLayout}>
+              <button type="button" className={`btn ${stale ? '' : 'btn-primary'}`} disabled={busy || seats.length === 0} onClick={confirmLayout}>
                 {busy ? '만드는 중…' : `${seats.length}석으로 배치 확정 →`}
               </button>
             </>
