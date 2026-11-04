@@ -523,12 +523,14 @@ def estimate_room(estimates: list[dict], tfs: dict, desks: list[dict], objects: 
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "model_loaded": _detector is not None, "detector": _detector_name}
+    return {"ok": _gpu_broken is None, "model_loaded": _detector is not None, "detector": _detector_name,
+            **({"gpu_error": _gpu_broken} if _gpu_broken else {})}
 
 
 @app.post("/api/layout")
 def layout(photos: list[UploadFile] = File(...), meta: str = Form(...)):
     t0 = time.time()
+    require_gpu_ok()
     try:
         meta_ok = parse_meta(meta, len(photos))
     except (KeyError, ValueError, TypeError, AttributeError) as e:
@@ -837,7 +839,11 @@ def markers(photos: list[UploadFile] = File(...), meta: str = Form(...)):
 
 # ── 휴대폰 영상으로 등록 (video.py, video_models.py) ──────────────────────────────
 # 프런트가 영상에서 고른 프레임(JPEG)을 보내면 작업으로 돌리고(수 분 걸림), 진행 상황은 GET 으로 묻는다
-MAX_VIDEO_FRAMES = int(os.environ.get("LAYOUT_MAX_VIDEO_FRAMES", "360"))
+# SAM 3 추적에 쓸 최대 프레임 수. 더 오면 키프레임은 남기고 고르게 골라 쓴다 (거절하지 않음).
+# 프런트는 최대 120장(frames.ts MAX_FRAMES)을 보낸다. 8 GB GPU 는 120장에서 넘쳐 60 으로 낮춰 띄운다
+MAX_VIDEO_FRAMES = int(os.environ.get("LAYOUT_MAX_VIDEO_FRAMES", "120"))
+# 한 번에 받을 수 있는 프레임 수 (업로드 상한. 대기 작업이 프레임을 통째로 들고 있으므로)
+MAX_VIDEO_UPLOAD_FRAMES = int(os.environ.get("LAYOUT_MAX_VIDEO_UPLOAD_FRAMES", "360"))
 MAX_KEYFRAMES = int(os.environ.get("LAYOUT_MAX_KEYFRAMES", "80"))
 VIDEO_JOB_TTL = 30 * 60  # 끝난 작업 결과를 들고 있는 시간 (초)
 MAX_VIDEO_QUEUE = int(os.environ.get("LAYOUT_MAX_VIDEO_QUEUE", "1"))  # 돌고 있는 작업 말고 기다릴 수 있는 작업 수
@@ -849,12 +855,86 @@ _video_lock = threading.Lock()
 # 3D 재구성에 실제로 쓸 키프레임 수 상한. 더 많이 오면 고르게 골라 쓴다.
 # MapAnything 은 가중치만 약 4.9 GB 라 6 GB GPU 에서는 16장(최대 6.15 GB)이 넘칠 수 있다 → 8~10 으로
 RECON_VIEWS = int(os.environ.get("LAYOUT_RECON_VIEWS", "16"))
+# 추적 중 GPU 메모리가 넘치면(복구 가능한 OOM) 프레임을 반으로 줄여 한 번 더 돌린다.
+# 키프레임만 남기면 장면 사이가 멀어 추적이 끊기므로 키프레임 수의 2배(최소 MIN_TRACK_FRAMES)보다는 줄이지 않는다
+MIN_TRACK_FRAMES = 24
+# sticky CUDA 오류가 나면 프로세스를 끝낸다 (GPU 장비의 작업 스케줄러가 다시 띄운다). 0 이면 살려 두고 GPU 요청에 503
+EXIT_ON_CUDA_ERROR = os.environ.get("LAYOUT_EXIT_ON_CUDA_ERROR", "1") == "1"
+EXIT_DELAY = 5.0  # 화면이 작업 상태(2초마다 물음)로 오류 안내를 받아 갈 시간 (초)
+# sticky CUDA 오류 내용. 생기면 이 프로세스의 GPU 는 못 쓰므로 GPU 를 쓰는 요청을 503 으로 돌려보낸다
+_gpu_broken: str | None = None
+GPU_BROKEN_MSG = ("GPU 메모리가 부족해 분석 서버를 다시 시작해야 합니다. 잠시 뒤 영상을 더 짧게(20~30초) 찍어 다시 시도해 주세요. "
+                  "계속 안 되면 분석 서버 담당자에게 알려 주세요.")
+GPU_OOM_MSG = ("GPU 메모리가 부족해 분석하지 못했습니다. 영상을 더 짧게(20~30초) 찍어 다시 시도해 주세요. "
+               "계속 안 되면 분석 서버 담당자에게 LAYOUT_MAX_VIDEO_FRAMES 를 낮춰 달라고 알려 주세요.")
+
+
+def require_gpu_ok():
+    if _gpu_broken:
+        raise HTTPException(503, GPU_BROKEN_MSG)
+
+
+def mark_gpu_broken(e: BaseException):
+    """sticky CUDA 오류: 이후 요청은 503, LAYOUT_EXIT_ON_CUDA_ERROR=1(기본)이면 잠시 뒤 프로세스를 끝낸다."""
+    global _gpu_broken
+    _gpu_broken = str(e).splitlines()[0] if str(e) else type(e).__name__
+    log.critical("CUDA 컨텍스트가 망가졌습니다 (%s). 분석 서버를 다시 시작해야 합니다.", _gpu_broken)
+    if EXIT_ON_CUDA_ERROR:
+        log.critical("%.0f초 뒤 분석 서버를 끝냅니다 (LAYOUT_EXIT_ON_CUDA_ERROR=1).", EXIT_DELAY)
+        threading.Timer(EXIT_DELAY, os._exit, (3,)).start()
+
+
+def pick_recon_keys(keys: list[int]) -> list[int]:
+    """3D 재구성(과 추적 결과)에 쓸 키프레임. RECON_VIEWS 보다 많으면 고르게 고른다."""
+    if len(keys) <= RECON_VIEWS:
+        return keys
+    return [keys[round(i * (len(keys) - 1) / (RECON_VIEWS - 1))] for i in range(RECON_VIEWS)]
+
+
+def pick_track_frames(n: int, keys: list[int], limit: int) -> list[int]:
+    """추적에 쓸 프레임 번호 (오름차순). 키프레임은 모두 넣고, 남는 자리는 영상 전체에 고르게 채운다.
+    키프레임이 limit 보다 많으면 키프레임만 쓴다."""
+    if limit <= 0 or n <= limit:
+        return list(range(n))
+    key_set = set(keys)
+    rest = [i for i in range(n) if i not in key_set]
+    m = min(len(rest), max(0, limit - len(keys)))
+    extra = {rest[round(i * (len(rest) - 1) / (m - 1))] for i in range(m)} if m > 1 else set(rest[:m])
+    return sorted(key_set | extra)
+
+
+def track_shrinking(tracker, frames: list, keys: list[int], progress=None, check=None):
+    """추적. 프레임이 MAX_VIDEO_FRAMES 보다 많으면 골라 쓰고, 복구 가능한 GPU 메모리 부족이면
+    GPU 를 비우고 프레임을 반으로 줄여 한 번 더 돌린다 (sticky 오류는 다시 돌려도 실패하므로 그대로 낸다).
+    추적기는 넘긴 프레임 안 번호로 돌려주므로 영상 프레임 번호로 되돌린다. (tracks, 실제로 쓴 프레임 수)"""
+    import traceback
+    from dataclasses import replace
+
+    from video_models import free_gpu, is_cuda_broken, is_gpu_oom
+    limit = MAX_VIDEO_FRAMES
+    floor = max(MIN_TRACK_FRAMES, 2 * len(keys))
+    retried = False
+    while True:
+        idx = pick_track_frames(len(frames), keys, limit)
+        local = {f: i for i, f in enumerate(idx)}
+        try:
+            tracks = tracker.track([frames[i] for i in idx], {local[k] for k in keys}, progress=progress, check=check)
+            return [replace(t, frame=idx[t.frame]) for t in tracks], len(idx)
+        except Exception as e:
+            if retried or not is_gpu_oom(e) or is_cuda_broken(e) or len(idx) <= floor:
+                raise
+            retried = True
+            traceback.clear_frames(e.__traceback__)  # 실패한 호출의 GPU 텐서를 놓아야 비워진다
+            free_gpu()
+            limit = max(floor, len(idx) // 2)
+            log.warning("책상 추적 중 GPU 메모리가 부족해 프레임 %d장 → %d장으로 줄여 다시 돌립니다.", len(idx), limit)
 
 
 def get_video_models():
     """(추적기, 재구성 모델). 첫 영상 작업 때 불러온다 (사진 등록만 쓰는 서버는 불러오지 않음)."""
     if not _video_models:
-        from video_models import MapAnythingReconstructor, Sam3VideoTracker
+        from video_models import MapAnythingReconstructor, Sam3VideoTracker, reserve_gpu_memory
+        reserve_gpu_memory()
         # 둘 다 불러온 뒤에 넣는다 (하나만 들어가 있으면 다음 요청이 다시 불러오지 않고 KeyError 가 난다)
         tracker, recon = Sam3VideoTracker(), MapAnythingReconstructor()
         _video_models.update(tracker=tracker, recon=recon)
@@ -941,14 +1021,16 @@ def parse_video_meta(meta: str, n_files: int) -> dict:
 def video(frames: list[UploadFile] = File(...), meta: str = Form(...)):
     """휴대폰으로 교실을 돌며 찍은 영상의 프레임으로 책상 배치 찾기를 시작한다.
 
-    frames: 영상 순서대로 연속 프레임 JPEG (초당 3~5장, 긴 변 768px 안팎, 3~LAYOUT_MAX_VIDEO_FRAMES 장)
+    frames: 영상 순서대로 연속 프레임 JPEG (초당 3~5장, 긴 변 768px 안팎, 3~LAYOUT_MAX_VIDEO_UPLOAD_FRAMES 장.
+            LAYOUT_MAX_VIDEO_FRAMES 보다 많으면 고르게 골라 추적한다)
     meta:   {"keyframes": [0, 6, 12, …],                 # 3D 재구성에 쓸 프레임 (frames 안 번호, 3~LAYOUT_MAX_KEYFRAMES 개)
              "room": …, "desk": …, "template": …}        # /api/layout 과 같다
     응답:   {"job": "…"} → GET /api/video/{job}
     """
     import uuid
-    if not frames or not 3 <= len(frames) <= MAX_VIDEO_FRAMES:
-        raise HTTPException(400, f"프레임은 3~{MAX_VIDEO_FRAMES}장까지 보낼 수 있습니다.")
+    require_gpu_ok()
+    if not frames or not 3 <= len(frames) <= MAX_VIDEO_UPLOAD_FRAMES:
+        raise HTTPException(400, f"프레임은 3~{MAX_VIDEO_UPLOAD_FRAMES}장까지 보낼 수 있습니다.")
     try:
         vm = parse_video_meta(meta, len(frames))
     except (KeyError, ValueError, TypeError, AttributeError) as e:
@@ -1011,6 +1093,8 @@ def run_video_job(job: dict, data: list[bytes], vm: dict, models=None):
     try:
         with _video_lock:
             step("영상 읽는 중", 0.01)  # 기다리는 동안 그만뒀으면 여기서 끝
+            if _gpu_broken:  # 기다리는 동안 앞 작업이 GPU 를 망가뜨렸다
+                raise ValueError(GPU_BROKEN_MSG)
             job["status"] = "running"
             # 프레임은 차례가 온 뒤에 푼다 (기다리는 작업이 RGB 배열을 들고 있지 않게)
             frames = []
@@ -1021,9 +1105,7 @@ def run_video_job(job: dict, data: list[bytes], vm: dict, models=None):
                 frames.append(cv2.cvtColor(img, cv2.COLOR_BGR2RGB))
             if len({f.shape for f in frames}) > 1:
                 raise ValueError("프레임 크기가 서로 다릅니다.")
-            keys = vm["keyframes"]
-            if len(keys) > RECON_VIEWS:
-                keys = [keys[round(i * (len(keys) - 1) / (RECON_VIEWS - 1))] for i in range(RECON_VIEWS)]
+            keys = pick_recon_keys(vm["keyframes"])
             step("모델 불러오는 중", 0.02)
             tracker, recon = models or get_video_models()
             with _photo_detector_parked((recon,)):
@@ -1032,13 +1114,19 @@ def run_video_job(job: dict, data: list[bytes], vm: dict, models=None):
             # 영상 추적은 따로 올린 SAM 3 라 그동안 사진용 SAM 3 를 잠시 CPU 로 내린다
             with _photo_detector_parked((tracker,)):
                 step("책상 추적 중", 0.5)
-                tracks = tracker.track(frames, set(keys), progress=lambda p: step("책상 추적 중", 0.5 + 0.4 * p),
-                                       check=lambda: step(job["step"], job["progress"]))
+                tracks, n_tracked = track_shrinking(tracker, frames, keys,
+                                                    progress=lambda p: step("책상 추적 중", 0.5 + 0.4 * p),
+                                                    check=lambda: step(job["step"], job["progress"]))
         step("배치 계산 중", 0.92)
         grays = {k: cv2.cvtColor(frames[k], cv2.COLOR_RGB2GRAY) for k in keys}
         spec, template = vm["spec"], vm["template"]
         res = analyze_video(views, tracks, spec, vm["room"], grays, template)
         room, warnings = res["room"], res["warnings"]
+        if n_tracked < len(frames):
+            log.info("책상 추적: 프레임 %d장 중 %d장 사용", len(frames), n_tracked)
+        if n_tracked < min(len(frames), MAX_VIDEO_FRAMES):
+            warnings.append(f"GPU 메모리가 부족해 영상 {len(frames)}장 중 {n_tracked}장으로 책상을 추적했습니다. "
+                            "결과가 어긋나 보이면 배치 편집에서 확인해 주세요.")
         if template and res["room_estimated"] and not fits_room(template["rows"], template["cols"], template["pairs"], spec, room):
             warnings.append(f"{template['rows']}행 × {template['cols']}석은 추정한 교실 크기보다 커서 벽 쪽 줄이 겹칠 수 있습니다. "
                             "교실 크기를 재서 넣어 주세요.")
@@ -1065,11 +1153,13 @@ def run_video_job(job: dict, data: list[bytes], vm: dict, models=None):
     except ValueError as e:
         job.update(status="error", error=str(e))
     except Exception as e:  # 모델 미설치·GPU 메모리 부족 등
-        from video_models import is_gpu_oom
+        from video_models import is_cuda_broken, is_gpu_oom
         log.exception("영상 분석 실패")
-        if is_gpu_oom(e):
-            job.update(status="error", error="GPU 메모리가 부족해 분석하지 못했습니다. "
-                                             "GPU 를 쓰는 다른 프로그램을 끄고 다시 시도해 주세요.")
+        if is_cuda_broken(e):
+            mark_gpu_broken(e)
+            job.update(status="error", error=GPU_BROKEN_MSG)
+        elif is_gpu_oom(e):
+            job.update(status="error", error=GPU_OOM_MSG)
         else:
             first = str(e).splitlines()[0] if str(e) else type(e).__name__
             job.update(status="error", error=f"영상 분석 중 오류가 났습니다: {first}")

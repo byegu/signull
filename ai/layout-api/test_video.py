@@ -2,6 +2,8 @@
 
   .venv\\Scripts\\python -m pytest -q test_video.py
 """
+from dataclasses import replace
+
 import cv2
 import numpy as np
 import pytest
@@ -512,6 +514,10 @@ def test_track_drifting_onto_chair_is_dropped():
     assert abs(near["angle"]) < 5  # 예전: 책상·의자를 감싼 사각형이라 40° 기울어짐
 
 
+class OutOfMemoryError(RuntimeError):
+    """torch.OutOfMemoryError 흉내 (할당기가 내는 복구 가능한 GPU 메모리 부족). 서버는 이름으로 구분한다."""
+
+
 def test_video_job_gpu_out_of_memory_fails_only_that_job():
     """GPU 메모리가 넘치면 그 작업만 알아보기 쉬운 오류로 끝나고, 다음 작업은 그대로 돈다."""
     import json
@@ -525,7 +531,7 @@ def test_video_job_gpu_out_of_memory_fails_only_that_job():
 
     class OutOfMemory(FakeModels):
         def reconstruct(self, frames, indices):
-            raise RuntimeError("CUDA error: out of memory")
+            raise OutOfMemoryError("CUDA out of memory. Tried to allocate 20.00 MiB")
 
     def new_job():
         return {"status": "queued", "step": "", "progress": 0.0, "result": None, "error": None}
@@ -623,6 +629,7 @@ def test_video_models_loaded_together(monkeypatch):
     import video_models
     monkeypatch.setattr(server, "_video_models", {})
     monkeypatch.setattr(video_models, "Sam3VideoTracker", lambda: "tracker")
+    monkeypatch.setattr(video_models, "reserve_gpu_memory", lambda: None)
 
     def fail():
         raise RuntimeError("map-anything 미설치")
@@ -666,3 +673,150 @@ def test_photo_detector_back_on_cpu_when_gpu_full(monkeypatch):
     with server._photo_detector_parked((video,)):
         pass
     assert model.where == "cuda" and base.device == "cuda"
+
+
+def test_pick_track_frames_keeps_keyframes():
+    """추적 프레임을 줄여도 키프레임은 모두 남고, 나머지는 영상 전체에 고르게 퍼진다."""
+    import server
+    keys = [0, 10, 50, 99]
+    assert server.pick_track_frames(100, keys, 0) == list(range(100))
+    assert server.pick_track_frames(100, keys, 200) == list(range(100))
+    idx = server.pick_track_frames(100, keys, 20)
+    assert len(idx) == 20 and set(keys) <= set(idx) and idx == sorted(idx)
+    assert max(b - a for a, b in zip(idx, idx[1:])) <= 10
+    assert server.pick_track_frames(100, keys, 3) == keys  # 상한이 키프레임보다 작아도 키프레임은 모두 남긴다
+
+
+class LocalTracker(FakeModels):
+    """실제 SAM 3 처럼 넘겨받은 프레임 안 번호로 돌려주는 가짜 추적기. fail(프레임 수) 가 참이면 메모리 부족을 낸다."""
+
+    def __init__(self, views, tracks, keys, fail=lambda n: False):
+        super().__init__(views, tracks)
+        self.keys, self.fail, self.calls = sorted(keys), fail, []
+
+    def track(self, sub, keep, progress=None, check=None):
+        self.calls.append(len(sub))
+        if self.fail(len(sub)):
+            raise OutOfMemoryError("CUDA out of memory. Tried to allocate 1.00 GiB")
+        assert len(keep) == len(self.keys) and max(keep) < len(sub)
+        local = dict(zip(self.keys, sorted(keep)))
+        return [replace(t, frame=local[t.frame]) for t in self.tracks if t.frame in local]
+
+
+def test_frames_over_limit_are_picked_not_rejected(monkeypatch):
+    """LAYOUT_MAX_VIDEO_FRAMES 보다 많이 오면 거절하지 않고 키프레임을 남겨 고르게 골라 추적한다 (8 GB 장비는 60)."""
+    import server
+    views, tracks, frames, vm = _video_request()
+    keys = server.pick_recon_keys(vm["keyframes"])  # 추적기는 재구성에 쓴 키프레임만 받는다
+    limit = len(keys) + 5
+    assert len(frames) > limit
+    monkeypatch.setattr(server, "MAX_VIDEO_FRAMES", limit)
+    tracker = LocalTracker(views, tracks, keys)
+    job = _new_job()
+    server.run_video_job(job, frames, vm, models=(tracker, FakeModels(views, tracks)))
+    assert job["status"] == "done", job["error"]
+    assert tracker.calls == [limit]
+    assert not any("GPU 메모리" in w for w in job["result"]["warnings"])  # 줄인 게 아니라 설정대로 골라 쓴 것
+    assert job["result"]["seats"]
+
+
+def test_upload_limit_is_separate_from_track_limit(monkeypatch):
+    """추적 상한을 낮춰도 프런트가 보내는 120장은 받는다. 업로드 상한을 넘을 때만 400."""
+    from fastapi import HTTPException
+
+    import server
+    monkeypatch.setattr(server, "MAX_VIDEO_FRAMES", 60)
+    monkeypatch.setattr(server, "MAX_VIDEO_UPLOAD_FRAMES", 4)
+    with pytest.raises(HTTPException) as e:
+        server.video(frames=[object()] * 5, meta="{}")
+    assert e.value.status_code == 400 and "3~4장" in e.value.detail
+
+
+def test_tracking_retries_once_with_half_frames_on_gpu_oom():
+    """추적 중 복구 가능한 GPU 메모리 부족이면 프레임을 반으로 줄여 한 번 더 돌리고, 결과 프레임 번호는 영상 번호로 되돌린다."""
+    import server
+    views, tracks, frames, vm = _video_request()
+    keys = server.pick_recon_keys(vm["keyframes"])  # 추적기는 재구성에 쓴 키프레임만 받는다
+    floor = max(server.MIN_TRACK_FRAMES, 2 * len(keys))
+    assert len(frames) > floor, "합성 영상이 너무 짧아 줄일 수 없다"
+    tracker = LocalTracker(views, tracks, keys, fail=lambda n: n == len(frames))
+    job = _new_job()
+    server.run_video_job(job, frames, vm, models=(tracker, FakeModels(views, tracks)))
+    assert job["status"] == "done", job["error"]
+    assert tracker.calls == [len(frames), max(floor, len(frames) // 2)]
+    assert any("GPU 메모리가 부족해" in w for w in job["result"]["warnings"])
+    assert job["result"]["seats"]
+
+
+def test_tracking_gives_up_after_one_retry():
+    """한 번 줄여도 넘치면 더 돌리지 않고 그 작업만 끝낸다. 다른 프로그램을 끄라는 안내 대신 영상을 짧게 찍으라고 한다."""
+    import server
+    views, tracks, frames, vm = _video_request()
+    tracker = LocalTracker(views, tracks, server.pick_recon_keys(vm["keyframes"]), fail=lambda n: True)
+    job = _new_job()
+    server.run_video_job(job, frames, vm, models=(tracker, FakeModels(views, tracks)))
+    assert len(tracker.calls) == 2
+    assert job["status"] == "error" and job["error"] == server.GPU_OOM_MSG
+    assert "다른 프로그램" not in job["error"]
+    assert server._gpu_broken is None
+
+
+def test_sticky_cuda_error_marks_server_broken(monkeypatch):
+    """복구할 수 없는 CUDA 오류(sticky)면 다시 시도하지 않고, 서버를 다시 시작 필요 상태로 둔다 (health false, 새 요청 503)."""
+    from fastapi import HTTPException
+
+    import server
+    monkeypatch.setattr(server, "_gpu_broken", None)
+    monkeypatch.setattr(server, "EXIT_ON_CUDA_ERROR", False)  # 끄면 프로세스를 살려 두고 503
+    views, tracks, frames, vm = _video_request()
+    calls = []
+
+    class Sticky(FakeModels):
+        def track(self, sub, keep, progress=None, check=None):
+            calls.append(len(sub))
+            raise RuntimeError("CUDA error: out of memory\n"
+                               "Compile with TORCH_USE_CUDA_DSA to enable device-side assertions.")
+
+    job = _new_job()
+    server.run_video_job(job, frames, vm, models=(Sticky(views, tracks), FakeModels(views, tracks)))
+    assert len(calls) == 1
+    assert job["status"] == "error" and job["error"] == server.GPU_BROKEN_MSG
+    assert server._gpu_broken == "CUDA error: out of memory"
+    assert server.health()["ok"] is False and "gpu_error" in server.health()
+    with pytest.raises(HTTPException) as e:
+        server.require_gpu_ok()
+    assert e.value.status_code == 503
+    # 그 사이 기다리던 작업은 모델을 부르지 않고 같은 안내로 끝난다
+    fake = FakeModels(views, tracks)
+    job = _new_job()
+    server.run_video_job(job, frames, vm, models=(fake, fake))
+    assert job["status"] == "error" and job["error"] == server.GPU_BROKEN_MSG
+
+
+def test_cuda_error_kinds():
+    import video_models
+    assert video_models.is_cuda_broken(RuntimeError("CUDA error: out of memory"))
+    assert video_models.is_cuda_broken(RuntimeError("CUDA error: an illegal memory access was encountered"))
+    assert not video_models.is_cuda_broken(OutOfMemoryError("CUDA out of memory. Tried to allocate 2.00 MiB"))
+    assert not video_models.is_cuda_broken(RuntimeError("map-anything 미설치"))
+
+
+def test_sticky_cuda_error_exits_process_by_default(monkeypatch):
+    """기본(LAYOUT_EXIT_ON_CUDA_ERROR=1)이면 화면이 오류를 받아 갈 시간을 두고 프로세스를 끝낸다 (작업 스케줄러가 다시 띄움)."""
+    import os
+
+    import server
+    assert server.EXIT_ON_CUDA_ERROR
+    monkeypatch.setattr(server, "_gpu_broken", None)
+    started = []
+
+    class Timer:
+        def __init__(self, delay, fn, args):
+            started.append((delay, fn, args))
+
+        def start(self):
+            pass
+    monkeypatch.setattr(server.threading, "Timer", Timer)
+    server.mark_gpu_broken(RuntimeError("CUDA error: out of memory"))
+    assert started == [(server.EXIT_DELAY, os._exit, (3,))]
+    assert server.EXIT_DELAY >= 2  # 화면은 2초마다 작업 상태를 묻는다

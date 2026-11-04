@@ -10,6 +10,7 @@
 
 GPU 메모리가 작으면(16 GB 미만, LAYOUT_VIDEO_OFFLOAD=auto) 두 모델을 동시에 GPU 에 두지 않는다:
 쓸 때만 GPU 로 올리고 끝나면 CPU 로 내린다 (6 GB 노트북에서 SAM 3 3.4 GB + MapAnything 5~6 GB).
+GPU 메모리를 조금 남겨 두어(reserve_gpu_memory) 넘쳐도 복구 가능한 오류가 나게 한다 (8 GB 노트북에서 sticky 오류로 서버가 멈춤).
 """
 from __future__ import annotations
 
@@ -46,18 +47,47 @@ def _offload() -> bool:
 
 def free_gpu():
     """버려진 텐서(실패한 작업의 중간값 등)까지 치우고 PyTorch 가 쥔 GPU 캐시를 돌려준다.
-    6 GB GPU 에서는 이걸 안 하면 다음 작업이 모델을 옮기다가 메모리가 넘친다."""
+    6 GB GPU 에서는 이걸 안 하면 다음 작업이 모델을 옮기다가 메모리가 넘친다.
+    sticky CUDA 오류 뒤에는 이것까지 같은 오류로 실패하므로 삼킨다 (원래 오류를 가리지 않게)."""
     import gc
 
     import torch
     gc.collect()
     if torch.cuda.is_available():
-        torch.cuda.empty_cache()
+        try:
+            torch.cuda.empty_cache()
+        except Exception:
+            pass
 
 
 def is_gpu_oom(e: BaseException) -> bool:
     """GPU 메모리 부족 (torch.OutOfMemoryError 또는 CUDA error: out of memory)"""
     return "out of memory" in str(e).lower()
+
+
+def is_cuda_broken(e: BaseException) -> bool:
+    """CUDA 컨텍스트가 망가진 오류 (sticky error. 예: CUDA error: out of memory, illegal memory access).
+    한 번 나면 이 프로세스의 GPU 호출은 모두 실패하므로 서버를 다시 띄워야 한다.
+    PyTorch 할당기가 내는 torch.OutOfMemoryError("CUDA out of memory. Tried to allocate …")는 비우면 다시 쓸 수 있어 아니다."""
+    if type(e).__name__ == "OutOfMemoryError":
+        return False
+    return type(e).__name__ == "AcceleratorError" or "cuda error" in str(e).lower()
+
+
+def reserve_gpu_memory():
+    """PyTorch 가 GPU 메모리를 끝까지 쓰지 않게 LAYOUT_GPU_RESERVE_MB 만큼 남긴다.
+    auto(기본) = GPU 8 GB 이상이면 512 MB, 그보다 작으면 0 (6 GB 는 MapAnything 만으로 빠듯해 남길 여유가 없다).
+    할당기가 다 채우면 cuBLAS 작업 공간·커널 실행이 드라이버에서 메모리를 못 받아 sticky 오류(CUDA error: out of memory)가 난다.
+    상한을 두면 그 전에 할당기가 복구 가능한 torch.OutOfMemoryError 를 내서, 프레임을 줄여 다시 돌릴 수 있다."""
+    import torch
+    if not torch.cuda.is_available():
+        return
+    total = torch.cuda.get_device_properties(0).total_memory
+    mode = os.environ.get("LAYOUT_GPU_RESERVE_MB", "auto")
+    mb = (512 if total >= 7.5 * 2**30 else 0) if mode == "auto" else float(mode)
+    if mb <= 0:
+        return
+    torch.cuda.set_per_process_memory_fraction(max(0.5, 1 - mb * 2**20 / total), 0)
 
 
 @contextmanager
