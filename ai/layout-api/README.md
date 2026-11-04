@@ -9,6 +9,8 @@
 
 ## 설치 (처음 한 번)
 
+Python 3.12 이상이 필요하다 (`numpy>=2.5` 가 3.12 부터 설치된다).
+
 ```powershell
 cd ai/layout-api
 python -m venv .venv
@@ -67,7 +69,7 @@ pip install -r requirements.txt
 - 계산(`video.py`): 바닥 평면 → 책상 번호마다 마스크 × 깊이로 상판 → 크기 보정(센서 시트 AprilTag → 교실 실측 → 책상 상판 높이 → 모델 값)
   → 같은 책상 검출 묶기(상판 자리)·붙은 책상 나누기(규격 1.6배 넘을 때만)·다시 보인 책상 합치기 → 책상 방향·칠판으로 교실 축과 앞쪽 → 책상 묶음 바깥 첫 벽 봉우리로 교실 범위
   - 창문: 창밖 점은 벽보다 멀어 첫 봉우리만 쓰면 빠진다. 칠판: 추적 번호별로 보고, 앞뒤 양쪽에 비슷하게 보이면 경고
-- 합성 장면 테스트(`test_video.py`, 24개): 창문·의자·뒤 게시판·비대칭 배치·깊이 오차·책상 규격 오차
+- 합성 장면 테스트(`test_video.py`, 34개): 창문·의자·뒤 게시판·비대칭 배치·깊이 오차·책상 규격 오차
   - 깊이 오차 없을 때 책상 위치 중앙값 3 cm 안, 키프레임마다 1% + 픽셀 0.5% 오차면 8~11 cm
 - RTX 4050 노트북(6 GB) 측정
   - SAM 3 영상 추적: 768px 장면 16장 약 80초 · 52장 203초 (모델 불러오기 60초 별도), 프레임 수에 비례
@@ -87,13 +89,24 @@ pip install -r requirements.txt
 | `LAYOUT_MAX_VIDEO_FRAMES` | `360` | 영상 등록에서 한 번에 받을 최대 프레임 수 |
 | `LAYOUT_MAX_KEYFRAMES` | `80` | 영상 등록에서 3D 재구성에 쓸 최대 키프레임 수 |
 | `LAYOUT_RECON_MODEL` | `facebook/map-anything-apache` | 영상 등록 재구성 모델 (Hugging Face 이름 또는 경로) |
-| `LAYOUT_RECON_VIEWS` | `16` | 영상 등록 3D 재구성에 실제로 쓸 키프레임 수 상한 (6 GB GPU 는 10) |
+| `LAYOUT_RECON_VIEWS` | `16` | 영상 등록 3D 재구성에 실제로 쓸 키프레임 수 상한 (6 GB GPU 는 10, 8 GB 이상은 그대로). 프런트가 16장만 보내 더 올려도 차이 없음 |
 | `LAYOUT_VIDEO_OFFLOAD` | `auto` | 영상 모델을 쓸 때만 GPU 에 올리기. `auto` = GPU 16 GB 미만이면 · `1` · `0` |
 
 개인정보 보호를 위해 업로드 원본은 기본적으로 디스크에 보관하지 않는다.
 
 ## 테스트
 
+pytest 형식 테스트와 독립 실행 스크립트가 섞여 있다. 폴더 전체를 `pytest -q` 로 돌리면 스크립트의 `raise SystemExit` 때문에
+수집 단계에서 멈추므로(INTERNALERROR, no tests ran) 나눠서 돌린다.
+
 ```powershell
-.\.venv\Scripts\python -m pytest -q
+# pytest 형식: test_markers.py · test_video.py
+.\.venv\Scripts\python -m pytest -q test_markers.py test_video.py
+
+# 독립 실행 스크립트: 끝에 "n/n 통과", 하나라도 실패하면 종료 코드 1
+# 한글 Windows 콘솔(cp949)은 출력의 일부 문자를 못 써서 멈추므로 UTF-8 로 바꾼다
+$env:PYTHONIOENCODING = "utf-8"
+.\.venv\Scripts\python test_synthetic.py
+.\.venv\Scripts\python test_desk_fit.py
+.\.venv\Scripts\python test_photo_check.py
 ```
