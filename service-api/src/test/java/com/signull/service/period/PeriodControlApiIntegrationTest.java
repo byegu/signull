@@ -59,19 +59,19 @@ class PeriodControlApiIntegrationTest {
     @Test void startReportsSessionPreparationFactsAndUnresolvedPoliciesWithoutAcceptingCommand() {
         var before=database();var response=control("1","start",command(),token("OPERATOR",1));
         code(response,409,"PREPARATION_INCOMPLETE");var details=response.getBody().path("error").path("details");
-        assertThat(details.path("policyResolved").asBoolean()).isFalse();
+        assertThat(details.path("policyResolved").asBoolean()).isTrue();
         assertThat(details.path("periodId").asText()).isEqualTo("1");assertThat(details.path("operation").asText()).isEqualTo("START");
         var sessions=details.path("sessions");assertThat(sessions.size()).isEqualTo(2);
         assertThat(sessions.get(0).path("sessionId").asText()).isEqualTo("1");
-        assertThat(sessions.get(0).path("blockers").toString()).contains("SESSION_NOT_READY","CONFIG_SNAPSHOT_REQUIRED").doesNotContain("BASELINE_REQUIRED");
+        assertThat(sessions.get(0).path("blockers").toString()).contains("SESSION_NOT_READY","SNAPSHOT_CONFIGURATION_MISMATCH").doesNotContain("\"BASELINE_REQUIRED\"");
         assertThat(sessions.get(1).path("blockers").toString()).contains("BASELINE_REQUIRED");
-        assertThat(details.path("blockers").toString()).contains("READINESS_POLICY_UNRESOLVED","COMMAND_ACK_POLICY_UNRESOLVED");
+
         assertThat(database()).isEqualTo(before);
         assertThat(response.getBody().toString()).doesNotContain("opaque-test","legacy","valid","control_json");
     }
     @Test void storedReadyAndArbitraryValidBaselineDoNotBypassPolicyOrProduceStarting() {
         ready();var before=database();var input=command().put("forceReady",true).put("minimumSensors",0).put("acknowledged",true);
-        code(control("1","start",input,token("OPERATOR",1)),409,"POLICY_UNRESOLVED");assertThat(database()).isEqualTo(before);
+        code(control("1","start",input,token("OPERATOR",1)),409,"PREPARATION_INCOMPLETE");assertThat(database()).isEqualTo(before);
     }
     @ParameterizedTest @ValueSource(strings={"STARTING","RUNNING","STOPPING"})
     void stopDoesNotSetCutoffChangeStateCloseEventsOrCreateReportWithoutCommandContract(String state) {
@@ -80,7 +80,8 @@ class PeriodControlApiIntegrationTest {
         jdbc.execute("UPDATE exam SET status='RUNNING' WHERE exam_id=1");
         jdbc.execute("INSERT INTO exam_report(session_id,revision_no,status,summary_json,closed_at) VALUES (1,1,'QUEUED','{\"original\":true}',now())");
         var before=database();var response=control("1","stop",command().put("reason","교시 종료"),token("OPERATOR",1));
-        code(response,409,"POLICY_UNRESOLVED");assertThat(response.getBody().path("error").path("details").path("blockers").toString()).contains("COMMAND_ACK_POLICY_UNRESOLVED");
+        code(response,409,state.equals("STOPPING")?"SESSION_STATE_CONFLICT":"POLICY_UNRESOLVED");
+        if(!state.equals("STOPPING"))assertThat(response.getBody().path("error").path("details").path("policy").asText()).isEqualTo("LEGACY_CONTROL_MIGRATION");
         assertThat(database()).isEqualTo(before);
     }
     @ParameterizedTest @ValueSource(strings={"start","stop"})
@@ -150,7 +151,7 @@ class PeriodControlApiIntegrationTest {
         ready();var input=command();var bearer=token("OPERATOR",1);var before=database();
         try(var pool=Executors.newVirtualThreadPerTaskExecutor()) {
             var gate=new CountDownLatch(1);var a=pool.submit(()->{gate.await();return control("1","start",input,bearer);});var b=pool.submit(()->{gate.await();return control("1","start",input,bearer);});gate.countDown();
-            code(a.get(10,TimeUnit.SECONDS),409,"POLICY_UNRESOLVED");code(b.get(10,TimeUnit.SECONDS),409,"POLICY_UNRESOLVED");
+            code(a.get(10,TimeUnit.SECONDS),409,"PREPARATION_INCOMPLETE");code(b.get(10,TimeUnit.SECONDS),409,"PREPARATION_INCOMPLETE");
         }
         code(control("1","stop",input,bearer),409,"SESSION_STATE_CONFLICT");assertThat(database()).isEqualTo(before);
     }
@@ -195,7 +196,7 @@ class PeriodControlApiIntegrationTest {
     }
     @Test void opaqueExistingControlRecordsArePreservedAndNeverTreatedAsAnAcknowledgement() {
         ready();jdbc.execute("UPDATE exam_room_session SET control_json='{\"unknown\":[1,2],\"commands\":{\"ack\":true},\"baselineMeasurementRequests\":{\"schemaVersion\":999}}' WHERE period_id=1");
-        var before=database();code(control("1","start",command(),token("OPERATOR",1)),409,"POLICY_UNRESOLVED");assertThat(database()).isEqualTo(before);
+        var before=database();code(control("1","start",command(),token("OPERATOR",1)),409,"PREPARATION_INCOMPLETE");assertThat(database()).isEqualTo(before);
     }
 
     void ready() {jdbc.execute("UPDATE exam_period SET status='READY' WHERE period_id=1");jdbc.execute("UPDATE exam_room_session SET state='READY',config_snapshot='{\"original\":true}',baseline_json='{\"valid\":true}' WHERE period_id=1");}

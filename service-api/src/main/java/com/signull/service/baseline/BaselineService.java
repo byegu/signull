@@ -74,7 +74,7 @@ public class BaselineService {
         return receipt;
     }
 
-    /** 최신 단계별 접수와 기존 결과 원문을 조회합니다. 원문 존재나 valid 필드를 통과 판정으로 해석하지 않습니다. */
+    /** 최신 단계별 접수와 결과 원문을 조회합니다. 별도 인증 증거와 일치할 때만 접수 당시 VERIFIED를 표시하며 현재 신선도를 보장하지 않습니다. */
     @Transactional(readOnly=true)
     View detail(SignullPrincipal subject,long sessionId) {
         require(subject,sessionId,false);
@@ -88,7 +88,15 @@ public class BaselineService {
         });
         var phases=PHASES.stream().map(phase->new Phase(phase,latest.get(phase))).toList();
         require(subject,sessionId,false);
-        return new View(Long.toString(sessionId),row.version(),phases,read(row.baseline()),row.baseline()==null?"NOT_AVAILABLE":"UNVERIFIED",null,null,null,null);
+        var baseline=read(row.baseline());boolean verified=false;
+        if(baseline!=null&&baseline.isObject()&&baseline.path("schemaVersion").isIntegralNumber()&&baseline.path("schemaVersion").asInt()==2&&baseline.path("source").asText().equals("AUTHENTICATED_ANALYSIS")){
+            var candidate=(ObjectNode)baseline.deepCopy();candidate.remove(List.of("schemaVersion","source"));
+            var saved=jdbc.sql("SELECT report_json::text FROM session_preparation_evidence WHERE session_id=:session AND report_id::text=:report")
+                .param("session",sessionId).param("report",baseline.path("reportId").asText()).query(String.class).optional();
+            verified=saved.isPresent()&&read(saved.get()).equals(candidate);
+        }
+        require(subject,sessionId,false);
+        return new View(Long.toString(sessionId),row.version(),phases,baseline,row.baseline()==null?"NOT_AVAILABLE":verified?"VERIFIED":"UNVERIFIED",null,verified?0:null,null,verified?true:null);
     }
 
     private SignullPrincipal require(SignullPrincipal subject,long sessionId,boolean write) {

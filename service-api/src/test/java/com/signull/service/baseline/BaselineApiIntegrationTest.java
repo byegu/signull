@@ -116,7 +116,7 @@ class BaselineApiIntegrationTest {
         assertThat(data.path("measurementId").asText()).isNotEqualTo("forged");assertThat(data.path("status").asText()).isEqualTo("QUEUED");
         assertThat(row().get("baseline_json")).isNull();
         var ready=call(HttpMethod.POST,BASE+"/ready",Map.of("expectedVersion",1),org);code(ready,409,"PREPARATION_INCOMPLETE");
-        assertThat(ready.getBody().path("error").path("details").path("blockers").toString()).contains("BASELINE_REQUIRED","BASELINE_PASS_CRITERIA_UNRESOLVED","MINIMUM_SENSOR_COUNT_UNRESOLVED");
+        assertThat(ready.getBody().path("error").path("details").path("blockers").toString()).contains("BASELINE_REQUIRED","TRUSTED_BASELINE_REQUIRED","MINIMUM_SENSOR_COUNT");
     }
     @Test void preparationRolesCanRequestButHallwayCanOnlyRead() {
         int version=0;

@@ -36,9 +36,9 @@ class MigrationIntegrationTest {
     @Test
     void createsApprovedSchemaWithoutDevelopmentData() throws SQLException {
         assertThat(number("SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_name<>'flyway_schema_history'"))
-                .isEqualTo(14);
+                .isEqualTo(17);
         assertThat(number("SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name<>'flyway_schema_history'"))
-                .isEqualTo(119);
+                .isEqualTo(154);
         assertThat(number("SELECT count(*) FROM organization")).isZero();
         assertThat(flyway.migrate().migrationsExecuted).isZero();
         flyway.validate();
@@ -106,6 +106,15 @@ class MigrationIntegrationTest {
         execute(change);
         assertThatThrownBy(this::rerunDevelopmentSeed).isInstanceOf(SQLException.class)
                 .hasMessageContaining("Development seed");
+    }
+
+    @Test void upgradesOccupiedV1WithoutRewritingExistingSessionJson() throws SQLException {
+        execute("DROP SCHEMA public CASCADE; CREATE SCHEMA public");
+        Flyway.configure().dataSource(POSTGRES.getJdbcUrl(),POSTGRES.getUsername(),POSTGRES.getPassword()).locations("classpath:db/migration").target("1").load().migrate();
+        rerunDevelopmentSeed();execute("UPDATE exam_room_session SET control_json='{\"keep\":true}',baseline_json='{\"legacy\":true}' WHERE session_id=1");
+        assertThat(migration(false).migrate().migrationsExecuted).isEqualTo(1);
+        assertThat(number("SELECT count(*) FROM exam_room_session WHERE session_id=1 AND control_json='{\"keep\":true}' AND baseline_json='{\"legacy\":true}'")).isEqualTo(1);
+        assertThat(number("SELECT count(*) FROM period_control_request")).isZero();migration(false).validate();
     }
 
     private void rerunDevelopmentSeed() throws SQLException {

@@ -1,92 +1,61 @@
-# 교시 시작·종료 요청 검증 API
+# 교시 시작·종료와 명령 상태 API
 
-S15P31B104-105 · CONTROL-01/02. 현재 API 상세 초안 v0.1·MVP 명세·Flyway V1과 기존 권한/준비 검증을 기준으로 작성했습니다.
+S15P31B104-136 · CONTROL-01/02 · 2026-11-04. 기존105 검증 전용 경계를 영속 접수/전송/적용 ACK로 확장합니다. [정책·기본값·제약](control-mvp-policy.md), [분석 서버 계약](service-interface.md)을 함께 확인합니다.
 
-## 제공 범위
+## 경로와 권한
 
-| 경로 | 요청 | 현재 결과 |
+| 메서드·경로 | 내용 | 성공 |
 |---|---|---|
-| POST /api/v1/periods/{periodId}/start | commandId | 본부 권한·입력·교시/세션/준비 저장 사실 검증 후409 |
-| POST /api/v1/periods/{periodId}/stop | commandId, reason? | 본부 권한·입력·교시/세션 경계 검증 후409 |
+| POST /api/v1/periods/{periodId}/start | 모든 고사실 시작 접수 | 202 |
+| POST /api/v1/periods/{periodId}/stop | 공통 cutoff로 종료 접수 | 202 |
+| GET /api/v1/periods/{periodId}/commands/{commandId} | 최초 영수증+현재 세션 명령 상태 | 200 |
+| POST /api/v1/periods/{periodId}/commands/{commandId}/retry | 전송/타임아웃 실패 명령만 재큐잉 | 202 |
 
-**현재는 검증·차단 경계만 제공합니다. 202 접수나 실제 시작/종료 성공은 제공하지 않습니다.** 명세의202는 접수이고 최종 완료는 분석 서버 ACK가 필요합니다. 현재 READY 성공 조건과 신뢰 자료 출처, 명령 저장/식별 범위·ACK·재시도·부분 성공 계약이 미정입니다. 임의의 QUEUED 영수증이나 `STARTING/RUNNING/STOPPING/ENDED` 상태를 만들지 않습니다.
-
-종료 시 서버가 기준 시각을 저장한다는 명세의 방향은 유지합니다. 다만 접수 트랜잭션이 미확정이므로 이번에는 `ended_at`이나 기준 시각을 쓰거나 응답하지 않습니다. 분석 서버에 연결하지 않았으므로503 ANALYSIS_UNAVAILABLE을 추정 반환하지도 않습니다. 사건 자동 종결·리포트 생성·가짜 ACK·타임아웃은 없습니다.
-
-## 요청과 권한
-
-Bearer 인증 후 **현재 DB의 HQ**만 허용합니다. 기관 계정·HALLWAY·PROCTOR는403, 같은 기관의 다른 시험 담당자도403입니다. 역할/기관/담당 시험은 본문이 아니라 기존 인증/AccessPolicy로 확인하며 담당자 자격 발급은 계속 미정입니다.
+모두 현재 DB의 해당 시험 HQ만 가능합니다. 기관 계정·HALLWAY·PROCTOR·다른 시험 담당자는403입니다. 담당자 인증 발급 API를 새로 만든 것은 아닙니다.
 
 ```json
 {"commandId":"8a6a6264-1fe7-4c5c-9ab2-f81d3cef14a8"}
 ```
 
-```json
-{"commandId":"47675482-4bb4-4476-a9ae-0805f4546514","reason":"교시 종료"}
-```
+STOP은 생략/null 가능한 reason(비어 있지 않은 문자열, 최대4000 UTF-16 코드 단위, NUL 금지)을 추가할 수 있습니다. UUID는 표준 하이픈 문자열, 대문자도 허용합니다. 같은 교시 UUID를 다른 동작/다른 reason으로 재사용하면409입니다. reason 생략과 null은 같은 의미입니다.
 
-- periodId는 양의 BIGINT 십진 문자열입니다. 0·부호·앞자리0·범위 초과는400입니다.
-- commandId는 표준 하이픈 UUID 문자열 필수, 대문자 표기는 허용합니다. 숫자/null/누락/축약 UUID는400입니다.
-- stop reason은 생략/null 가능, 값이 있으면 비어 있지 않은 문자열/최대4000 UTF-16 코드 단위/NUL 금지입니다. trim·저장하지 않습니다.
-- 교시에 version이 없고 요청 명세에도 expectedVersion이 없어 새 필드를 강제하지 않았습니다. 세션별 버전/구성의 명령 바인딩은 후속 계약입니다.
-- forceReady/acknowledged/minimumSensors 같은 추가 필드로 미정 기준을 우회할 수 없습니다.
+## 접수 응답
 
-## 잠금과 검사
-
-1. HQ 기능 권한과 실제 시험·기관 범위/미정 접근 정책을 확인하고 입력을 검증합니다.
-2. 시험·교시 FOR NO KEY UPDATE → 고사실 ID 오름차순 FOR UPDATE → 세션 ID 오름차순 FOR UPDATE로 잠급니다. 기존 생성/준비/기준선과 순서를 맞추고 담당자 FK KEY SHARE와 충돌하지 않도록 합니다.
-3. 잠금 후 현재 권한과 모든 세션의 실제 시험·기관·고사실을 다시 검사합니다. 다른 기관 세션이 섞이면 상태/blocker를 공개하지 않고403입니다.
-4. 처음 읽은 세션·고사실 참조와 잠금 후 목록이 다르면409 CONTEXT_CHANGED입니다. 외부 DB 변경으로 대상이 사라진 것을 정상 검증으로 보지 않습니다.
-5. 빈 교시와 종료 시험을 차단합니다. start는 PREPARING/READY 교시를 검사하고, 세션이 진행/종료됐거나 시작/종료 시각이 있으면 재시작하지 않습니다. stop은 STARTING/RUNNING/STOPPING 교시에서만 다음 검증으로 진행합니다.
-6. start의 READY/snapshot/baseline 저장 사실 부족을 확인하고 미정 정책을 반환합니다. JSON 존재나 valid=true를 통과 판정으로 보지 않습니다. stop의 혼합·부분 진행 상태는 ACK/순서 계약을 정하지 않고 미정으로 차단합니다.
-
-시험이 RUNNING이라는 이유만으로 다음 교시를 일괄 금지하거나 동시 교시를 허용하는 정책은 추가하지 않았습니다. 실제 접수 경로가 닫혀 있으므로 동시 교시/센서 점유/중복 시작을 허용하는 기능도 아닙니다.
-
-## 오류 예시
+202는 DB에 저장됐다는 뜻입니다. 실제 시작/종료 완료가 아닙니다.
 
 ```json
 {
-  "error": {
-    "code":"PREPARATION_INCOMPLETE",
-    "message":"교시 제어에 필요한 준비·명령 처리 계약을 확인해야 합니다.",
-    "details":{
-      "periodId":"1","periodState":"PREPARING","operation":"START","policyResolved":false,
-      "blockers":["COMMAND_PERSISTENCE_CONTRACT_UNRESOLVED","COMMAND_ACK_POLICY_UNRESOLVED","COMMAND_RETRY_POLICY_UNRESOLVED","READINESS_POLICY_UNRESOLVED","PARTIAL_START_POLICY_UNRESOLVED"],
-      "sessions":[{"sessionId":"101","state":"PREPARING","blockers":["SESSION_NOT_READY","CONFIG_SNAPSHOT_REQUIRED","BASELINE_REQUIRED"]}]
-    }
+  "data":{
+    "periodId":"1","commandId":"8a6a6264-1fe7-4c5c-9ab2-f81d3cef14a8","state":"STARTING",
+    "acceptedAt":"2026-11-04T01:00:00Z","generation":1,
+    "sessions":[{"sessionId":"1","commandId":"65696c57-8cc2-3280-a51d-619b41ec484c","generation":1,"configHash":"SHA256","state":"STARTING"}],
+    "failures":[]
   },
-  "meta":{"requestId":"응답별 서버 UUID","serverTime":"2026-10-29T08:00:00Z"}
+  "meta":{"requestId":"...","serverTime":"..."}
 }
 ```
 
-sessions는 알려진 준비 자료 부족이 있는 세션만 ID 순으로 포함합니다. 원시 신호·baseline/snapshot/control JSON·담당자 정보는 공개하지 않습니다. 정책만 미정이면 POLICY_UNRESOLVED와 빈 sessions 배열입니다. stop에는 공통 명령 blocker3개와 IN_FLIGHT_COMMAND_ORDER_UNRESOLVED를 반환합니다.
+STOP은 state=STOPPING, generation 증가, effectiveAt을 추가합니다. 같은 요청 재호출은 처음 receipt를 그대로 반환하므로 최신 state 조회를 대신하지 않습니다. failures는 접수 시점의 빈 배열이며 이후 실패는 명령 상태 조회에서 봅니다. 모든 방의 준비 검사가 끝나기 전에는 명령을 하나도 저장하지 않습니다.
 
-| HTTP / code | 의미 |
-|---|---|
-| 400 INVALID_REQUEST | 경로ID/commandId/reason 타입·형식·범위 오류 |
-| 401 AUTH_REQUIRED | 미인증·유효하지 않은 주체·알 수 없는 접근 정책 |
-| 403 ACCESS_DENIED | HQ 아님·기관/시험/고사실 범위 밖·미존재 자원. 상태/blocker 비공개 |
-| 409 SESSION_STATE_CONFLICT | 빈 교시·종료 시험·불가 상태·문맥 변경 |
-| 409 PREPARATION_INCOMPLETE | start의 세션 READY/snapshot/baseline 저장 사실 부족 및 미정 정책 |
-| 409 POLICY_UNRESOLVED | 저장 사실이 있어도 제어·준비·ACK 계약 미확정 |
+GET command data는 `{receipt:{위 최초 영수증},sessions:[{sessionId,commandId,generation,state,attempts,errorCode?}]}`입니다. state는 QUEUED/WAITING_ACK/APPLIED/FAILED/SUPERSEDED 중 하나이며 세션 state와 다릅니다. 내부 payload/actor/인증키는 반환하지 않습니다. 알림 연동 없이 조회로 확인 가능합니다.
 
-SESSION_STATE_CONFLICT details는 periodId/periodState/reason입니다. reason은 NO_SESSIONS, EXAM_ENDED, START_NOT_ALLOWED, STOP_NOT_ALLOWED, SESSION_STATE_MISMATCH, CONTEXT_CHANGED입니다.
+## 상태 전이
 
-## 보존과 후속 구현
+- READY → STARTING: START 영속 접수.
+- STARTING → RUNNING: 인증된 APPLIED START. 모든 방이 적용돼야 교시 RUNNING.
+- STARTING 또는 RUNNING → STOPPING. STOP 접수 시 분석 결과가 확정되지 않은 이전 START를 SUPERSEDED로 바꿉니다. 이미 받은 FAILED 결과와 오류 코드는 계속 조회할 수 있습니다.
+- STOPPING → ENDED: APPLIED STOP. 모든 방이 적용돼야 교시 ENDED.
+- FAILED 명령은 세션을 RUNNING/ENDED로 바꾸지 않습니다. 이전 generation의 ACK는 무시합니다.
 
-시험·교시·세션 상태/시각/버전, 배치, 기준선, snapshot, control_json, 센서, 허용 기기, 사건·조치·보고서를 변경하지 않습니다. 기존 JSON을 ACK/성공으로 해석하거나 정리·덮어쓰기하지 않습니다. V1/seed/ERD 구조 변경도 없습니다.
+START는 신선한 동일 구성/기준선 증거와 전 방 READY를 요구합니다. 같은 방의 다른 활성 교시가 있으면409입니다. 종료는 서버 접수 시각을 논리적 cutoff로 고정하며 실제 장비의 물리적 정지 시각과 구별합니다. 사건/리포트를 자동 변경하지 않습니다.
 
-commandId 형식만 검증하며 접수/저장하지 않으므로 **영속 멱등 접수·원 영수증 반환·COMMAND_PAYLOAD_CONFLICT 성공 계약은 아직 미구현**입니다. 같은 요청도 현재 권한/상태를 다시 검증하며, 저장된 접수 영수증처럼 같은 응답을 보장하지 않습니다.
+## 오류
 
-성공 경로 전에 READY/불변 snapshot/기준선의 신뢰 자료, 교시·세션별 명령 ID/payloadHash/구성 버전·영속 조회/재전송, ACK·역순/부분 실패·시작 중 종료, 종료 기준 시각의 원자적 저장·지연 데이터/리포트 계약을 확정해야 합니다. FE/Python/MQTT/WS/장비 연동은 하지 않았습니다.
+- 400 INVALID_REQUEST: ID/UUID/reason 타입·범위 오류.
+- 401 AUTH_REQUIRED, 403 ACCESS_DENIED: 현재 권한 재검사를 포함합니다.
+- 409 PREPARATION_INCOMPLETE: details에 periodId, operation, policyResolved=true, sessions[{sessionId,blockers}]를 반환합니다. JSON valid=true나 임의 READY만으로 우회할 수 없습니다.
+- 409 COMMAND_PAYLOAD_CONFLICT: 같은 UUID의 다른 요청/상충 결과.
+- 409 SESSION_STATE_CONFLICT: NO_SESSIONS, EXAM_ENDED, START_NOT_ALLOWED, STOP_NOT_ALLOWED, STOP_ALREADY_REQUESTED, CONTEXT_CHANGED, ROOM_IN_USE, COMMAND_NOT_FOUND, COMMAND_SUPERSEDED, COMMAND_RESULT_FINAL, VERSION_EXHAUSTED 등.
+- 409 POLICY_UNRESOLVED + policy=LEGACY_CONTROL_MIGRATION: 새 계약으로 시작되지 않은 레거시 세션의 종료 이관이 필요합니다.
 
-## 검증
-
-실제 PostgreSQL16 Testcontainers HTTP 테스트 `PeriodControlApiIntegrationTest`로 권한·입력·상태·정책, 원본 보존·동시 UUID, 잠금 대기 중 역할 회수/세션 이동/교차기관 삽입 및 room-first 담당자 FK 교착 회귀를 확인합니다.
-
-```powershell
-.\service-api\gradlew.bat -p service-api integrationTest --tests '*PeriodControlApiIntegrationTest'
-.\service-api\gradlew.bat -p service-api check bootJar javadoc --rerun-tasks
-```
-
-2026-10-29 기본 전체 명령 검증: 단위51+실제PostgreSQL 통합321=**372개**, 실패/오류/건너뜀0. 신규 교시 검증38개 포함. 독립 코드·문서 검토 Important 이상0. Javadoc은 UTF-8/DocLint 유지, 기존 기본 생성자 경고6개이며 생성물은 `service-api/build/docs/javadoc/`에만 두고 Git에 올리지 않습니다. 원격 Node relay CI와 로컬 Java/DB 실행은 구분합니다.
+retry는 현재 generation의 전송/ACK 타임아웃 FAILED만 재큐잉합니다. 분석이 확정한 FAILED는 결과를 뒤집지 않습니다. 이미 진행/적용 중인 명령은 중복 전송하지 않고 현재 상태를 반환합니다. STOPPING에 새 UUID STOP을 추가하지 말고 최초 UUID 조회/재시도를 사용합니다.

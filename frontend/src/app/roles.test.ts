@@ -1,5 +1,37 @@
 import { describe, expect, it } from 'vitest';
-import { canVisit, homeAfterLogin } from './roles';
+import { canVisit, homeAfterLogin, shellClassFor } from './roles';
+
+describe('shellClassFor', () => {
+  it('피그마 시안을 적용한 감독관 화면만 새 사이드바 클래스를 쓴다', () => {
+    expect(shellClassFor('proctor', '/')).toBe('proctor-home-shell');
+    expect(shellClassFor('proctor', '/setup/room')).toBe('proctor-home-shell video-import-shell');
+    expect(shellClassFor('proctor', '/setup/layout')).toBe('proctor-home-shell layout-editor-shell');
+    expect(shellClassFor('proctor', '/setup/sensors')).toBe('proctor-home-shell sensor-connect-shell');
+    expect(shellClassFor('proctor', '/setup/placement')).toBe('proctor-home-shell placement-shell');
+  });
+
+  it('끝 슬래시는 같은 화면으로 본다', () => {
+    expect(shellClassFor('proctor', '/setup/layout/')).toBe('proctor-home-shell layout-editor-shell');
+    expect(shellClassFor('proctor', '/setup/placement//')).toBe('proctor-home-shell placement-shell');
+  });
+
+  it('하위 화면·다른 화면은 기존 사이드바 그대로', () => {
+    expect(shellClassFor('proctor', '/setup/room/lidar')).toBeUndefined();
+    expect(shellClassFor('proctor', '/setup/baseline')).toBeUndefined();
+    expect(shellClassFor('proctor', '/account')).toBeUndefined();
+  });
+
+  it('객체에서 상속된 키 이름의 경로에 걸리지 않는다', () => {
+    expect(shellClassFor('proctor', 'constructor')).toBeUndefined();
+    expect(shellClassFor('proctor', '/__proto__')).toBeUndefined();
+    expect(shellClassFor('proctor', 'toString')).toBeUndefined();
+  });
+
+  it('본부 관리자는 기존 사이드바 그대로', () => {
+    expect(shellClassFor('hq_admin', '/')).toBeUndefined();
+    expect(shellClassFor('hq_admin', '/setup/layout')).toBeUndefined();
+  });
+});
 
 describe('canVisit', () => {
   it('감독관은 본부 화면에 못 들어간다', () => {

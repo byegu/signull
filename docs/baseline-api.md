@@ -1,5 +1,6 @@
 # 기준선 측정 요청 접수·조회
 
+> 2026-11-04 갱신: 준비 완료·실제 교시 제어의 현재 동작은 [MVP 정책](control-mvp-policy.md), [준비 API](session-preparation-api.md), [교시 API](period-control-api.md), [내부 계약](service-interface.md)을 우선합니다. 아래 초기 검증 단계의 미정/차단 설명과 구분합니다. 기준선 요청 자체는 계속 영속 접수만 제공하며, 인증된 증거가 있는 baseline GET은 VERIFIED를 구분합니다.
 Jira S15P31B104-103 · 에픽44 · 강병구 · 검토 목표2026-10-30 · 초기5SP(팀 확정 전).
 
 ## 현재 범위

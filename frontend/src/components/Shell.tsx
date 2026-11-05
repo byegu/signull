@@ -4,7 +4,7 @@ import { api, USE_MOCK, type Exam, type User } from '../api';
 import { resetMockDb } from '../api/mock/db';
 import { saveDraft } from '../lib/scan/draftStore';
 import { useAuth } from '../app/authContext';
-import { ROLE_HOME, ROLE_LABEL, ROLE_NAV, type NavIcon } from '../app/roles';
+import { ROLE_HOME, ROLE_LABEL, ROLE_NAV, shellClassFor, type NavIcon } from '../app/roles';
 import { Logo } from './Logo';
 import { Modal } from './ui';
 import { HQ_ROOMS, isOpen, resetHqState } from '../pages/hq/hqMock';
@@ -78,13 +78,14 @@ export function Shell() {
   const { pathname } = useLocation();
   if (!user) return null;
   const home = ROLE_HOME[user.role];
-  const isProctorHome = pathname === '/' && user.role === 'proctor';
+  // 피그마 시안을 적용한 감독관 화면만 새 사이드바 모양·로고를 쓴다 (app/roles.ts 의 경로 표)
+  const shellClass = shellClassFor(user.role, pathname);
 
   return (
-    <div className={`shell ${isProctorHome ? 'proctor-home-shell' : ''}`}>
+    <div className={`shell ${shellClass ?? ''}`}>
       <aside className="sidebar">
         <Link to={home} aria-label="홈">
-          {isProctorHome ? <img className="home-logo" src="/images/signull-logo.png" width="82" height="48" alt="Signull" /> : <Logo />}
+          {shellClass ? <img className="home-logo" src="/images/signull-logo.png" width="82" height="48" alt="Signull" /> : <Logo />}
         </Link>
         <p className="side-label">MENU</p>
         <nav className="side-nav">

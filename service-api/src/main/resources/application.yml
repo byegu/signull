@@ -56,3 +56,21 @@ auth:
   login:
     max-attempts: ${AUTH_LOGIN_MAX_ATTEMPTS:20}
     window: ${AUTH_LOGIN_WINDOW:PT1M}
+
+control:
+  minimum-sensors: ${CONTROL_MINIMUM_SENSORS:4}
+  heartbeat-max-age: ${CONTROL_HEARTBEAT_MAX_AGE:PT30S}
+  baseline-max-age: ${CONTROL_BASELINE_MAX_AGE:PT5M}
+  minimum-measurement: ${CONTROL_MINIMUM_MEASUREMENT:PT10S}
+  evidence-max-age: ${CONTROL_EVIDENCE_MAX_AGE:PT30S}
+  clock-skew: ${CONTROL_CLOCK_SKEW:PT5S}
+  http-timeout: ${CONTROL_HTTP_TIMEOUT:PT2S}
+  retry-delay: ${CONTROL_RETRY_DELAY:PT5S}
+  ack-timeout: ${CONTROL_ACK_TIMEOUT:PT10S}
+  lease-duration: ${CONTROL_LEASE_DURATION:PT30S}
+  max-attempts: ${CONTROL_MAX_ATTEMPTS:3}
+  poll-delay-ms: ${CONTROL_POLL_DELAY_MS:1000}
+  dispatch-enabled: ${CONTROL_DISPATCH_ENABLED:true}
+  analysis-base-url: ${CONTROL_ANALYSIS_BASE_URL:}
+  service-token: ${CONTROL_SERVICE_TOKEN:}
+  outbound-token: ${CONTROL_OUTBOUND_TOKEN:}
