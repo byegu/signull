@@ -1,0 +1,52 @@
+menu "AI glasses lab: node_combo"
+
+    config AIGLASS_FW_NAME
+        string "Firmware name"
+        default "node_combo-0.1.1"
+
+    config AIGLASS_OBSERVER_ID
+        string "Default observer_id (config.json observers[].id)"
+        default "OBS-C5-COMBO"
+
+    config AIGLASS_SLOT_WIFI_MS
+        int "Wi-Fi slot (ms, 0 = BLE only). Override with SLOT command"
+        default 300
+
+    config AIGLASS_SLOT_BLE_MS
+        int "BLE slot (ms, 0 = Wi-Fi only). Override with SLOT command"
+        default 200
+
+    config AIGLASS_SLOT_JITTER_MS
+        int "Random +/- jitter on the Wi-Fi slot (ms), breaks phase lock with periodic advertisers"
+        default 100
+
+    config AIGLASS_DEFAULT_CHANNEL
+        int "Default Wi-Fi channel (override with CH command)"
+        default 6
+
+    config AIGLASS_COUNTRY_CODE
+        string "Wi-Fi country code"
+        default "KR"
+
+    config AIGLASS_ACCEPT_DATA_TYPE
+        bool "Also accept frames the driver labels as DATA (re-filtered by Frame Control)"
+        default n
+
+    config AIGLASS_WIFI_QUEUE_LEN
+        int "Wi-Fi frame queue length"
+        default 32
+
+    config AIGLASS_SCAN_ITVL_MS
+        int "BLE scan interval = window (ms)"
+        default 60
+
+    config AIGLASS_SCAN_CODED
+        bool "Also scan LE Coded PHY (extended scanning only)"
+        default n
+        depends on BT_NIMBLE_EXT_ADV
+
+    config AIGLASS_BLE_QUEUE_LEN
+        int "BLE advertising report queue length"
+        default 64
+
+endmenu

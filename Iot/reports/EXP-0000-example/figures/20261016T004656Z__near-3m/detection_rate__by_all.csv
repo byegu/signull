@@ -1,0 +1,4 @@
+modality_set,all,detection_rate,unit,ci95_low,ci95_high,n
+ble,all,0.962963,ratio,0.817161,0.993432,45
+wifi,all,0.333333,ratio,0.186431,0.521756,45
+ble+wifi,all,0.962963,ratio,0.817161,0.993432,45
