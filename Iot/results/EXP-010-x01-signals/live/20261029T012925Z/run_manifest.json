@@ -1,0 +1,44 @@
+{
+  "stage": "live-summary",
+  "experiment_id": "EXP-010-x01-signals",
+  "data_status": "real",
+  "run_id": "20261029T013405Z",
+  "executed_at_utc": "2026-10-29T01:34:05+00:00",
+  "invocation": {
+    "make_command": "make live-summary EXP=EXP-010-x01-signals          ",
+    "argv": [
+      "python -m aiglass",
+      "live-summary",
+      "--exp",
+      "EXP-010-x01-signals",
+      "--file",
+      "data/raw/EXP-010-x01-signals/live/20261029T012925Z.jsonl"
+    ],
+    "cwd": "."
+  },
+  "environment": {
+    "python": "3.10.21",
+    "implementation": "CPython",
+    "platform": "Linux-6.18.33.2-microsoft-standard-WSL2-x86_64-with-glibc2.43",
+    "git": {
+      "commit": null,
+      "dirty": null,
+      "note": "git 저장소가 아니거나 git을 사용할 수 없음"
+    }
+  },
+  "config": {
+    "path": "experiments/EXP-010-x01-signals/config.json",
+    "sha256": "1d96dcb9da8725c2b7cd7aa7989ea02fdd2c85d740fe7d2d84399e7030fb480d"
+  },
+  "inputs": {
+    "session": {
+      "path": "data/raw/EXP-010-x01-signals/live/20261029T012925Z.jsonl",
+      "sha256": "761b8dbb0e7e624c4a3106e54a49dea157ee576f6e97db80a4b568c698ee949a"
+    }
+  },
+  "outputs": [
+    "results/EXP-010-x01-signals/live/20261029T012925Z/segments.csv",
+    "results/EXP-010-x01-signals/live/20261029T012925Z/summary_by_state.csv"
+  ],
+  "definitions": "실시간 세션 기록(data/raw/<EXP>/live/*.jsonl) → 상태 구간별·송신원별 신호 요약.\n\n상태 구간 = 한 marker 부터 다음 marker(또는 기록 끝)까지. 첫 marker 이전은 'unlabeled'.\n지표 정의:\n- rate_hz = 구간 안 관측 수 / 같은 상태 구간 길이 합(초). 스캐너가 놓친 광고는 빠지므로 송신 빈도의 하한이다.\n- itvl_median_ms = 같은 구간 안 연속 관측의 노드 시각 차(t_dev_ms) 중앙값. 놓친 광고가 있으면 실제 광고 간격보다 길다.\n- rssi_* = rssi_dbm 의 중앙값·10/90 분위(최근접 순위)·최솟값·최댓값 (dBm).\n"
+}

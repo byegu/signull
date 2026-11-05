@@ -1,0 +1,44 @@
+{
+  "stage": "live-dsum",
+  "experiment_id": "EXP-011-wifi-traffic",
+  "data_status": "real",
+  "run_id": "20261103T042340Z",
+  "executed_at_utc": "2026-11-03T04:23:40+00:00",
+  "invocation": {
+    "make_command": "make live-dsum EXP=EXP-011-wifi-traffic          ",
+    "argv": [
+      "python -m aiglass",
+      "live-dsum",
+      "--exp",
+      "EXP-011-wifi-traffic",
+      "--file",
+      "data/raw/EXP-011-wifi-traffic/live/20261103T041942Z.jsonl"
+    ],
+    "cwd": "."
+  },
+  "environment": {
+    "python": "3.10.21",
+    "implementation": "CPython",
+    "platform": "Linux-6.18.33.2-microsoft-standard-WSL2-x86_64-with-glibc2.43",
+    "git": {
+      "commit": null,
+      "dirty": null,
+      "note": "git 저장소가 아니거나 git을 사용할 수 없음"
+    }
+  },
+  "config": {
+    "path": "experiments/EXP-011-wifi-traffic/config.json",
+    "sha256": "813e19b9605047299cf8bd6d43169161d3ea4470b80766767d961bd55439ade1"
+  },
+  "inputs": {
+    "session": {
+      "path": "data/raw/EXP-011-wifi-traffic/live/20261103T041942Z.jsonl",
+      "sha256": "d615b4d99de09c9165946196e3715ab1aceb5639fdf6ec79a9fec139370bbac3"
+    }
+  },
+  "outputs": [
+    "results/EXP-011-wifi-traffic/live/dsum/20261103T041942Z/dsum_by_state_token.csv"
+  ],
+  "definitions": "실시간 기록의 node_wifi `dsum` 줄(데이터 프레임 송신원별 창 집계) → 상태 × 송신원 요약.\n\nnode_wifi 0.3.0 `DSUM ON` 은 데이터 프레임의 송신 주소(Address 2)를 HMAC 토큰으로 바꿔, DWIN ms 창마다\n수·바이트·RSSI(평균·최대·최소)·ToDS/FromDS 수·PHY 형식 비트만 낸다. 프레임 내용은 읽지 않는다.\n거르지 않으므로 모든 송신원이 나온다. 안경은 config `live.watch.wifi_tokens` 와 대조해 `watch=token` 으로 **구분 표시**만 한다\n(운영 조건: 실험실·대상 교실에 연구자 기기 외 기기 없음, 계획서 §8).\n\n정의 (상태 구간은 live_summary.segments 와 같음, 창 끝 시각 t_host_ms 로 상태를 정함):\n- frames_hz = 창 n 합 / 상태 구간 길이 합(초). 창이 없던 시간도 분모에 들어간다(송신 안 함 = 0).\n- active_ratio = 프레임이 있던 창 수 × 창 길이 / 상태 구간 길이 합 (0–1, 겹침 없는 창 가정).\n- kBps = bytes 합 / 상태 구간 길이 합 / 1000 (MPDU 길이 합, FCS 제외).\n- rssi_mean = 창 평균들을 프레임 수로 가중한 평균 (dBm, 미보정).  rssi_max = 창 최댓값들의 최댓값.\n  rssi_win_median = 창 평균의 중앙값(창 단위).\n- tods_ratio / fromds_ratio = n_tods 합 / n 합, n_fromds 합 / n 합.  null_ratio = n_null 합 / n 합.\n- fmt = 창 fmt_mask 합집합을 이름으로 (11b, 11g, ht, vht, he_su, he_mu, he_ersu, he_tb).\n",
+  "watch_wifi_tokens": 1
+}

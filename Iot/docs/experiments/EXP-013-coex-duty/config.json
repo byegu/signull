@@ -1,0 +1,255 @@
+{
+  "experiment_id": "EXP-013-coex-duty",
+  "title": "E1: node_combo 앱 시분할(TDM)에서 BLE·Wi-Fi 수신 손실이 듣는 시간 비율만으로 설명되는가 (기준 송신기 2개, 1 m)",
+  "date": "2026-11-04",
+  "data_status": "real",
+  "research_question": "ESP32-C5 한 보드(node_combo)가 BLE 스캔과 Wi-Fi 엿듣기를 슬롯으로 나눌 때, 각 방식의 '듣는 1초당' 기준 송신기 수신 수가 단독 동작과 같은가(손실 = 듣는 시간 비율뿐인가)? 슬롯 전환으로 잃는 시간은 얼마인가? Wi-Fi 슬롯 흔들림(jitter)이 주기 광고와의 맞물림을 막는가? 짧은 슬롯(150 ms)에서도 슬롯마다 기준 신호를 받는가? → 모드 M0~M3 의 슬롯 비율(G-23)과 최소 슬롯 길이를 정한다.",
+  "hypotheses": [
+    "H1 (손실 = 시간 비율): 모든 TDM 조건(T1~T5)에서 각 기준 송신기의 듣는 시간당 수신율(n_ref / listen_s)이 같은 방식 단독 조건(C-ble-only, C-wifi-only) 대비 0.9 배 이상이다 (반복 3회 중앙값, BLE·Wi-Fi 각각)",
+    "H2 (전환 손실): 모든 TDM 조건에서 (BLE listen_s + Wi-Fi listen_s) / 시행 길이 ≥ 0.95 이고 n_slot_fail = 0 이다 (반복 3회 모두)",
+    "H3 (jitter): 같은 슬롯 비율(200/300)에서 jitter 100 ms(T1)의 BLE 기준 비컨 최대 수신 간격이 jitter 0(T5)보다 짧고, T1 의 최대 간격 ≤ 슈퍼프레임 2개(1,000 ms)다 (반복 3회 중앙값)",
+    "H4 (짧은 슬롯): 150 ms 이상 슬롯에서 슬롯 적중률(기준 신호를 1건 이상 받은 슬롯 / 그 방식 슬롯 수)이 BLE·Wi-Fi 각각 0.95 이상이다 (반복 3회 모두)"
+  ],
+  "inputs": {
+    "observations": "data/raw/EXP-013-coex-duty/observations.csv",
+    "trials": "data/raw/EXP-013-coex-duty/trials.csv",
+    "extra_columns_allowed": []
+  },
+  "targets": [
+    {
+      "label": "REF-BEACON",
+      "model": "기준 BLE 비컨: XIAO ESP32-C3, node_ble MODE BEACON (Company ID 0xFFFF, 비연결 레거시 광고, 37/38/39)",
+      "firmware": "node_ble 0.2.0 (esp32c3 빌드, MODE BEACON)",
+      "settings": {
+        "adv_interval_ms": 100,
+        "height_m": 1.2,
+        "distance_to_observer_m": 1
+      },
+      "device_ref": "devices/targets/REF-BEACON.md"
+    },
+    {
+      "label": "REF-AP-WIFI",
+      "model": "기준 Wi-Fi 송신기: 연구실 휴대용 공유기 (모델 TBD), 2.4 GHz 고정 채널, 단말 연결 없음",
+      "firmware": "TBD (측정 당일 관리 화면에서 확인)",
+      "settings": {
+        "band": "2.4 GHz",
+        "channel": "TBD (사전 점검에서 가장 조용한 1/6/11 중 하나로 고정)",
+        "bandwidth": "20 MHz",
+        "beacon_interval_tu": "TBD (관리 화면 값 기록, 보통 100)",
+        "clients": 0,
+        "height_m": 1.2,
+        "distance_to_observer_m": 1
+      },
+      "device_ref": "devices/targets/REF-AP-WIFI.md"
+    }
+  ],
+  "observers": [
+    {
+      "id": "OBS-C5-COMBO",
+      "modality": "wifi+ble",
+      "model": "Espressif ESP32-C5-DevKitC-1-N8R8 (PCB 안테나, 칩 rev v1.2)",
+      "settings": {
+        "firmware": "node_combo 0.1.1",
+        "ble": "passive 확장 스캔, 간격=창 60 ms",
+        "wifi": "promiscuous HT20, FILTER ALL, 채널 = REF-AP-WIFI 채널 고정(채널 순회·안경 따라가기 끔)",
+        "traffic": false,
+        "dsum": false,
+        "slot": "조건별 (conditions[].slot_ble_ms / slot_wifi_ms / slot_jitter_ms)",
+        "output": "usb",
+        "height_m": 1.2
+      },
+      "device_ref": "devices/collectors/OBS-C5-COMBO.md"
+    }
+  ],
+  "conditions": [
+    {
+      "condition_id": "C-ble-only",
+      "sample_type": "positive",
+      "target_label": "REF-BEACON",
+      "distance_m": 1,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "device_state": "slot_500_0_j0",
+      "distractor": "",
+      "slot_ble_ms": 500,
+      "slot_wifi_ms": 0,
+      "slot_jitter_ms": 0,
+      "duration_s": 120,
+      "repetitions": 3,
+      "description": "BLE 단독 기준선 (같은 펌웨어, Wi-Fi 끔). 두 기준 송신기 모두 켬"
+    },
+    {
+      "condition_id": "C-wifi-only",
+      "sample_type": "positive",
+      "target_label": "REF-AP-WIFI",
+      "distance_m": 1,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "device_state": "slot_0_500_j0",
+      "distractor": "",
+      "slot_ble_ms": 0,
+      "slot_wifi_ms": 500,
+      "slot_jitter_ms": 0,
+      "duration_s": 120,
+      "repetitions": 3,
+      "description": "Wi-Fi 단독 기준선 (같은 펌웨어, BLE 끔). 두 기준 송신기 모두 켬"
+    },
+    {
+      "condition_id": "P-T1-200-300-j100",
+      "sample_type": "positive",
+      "target_label": "REF-BEACON",
+      "distance_m": 1,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "device_state": "slot_200_300_j100",
+      "distractor": "",
+      "slot_ble_ms": 200,
+      "slot_wifi_ms": 300,
+      "slot_jitter_ms": 100,
+      "duration_s": 120,
+      "repetitions": 3,
+      "description": "현행 node_combo 기본값. 두 기준 송신기 모두 켬 (target_label 은 형식상 하나, 분석은 둘 다)"
+    },
+    {
+      "condition_id": "P-T2-400-600-j100",
+      "sample_type": "positive",
+      "target_label": "REF-BEACON",
+      "distance_m": 1,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "device_state": "slot_400_600_j100",
+      "distractor": "",
+      "slot_ble_ms": 400,
+      "slot_wifi_ms": 600,
+      "slot_jitter_ms": 100,
+      "duration_s": 120,
+      "repetitions": 3,
+      "description": "M0 탐색 시작값 (sensor_node_comms.md §3.3)"
+    },
+    {
+      "condition_id": "P-T3-700-300-j100",
+      "sample_type": "positive",
+      "target_label": "REF-BEACON",
+      "distance_m": 1,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "device_state": "slot_700_300_j100",
+      "distractor": "",
+      "slot_ble_ms": 700,
+      "slot_wifi_ms": 300,
+      "slot_jitter_ms": 100,
+      "duration_s": 120,
+      "repetitions": 3,
+      "description": "M1 BLE 추적 시작값"
+    },
+    {
+      "condition_id": "P-T4-150-850-j100",
+      "sample_type": "positive",
+      "target_label": "REF-BEACON",
+      "distance_m": 1,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "device_state": "slot_150_850_j100",
+      "distractor": "",
+      "slot_ble_ms": 150,
+      "slot_wifi_ms": 850,
+      "slot_jitter_ms": 100,
+      "duration_s": 120,
+      "repetitions": 3,
+      "description": "M2 Wi-Fi 고정 시작값 (짧은 BLE 슬롯 — H4)"
+    },
+    {
+      "condition_id": "P-T5-200-300-j0",
+      "sample_type": "positive",
+      "target_label": "REF-BEACON",
+      "distance_m": 1,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "device_state": "slot_200_300_j0",
+      "distractor": "",
+      "slot_ble_ms": 200,
+      "slot_wifi_ms": 300,
+      "slot_jitter_ms": 0,
+      "duration_s": 120,
+      "repetitions": 3,
+      "description": "T1 과 같은 비율, 흔들림 없음 (H3 비교)"
+    },
+    {
+      "condition_id": "N-refs-off",
+      "sample_type": "negative",
+      "target_label": "none",
+      "distance_m": "",
+      "orientation": "",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "device_state": "slot_200_300_j100",
+      "distractor": "",
+      "slot_ble_ms": 200,
+      "slot_wifi_ms": 300,
+      "slot_jitter_ms": 100,
+      "duration_s": 120,
+      "repetitions": 3,
+      "description": "두 기준 송신기 끔. 기준 토큰·0xFFFF 수신이 0 인지(배경 혼동) 확인"
+    }
+  ],
+  "detector": {
+    "type": "signature_rule",
+    "window_s": 120,
+    "min_rssi_dbm": -90,
+    "min_matching_observations": 1,
+    "signatures": {
+      "REF-BEACON": [
+        {
+          "modality": "ble",
+          "ble_company_id": [
+            "0xFFFF"
+          ]
+        }
+      ],
+      "REF-AP-WIFI": []
+    }
+  },
+  "evaluation": {
+    "modality_sets": [
+      [
+        "ble"
+      ],
+      [
+        "wifi"
+      ]
+    ],
+    "group_by": [
+      "device_state"
+    ]
+  },
+  "live": {
+    "states": [
+      "slot_500_0_j0",
+      "slot_0_500_j0",
+      "slot_200_300_j100",
+      "slot_400_600_j100",
+      "slot_700_300_j100",
+      "slot_150_850_j100",
+      "slot_200_300_j0",
+      "refs_off"
+    ],
+    "watch": {
+      "company_ids": [
+        "0xFFFF"
+      ],
+      "wifi_tokens": []
+    },
+    "slot": {
+      "ble_ms": 200,
+      "wifi_ms": 300,
+      "jitter_ms": 100
+    }
+  }
+}

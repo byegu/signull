@@ -1,0 +1,441 @@
+{
+  "notice": "⚠ 예시(합성) 데이터 — 실제 측정 결과가 아님 / SYNTHETIC EXAMPLE DATA — NOT A REAL MEASUREMENT",
+  "experiment_id": "EXP-0000-example",
+  "data_status": "synthetic_example",
+  "run_id": "20261016T004920Z",
+  "subset": null,
+  "executed_at_utc": "2026-10-16T00:49:20+00:00",
+  "detector": {
+    "type": "signature_rule",
+    "window_s": 30,
+    "min_rssi_dbm": -90,
+    "min_matching_observations": 2
+  },
+  "definitions": {
+    "precision": {
+      "formula": "TP / (TP + FP)",
+      "unit": "비율(0–1)",
+      "basis": "시행 단위, 양성+음성 시행"
+    },
+    "recall": {
+      "formula": "TP / (TP + FN)",
+      "unit": "비율(0–1)",
+      "basis": "시행 단위, 양성 시행 (= 탐지율 detection_rate, TPR)"
+    },
+    "f1": {
+      "formula": "2TP / (2TP + FP + FN)",
+      "unit": "비율(0–1)",
+      "basis": "시행 단위, 양성+음성 시행"
+    },
+    "fpr": {
+      "formula": "FP / (FP + TN)",
+      "unit": "비율(0–1)",
+      "basis": "시행 단위, 음성 시행 (오탐률)"
+    },
+    "latency": {
+      "formula": "decision_time_s - event_time_s",
+      "unit": "초(s)",
+      "basis": "탐지된 양성 시행(TP)만. 미탐지는 n_positive - n_detected 로 별도 표시"
+    },
+    "classification_accuracy": {
+      "formula": "정답 기종 = 예측 기종 비율",
+      "unit": "비율(0–1)",
+      "basis": "실제 양성이면서 탐지된 시행(조건부)"
+    },
+    "macro_f1": {
+      "formula": "기종별 F1의 산술평균",
+      "unit": "비율(0–1)",
+      "basis": "조건부: 기종 레이블만 / 종단간: 'none' 제외 기종 레이블"
+    },
+    "ci95": {
+      "formula": "Wilson score interval",
+      "unit": "비율(0–1)",
+      "basis": "재현율·오탐률의 95% 신뢰구간"
+    }
+  },
+  "summary": {
+    "ble": {
+      "detection": {
+        "modality_set": "ble",
+        "group_by": "all",
+        "group_value": "all",
+        "tp": 38,
+        "fp": 0,
+        "tn": 18,
+        "fn": 1,
+        "n_trials": 57,
+        "precision": 1.0,
+        "recall": 0.9743589743589743,
+        "f1": 0.987012987012987,
+        "fpr": 0.0,
+        "specificity": 1.0,
+        "accuracy": 0.9824561403508771,
+        "recall_ci95_low": 0.8681871352137286,
+        "recall_ci95_high": 0.9954594139347627,
+        "fpr_ci95_low": 0.0,
+        "fpr_ci95_high": 0.1758845505823749
+      },
+      "latency": {
+        "modality_set": "ble",
+        "group_by": "all",
+        "group_value": "all",
+        "n_positive": 39,
+        "n_detected": 38,
+        "mean_s": 4.460684210526315,
+        "median_s": 2.5435000000000003,
+        "p90_s": 8.979300000000002,
+        "min_s": 0.3819999999999997,
+        "max_s": 23.705
+      },
+      "classification_conditional": {
+        "labels": [
+          "EXAMPLE-GLASSES-A",
+          "EXAMPLE-GLASSES-B"
+        ],
+        "matrix": {
+          "EXAMPLE-GLASSES-A": {
+            "EXAMPLE-GLASSES-A": 21,
+            "EXAMPLE-GLASSES-B": 0
+          },
+          "EXAMPLE-GLASSES-B": {
+            "EXAMPLE-GLASSES-A": 0,
+            "EXAMPLE-GLASSES-B": 17
+          }
+        },
+        "n": 38,
+        "accuracy": 1.0,
+        "macro_f1": 1.0,
+        "macro_over": [
+          "EXAMPLE-GLASSES-A",
+          "EXAMPLE-GLASSES-B"
+        ],
+        "per_class": {
+          "EXAMPLE-GLASSES-A": {
+            "support": 21,
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0
+          },
+          "EXAMPLE-GLASSES-B": {
+            "support": 17,
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0
+          }
+        }
+      },
+      "classification_end_to_end": {
+        "labels": [
+          "EXAMPLE-GLASSES-A",
+          "EXAMPLE-GLASSES-B",
+          "none"
+        ],
+        "matrix": {
+          "EXAMPLE-GLASSES-A": {
+            "EXAMPLE-GLASSES-A": 21,
+            "EXAMPLE-GLASSES-B": 0,
+            "none": 0
+          },
+          "EXAMPLE-GLASSES-B": {
+            "EXAMPLE-GLASSES-A": 0,
+            "EXAMPLE-GLASSES-B": 17,
+            "none": 1
+          },
+          "none": {
+            "EXAMPLE-GLASSES-A": 0,
+            "EXAMPLE-GLASSES-B": 0,
+            "none": 18
+          }
+        },
+        "n": 57,
+        "accuracy": 0.9824561403508771,
+        "macro_f1": 0.9857142857142858,
+        "macro_over": [
+          "EXAMPLE-GLASSES-A",
+          "EXAMPLE-GLASSES-B"
+        ],
+        "per_class": {
+          "EXAMPLE-GLASSES-A": {
+            "support": 21,
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0
+          },
+          "EXAMPLE-GLASSES-B": {
+            "support": 18,
+            "precision": 1.0,
+            "recall": 0.9444444444444444,
+            "f1": 0.9714285714285714
+          },
+          "none": {
+            "support": 18,
+            "precision": 0.9473684210526315,
+            "recall": 1.0,
+            "f1": 0.972972972972973
+          }
+        }
+      }
+    },
+    "wifi": {
+      "detection": {
+        "modality_set": "wifi",
+        "group_by": "all",
+        "group_value": "all",
+        "tp": 12,
+        "fp": 6,
+        "tn": 12,
+        "fn": 27,
+        "n_trials": 57,
+        "precision": 0.6666666666666666,
+        "recall": 0.3076923076923077,
+        "f1": 0.42105263157894735,
+        "fpr": 0.3333333333333333,
+        "specificity": 0.6666666666666666,
+        "accuracy": 0.42105263157894735,
+        "recall_ci95_low": 0.1856575344598306,
+        "recall_ci95_high": 0.464215486155646,
+        "fpr_ci95_low": 0.1627855436366286,
+        "fpr_ci95_high": 0.5625093065574964
+      },
+      "latency": {
+        "modality_set": "wifi",
+        "group_by": "all",
+        "group_value": "all",
+        "n_positive": 39,
+        "n_detected": 12,
+        "mean_s": 7.5125833333333345,
+        "median_s": 6.3095,
+        "p90_s": 11.5856,
+        "min_s": 0.9279999999999999,
+        "max_s": 20.285
+      },
+      "classification_conditional": {
+        "labels": [
+          "EXAMPLE-GLASSES-A",
+          "EXAMPLE-GLASSES-B"
+        ],
+        "matrix": {
+          "EXAMPLE-GLASSES-A": {
+            "EXAMPLE-GLASSES-A": 12,
+            "EXAMPLE-GLASSES-B": 0
+          },
+          "EXAMPLE-GLASSES-B": {
+            "EXAMPLE-GLASSES-A": 0,
+            "EXAMPLE-GLASSES-B": 0
+          }
+        },
+        "n": 12,
+        "accuracy": 1.0,
+        "macro_f1": 1.0,
+        "macro_over": [
+          "EXAMPLE-GLASSES-A"
+        ],
+        "per_class": {
+          "EXAMPLE-GLASSES-A": {
+            "support": 12,
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0
+          },
+          "EXAMPLE-GLASSES-B": {
+            "support": 0,
+            "precision": null,
+            "recall": null,
+            "f1": null
+          }
+        }
+      },
+      "classification_end_to_end": {
+        "labels": [
+          "EXAMPLE-GLASSES-A",
+          "EXAMPLE-GLASSES-B",
+          "none"
+        ],
+        "matrix": {
+          "EXAMPLE-GLASSES-A": {
+            "EXAMPLE-GLASSES-A": 12,
+            "EXAMPLE-GLASSES-B": 0,
+            "none": 9
+          },
+          "EXAMPLE-GLASSES-B": {
+            "EXAMPLE-GLASSES-A": 0,
+            "EXAMPLE-GLASSES-B": 0,
+            "none": 18
+          },
+          "none": {
+            "EXAMPLE-GLASSES-A": 6,
+            "EXAMPLE-GLASSES-B": 0,
+            "none": 12
+          }
+        },
+        "n": 57,
+        "accuracy": 0.42105263157894735,
+        "macro_f1": 0.3076923076923077,
+        "macro_over": [
+          "EXAMPLE-GLASSES-A",
+          "EXAMPLE-GLASSES-B"
+        ],
+        "per_class": {
+          "EXAMPLE-GLASSES-A": {
+            "support": 21,
+            "precision": 0.6666666666666666,
+            "recall": 0.5714285714285714,
+            "f1": 0.6153846153846154
+          },
+          "EXAMPLE-GLASSES-B": {
+            "support": 18,
+            "precision": null,
+            "recall": 0.0,
+            "f1": 0.0
+          },
+          "none": {
+            "support": 18,
+            "precision": 0.3076923076923077,
+            "recall": 0.6666666666666666,
+            "f1": 0.42105263157894735
+          }
+        }
+      }
+    },
+    "ble+wifi": {
+      "detection": {
+        "modality_set": "ble+wifi",
+        "group_by": "all",
+        "group_value": "all",
+        "tp": 38,
+        "fp": 6,
+        "tn": 12,
+        "fn": 1,
+        "n_trials": 57,
+        "precision": 0.8636363636363636,
+        "recall": 0.9743589743589743,
+        "f1": 0.9156626506024096,
+        "fpr": 0.3333333333333333,
+        "specificity": 0.6666666666666666,
+        "accuracy": 0.8771929824561403,
+        "recall_ci95_low": 0.8681871352137286,
+        "recall_ci95_high": 0.9954594139347627,
+        "fpr_ci95_low": 0.1627855436366286,
+        "fpr_ci95_high": 0.5625093065574964
+      },
+      "latency": {
+        "modality_set": "ble+wifi",
+        "group_by": "all",
+        "group_value": "all",
+        "n_positive": 39,
+        "n_detected": 38,
+        "mean_s": 4.354684210526316,
+        "median_s": 2.383,
+        "p90_s": 8.979300000000002,
+        "min_s": 0.3819999999999997,
+        "max_s": 23.705
+      },
+      "classification_conditional": {
+        "labels": [
+          "EXAMPLE-GLASSES-A",
+          "EXAMPLE-GLASSES-B"
+        ],
+        "matrix": {
+          "EXAMPLE-GLASSES-A": {
+            "EXAMPLE-GLASSES-A": 21,
+            "EXAMPLE-GLASSES-B": 0
+          },
+          "EXAMPLE-GLASSES-B": {
+            "EXAMPLE-GLASSES-A": 0,
+            "EXAMPLE-GLASSES-B": 17
+          }
+        },
+        "n": 38,
+        "accuracy": 1.0,
+        "macro_f1": 1.0,
+        "macro_over": [
+          "EXAMPLE-GLASSES-A",
+          "EXAMPLE-GLASSES-B"
+        ],
+        "per_class": {
+          "EXAMPLE-GLASSES-A": {
+            "support": 21,
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0
+          },
+          "EXAMPLE-GLASSES-B": {
+            "support": 17,
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0
+          }
+        }
+      },
+      "classification_end_to_end": {
+        "labels": [
+          "EXAMPLE-GLASSES-A",
+          "EXAMPLE-GLASSES-B",
+          "none"
+        ],
+        "matrix": {
+          "EXAMPLE-GLASSES-A": {
+            "EXAMPLE-GLASSES-A": 21,
+            "EXAMPLE-GLASSES-B": 0,
+            "none": 0
+          },
+          "EXAMPLE-GLASSES-B": {
+            "EXAMPLE-GLASSES-A": 0,
+            "EXAMPLE-GLASSES-B": 17,
+            "none": 1
+          },
+          "none": {
+            "EXAMPLE-GLASSES-A": 6,
+            "EXAMPLE-GLASSES-B": 0,
+            "none": 12
+          }
+        },
+        "n": 57,
+        "accuracy": 0.8771929824561403,
+        "macro_f1": 0.9232142857142858,
+        "macro_over": [
+          "EXAMPLE-GLASSES-A",
+          "EXAMPLE-GLASSES-B"
+        ],
+        "per_class": {
+          "EXAMPLE-GLASSES-A": {
+            "support": 21,
+            "precision": 0.7777777777777778,
+            "recall": 1.0,
+            "f1": 0.875
+          },
+          "EXAMPLE-GLASSES-B": {
+            "support": 18,
+            "precision": 1.0,
+            "recall": 0.9444444444444444,
+            "f1": 0.9714285714285714
+          },
+          "none": {
+            "support": 18,
+            "precision": 0.9230769230769231,
+            "recall": 0.6666666666666666,
+            "f1": 0.7741935483870968
+          }
+        }
+      }
+    }
+  },
+  "control_trials": [
+    {
+      "trial_id": "K-beacon-R01",
+      "condition_id": "K-beacon",
+      "n_observations": 51
+    },
+    {
+      "trial_id": "K-beacon-R02",
+      "condition_id": "K-beacon",
+      "n_observations": 61
+    },
+    {
+      "trial_id": "K-beacon-R03",
+      "condition_id": "K-beacon",
+      "n_observations": 36
+    }
+  ],
+  "manifest": "run_manifest.json"
+}

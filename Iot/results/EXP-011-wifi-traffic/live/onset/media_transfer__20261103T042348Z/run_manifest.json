@@ -1,0 +1,51 @@
+{
+  "stage": "live-onset",
+  "experiment_id": "EXP-011-wifi-traffic",
+  "data_status": "real",
+  "run_id": "20261103T042348Z",
+  "executed_at_utc": "2026-11-03T04:23:48+00:00",
+  "invocation": {
+    "make_command": "make live-onset EXP=EXP-011-wifi-traffic          ",
+    "argv": [
+      "python -m aiglass",
+      "live-onset",
+      "--exp",
+      "EXP-011-wifi-traffic",
+      "--file",
+      "data/raw/EXP-011-wifi-traffic/live/20261103T041942Z.jsonl",
+      "--state",
+      "media_transfer"
+    ],
+    "cwd": "."
+  },
+  "environment": {
+    "python": "3.10.21",
+    "implementation": "CPython",
+    "platform": "Linux-6.18.33.2-microsoft-standard-WSL2-x86_64-with-glibc2.43",
+    "git": {
+      "commit": null,
+      "dirty": null,
+      "note": "git 저장소가 아니거나 git을 사용할 수 없음"
+    }
+  },
+  "config": {
+    "path": "experiments/EXP-011-wifi-traffic/config.json",
+    "sha256": "813e19b9605047299cf8bd6d43169161d3ea4470b80766767d961bd55439ade1"
+  },
+  "inputs": {
+    "20261103T041942Z.jsonl": {
+      "path": "data/raw/EXP-011-wifi-traffic/live/20261103T041942Z.jsonl",
+      "sha256": "d615b4d99de09c9165946196e3715ab1aceb5639fdf6ec79a9fec139370bbac3"
+    }
+  },
+  "outputs": [
+    "results/EXP-011-wifi-traffic/live/onset/media_transfer__20261103T042348Z/onset.csv",
+    "results/EXP-011-wifi-traffic/live/onset/media_transfer__20261103T042348Z/repeat.csv"
+  ],
+  "definitions": "실시간 기록 → 상태 표시에 맞춰 새로 나타나는 송신원(안경 귀속 후보) 찾기.\n\n대상 상태(STATE)의 구간마다, 표시 시각 S·다음 표시 시각 E, 창 길이 W(config live.onset.window_s) 로:\n- pre_n  = [S−W, S) 관측 수.  in_n = [S, E) 관측 수.  post_n = [E, E+W) 관측 수.\n- 후보 = pre_n == 0 이고 in_n ≥ min_obs (config live.onset.min_obs) 인 송신원. \"상태 표시 뒤에 새로 나타남\".\n- onset_s = 첫 관측 − S,  stop_s = 마지막 관측 − E (음수 = 구간이 끝나기 전에 멈춤, 양수 = 넘겨서 계속).\n- pre_cover_s / post_cover_s = 실제로 기록이 있던 창 길이. 기록 시작·끝에 걸려 W 보다 짧으면 \"없음\" 근거가 약하다.\n- repeat.csv: 송신원별로 대상 구간 N개 중 후보였던 구간 수 k (§7.3 반복 기준 k/N).\n- dsum(node_wifi DSUM=1) 기록은 창 1개를 관측 1건으로 센다(kinds 에 data_sum). watch = config live.watch 일치(token 등).\n후보는 시각 근거일 뿐 귀속 확정이 아니다. 근접(RSSI)·전원 끄기 대조와 함께 판단한다(계획서 §7.3).\n",
+  "parameters": {
+    "state": "media_transfer",
+    "window_s": 20.0,
+    "min_obs": 3
+  }
+}
