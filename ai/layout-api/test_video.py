@@ -8,6 +8,7 @@ import cv2
 import numpy as np
 import pytest
 
+import video
 from desk_fit import DeskSpec
 from video import (Track, View, analyze_video, desk_rect, fit_floor, marker_hits, pick_template_block,
                    scale_from_markers, sensor_positions, split_rect)
@@ -241,12 +242,12 @@ def test_sensor_positions_median_and_outside():
     assert warnings == ["마커 9번이 교실 밖에 있어 센서 위치로 쓰지 않았어요"]
 
 
-def paint_markers(poses, markers, up=8):
+def paint_markers(poses, markers, up=8, h=0.06):
     """책상 위에 평평하게 놓은 센서 시트 마커를 키프레임 흑백 사진(깊이의 up 배 해상도)에 그린다.
-    markers: (번호, 교실 x, 교실 y, 높이). 마커 +X 는 교실 x 방향. 네 모서리가 다 보이는 장면에만 그린다."""
+    markers: (번호, 교실 x, 교실 y, 높이). 마커 +X 는 교실 x 방향. 네 모서리가 다 보이는 장면에만 그린다.
+    h: 그릴 마커 한 변의 절반(m). 0.06 보다 작으면 시트로 잰 크기가 그만큼 틀린다"""
     dictionary = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_APRILTAG_36h11)
     Kg = np.diag([up, up, 1.0]) @ K
-    h = 0.06
     grays = {}
     for f, pose in enumerate(poses):
         gray = np.full((H * up, W * up), 255, np.uint8)
@@ -279,6 +280,48 @@ def test_sensors_from_markers_on_desks():
         assert s["detections"] >= 1  # 1.4 m 높이에서 멀리 본 책상 위 마커는 납작해 대부분 못 찾는다
         assert np.hypot(s["x"] - (x + 0.13), s["y"] - y) < 0.1, s
         assert abs(s["h"] - z) < 0.05, s
+
+
+def test_wrong_sheet_scale_falls_back_to_desk_height():
+    """시트로 잰 크기가 책상 높이와 크게 다르면(바닥 접사 재구성이 틀린 실제 영상) 책상 높이로 재고 알린다."""
+    poses = walk()
+    views, tracks, *_ = scene(poses)
+    markers = [(3, 1.2, 2.0, SPEC.h), (7, 6.2, 6.8, SPEC.h)]
+    res = analyze_video(views, tracks, SPEC, {"w": None, "d": None, "h": ROOM_H}, paint_markers(poses, markers, h=0.1))
+    assert res["info"]["scale"]["source"] == "desk_height"
+    assert any("센서 시트" in w and "책상 높이로 쟀어요" in w for w in res["warnings"])
+    _, errs = match(res)
+    assert np.median(errs) < 0.05, errs
+
+
+def test_scale_without_desks_tries_next_candidate(monkeypatch):
+    """시트 값을 버리지 않아도, 그 크기로 책상이 하나도 안 남으면 책상 높이로 다시 해 본다."""
+    monkeypatch.setattr(video, "MARKER_REJECT", 10.0)
+    poses = walk()
+    views, tracks, *_ = scene(poses)
+    markers = [(3, 1.2, 2.0, SPEC.h), (7, 6.2, 6.8, SPEC.h)]
+    res = analyze_video(views, tracks, SPEC, {"w": None, "d": None, "h": ROOM_H}, paint_markers(poses, markers, h=0.1))
+    assert res["info"]["scale"]["source"] == "desk_height"
+    assert len(res["desks"]) == len(DESKS)
+
+
+def test_sheet_keyframes_one_per_marker_far_first():
+    """시트 장면은 마커 번호마다 가장 멀리(작게) 보인 1장, 나머지는 시트 없는 장면에서 고르게."""
+    rng = np.random.default_rng(0)
+    dictionary = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_APRILTAG_36h11)
+    grays = [rng.integers(0, 255, (240, 320)).astype(np.uint8) for _ in range(40)]
+    # 마커 2번: 10~13번 프레임에 가까이(크게), 3번 프레임에 멀리 / 마커 5번: 25~27번 프레임
+    for i, tag_id, side in [(10, 2, 160), (11, 2, 150), (12, 2, 170), (13, 2, 140), (3, 2, 40),
+                            (25, 5, 150), (26, 5, 120), (27, 5, 160)]:
+        g = np.full((240, 320), 255, np.uint8)
+        g[20:20 + side + 40, 20:20 + side + 40] = 255
+        g[40:40 + side, 40:40 + side] = cv2.aruco.generateImageMarker(dictionary, tag_id, side)
+        grays[i] = g
+    keys = video.sheet_keyframes(grays, 16)
+    assert len(keys) == 16
+    assert [k for k in keys if k in (3, 10, 11, 12, 13, 25, 26, 27)] == [3, 26]
+    assert video.sheet_keyframes(grays[14:24], 16) is None  # 프레임이 키프레임 수보다 적다
+    assert video.sheet_keyframes(grays[:3] + grays[4:10] + grays[14:24] + grays[28:], 16) is None  # 시트가 없다
 
 
 def test_no_markers_no_sensors():

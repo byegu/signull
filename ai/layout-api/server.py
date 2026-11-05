@@ -1082,7 +1082,7 @@ def video_cancel(job_id: str):
 
 def run_video_job(job: dict, data: list[bytes], vm: dict, models=None):
     """작업 스레드. models = (추적기, 재구성 모델), 테스트에서 가짜를 넣는다."""
-    from video import analyze_video
+    from video import analyze_video, sheet_keyframes
     t0 = time.time()
 
     def step(name: str, p: float):
@@ -1105,7 +1105,9 @@ def run_video_job(job: dict, data: list[bytes], vm: dict, models=None):
                 frames.append(cv2.cvtColor(img, cv2.COLOR_BGR2RGB))
             if len({f.shape for f in frames}) > 1:
                 raise ValueError("프레임 크기가 서로 다릅니다.")
-            keys = pick_recon_keys(vm["keyframes"])
+            # 센서 시트가 보이면 서버가 키프레임을 다시 고른다 (시트 접사는 마커 번호마다 1장, 나머지는 교실 장면)
+            keys = (sheet_keyframes([cv2.cvtColor(f, cv2.COLOR_RGB2GRAY) for f in frames], RECON_VIEWS)
+                    or pick_recon_keys(vm["keyframes"]))
             step("모델 불러오는 중", 0.02)
             tracker, recon = models or get_video_models()
             with _photo_detector_parked((recon,)):
