@@ -1,0 +1,55 @@
+/* 센서·구역 지정 화면 (피그마 시안). 사이드바 모양은 감독관 홈(proctor-home-shell)을 같이 쓰고 색만 덮는다 */
+.placement-shell { --ink: #101d37; --muted: #687388; --line: #dfe4ec; background: #fff; }
+
+.placement-page { padding-top: 44px; gap: 20px; }
+.placement-page .card { padding: 24px; border-radius: 10px; }
+.placement-page .card-label { flex-wrap: wrap; gap: 8px; font-size: 16px; color: var(--ink); }
+.placement-page .card-label > span { font-size: 12px; }
+.placement-page .btn, .placement-modal .btn { min-height: 42px; border-radius: 8px; font-size: 13px; }
+.placement-hint { font-size: 12px; line-height: 1.8; color: var(--muted); }
+
+/* 제목 · 단계 표시 */
+.placement-heading h1 { margin: 0 0 14px; font-size: 27px; }
+.placement-heading p { margin: 0; font-size: 14px; color: var(--muted); }
+.placement-heading nav { margin-top: 26px; font-size: 12px; color: var(--muted); word-spacing: 5px; }
+
+.placement-page .placement-grid { grid-template-columns: minmax(0, 720fr) minmax(330px, 380fr); align-items: start; gap: 20px; }
+
+/* 평면도 · 범례 (색·테두리는 index.css 의 .floor .sensor-dot / .zone rect / .proctor rect 와 같게) */
+.placement-canvas .floor { width: 100%; max-height: 490px; border-radius: 8px; background: #eef0f4; }
+.placement-legend { display: flex; flex-wrap: wrap; gap: 18px; margin-top: 20px; font-size: 12px; color: var(--muted); }
+.placement-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.placement-legend span::before { content: ''; display: inline-block; box-sizing: border-box; }
+.legend-sensor::before { width: 8px; height: 8px; border-radius: 50%; background: var(--blue); }
+.legend-collection::before { width: 14px; height: 10px; border: 1px dashed #a5571b; background: var(--orange-soft); }
+.legend-proctor::before { width: 14px; height: 10px; border: 1px solid var(--green); background: var(--green-soft); }
+
+/* 위치 설정 */
+.placement-summary { margin: 24px 0 12px; font-size: 14px; font-weight: 600; }
+.placement-fields { min-width: 0; margin: 0; padding: 0; border: 0; }
+.placement-settings .kv { flex-wrap: wrap; gap: 10px; padding: 16px 0; }
+.placement-settings .kv > span:last-child { flex-wrap: wrap; justify-content: flex-start; }
+.placement-settings input { min-height: 36px; }
+.placement-tools { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* 아래 버튼 줄 */
+.placement-page .actions { flex-wrap: wrap; gap: 16px; }
+.placement-page .actions .right { flex-wrap: wrap; }
+.placement-page .actions .btn-primary { min-width: 180px; min-height: 46px; border-radius: 24px; }
+
+.placement-modal { max-width: 520px; padding: 28px 32px; }
+.placement-modal h2 { font-size: 20px; }
+.placement-modal p { font-size: 13px; line-height: 1.8; }
+
+@media (max-width: 1100px) {
+  .placement-page .placement-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 760px) {
+  .placement-page { padding: 24px 16px; }
+  .placement-page .card { padding: 20px; }
+  .placement-canvas .floor { min-height: 260px; }
+  .placement-page .card-label { align-items: flex-start; }
+  .placement-settings .kv { align-items: flex-start; }
+  .placement-page .actions .right { width: 100%; margin-left: 0; justify-content: flex-end; }
+  .placement-modal { padding: 24px; }
+}
