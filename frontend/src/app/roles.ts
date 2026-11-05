@@ -53,6 +53,7 @@ const PROCTOR_SHELL = new Map<string, string>([
   ['/setup/layout', 'proctor-home-shell layout-editor-shell'],
   ['/setup/sensors', 'proctor-home-shell sensor-connect-shell'],
   ['/setup/placement', 'proctor-home-shell placement-shell'],
+  ['/setup/baseline', 'proctor-home-shell baseline-shell'],
 ]);
 
 /** 이 역할·경로에 쓸 사이드바 클래스. 끝 슬래시(/setup/layout/)는 같은 화면으로 본다. 없으면 undefined */
