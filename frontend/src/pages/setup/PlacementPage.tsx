@@ -8,6 +8,7 @@ import { Modal } from '../../components/ui';
 import { defaultSensorPlacements, defaultZones, round2, withMarkerSensors } from '../../lib/grid';
 import { buildTwin } from '../../lib/scan';
 import { loadDraft } from '../../lib/scan/draftStore';
+import { badHeightSensors, heightErrorText, isBadHeight, isPlacementChanged } from '../../lib/placement';
 import { errorMessage, useAsync } from '../../lib/useAsync';
 import './placement.css';
 
@@ -20,9 +21,6 @@ function Check() {
     </svg>
   );
 }
-
-/** 설치 높이는 입력칸 범위(0~5 m) 안이어야 저장한다 */
-const badHeight = (s: SensorPlacement) => !(s.heightM >= 0 && s.heightM <= 5);
 
 export function PlacementPage() {
   const navigate = useNavigate();
@@ -57,10 +55,7 @@ export function PlacementPage() {
   const atMarker = (s: SensorPlacement) =>
     markerSensors.some((m) => m.sensorNodeId === s.sensorNodeId && Math.abs(m.posXM - s.posXM) < 0.02 && Math.abs(m.posYM - s.posYM) < 0.02);
 
-  const badSensors = sensors.filter(badHeight);
-  useEffect(() => {
-    if (checkHeights && badSensors.length === 0) setCheckHeights(false);
-  }, [checkHeights, badSensors.length]);
+  const badSensors = badHeightSensors(sensors);
 
   if (home.data && (!room || !layout))
     return (
@@ -88,9 +83,16 @@ export function PlacementPage() {
   const placedCount = sensors.length + (collection ? 1 : 0) + (proctor ? 1 : 0);
   const total = nodes.length + 2;
   // 저장된 배치와 값이 다를 때만 변경으로 본다 (같은 값을 다시 넣은 것은 변경이 아니다)
-  const dirty = JSON.stringify(sensors) !== JSON.stringify(layout.sensors) || JSON.stringify(zones) !== JSON.stringify(layout.zones);
+  const dirty = isPlacementChanged(layout, { sensors, zones });
   const sensorName = (s: SensorPlacement) => nodes.find((n) => n.sensorNodeId === s.sensorNodeId)?.name ?? `S${s.anchorNo}`;
-  const heightError = checkHeights && badSensors.length > 0 ? `${badSensors.map(sensorName).join('·')} 설치 높이는 0~5 m 사이로 적어 주세요` : null;
+  const heightError = checkHeights ? heightErrorText(badSensors.map(sensorName)) : null;
+
+  /** 높이를 바꾼다. 저장 때 띄운 높이 오류는 잘못된 센서가 하나도 남지 않을 때만 내린다 */
+  const setHeight = (id: number, heightM: number) => {
+    const next = sensors.map((x) => (x.sensorNodeId === id ? { ...x, heightM } : x));
+    setSensors(next);
+    if (checkHeights && badHeightSensors(next).length === 0) setCheckHeights(false);
+  };
 
   const save = async () => {
     if (badSensors.length > 0) {
@@ -122,6 +124,8 @@ export function PlacementPage() {
     setZones([...scanned, ...defaultZones(room.widthM, room.depthM, layout.seats, scanned, layout.deskWM, layout.deskDM)]);
     setDrawing(false);
     setResetOpen(false);
+    // 기본 위치의 높이는 모두 범위 안이라 남은 높이 오류도 내린다
+    setCheckHeights(false);
   };
 
   const proctorSide = proctor ? (proctor.xM + proctor.wM / 2 > room.widthM / 2 ? '교탁 우측' : '교탁 좌측') : '-';
@@ -193,13 +197,13 @@ export function PlacementPage() {
                   {s.posXM.toFixed(1)}, {s.posYM.toFixed(1)} m · 높이
                   <input
                     aria-label={`${sensorName(s)} 설치 높이`}
-                    aria-invalid={checkHeights && badHeight(s)}
+                    aria-invalid={checkHeights && isBadHeight(s)}
                     value={s.heightM}
                     onChange={(e) => {
                       const h = Number(e.target.value);
-                      if (!Number.isNaN(h)) setSensors((list) => list.map((x) => (x.sensorNodeId === s.sensorNodeId ? { ...x, heightM: h } : x)));
+                      if (!Number.isNaN(h)) setHeight(s.sensorNodeId, h);
                     }}
-                    style={{ width: 56, padding: '3px 6px', border: `1px solid ${checkHeights && badHeight(s) ? 'var(--red)' : 'var(--line)'}`, borderRadius: 6, fontSize: 12 }}
+                    style={{ width: 56, padding: '3px 6px', border: `1px solid ${checkHeights && isBadHeight(s) ? 'var(--red)' : 'var(--line)'}`, borderRadius: 6, fontSize: 12 }}
                     type="number"
                     step="0.1"
                     min="0"
