@@ -1,0 +1,111 @@
+/* C-01 대시보드에만 적용한다. 실시간 탐지·리포트 화면은 기존 화면 틀을 유지한다. */
+.hq-dashboard-shell { --ink: #0e1b34; --muted: #5a6275; --line: #e2e5eb; background: #fff; }
+.hq-dashboard-shell .sidebar { background: #faf9f5; border-right: 1px solid var(--line); padding: 22px 20px; }
+.hq-dashboard-shell .home-logo { display: block; width: 82px; height: auto; margin: 0 4px 40px; }
+.hq-dashboard-shell .side-label { font-size: 12px; margin-left: 4px; }
+.hq-dashboard-shell .side-nav { gap: 4px; }
+.hq-dashboard-shell .side-nav a { min-height: 40px; }
+.hq-dashboard-shell .side-nav a.active { background: #ffede3; }
+.hq-dashboard-shell .side-sep { border-color: var(--line); }
+.hq-dashboard-shell .hq-side-room { font-size: 12px; }
+.hq-dashboard-shell .side-user { border-top: 1px solid #deded9; padding: 20px 4px 0; gap: 10px; }
+.hq-dashboard-shell .side-user b, .hq-dashboard-shell .side-logout { font-size: 13px; }
+.hq-dashboard-shell .hq-top { padding: 12px 28px; }
+.hq-dashboard-crumb { font-size: 13px; color: var(--muted); }
+.hq-dashboard-shell .hq-top .hq-pill { font-size: 11px; }
+.hq-dashboard-shell .hq-top-actions { flex-wrap: wrap; justify-content: flex-end; font-size: 12px; }
+.hq-dashboard-shell .hq-top-actions > .btn { border: 0; padding: 8px 12px; border-radius: 8px; font-size: 12px; }
+.hq-dashboard-schedule { position: relative; }
+.hq-dashboard-schedule summary { cursor: pointer; font-size: 12px; }
+.hq-dashboard-schedule .hq-period { position: absolute; top: 28px; right: 0; width: min(500px, calc(100vw - 32px)); padding: 20px; border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow-pop); z-index: 20; flex-wrap: wrap; }
+.hq-dashboard-schedule .hq-code { margin-left: 0; }
+.hq-dashboard-shell .hq-high-banner { padding: 10px 28px; gap: 16px; font-size: 13px; background: #d94c41; }
+.hq-dashboard-shell .hq-high-banner > div { min-width: 0; }
+.hq-dashboard-shell .hq-high-banner small { font-size: 12px; line-height: 1.7; }
+.hq-dashboard-shell .hq-high-banner .btn { flex-shrink: 0; color: #d94c41; }
+
+/* 제목 · 상태 요약 */
+.hq-dashboard-page { padding: 36px 40px 40px; display: flex; flex-direction: column; gap: 24px; }
+.hq-dashboard-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 16px 24px; }
+.hq-dashboard-heading h1 { font-size: 23px; margin: 0; }
+.hq-dashboard-heading .status-dot { font-size: 12px; }
+.hq-dashboard-heading p { margin: 0 0 0 auto; font-size: 12px; color: var(--muted); line-height: 1.8; }
+.hq-dashboard-page .card { border-radius: 10px; }
+.hq-dashboard-summary { display: flex; align-items: center; gap: 24px; flex-wrap: wrap; padding: 20px 24px; }
+.hq-dashboard-summary-copy { display: flex; align-items: center; flex: 1; gap: 24px; min-width: 240px; }
+.hq-dashboard-summary-icon { font-size: 22px; color: #168052; }
+.hq-dashboard-summary-icon.needs-attention { color: #b85c21; }
+.hq-dashboard-summary-icon.is-ended { color: var(--muted); }
+.hq-dashboard-summary h2 { margin: 0; font-size: 15px; line-height: 1.8; }
+.hq-dashboard-summary p { margin: 6px 0 0; color: var(--muted); font-size: 12px; line-height: 1.8; }
+.hq-dashboard-summary dl { margin: 0; display: flex; flex-wrap: wrap; gap: 24px; }
+.hq-dashboard-summary dt, .hq-dashboard-featured dt { font-size: 11px; color: var(--muted); }
+.hq-dashboard-summary dd { margin: 8px 0 0; font-size: 14px; font-weight: 600; }
+.hq-dashboard-summary .btn { font-size: 13px; }
+
+/* 우선 사건 · 추가 사건 */
+.hq-dashboard-featured { display: grid; grid-template-columns: minmax(0, 1fr) 278px; align-items: start; gap: 32px; padding: 24px; }
+.hq-dashboard-featured-level { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--muted); }
+.hq-dashboard-featured h2 { margin: 16px 0 8px; font-size: 19px; line-height: 1.6; }
+.hq-dashboard-featured-copy > p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.8; }
+.hq-dashboard-featured dl { display: flex; flex-wrap: wrap; gap: 20px 36px; margin: 16px 0; padding-top: 16px; border-top: 1px solid var(--line); }
+.hq-dashboard-featured dd { margin: 8px 0 0; font-size: 13px; }
+.hq-dashboard-featured .btn-primary { min-width: 150px; min-height: 34px; padding: 8px 18px; font-size: 12px; }
+.hq-dashboard-featured-plan { padding: 12px; background: #eef0f4; border-radius: 8px; }
+.hq-dashboard-featured-plan > p { margin: 0 0 8px; color: var(--muted); font-size: 10px; }
+.hq-dashboard-featured-plan .floor { min-height: 0; height: 150px; max-height: none; border-radius: 6px; }
+.hq-dashboard-other { padding: 20px 24px; }
+.hq-dashboard-other h2 { margin: 0; font-size: 14px; }
+.hq-dashboard-other h2 > span { color: var(--muted); font-size: 12px; font-weight: 400; }
+.hq-dashboard-other .hq-incident-link { font-size: 13px; flex-wrap: wrap; }
+.hq-dashboard-other .hq-incident-link .badge { flex-shrink: 0; }
+.hq-dashboard-other .hq-incident-link > span:nth-child(2) { min-width: 0; flex: 1; }
+
+/* 고사실 목록 · 누적 기록 */
+.hq-dashboard-section-title { margin: 0 0 14px; color: var(--muted); font-size: 12px; font-weight: 500; }
+.hq-dashboard-rooms { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.hq-dashboard-room { padding: 18px 20px; text-decoration: none; }
+.hq-dashboard-room:hover { border-color: #a8b1c0; }
+.hq-dashboard-room:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+.hq-dashboard-room.has-high-alert { border-color: #e79b9e; }
+.hq-dashboard-room-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.hq-dashboard-room h3 { margin: 0; font-size: 16px; }
+.hq-dashboard-room h3 .status-dot { font-size: inherit; }
+.hq-dashboard-room-badge { background: #ecf7f0; color: #26724c; border-radius: 16px; padding: 6px 12px; font-size: 12px; }
+.hq-dashboard-room-badge.needs-attention { background: #fff5e3; color: #7a5b19; }
+.hq-dashboard-room.has-high-alert .hq-dashboard-room-badge { background: #fdeeee; color: #b74336; }
+.hq-dashboard-room > p { margin: 12px 0 0; color: var(--muted); font-size: 13px; line-height: 1.7; }
+.hq-dashboard-room > .hq-dashboard-weak { color: #a36b1a; font-size: 12px; }
+.hq-dashboard-history { border-top: 1px solid var(--line); padding-top: 20px; }
+.hq-dashboard-history summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+.hq-dashboard-log { display: flex; flex-direction: column; gap: 8px; padding: 16px 0; border-bottom: 1px solid var(--line); font-size: 12px; color: var(--muted); text-decoration: none; }
+.hq-dashboard-log b { font-size: 13px; color: var(--ink); font-weight: 500; }
+.hq-dashboard-demo { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; color: var(--muted); font-size: 12px; }
+.hq-dashboard-demo .link { font-size: 12px; }
+.hq-dashboard-page p, .hq-dashboard-page h2, .hq-dashboard-page dd { word-break: keep-all; overflow-wrap: anywhere; }
+
+@media (max-width: 1100px) {
+  .hq-dashboard-rooms { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hq-dashboard-featured { grid-template-columns: minmax(0, 1fr) 230px; gap: 20px; }
+}
+@media (max-width: 760px) {
+  .hq-dashboard-shell .sidebar { position: static; height: auto; padding: 16px; gap: 12px; }
+  .hq-dashboard-shell .home-logo { margin-bottom: 0; width: 70px; }
+  .hq-dashboard-shell .side-nav { flex-direction: row; flex-wrap: wrap; }
+  .hq-dashboard-shell .side-nav a { padding: 8px; font-size: 12px; gap: 6px; }
+  .hq-dashboard-shell .side-label, .hq-dashboard-shell .side-sep, .hq-dashboard-shell .hq-side-room { display: none; }
+  .hq-dashboard-shell .side-user { padding-top: 12px; }
+  .hq-dashboard-shell .hq-top { flex-wrap: wrap; padding: 16px; }
+  .hq-dashboard-shell .hq-top-actions { position: relative; width: 100%; justify-content: space-between; }
+  .hq-dashboard-schedule { position: static; }
+  .hq-dashboard-schedule .hq-period { top: calc(100% + 8px); right: 0; left: 0; width: 100%; }
+  .hq-dashboard-page { padding: 24px 16px; gap: 20px; }
+  .hq-dashboard-heading { gap: 12px; }
+  .hq-dashboard-heading p { width: 100%; margin-left: 0; }
+  .hq-dashboard-summary { padding: 20px; gap: 20px; }
+  .hq-dashboard-summary-copy { min-width: 0; flex-basis: 100%; gap: 16px; }
+  .hq-dashboard-summary dl { width: 100%; justify-content: space-between; }
+  .hq-dashboard-featured { grid-template-columns: 1fr; padding: 20px; }
+  .hq-dashboard-rooms { grid-template-columns: 1fr; }
+  .hq-dashboard-shell .hq-high-banner { flex-wrap: wrap; padding: 16px; }
+}
