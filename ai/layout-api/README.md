@@ -69,9 +69,9 @@ pip install -r requirements.txt
   - GPU 메모리 부족: 추적 중 복구 가능한 OOM(`torch.OutOfMemoryError`)이면 프레임을 반으로 줄여 한 번 더 돌린다 (경고로 알림).
     sticky 오류(`CUDA error: out of memory` 등)는 그 프로세스의 GPU 호출이 모두 실패하므로 서버를 끝내 다시 띄우게 한다
     (`/api/health` 는 `ok: false`, `gpu_error`). RTX 4070 Laptop 8 GB 에서 120프레임은 offload 를 켜도 넘쳤다 → `LAYOUT_MAX_VIDEO_FRAMES=60`
-  - 추적 프레임 상한(`LAYOUT_MAX_VIDEO_FRAMES=auto`): offload 면 SAM 3 추적 기억이 PC RAM 에 프레임당 약 0.3 GB 쌓인다
-    (MapAnything·사진용 SAM 3 도 RAM 에 있음). 6·8 GB 노트북(RAM 32 GB)에서 20~30장을 넘으면 페이징돼 프레임당 몇 분씩 걸렸다(2026-11-05)
-    → 추적 직전 가용 RAM 으로 `(가용 RAM − 2 GB) ÷ 0.3 GB` 를 24~60장으로 자른다. GPU 16 GB 이상(기억이 GPU 에)은 120
+  - 추적 프레임 상한(`LAYOUT_MAX_VIDEO_FRAMES=auto`): GPU 16 GB 이상(추적 기억이 GPU 에)은 120, 아니면 60 (30초 영상을 줄이지 않는 수).
+    가용 RAM 으로 24~60 을 정하던 방식은 52장 영상을 28장만 추적해 같은 책상이 여러 번 잡혀(좌석 16 → 42) 뺐다(2026-11-05).
+    영상 작업 동안 쓰지 않는 모델을 내리면(`LAYOUT_VIDEO_FREE_MODELS`) 28장 추적 중 가용 RAM 이 줄지 않았다
   - 차례를 기다리던 작업을 그만두면 0.5초 안에 끝나 프레임을 놓는다. 앞 작업이 그만둔 뒤 정리 중이면 다음 작업 단계에 "이전 작업 정리 중" 이 보인다
   - 교실 가로·세로는 3~30 m (저장 단계와 같음, 넘으면 400)
 - 계산(`video.py`): 바닥 평면 → 책상 번호마다 마스크 × 깊이로 상판 → 크기 보정(센서 시트 AprilTag → 교실 실측 → 책상 상판 높이 → 모델 값)
@@ -94,7 +94,7 @@ pip install -r requirements.txt
 | `LAYOUT_MAX_MARKER_PHOTOS` | `40` | 센서 마커 찾기에서 한 번에 받을 최대 사진 수 |
 | `LAYOUT_SAVE_LAST` | `0` | `1`일 때만 최근 업로드 원본을 `out/last_request`에 저장 |
 | `LAYOUT_DETECTOR` | `auto` | `auto`(SAM 3 → 안 되면 Grounding DINO) · `sam3` · `dino` |
-| `LAYOUT_MAX_VIDEO_FRAMES` | `auto` | 영상 등록에서 SAM 3 로 추적할 최대 프레임 수. 더 오면 키프레임은 남기고 고르게 골라 쓴다. `auto` = GPU 16 GB 이상(offload 끔)이면 120, 아니면 추적 직전 가용 RAM 으로 24~60 (`(가용 RAM − 2 GB) ÷ 0.3 GB`, 못 읽으면 40). 숫자를 주면 그대로 |
+| `LAYOUT_MAX_VIDEO_FRAMES` | `auto` | 영상 등록에서 SAM 3 로 추적할 최대 프레임 수. 더 오면 키프레임은 남기고 고르게 골라 쓴다. `auto` = GPU 16 GB 이상(offload 끔)이면 120, 아니면 60. 숫자를 주면 그대로 |
 | `LAYOUT_MAX_VIDEO_UPLOAD_FRAMES` | `360` | 영상 등록에서 한 번에 받을 최대 프레임 수 (넘으면 400) |
 | `LAYOUT_GPU_RESERVE_MB` | `auto` | PyTorch 가 쓰지 않고 남길 GPU 메모리(MB). 넘쳐도 sticky 오류 대신 복구 가능한 OOM 이 나게 한다. `auto` = 8 GB 이상이면 512, 작으면 0 |
 | `LAYOUT_EXIT_ON_CUDA_ERROR` | `1` | 복구할 수 없는 CUDA 오류(sticky)가 나면 5초 뒤 프로세스를 끝낸다 (작업 스케줄러가 다시 띄움). `0` 이면 살려 두고 사진·영상 요청에 503 |

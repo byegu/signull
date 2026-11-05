@@ -844,18 +844,17 @@ def markers(photos: list[UploadFile] = File(...), meta: str = Form(...)):
 # ── 휴대폰 영상으로 등록 (video.py, video_models.py) ──────────────────────────────
 # 프런트가 영상에서 고른 프레임(JPEG)을 보내면 작업으로 돌리고(수 분 걸림), 진행 상황은 GET 으로 묻는다
 # SAM 3 추적에 쓸 최대 프레임 수. 더 오면 키프레임은 남기고 고르게 골라 쓴다 (거절하지 않음).
-# 프런트는 최대 120장(frames.ts MAX_FRAMES)을 보낸다. auto(기본, None) = video_frame_limit() 가 GPU·RAM 을 보고 정한다.
+# 프런트는 최대 120장(frames.ts MAX_FRAMES)을 보낸다. auto(기본, None) = video_frame_limit() 가 GPU 를 보고 정한다.
 # 숫자를 주면 그대로 쓴다
 _max_video_frames = os.environ.get("LAYOUT_MAX_VIDEO_FRAMES", "auto").strip().lower()
 MAX_VIDEO_FRAMES: int | None = None if _max_video_frames == "auto" else int(_max_video_frames)
-# auto 일 때. 추적 기억(inference state)이 GPU 에 있으면(16 GB 이상, offload 끔) 예전 기본값 120.
-# offload 면 기억이 PC RAM 에 프레임당 약 0.3 GB 쌓인다 (2026-11-05, 물체 44개). MapAnything·사진용 SAM 3 도 RAM 에
-# 있어 6·8 GB 노트북은 20~30장을 넘으면 페이징돼 프레임당 몇 분씩 걸렸다 → 가용 RAM 으로 24~60 장 사이에서 정한다
+# auto 일 때. 추적 기억(inference state)이 GPU 에 있으면(16 GB 이상, offload 끔) 예전 기본값 120, offload 면 60.
+# 처음엔 가용 RAM 으로 24~60 을 정했으나(프레임당 0.3 GB 가정) 6 GB 노트북에서 52장 영상을 28장만 추적해
+# 같은 책상이 여러 번(좌석 16 → 42) 잡혔다. 그 0.3 GB 는 MapAnything·사진용 SAM 3 를 RAM 에 둔 채 잰 값이고,
+# 영상 작업 동안 두 모델을 내리게 한 뒤(LAYOUT_VIDEO_FREE_MODELS)에는 28장 추적 중 가용 RAM 이 줄지 않았다 (2026-11-05).
+# 60 = 30초 영상(초당 2장)을 줄이지 않는 수. 더 긴 영상만 고르게 골라 쓴다
 AUTO_FRAMES_GPU = 120
-AUTO_FRAMES_MIN, AUTO_FRAMES_MAX = 24, 60
-AUTO_FRAMES_UNKNOWN = 40  # 가용 RAM 을 못 읽을 때
-TRACK_RAM_PER_FRAME = 0.3 * 2**30
-TRACK_RAM_MARGIN = 2 * 2**30  # 배치 계산·운영체제·다른 앱 몫
+AUTO_FRAMES_OFFLOAD = 60
 # 한 번에 받을 수 있는 프레임 수 (업로드 상한. 대기 작업이 프레임을 통째로 들고 있으므로)
 MAX_VIDEO_UPLOAD_FRAMES = int(os.environ.get("LAYOUT_MAX_VIDEO_UPLOAD_FRAMES", "360"))
 MAX_KEYFRAMES = int(os.environ.get("LAYOUT_MAX_KEYFRAMES", "80"))
@@ -944,19 +943,14 @@ def available_ram() -> int | None:
     return None
 
 
-def video_frame_limit(tracker, ram: int | None = None) -> int:
+def video_frame_limit(tracker) -> int:
     """추적에 쓸 최대 프레임 수. LAYOUT_MAX_VIDEO_FRAMES 를 숫자로 줬으면 그대로.
-    auto: 추적 기억이 GPU 에 있으면 AUTO_FRAMES_GPU, CPU 에 있으면(offload·GPU 없음)
-    (가용 RAM - 여유) / 프레임당 RAM 을 AUTO_FRAMES_MIN~MAX 로 자른다. 추적 직전(다른 모델이 RAM 에 올라간 뒤)에 부른다."""
+    auto: 추적 기억이 GPU 에 있으면 AUTO_FRAMES_GPU, CPU 에 있으면(offload·GPU 없음) AUTO_FRAMES_OFFLOAD."""
     if MAX_VIDEO_FRAMES is not None:
         return MAX_VIDEO_FRAMES
     if not getattr(tracker, "offload", False) and getattr(tracker, "device", "cuda") != "cpu":
         return AUTO_FRAMES_GPU
-    if ram is None:
-        ram = available_ram()
-    if ram is None:
-        return AUTO_FRAMES_UNKNOWN
-    return int(np.clip((ram - TRACK_RAM_MARGIN) // TRACK_RAM_PER_FRAME, AUTO_FRAMES_MIN, AUTO_FRAMES_MAX))
+    return AUTO_FRAMES_OFFLOAD
 
 
 def track_shrinking(tracker, frames: list, keys: list[int], progress=None, check=None, limit: int | None = None):
@@ -1255,7 +1249,6 @@ def run_video_job(job: dict, data: list[bytes], vm: dict, models=None):
                 step("책상 추적 중", 0.5)
                 log.info("추적 시작 (%s)", mem_note())
                 t_track = time.time()
-                # 상한은 추적 직전(쓰지 않는 모델을 내린 뒤) 가용 RAM 으로 정한다
                 limit = video_frame_limit(tracker)
                 log.info("책상 추적 프레임 상한 %d장 (LAYOUT_MAX_VIDEO_FRAMES=%s, 가용 RAM %s)", limit,
                          MAX_VIDEO_FRAMES or "auto", f"{(available_ram() or 0) / 2**30:.1f} GB")

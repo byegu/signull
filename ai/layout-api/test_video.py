@@ -823,25 +823,18 @@ def test_sticky_cuda_error_exits_process_by_default(monkeypatch):
 
 
 def test_auto_frame_limit_from_gpu_and_ram(monkeypatch):
-    """LAYOUT_MAX_VIDEO_FRAMES=auto: 추적 기억이 GPU 에 있으면 120, CPU 에 있으면(offload·GPU 없음) 가용 RAM 으로 24~60.
-    숫자를 주면 그대로 쓴다."""
+    """LAYOUT_MAX_VIDEO_FRAMES=auto: 추적 기억이 GPU 에 있으면 120, CPU 에 있으면(offload·GPU 없음) 60.
+    가용 RAM 으로 줄이지 않는다 (52장 영상을 28장만 추적해 같은 책상이 여러 번 잡혔다). 숫자를 주면 그대로 쓴다."""
     import server
-    GB = 2**30
     monkeypatch.setattr(server, "MAX_VIDEO_FRAMES", None)
+    monkeypatch.setattr(server, "available_ram", lambda: 1)  # RAM 이 적어도 줄이지 않는다
     offload = type("T", (), {"offload": True, "device": "cuda"})()
     on_gpu = type("T", (), {"offload": False, "device": "cuda"})()
     cpu_only = type("T", (), {"offload": False, "device": "cpu"})()
-    assert server.video_frame_limit(on_gpu, ram=1 * GB) == server.AUTO_FRAMES_GPU == 120
-    # (가용 RAM - 2 GB) / 0.3 GB 를 24~60 으로
-    assert server.video_frame_limit(offload, ram=11 * GB) == 30
-    assert server.video_frame_limit(cpu_only, ram=11 * GB) == 30
-    assert server.video_frame_limit(offload, ram=64 * GB) == server.AUTO_FRAMES_MAX == 60
-    assert server.video_frame_limit(offload, ram=4 * GB) == server.AUTO_FRAMES_MIN == 24
-    assert server.video_frame_limit(offload, ram=0) == 24  # RAM 이 거의 없어도 키프레임 사이를 이을 만큼은
-    monkeypatch.setattr(server, "available_ram", lambda: None)
-    assert server.video_frame_limit(offload) == server.AUTO_FRAMES_UNKNOWN
+    assert server.video_frame_limit(on_gpu) == server.AUTO_FRAMES_GPU == 120
+    assert server.video_frame_limit(offload) == server.video_frame_limit(cpu_only) == server.AUTO_FRAMES_OFFLOAD == 60
     monkeypatch.setattr(server, "MAX_VIDEO_FRAMES", 90)
-    assert server.video_frame_limit(offload, ram=4 * GB) == 90
+    assert server.video_frame_limit(offload) == 90
 
 
 def test_available_ram_reads_this_machine():
@@ -851,19 +844,20 @@ def test_available_ram_reads_this_machine():
 
 
 def test_auto_frame_limit_used_for_tracking(monkeypatch):
-    """auto 상한으로 줄인 것은 설정대로 골라 쓴 것이라 GPU 메모리 경고를 내지 않는다."""
+    """auto 상한(offload 60)보다 긴 영상만 골라 쓰고, 설정대로 골라 쓴 것이라 GPU 메모리 경고를 내지 않는다.
+    52장 영상(30초 안팎)은 줄이지 않는다."""
     import server
     views, tracks, frames, vm = _video_request()
     keys = server.pick_recon_keys(vm["keyframes"])
     monkeypatch.setattr(server, "MAX_VIDEO_FRAMES", None)
-    monkeypatch.setattr(server, "available_ram", lambda: int(2 * 2**30 + 30 * server.TRACK_RAM_PER_FRAME))
-    assert len(frames) > 30
+    assert len(frames) > server.AUTO_FRAMES_OFFLOAD
     tracker = LocalTracker(views, tracks, keys)
     tracker.offload = True
     job = _new_job()
     server.run_video_job(job, frames, vm, models=(tracker, FakeModels(views, tracks)))
     assert job["status"] == "done", job["error"]
-    assert tracker.calls == [30]
+    assert tracker.calls == [server.AUTO_FRAMES_OFFLOAD]
+    assert server.video_frame_limit(tracker) >= 52  # 103_test_video(52장)는 전부 추적한다
     assert not any("GPU 메모리" in w for w in job["result"]["warnings"])
 
 
