@@ -1,21 +1,22 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { api, type SetupStepKey } from '../api';
+import { api, type SetupStep, type SetupStepKey } from '../api';
 import { FloorPlan, layoutPlanProps } from '../components/FloorPlan';
 import { Page } from '../components/Shell';
 import { shortExamName } from '../lib/reports';
+import { PREPARATION_STEPS, REGISTRATION_STEPS, preparationCard, registrationCard, setupProgress, type HomeCard } from '../lib/setupProgress';
 import { useAsync } from '../lib/useAsync';
 
 // Three.js 는 3D 를 처음 열 때만 불러온다
 const Room3D = lazy(() => import('../components/Room3D').then((m) => ({ default: m.Room3D })));
 
-/** action: "다음에 할 일" 제목, intro: 첫 진입 때 단계 설명 */
-const STEP_META: Record<SetupStepKey, { no: string; title: string; path: string; doneLink: string; todoLink: string; action: string; intro: string }> = {
-  room: { no: '01', title: '영상 등록', path: '/setup/room', doneLink: '다시 보기', todoLink: '가져오기', action: '교실 영상을 등록해 주세요', intro: '교실 영상을 등록해 구조를 불러와요' },
-  layout: { no: '02', title: '배치 확인', path: '/setup/layout', doneLink: '배치 편집', todoLink: '배치 확인', action: '좌석 배치를 확인해 주세요', intro: '좌석과 출입문을 확인해요' },
-  sensors: { no: '03', title: '센서 연결', path: '/setup/sensors', doneLink: '보기', todoLink: '센서 연결', action: '센서를 연결해 주세요', intro: '센서가 응답하는지 확인해요' },
-  placement: { no: '04', title: '센서 · 구역 지정', path: '/setup/placement', doneLink: '보기', todoLink: '지정하기', action: '센서와 구역 위치를 지정해 주세요', intro: '센서와 수거함 위치를 지정해요' },
-  baseline: { no: '05', title: '기준선 측정', path: '/setup/baseline', doneLink: '결과 보기', todoLink: '시험 당일 진행', action: '기준선을 측정해 주세요', intro: '시험 전 신호를 확인해요' },
+/** intro: 첫 진입 때 단계 설명 */
+const STEP_META: Record<SetupStepKey, { no: string; title: string; path: string; doneLink: string; todoLink: string; intro: string }> = {
+  room: { no: '01', title: '영상 등록', path: '/setup/room', doneLink: '다시 보기', todoLink: '가져오기', intro: '교실 영상을 등록해 구조를 불러와요' },
+  layout: { no: '02', title: '배치 확인', path: '/setup/layout', doneLink: '배치 편집', todoLink: '배치 확인', intro: '좌석과 출입문을 확인해요' },
+  sensors: { no: '03', title: '센서 연결', path: '/setup/sensors', doneLink: '보기', todoLink: '센서 연결', intro: '센서가 응답하는지 확인해요' },
+  placement: { no: '04', title: '센서 · 구역 지정', path: '/setup/placement', doneLink: '보기', todoLink: '지정하기', intro: '센서와 수거함 위치를 지정해요' },
+  baseline: { no: '05', title: '기준선 측정', path: '/setup/baseline', doneLink: '결과 보기', todoLink: '시험 당일 진행', intro: '시험 전 신호를 확인해요' },
 };
 
 function daysUntil(date: string) {
@@ -23,6 +24,44 @@ function daysUntil(date: string) {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
   return Math.round((target.getTime() - today.getTime()) / 86_400_000);
+}
+
+/** 홈의 고사실 등록·시험 준비 카드. 머리에 지금 상태와 그 카드의 주요 버튼, 아래에 단계 목록 */
+function SetupCard({ name, count, card, note, children }: { name: string; count: string; card: HomeCard; note?: string | null; children: ReactNode }) {
+  return (
+    <section className="card steps-card home-card" aria-label={name}>
+      <p className="card-label home-steps-heading">
+        {name}{' '}
+        <span>
+          {card.tone === 'done' && card.label && <span className="badge badge-green">{card.label}</span>}
+          {count}
+        </span>
+      </p>
+      <div className="home-next">
+        <div>
+          {card.tone === 'warn' && card.label && <p className="home-next-label">{card.label}</p>}
+          <h2>{card.title}</h2>
+          <p>{card.description}</p>
+        </div>
+        {(card.primary || card.secondary) && (
+          <div className="home-next-actions">
+            {card.primary && (
+              <Link className="btn btn-primary" to={card.primary.path}>
+                {card.primary.label}
+              </Link>
+            )}
+            {card.secondary && (
+              <Link className="link" to={card.secondary.path}>
+                {card.secondary.label}
+              </Link>
+            )}
+          </div>
+        )}
+      </div>
+      {children}
+      {note && <p className="home-step-note">{note}</p>}
+    </section>
+  );
 }
 
 function weekday(date: string) {
@@ -47,41 +86,53 @@ export function HomePage() {
   if (!home) return <Page crumbs={['감독관', '홈']}><p className="muted">불러오는 중…</p></Page>;
 
   const { exam, room, steps, layout, sensors, periods } = home;
-  const doneCount = steps.filter((s) => s.state === 'done').length;
-  // 시험 당일 단계(기준선)를 뺀 4단계가 끝나면 "시험 전 점검 완료"
-  const preDone = steps.filter((s) => s.key !== 'baseline').every((s) => s.state === 'done');
-  const next = steps.find((s) => s.state !== 'done' && s.key !== 'baseline');
-  const warn = steps.find((s) => s.state === 'warn');
+  // 01·02 를 마치면 고사실 등록 완료. 03~05 시험 준비는 이어서 하거나 나중에 진행한다
+  const progress = setupProgress(steps);
+  const { registered } = progress;
+  const progressText = registered
+    ? `고사실 등록 완료 · 시험 준비 ${progress.preparationDone} / ${progress.preparationTotal}`
+    : `고사실 등록 ${progress.registrationDone} / ${progress.registrationTotal}`;
   const offline = sensors.filter((s) => s.status !== 'online');
   const firstVisit = !room;
-  const allDone = doneCount === steps.length;
-  const actionStep = warn ?? next ?? steps.find((s) => s.state !== 'done');
+  // 카드별 상태 안내·주요 버튼. 분기 우선순위는 lib/setupProgress 테스트로 확인한다
+  const registration = registrationCard(steps);
+  const preparation = preparationCard(steps, offline.filter((s) => !s.excluded).map((s) => s.name));
+  const preparationLater = registered && progress.nextPreparation !== null;
   const firstPeriod = periods.find((p) => p.periodNo === 1);
   const lastPeriod = periods[periods.length - 1];
   const dday = daysUntil(exam.examDate);
 
-  let nextAction = {
-    title: '시험 전 준비를 시작해요',
-    description: '아래 순서대로 고사실을 준비해 주세요.',
-    label: '준비 시작하기',
-    path: '/setup/room',
+  /**
+   * link: 단계로 들어가는 링크 (시험 준비 단계)
+   * status: 링크 없이 완료·진행 전만 표시. 고사실 등록 단계는 카드 머리 버튼으로 들어가므로 링크를 겹쳐 두지 않는다
+   * locked: 고사실 등록 전 시험 준비 단계. 링크·경고 강조 없이 "고사실 등록 후 진행"만 보인다
+   */
+  const stepRow = (s: SetupStep, mode: 'link' | 'status' | 'locked' = 'link') => {
+    const meta = STEP_META[s.key];
+    const locked = mode === 'locked';
+    const warn = s.state === 'warn' && !locked;
+    return (
+      <div className={`step-row ${locked ? 'locked' : s.state}`} key={s.key}>
+        <div className="step-body">
+          <b>
+            {meta.no} {meta.title}
+            {warn && <span className="badge badge-red">확인 필요</span>}
+            {s.key === 'baseline' && s.state !== 'done' && <span className="badge badge-gray">시험 당일</span>}
+          </b>
+          <span className={warn ? 'warn' : ''}>{firstVisit || locked ? meta.intro : s.summary}</span>
+        </div>
+        {locked ? (
+          <span className="step-status">고사실 등록 후 진행</span>
+        ) : mode === 'status' ? (
+          <span className={`step-status ${s.state === 'done' ? 'done' : ''}`}>{s.state === 'done' ? '완료' : '진행 전'}</span>
+        ) : (
+          <Link to={meta.path} className="link">
+            {firstVisit ? '시작 전' : s.state === 'done' ? meta.doneLink : meta.todoLink}
+          </Link>
+        )}
+      </div>
+    );
   };
-  if (!firstVisit) {
-    if (allDone) {
-      nextAction = { title: '시험 전 준비를 마쳤어요', description: '완료한 단계도 다시 확인하거나 수정할 수 있어요.', label: '기준선 결과 보기', path: '/setup/baseline' };
-    } else if (warn) {
-      nextAction = {
-        title: warn.key === 'sensors' ? `센서 ${offline.filter((sensor) => !sensor.excluded).map((sensor) => sensor.name).join('·')}가 응답하지 않아요` : STEP_META[warn.key].action,
-        description: warn.key === 'sensors' ? '센서 전원을 확인한 뒤 다시 연결해 주세요.' : warn.summary,
-        label: warn.key === 'sensors' ? '센서 상태 확인' : '이어서 하기',
-        path: STEP_META[warn.key].path,
-      };
-    } else if (preDone) {
-      nextAction = { title: '사전 점검을 마쳤어요', description: '기준선은 시험 당일 측정해 주세요.', label: '기준선 측정', path: '/setup/baseline' };
-    } else if (actionStep) {
-      nextAction = { title: STEP_META[actionStep.key].action, description: actionStep.summary, label: '이어서 하기', path: STEP_META[actionStep.key].path };
-    }
-  }
 
   const room3d =
     room && layout ? (
@@ -95,7 +146,7 @@ export function HomePage() {
       <div className="home-head">
         <div>
           <h1>{room?.name ?? '담당 고사실'}</h1>
-          <p className="home-subtitle">{shortExamName(exam.name)} · 시험 전 준비 {doneCount} / {steps.length}</p>
+          <p className="home-subtitle">{shortExamName(exam.name)} · {progressText}</p>
           <p className="muted home-exam-detail" style={{ margin: 0 }}>
             {exam.name} · {exam.examDate.slice(5).replace('-', '.')} ({weekday(exam.examDate)}) {firstPeriod?.periodNo}~{lastPeriod?.periodNo}교시 · 감독관 {home.proctorName}
             {room ? ` · ${room.building}` : ''}
@@ -103,52 +154,22 @@ export function HomePage() {
         </div>
         <div className="dday">
           <b>{dday > 0 ? `D-${dday}` : dday === 0 ? 'D-DAY' : `D+${-dday}`}</b>
-          <span>
-            시험 전 준비 {doneCount} / {steps.length}
-          </span>
+          <span>{progressText}</span>
         </div>
       </div>
       <div className="home-grid">
         <div className="home-primary">
-          <section className={`home-next card ${firstVisit ? 'welcome' : ''}`} aria-label="다음에 할 일">
-            <div>
-              {!firstVisit && <p className="home-next-label">{warn ? '지금 확인할 일' : preDone ? '점검 완료' : '다음에 할 일'}</p>}
-              <h2>{nextAction.title}</h2>
-              <p>{nextAction.description}</p>
-            </div>
-            <div className="home-next-actions">
-              <Link className="btn btn-primary" to={nextAction.path}>{nextAction.label}</Link>
-              {allDone && <Link className="link" to="/setup/detect-test">탐지 시험 해보기</Link>}
-            </div>
-          </section>
-          <section className="card steps-card">
-            <p className="card-label home-steps-heading">
-              준비 단계{' '}
-              <span>
-                {doneCount} / {steps.length}
-              </span>
-            </p>
-            {steps.map((s) => {
-              const meta = STEP_META[s.key];
-              return (
-                <div className={`step-row ${s.state}`} key={s.key}>
-                  <div className="step-body">
-                    <b>
-                      {meta.no} {meta.title}
-                      {s.state === 'warn' && <span className="badge badge-red">확인 필요</span>}
-                      {s.key === 'baseline' && s.state !== 'done' && <span className="badge badge-gray">시험 당일</span>}
-                    </b>
-                    <span className={s.state === 'warn' ? 'warn' : ''}>{firstVisit ? meta.intro : s.summary}</span>
-                  </div>
-                  <Link to={meta.path} className="link">
-                    {firstVisit ? '시작 전' : s.state === 'done' ? meta.doneLink : meta.todoLink}
-                  </Link>
-                </div>
-              );
-            })}
-          </section>
-          {/* 첫 진입은 위 카드가 순서를 안내하므로 덧붙이지 않는다 */}
-          {!firstVisit && <p className="home-step-note">완료한 단계도 다시 확인하거나 수정할 수 있어요.</p>}
+          <SetupCard name="고사실 등록" count={`${progress.registrationDone} / ${progress.registrationTotal}`} card={registration}>
+            {steps.filter((s) => REGISTRATION_STEPS.includes(s.key)).map((s) => stepRow(s, 'status'))}
+          </SetupCard>
+          <SetupCard
+            name="시험 준비"
+            count={`${progress.preparationDone} / ${progress.preparationTotal}${preparationLater ? ' · 나중에 진행할 수 있어요' : ''}`}
+            card={preparation}
+            note={preparationLater ? '나중에 진행하더라도 시험을 시작하려면 시험 준비를 모두 마쳐야 해요.' : null}
+          >
+            {steps.filter((s) => PREPARATION_STEPS.includes(s.key)).map((s) => stepRow(s, registered ? 'link' : 'locked'))}
+          </SetupCard>
         </div>
         <div className="home-secondary">
           {firstVisit ? (

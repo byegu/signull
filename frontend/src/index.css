@@ -533,6 +533,12 @@ a { color: inherit; }
 .proctor-home .steps-card { padding: 0 24px; }
 .proctor-home .home-steps-heading { font-size: 14px; margin: 18px 0 0; }
 .proctor-home .home-steps-heading span { color: var(--muted); }
+.proctor-home .home-steps-heading .badge-green { margin-right: 8px; font-size: 10px; color: var(--green); }
+/* 고사실 등록·시험 준비 카드: 머리(상태 안내·주요 버튼) 아래에 단계 목록 */
+.proctor-home .home-card .home-next { min-height: 0; padding: 12px 0 18px; border-bottom: 1px solid var(--line); }
+.proctor-home .home-card .home-step-note { margin: 0 0 16px; }
+.proctor-home .step-status { margin-left: auto; flex-shrink: 0; font-size: 12px; color: var(--muted); }
+.proctor-home .step-status.done { color: var(--green); font-weight: 600; }
 .proctor-home .step-row { min-height: 80px; padding: 16px 0; gap: 16px; border-color: var(--line); }
 .proctor-home .step-body { min-width: 0; }
 .proctor-home .step-body b { font-size: 14px; }
@@ -553,9 +559,6 @@ a { color: inherit; }
 .proctor-home .schedule-row span:last-child { font-size: 12px; }
 .proctor-home .schedule-row.base { background: #f8f6f1; border-radius: 8px; padding: 12px; margin-bottom: 8px; }
 .proctor-home .schedule-row.base span:first-child { color: var(--muted); }
-.proctor-home .welcome { background: #f5f5f4; border-color: transparent; min-height: 130px; padding: 24px; }
-.home-next.welcome h2 { font-size: 20px; }
-.home-next.welcome p { font-size: 13px; }
 .assigned-room h2 { font-size: 16px; margin: 0 0 24px; }
 .assigned-room > b { font-size: 20px; }
 .assigned-room p { font-size: 12px; color: var(--muted); margin: 24px 0 32px; }
