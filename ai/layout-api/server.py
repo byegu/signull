@@ -988,14 +988,51 @@ def track_shrinking(tracker, frames: list, keys: list[int], progress=None, check
 
 
 def get_video_models():
-    """(추적기, 재구성 모델). 첫 영상 작업 때 불러온다 (사진 등록만 쓰는 서버는 불러오지 않음)."""
-    if not _video_models:
+    """(추적기, 재구성 모델). 첫 영상 작업 때 불러온다 (사진 등록만 쓰는 서버는 불러오지 않음).
+    지난 작업이 재구성 모델을 내렸으면(_release_recon) 빠진 것만 다시 불러온다."""
+    if not ("tracker" in _video_models and "recon" in _video_models):
         from video_models import MapAnythingReconstructor, Sam3VideoTracker, reserve_gpu_memory
         reserve_gpu_memory()
         # 둘 다 불러온 뒤에 넣는다 (하나만 들어가 있으면 다음 요청이 다시 불러오지 않고 KeyError 가 난다)
-        tracker, recon = Sam3VideoTracker(), MapAnythingReconstructor()
+        tracker = _video_models.get("tracker") or Sam3VideoTracker()
+        recon = _video_models.get("recon") or MapAnythingReconstructor()
         _video_models.update(tracker=tracker, recon=recon)
     return _video_models["tracker"], _video_models["recon"]
+
+
+# 영상 작업 동안 쓰지 않는 모델을 메모리에서 아예 내릴지. auto(기본) = 영상 모델을 쓸 때만 GPU 에 올리는 경우(offload, GPU 16 GB 미만)
+# 6 GB 노트북(2026-11-05): 서버가 MapAnything(+DINOv2-g, CPU 에 fp32 약 5 GB)·사진용 SAM 3(약 3.4 GB)를 RAM 에 쥔 채 추적해
+# private 메모리 24 GB → 페이징으로 프레임당 몇 분. 추적기만 띄우면 20장 3분 25초 (프레임당 10~12초)
+VIDEO_FREE_MODELS = os.environ.get("LAYOUT_VIDEO_FREE_MODELS", "auto").strip().lower()
+
+
+def free_video_models(models) -> bool:
+    if VIDEO_FREE_MODELS != "auto":
+        return VIDEO_FREE_MODELS == "1"
+    return any(getattr(m, "offload", False) for m in models)
+
+
+def _release_recon():
+    """재구성이 끝나면 재구성 모델을 RAM 에서도 내린다 (다음 영상 작업 때 다시 불러온다, 수십 초)."""
+    from video_models import free_gpu
+    if _video_models.pop("recon", None) is not None:
+        free_gpu()
+        log.info("재구성 모델을 메모리에서 내렸습니다 (%s).", mem_note())
+
+
+def mem_note() -> str:
+    """로그용 메모리 상황: GPU 에 PyTorch 가 쥔 양과 PC 가용 RAM"""
+    parts = []
+    try:
+        import torch
+        if torch.cuda.is_available():
+            parts.append(f"GPU 할당 {torch.cuda.memory_allocated() / 2**30:.2f} GB · 예약 {torch.cuda.memory_reserved() / 2**30:.2f} GB")
+    except Exception:  # noqa: BLE001 (로그용)
+        pass
+    ram = available_ram()
+    if ram is not None:
+        parts.append(f"가용 RAM {ram / 2**30:.1f} GB")
+    return ", ".join(parts) or "알 수 없음"
 
 
 from contextlib import contextmanager  # noqa: E402 (영상 등록 부분에서만 씀)
@@ -1051,6 +1088,26 @@ def _restore_photo_detector(base, model, home: str):
         model.to("cpu")
         base.device = "cpu"
         free_gpu()
+
+
+@contextmanager
+def _photo_detector_released():
+    """영상 작업 동안 사진용 모델을 메모리에서 아예 내린다 (CPU 로 내려 두기만 하면 RAM 을 약 3.4 GB 쥔다).
+    그동안 사진 분석은 기다린다(_lock). 끝나면 이어서 기다리는 영상 작업이 없을 때만 뒤에서 다시 불러 둔다
+    (있으면 다음 사진 요청 때 불러온다)."""
+    global _detector
+    from video_models import free_gpu
+    try:
+        with _lock:
+            if _detector is not None:
+                _detector = None
+                free_gpu()
+                log.info("영상 작업 동안 사진용 모델(%s)을 메모리에서 내렸습니다 (%s).", _detector_name, mem_note())
+            yield
+    finally:
+        waiting = any(j["status"] == "queued" and not j["cancel"] for j in list(_video_jobs.values()))
+        if not waiting and not _gpu_broken:
+            threading.Thread(target=get_detector, daemon=True).start()
 
 
 class VideoCancelled(Exception):
@@ -1185,19 +1242,27 @@ def run_video_job(job: dict, data: list[bytes], vm: dict, models=None):
             keys = pick_recon_keys(vm["keyframes"])
             step("모델 불러오는 중", 0.02)
             tracker, recon = models or get_video_models()
-            with _photo_detector_parked((recon,)):
+            free = free_video_models((tracker, recon))
+            recon_name = recon.name
+            # 사진용 SAM 3 는 영상 작업 동안 메모리에서 내리거나(free) CPU 로 내려 둔다 (offload 일 때)
+            with _photo_detector_released() if free else _photo_detector_parked((recon, tracker)):
                 step("카메라 위치 계산 중", 0.1)
+                log.info("재구성 시작 (%s)", mem_note())
                 views = recon.reconstruct([frames[k] for k in keys], keys)
-            # 영상 추적은 따로 올린 SAM 3 라 그동안 사진용 SAM 3 를 잠시 CPU 로 내린다
-            with _photo_detector_parked((tracker,)):
+                if free and models is None:
+                    del recon  # 지역 변수도 놓아야 RAM 이 풀린다
+                    _release_recon()
                 step("책상 추적 중", 0.5)
-                # 상한은 다른 모델이 RAM 에 올라간 지금 가용 RAM 으로 정한다
+                log.info("추적 시작 (%s)", mem_note())
+                t_track = time.time()
+                # 상한은 추적 직전(쓰지 않는 모델을 내린 뒤) 가용 RAM 으로 정한다
                 limit = video_frame_limit(tracker)
                 log.info("책상 추적 프레임 상한 %d장 (LAYOUT_MAX_VIDEO_FRAMES=%s, 가용 RAM %s)", limit,
                          MAX_VIDEO_FRAMES or "auto", f"{(available_ram() or 0) / 2**30:.1f} GB")
                 tracks, n_tracked = track_shrinking(tracker, frames, keys, limit=limit,
                                                     progress=lambda p: step("책상 추적 중", 0.5 + 0.4 * p),
                                                     check=lambda: step(job["step"], job["progress"]))
+                log.info("추적 끝: 프레임 %d장, %.0f초 (%s)", n_tracked, time.time() - t_track, mem_note())
         step("배치 계산 중", 0.92)
         grays = {k: cv2.cvtColor(frames[k], cv2.COLOR_RGB2GRAY) for k in keys}
         spec, template = vm["spec"], vm["template"]
@@ -1220,7 +1285,7 @@ def run_video_job(job: dict, data: list[bytes], vm: dict, models=None):
         seats = signull_seats(twin)
         score = float(np.mean([s["score"] for s in seats])) if seats else 0.0
         job["result"] = {"seats": seats, "grid": {"rows": twin["layout"]["rows"], "cols": twin["layout"]["cols"]},
-                         "score": round(score, 3), "twin": twin, "detector": f"{tracker.name} + {recon.name}",
+                         "score": round(score, 3), "twin": twin, "detector": f"{tracker.name} + {recon_name}",
                          "desk": spec.__dict__, "template": template, "room": room,
                          "room_estimated": res["room_estimated"], "video": res["info"],
                          "preview": encode_preview(res["preview"]), "cloud": res["cloud"],
@@ -1250,3 +1315,4 @@ def run_video_job(job: dict, data: list[bytes], vm: dict, models=None):
         job["ended"] = time.time()
         from video_models import free_gpu
         free_gpu()
+        log.info("영상 작업 정리 끝 (%s)", mem_note())

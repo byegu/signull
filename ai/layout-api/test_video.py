@@ -959,3 +959,91 @@ def test_video_request_with_huge_room_is_400(monkeypatch):
     with pytest.raises(HTTPException) as e:
         server.video([type("Upload", (), {"file": io.BytesIO(b)})() for b in data], meta)
     assert e.value.status_code == 400 and "3~30 m" in e.value.detail
+
+
+def test_get_video_models_reloads_only_released_recon(monkeypatch):
+    """재구성 모델만 내렸으면 그것만 다시 불러오고 추적기는 그대로 쓴다."""
+    import server
+    import video_models
+    monkeypatch.setattr(server, "_video_models", {"tracker": "tracker"})
+    monkeypatch.setattr(video_models, "reserve_gpu_memory", lambda: None)
+
+    def no_tracker():
+        raise AssertionError("추적기를 다시 불렀다")
+    monkeypatch.setattr(video_models, "Sam3VideoTracker", no_tracker)
+    monkeypatch.setattr(video_models, "MapAnythingReconstructor", lambda: "recon")
+    assert server.get_video_models() == ("tracker", "recon")
+
+
+def _offload_job(monkeypatch, queued=False, free="auto"):
+    """offload 가짜 모델로 영상 작업을 돌리고 (작업, 재구성 중 본 상태, get_detector 호출 기록)을 돌려준다."""
+    import types
+
+    import server
+    views, tracks, data, vm = _video_request()
+    seen = {}
+
+    class Recon(FakeModels):
+        offload = True
+        name = "recon"
+
+        def reconstruct(self, frames, indices):
+            seen["detector"] = server._detector
+            seen["photo_lock"] = server._lock.locked()
+            return super().reconstruct(frames, indices)
+
+    class Tracker(FakeModels):
+        offload = True
+        name = "tracker"
+
+        def track(self, frames, keep, progress=None, check=None):
+            seen["recon_kept"] = "recon" in server._video_models
+            return super().track(frames, keep, progress, check)
+
+    reloads = []
+    monkeypatch.setattr(server, "VIDEO_FREE_MODELS", free)
+    monkeypatch.setattr(server, "MAX_VIDEO_FRAMES", 500)
+    monkeypatch.setattr(server, "_video_models", {"tracker": Tracker(views, tracks), "recon": Recon(views, tracks)})
+    model = types.SimpleNamespace(to=lambda d: model)
+    monkeypatch.setattr(server, "_detector", types.SimpleNamespace(base=types.SimpleNamespace(model=model, device="cpu")))
+    monkeypatch.setattr(server, "_detector_name", "sam3")
+    monkeypatch.setattr(server, "get_detector", lambda: reloads.append(1))
+    monkeypatch.setattr(server, "_video_jobs", {"next": _new_job()} if queued else {})
+    job = _new_job()
+    server.run_video_job(job, data, vm)
+    return job, seen, reloads
+
+
+def test_video_job_frees_unused_models_when_offloading(monkeypatch):
+    """GPU 가 작으면(offload) 영상 작업 동안 사진용 SAM 3 를 메모리에서 내리고, 재구성 모델은 추적 전에 내린다.
+    끝나면 사진용 모델을 뒤에서 다시 불러 둔다. 추적기는 남겨 다음 작업에 쓴다."""
+    import server
+    job, seen, reloads = _offload_job(monkeypatch)
+    assert job["status"] == "done", job["error"]
+    assert seen == {"detector": None, "photo_lock": True, "recon_kept": False}
+    assert "recon" not in server._video_models and "tracker" in server._video_models
+    assert job["result"]["detector"] == "tracker + recon"
+    assert _until(lambda: reloads == [1])
+
+
+def test_photo_model_not_reloaded_while_video_job_waits(monkeypatch):
+    """이어서 기다리는 영상 작업이 있으면 사진용 모델을 다시 불러 두지 않는다 (곧 또 내려야 하므로)."""
+    import time
+    job, _, reloads = _offload_job(monkeypatch, queued=True)
+    assert job["status"] == "done", job["error"]
+    time.sleep(0.3)
+    assert reloads == []
+
+
+def test_free_models_can_be_turned_off(monkeypatch):
+    """LAYOUT_VIDEO_FREE_MODELS=0 이면 예전처럼 사진용 SAM 3 를 CPU 로만 내리고 재구성 모델도 남긴다."""
+    import server
+    job, seen, reloads = _offload_job(monkeypatch, free="0")
+    assert job["status"] == "done", job["error"]
+    assert seen["detector"] is not None and seen["recon_kept"]
+    assert "recon" in server._video_models and reloads == []
+
+
+def test_mem_note_is_safe():
+    import server
+    assert isinstance(server.mem_note(), str) and server.mem_note()

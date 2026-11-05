@@ -102,6 +102,7 @@ pip install -r requirements.txt
 | `LAYOUT_RECON_MODEL` | `facebook/map-anything-apache` | 영상 등록 재구성 모델 (Hugging Face 이름 또는 경로) |
 | `LAYOUT_RECON_VIEWS` | `16` | 영상 등록 3D 재구성에 실제로 쓸 키프레임 수 상한 (6 GB GPU 는 10, 8 GB 이상은 그대로). 프런트가 16장만 보내 더 올려도 차이 없음 |
 | `LAYOUT_VIDEO_OFFLOAD` | `auto` | 영상 모델을 쓸 때만 GPU 에 올리기. `auto` = GPU 16 GB 미만이면 · `1` · `0` |
+| `LAYOUT_VIDEO_FREE_MODELS` | `auto` | 영상 작업 동안 쓰지 않는 모델을 메모리에서 아예 내리기: 사진용 SAM 3 는 작업 동안, MapAnything 은 재구성 직후 내리고 다음 작업 때 다시 불러온다(수십 초). 추적기는 남긴다. `auto` = offload 일 때 · `1` · `0`(예전처럼 CPU 로만 내림) |
 
 개인정보 보호를 위해 업로드 원본은 기본적으로 디스크에 보관하지 않는다.
 
