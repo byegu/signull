@@ -4,7 +4,7 @@ import { api, USE_MOCK, type Exam, type User } from '../api';
 import { resetMockDb } from '../api/mock/db';
 import { saveDraft } from '../lib/scan/draftStore';
 import { useAuth } from '../app/authContext';
-import { ROLE_HOME, ROLE_LABEL, ROLE_NAV, type NavIcon } from '../app/roles';
+import { ROLE_HOME, ROLE_LABEL, ROLE_NAV, shellClassFor, type NavIcon } from '../app/roles';
 import { Logo } from './Logo';
 import { Modal } from './ui';
 import { HQ_ROOMS, isOpen, resetHqState } from '../pages/hq/hqMock';
@@ -73,25 +73,13 @@ function shortExamName(name: string) {
   return name.replace('대학수학능력시험', '수능');
 }
 
-/**
- * 감독관 화면별 사이드바 모양. 감독관 홈 모양(proctor-home-shell)을 같이 쓰고, 화면마다 색 등 다른 부분만 덮는다.
- * 여기에 없는 경로는 기존 사이드바·로고 그대로
- */
-const PROCTOR_SHELL: Record<string, string> = {
-  '/': 'proctor-home-shell',
-  '/setup/room': 'proctor-home-shell video-import-shell',
-  '/setup/layout': 'proctor-home-shell layout-editor-shell',
-  '/setup/sensors': 'proctor-home-shell sensor-connect-shell',
-  '/setup/placement': 'proctor-home-shell placement-shell',
-};
-
 export function Shell() {
   const { user } = useAuth();
   const { pathname } = useLocation();
   if (!user) return null;
   const home = ROLE_HOME[user.role];
-  // 피그마 시안을 적용한 감독관 화면만 새 사이드바 모양·로고를 쓴다 (경로가 정확히 같을 때만)
-  const shellClass = user.role === 'proctor' ? PROCTOR_SHELL[pathname] : undefined;
+  // 피그마 시안을 적용한 감독관 화면만 새 사이드바 모양·로고를 쓴다 (app/roles.ts 의 경로 표)
+  const shellClass = shellClassFor(user.role, pathname);
 
   return (
     <div className={`shell ${shellClass ?? ''}`}>

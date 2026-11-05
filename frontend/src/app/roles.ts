@@ -43,6 +43,25 @@ export function homeAfterLogin(role: Role, from: string | undefined) {
   return ROLE_HOME[role];
 }
 
+/**
+ * 감독관 화면별 사이드바 모양. 감독관 홈 모양(proctor-home-shell)을 같이 쓰고, 화면마다 색 등 다른 부분만 덮는다.
+ * 여기에 없는 경로(하위 화면 포함)는 기존 사이드바·로고 그대로. Map 이라 'constructor' 같은 상속 키에 걸리지 않는다
+ */
+const PROCTOR_SHELL = new Map<string, string>([
+  ['/', 'proctor-home-shell'],
+  ['/setup/room', 'proctor-home-shell video-import-shell'],
+  ['/setup/layout', 'proctor-home-shell layout-editor-shell'],
+  ['/setup/sensors', 'proctor-home-shell sensor-connect-shell'],
+  ['/setup/placement', 'proctor-home-shell placement-shell'],
+]);
+
+/** 이 역할·경로에 쓸 사이드바 클래스. 끝 슬래시(/setup/layout/)는 같은 화면으로 본다. 없으면 undefined */
+export function shellClassFor(role: Role, pathname: string) {
+  if (role !== 'proctor') return undefined;
+  const path = pathname.length > 1 ? pathname.replace(/\/+$/, '') || '/' : pathname;
+  return PROCTOR_SHELL.get(path);
+}
+
 /** 경로가 이 역할의 화면인지. 마이페이지는 두 역할 공통 */
 export function canVisit(role: Role, path: string) {
   if (path.startsWith('/account')) return true;
