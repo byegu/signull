@@ -324,6 +324,19 @@ def test_sheet_keyframes_one_per_marker_far_first():
     assert video.sheet_keyframes(grays[:3] + grays[4:10] + grays[14:24] + grays[28:], 16) is None  # 시트가 없다
 
 
+def test_sheet_keyframes_sheet_in_every_frame():
+    """시트가 모든 프레임에 보여도 키프레임 수를 채운다 (마커별 1장만 남으면 재구성이 3장 미만으로 실패)."""
+    dictionary = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_APRILTAG_36h11)
+    grays = []
+    for i in range(30):
+        g = np.full((240, 320), 255, np.uint8)
+        side = 60 + i
+        g[40:40 + side, 40:40 + side] = cv2.aruco.generateImageMarker(dictionary, 2, side)
+        grays.append(g)
+    keys = video.sheet_keyframes(grays, 16)
+    assert len(keys) == 16 and keys[0] == 0  # 마커가 가장 작게 보인 장면은 그대로 들어간다
+
+
 def test_no_markers_no_sensors():
     views, tracks, *_ = scene(walk(12))
     res = analyze_video(views, tracks, SPEC, {"w": None, "d": None, "h": ROOM_H})

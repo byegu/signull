@@ -261,11 +261,14 @@ def sheet_keyframes(grays: list[np.ndarray], count: int) -> list[int] | None:
     cap = max(1, int(count * SHEET_SHARE))
     if len(picked) > cap:
         picked = [picked[int(k)] for k in np.linspace(0, len(picked) - 1, cap).round()]
-    rest = [i for i in range(len(grays)) if i not in sheet]
-    m = min(len(rest), count - len(picked))
-    for k in range(m):
-        seg = rest[k * len(rest) // m:(k + 1) * len(rest) // m]
-        picked.append(max(seg, key=lambda i: sharpness(grays[i])))
+    # 시트가 안 보이는 프레임부터 채우고, 그래도 모자라면(시트가 거의 내내 보이는 영상) 남은 시트 프레임으로 채워
+    # 언제나 count 장을 돌려준다 (재구성은 3장 이상 필요)
+    for pool in ([i for i in range(len(grays)) if i not in sheet],
+                 [i for i in range(len(grays)) if i in sheet and i not in picked]):
+        m = min(len(pool), count - len(picked))
+        for k in range(m):
+            seg = pool[k * len(pool) // m:(k + 1) * len(pool) // m]
+            picked.append(max(seg, key=lambda i: sharpness(grays[i])))
     return sorted(set(picked))
 
 
