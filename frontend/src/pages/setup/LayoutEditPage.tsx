@@ -6,6 +6,7 @@ import { Page } from '../../components/Shell';
 import { SetupHead } from '../../components/Stepper';
 import { Modal } from '../../components/ui';
 import { renumberSeats, round2, seatConflicts } from '../../lib/grid';
+import { afterLayoutSave, type AfterLayoutSave } from '../../lib/setupProgress';
 import { errorMessage, useAsync } from '../../lib/useAsync';
 import './layout.css';
 
@@ -40,6 +41,9 @@ export function LayoutEditPage() {
   const [notice, setNotice] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // 저장 뒤 안내 모달. next 는 저장 뒤 다시 읽은 상태로 정한 이어갈 곳 (못 읽었으면 unknown)
+  const [saved, setSaved] = useState<{ firstRegistration: boolean; next: AfterLayoutSave } | null>(null);
+  const savedNext = saved?.next.status === 'continue' ? saved.next.nextPath : null;
 
   useEffect(() => {
     const l = home.data?.layout;
@@ -103,7 +107,7 @@ export function LayoutEditPage() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // 모달이 열려 있으면 배경 편집을 막는다 (모달의 Esc·Tab 은 Modal 이 처리)
-      if (busy || deleteOpen || leaveTo) return;
+      if (busy || deleteOpen || leaveTo || saved) return;
       // 글자를 넣는 칸에서는 지우기·되돌리기를 그 칸이 쓰게 둔다. 도구 버튼에 포커스가 남아 있어도 단축키는 동작한다
       const t = e.target;
       if (t instanceof HTMLElement && (t.isContentEditable || t.closest('input, textarea, select'))) return;
@@ -131,11 +135,15 @@ export function LayoutEditPage() {
 
   const save = async () => {
     if (!layout) return;
+    // 저장 전에 배치 단계가 끝나 있었으면 재편집, 아니면 이번 저장으로 고사실 등록이 끝난다
+    const firstRegistration = home.data?.steps.find((s) => s.key === 'layout')?.state !== 'done';
     setBusy(true);
     setError(null);
     try {
       await api.saveLayout(layout);
-      navigate('/setup/sensors');
+      // 이어갈 준비 단계는 저장 뒤 최신 단계 상태로 정한다. 다시 못 읽으면 저장 전 값으로 짐작하지 않는다
+      const steps = await api.getHome().then((h) => h.steps, () => null);
+      setSaved({ firstRegistration, next: afterLayoutSave(steps) });
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -394,7 +402,7 @@ export function LayoutEditPage() {
             취소
           </button>
           <button type="button" className="btn btn-primary" onClick={save} disabled={busy}>
-            {busy ? '저장 중…' : '저장 · 센서 연결 →'}
+            {busy ? '저장 중…' : '저장 · 등록 완료'}
           </button>
         </div>
       </div>
@@ -436,6 +444,43 @@ export function LayoutEditPage() {
         }
       >
         <p>이동하면 현재 편집한 내용은 저장되지 않아요.</p>
+      </Modal>
+      {/* 저장은 끝났으므로 Esc·배경 클릭으로 닫으면 홈으로 간다 */}
+      <Modal
+        open={saved !== null}
+        title={saved?.firstRegistration ? '고사실 등록을 마쳤어요' : '배치를 저장했어요'}
+        className="layout-confirm"
+        onClose={() => navigate('/')}
+        actions={
+          savedNext ? (
+            <>
+              <button type="button" className="btn" onClick={() => navigate('/')}>
+                나중에 준비 · 홈으로
+              </button>
+              <button type="button" className="btn btn-primary" onClick={() => navigate(savedNext)}>
+                시험 준비 계속하기 →
+              </button>
+            </>
+          ) : (
+            <button type="button" className="btn btn-primary" onClick={() => navigate('/')}>
+              홈으로
+            </button>
+          )
+        }
+      >
+        {saved?.next.status === 'continue' && (
+          <>
+            <p>센서 연결, 센서·구역 지정, 기준선 측정은 지금 이어서 하거나 나중에 홈에서 진행할 수 있어요.</p>
+            <p>시험을 시작하려면 시험 준비를 모두 마쳐야 해요.</p>
+          </>
+        )}
+        {saved?.next.status === 'allDone' && <p>시험 준비 단계도 모두 마친 상태예요. 홈에서 준비 상태를 확인해 주세요.</p>}
+        {saved?.next.status === 'unknown' && (
+          <>
+            <p>배치는 저장했지만 시험 준비 상태를 불러오지 못했어요.</p>
+            <p>홈에서 준비 상태를 확인한 뒤 이어서 진행해 주세요.</p>
+          </>
+        )}
       </Modal>
     </Page>
   );
