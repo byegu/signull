@@ -820,3 +820,142 @@ def test_sticky_cuda_error_exits_process_by_default(monkeypatch):
     server.mark_gpu_broken(RuntimeError("CUDA error: out of memory"))
     assert started == [(server.EXIT_DELAY, os._exit, (3,))]
     assert server.EXIT_DELAY >= 2  # 화면은 2초마다 작업 상태를 묻는다
+
+
+def test_auto_frame_limit_from_gpu_and_ram(monkeypatch):
+    """LAYOUT_MAX_VIDEO_FRAMES=auto: 추적 기억이 GPU 에 있으면 120, CPU 에 있으면(offload·GPU 없음) 가용 RAM 으로 24~60.
+    숫자를 주면 그대로 쓴다."""
+    import server
+    GB = 2**30
+    monkeypatch.setattr(server, "MAX_VIDEO_FRAMES", None)
+    offload = type("T", (), {"offload": True, "device": "cuda"})()
+    on_gpu = type("T", (), {"offload": False, "device": "cuda"})()
+    cpu_only = type("T", (), {"offload": False, "device": "cpu"})()
+    assert server.video_frame_limit(on_gpu, ram=1 * GB) == server.AUTO_FRAMES_GPU == 120
+    # (가용 RAM - 2 GB) / 0.3 GB 를 24~60 으로
+    assert server.video_frame_limit(offload, ram=11 * GB) == 30
+    assert server.video_frame_limit(cpu_only, ram=11 * GB) == 30
+    assert server.video_frame_limit(offload, ram=64 * GB) == server.AUTO_FRAMES_MAX == 60
+    assert server.video_frame_limit(offload, ram=4 * GB) == server.AUTO_FRAMES_MIN == 24
+    assert server.video_frame_limit(offload, ram=0) == 24  # RAM 이 거의 없어도 키프레임 사이를 이을 만큼은
+    monkeypatch.setattr(server, "available_ram", lambda: None)
+    assert server.video_frame_limit(offload) == server.AUTO_FRAMES_UNKNOWN
+    monkeypatch.setattr(server, "MAX_VIDEO_FRAMES", 90)
+    assert server.video_frame_limit(offload, ram=4 * GB) == 90
+
+
+def test_available_ram_reads_this_machine():
+    import server
+    ram = server.available_ram()
+    assert ram is None or ram > 0
+
+
+def test_auto_frame_limit_used_for_tracking(monkeypatch):
+    """auto 상한으로 줄인 것은 설정대로 골라 쓴 것이라 GPU 메모리 경고를 내지 않는다."""
+    import server
+    views, tracks, frames, vm = _video_request()
+    keys = server.pick_recon_keys(vm["keyframes"])
+    monkeypatch.setattr(server, "MAX_VIDEO_FRAMES", None)
+    monkeypatch.setattr(server, "available_ram", lambda: int(2 * 2**30 + 30 * server.TRACK_RAM_PER_FRAME))
+    assert len(frames) > 30
+    tracker = LocalTracker(views, tracks, keys)
+    tracker.offload = True
+    job = _new_job()
+    server.run_video_job(job, frames, vm, models=(tracker, FakeModels(views, tracks)))
+    assert job["status"] == "done", job["error"]
+    assert tracker.calls == [30]
+    assert not any("GPU 메모리" in w for w in job["result"]["warnings"])
+
+
+def _start_waiting_job(job, data, vm, models):
+    import threading
+
+    import server
+    t = threading.Thread(target=server.run_video_job, args=(job, data, vm, models), daemon=True)
+    t.start()
+    return t
+
+
+def _until(cond, timeout=5.0):
+    import time
+    end = time.time() + timeout
+    while time.time() < end:
+        if cond():
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def test_cancelled_waiting_job_ends_without_its_turn():
+    """차례를 기다리던 작업을 그만두면 앞 작업이 끝나기 전에 바로 끝난다 (프레임 bytes 를 든 채 줄에 쌓이지 않음)."""
+    import server
+    views, tracks, data, vm = _video_request()
+    fake = FakeModels(views, tracks)
+    job = _new_job()
+    assert server._video_lock.acquire(timeout=5)  # 앞 작업이 도는 중
+    try:
+        t = _start_waiting_job(job, data, vm, (fake, fake))
+        assert not _until(lambda: job["status"] != "queued", timeout=1.0)  # 기다리는 중
+        job["cancel"] = True
+        t.join(timeout=3 * server.VIDEO_WAIT_POLL + 2)
+        assert not t.is_alive(), "그만둔 대기 작업이 차례를 계속 기다린다"
+        assert job["status"] == "error" and "그만" in job["error"] and job["ended"]
+        assert server._video_lock.locked()  # 앞 작업의 자리를 빼앗지 않았다
+    finally:
+        server._video_lock.release()
+    assert server._video_running["job"] is None
+
+
+def test_waiting_job_shows_previous_job_cleanup(monkeypatch):
+    """앞 작업이 그만둔 뒤 아직 정리 중이면(메모리가 넘쳐 다음 프레임까지 오래 걸림) 기다리는 작업 단계에 그렇게 보인다.
+    차례가 오면 정상으로 돈다."""
+    import server
+    views, tracks, data, vm = _video_request()
+    fake = FakeModels(views, tracks)
+    job = _new_job(step="대기 중")
+    ahead = _new_job(status="running", cancel=True)
+    assert server._video_lock.acquire(timeout=5)
+    monkeypatch.setitem(server._video_running, "job", ahead)
+    try:
+        t = _start_waiting_job(job, data, vm, (fake, fake))
+        assert _until(lambda: job["step"] == server.CLEANUP_STEP), job["step"]
+        assert job["status"] == "queued"
+    finally:
+        server._video_running["job"] = None
+        server._video_lock.release()
+    t.join(timeout=30)
+    assert job["status"] == "done", job["error"]
+    assert server._video_running["job"] is None
+
+
+@pytest.mark.parametrize("room", [{"w": 1000, "d": 1000}, {"w": 2.5, "d": 8}, {"w": 9, "d": 30.5}])
+def test_room_size_out_of_range_is_rejected(room):
+    """교실 가로·세로는 저장 단계와 같은 3~30 m. 크면 평면도 그림(교실 × 60px) 할당이 폭증한다."""
+    import json
+
+    import server
+    with pytest.raises(ValueError, match="3~30 m"):
+        server.parse_meta(json.dumps({"room": room, "photos": []}), 0)
+
+
+def test_room_size_in_range_or_empty_is_accepted():
+    import json
+
+    import server
+    for room in ({"w": 3, "d": 30}, {"w": 9.5, "d": 7.2}, {"w": None, "d": None}):
+        assert server.parse_meta(json.dumps({"room": room, "photos": []}), 0)["room"]["w"] == room["w"]
+
+
+def test_video_request_with_huge_room_is_400(monkeypatch):
+    import io
+    import json
+
+    from fastapi import HTTPException
+
+    import server
+    _, _, data, vm = _video_request()
+    monkeypatch.setattr(server, "run_video_job", lambda *a, **k: None)
+    meta = json.dumps({"keyframes": vm["keyframes"], "room": {"w": 1000, "d": 1000, "h": ROOM_H}})
+    with pytest.raises(HTTPException) as e:
+        server.video([type("Upload", (), {"file": io.BytesIO(b)})() for b in data], meta)
+    assert e.value.status_code == 400 and "3~30 m" in e.value.detail

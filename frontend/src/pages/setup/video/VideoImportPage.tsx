@@ -10,6 +10,7 @@ import { MAX_COLS, MAX_ROWS, photoSeats, seatTemplate, toScanLayoutInput } from 
 import { errorMessage, useAsync } from '../../../lib/useAsync';
 import { extractFrames, MAX_SECONDS, MIN_SECONDS, type VideoFrames } from '../../../lib/video/frames';
 import { foundPlacements, videoSensors } from '../../../lib/video/sensors';
+import { ObjectUrls, roomSizeError } from '../../../lib/video/inputs';
 import '../photo/photo.css';
 import './video.css';
 
@@ -67,7 +68,7 @@ export function VideoImportPage() {
   const message = useRef<HTMLParagraphElement>(null);
   const extractor = useRef<AbortController | null>(null);
   const aborter = useRef<AbortController | null>(null);
-  const urls = useRef(new Set<string>());
+  const urls = useRef(new ObjectUrls());
 
   useEffect(() => {
     if (home.data) setName((n) => n || home.data!.room?.name || '교육장 A');
@@ -79,23 +80,23 @@ export function VideoImportPage() {
     return () => {
       extractor.current?.abort();
       aborter.current?.abort();
-      made.forEach((u) => URL.revokeObjectURL(u));
+      made.revokeAll();
     };
   }, []);
 
-  const objectUrl = (b: Blob) => {
-    const u = URL.createObjectURL(b);
-    urls.current.add(u);
-    return u;
-  };
+  const objectUrl = (b: Blob) => urls.current.add(b);
+  /** 영상을 바꾸거나 지우면 이전 영상·썸네일 주소를 바로 놓는다 (영상 주소가 원본 파일을 붙잡고 있다) */
+  const dropPreviews = () => urls.current.revoke(clip?.url, ...thumbs);
 
   const roomW = num(room.w);
   const roomD = num(room.d);
   // 교실 가로·세로는 둘 다 넣거나 둘 다 비운다 (비우면 영상으로 추정)
   const roomOk = (roomW !== null) === (roomD !== null);
+  // 3~30 m (저장 단계·분석 서버와 같다). 둘 중 하나만 넣은 경우는 위 roomOk 안내가 띄운다
+  const roomRangeError = roomOk ? roomSizeError(roomW, roomD) : null;
   const tpl = seatTemplate(grid.rows, grid.cols, grid.pairs);
   const tplError = 'error' in tpl ? tpl.error : null;
-  const canAnalyze = !!frames && roomOk && !tplError && !analyzing && !extracting;
+  const canAnalyze = !!frames && roomOk && !roomRangeError && !tplError && !analyzing && !extracting;
   const seats = useMemo(() => (result ? photoSeats(result) : []), [result]);
   // 센서 시트로 찾은 센서 (마커 번호 = 센서 번호). 평면도에는 찾은 센서만 그린다
   const sensorNodes = home.data?.sensors ?? [];
@@ -148,6 +149,7 @@ export function VideoImportPage() {
     aborter.current?.abort();
     const ctl = new AbortController();
     extractor.current = ctl;
+    dropPreviews();
     setClip({ file, url: objectUrl(file) });
     setFrames(null);
     setThumbs([]);
@@ -172,6 +174,7 @@ export function VideoImportPage() {
     extractor.current?.abort();
     aborter.current?.abort();
     setError(null);
+    dropPreviews();
     setClip(null);
     setFrames(null);
     setThumbs([]);
@@ -583,6 +586,7 @@ export function VideoImportPage() {
                     ))}
                   </div>
                   {!roomOk && <p className="error-text video-field-error">가로·세로는 둘 다 넣거나 둘 다 비워 주세요</p>}
+                  {roomRangeError && <p className="error-text video-field-error">{roomRangeError}</p>}
                   <p className="card-label">
                     책상 규격{' '}
                     <span>
