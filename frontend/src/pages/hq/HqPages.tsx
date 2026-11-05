@@ -62,7 +62,7 @@ export function liveLink(incident: HqIncident) {
   return `/hq/live?room=${incident.roomId}&incident=${incident.incidentId}`;
 }
 
-export function HqHeader({ title, room, dashboard = false }: { title: string; room?: string; dashboard?: boolean }) {
+export function HqHeader({ title, room, dashboard = false, live = false }: { title: string; room?: string; dashboard?: boolean; live?: boolean }) {
   const { state, update } = useHq();
   const [open, setOpen] = useState(false);
   const navigate = useNavigate();
@@ -98,8 +98,8 @@ export function HqHeader({ title, room, dashboard = false }: { title: string; ro
           <span className="hq-pill">{!dashboard && '● '}{state.ended ? '종료됨' : '진행 중'} · 예시</span>
         </div>
         <div className="hq-top-actions">
-          <span>{dashboard ? `${activeLabel} · ${activeTime}` : activeTime}</span>
-          {dashboard && (
+          <span>{dashboard || live ? `${activeLabel} · ${activeTime}` : activeTime}</span>
+          {(dashboard || live) && (
             <details className="hq-dashboard-schedule">
               <summary>교시 일정</summary>
               {schedule}
@@ -108,7 +108,7 @@ export function HqHeader({ title, room, dashboard = false }: { title: string; ro
           <button className="btn btn-sm" disabled={state.ended} onClick={() => setOpen(true)}>시험 종료</button>
         </div>
       </header>
-      {!dashboard && schedule}
+      {!dashboard && !live && schedule}
       <Modal
         open={open}
         title={`${activeLabel}을 종료할까요?`}
