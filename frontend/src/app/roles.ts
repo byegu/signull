@@ -59,8 +59,9 @@ const PROCTOR_SHELL = new Map<string, string>([
 
 /** 이 역할·경로에 쓸 사이드바 클래스. 끝 슬래시(/setup/layout/)는 같은 화면으로 본다. 없으면 undefined */
 export function shellClassFor(role: Role, pathname: string) {
-  if (role !== 'proctor') return undefined;
   const path = pathname.length > 1 ? pathname.replace(/\/+$/, '') || '/' : pathname;
+  if (role === 'hq_admin') return path === '/hq' ? 'hq-dashboard-shell' : undefined;
+  if (role !== 'proctor') return undefined;
   return PROCTOR_SHELL.get(path);
 }
 

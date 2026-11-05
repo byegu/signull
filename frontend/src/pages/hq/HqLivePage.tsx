@@ -13,6 +13,7 @@ import {
   reviseResult,
   roomOf,
   signalName,
+  STATUS_LABEL,
   type HqIncident,
   type IncidentResult,
 } from './hqMock';
@@ -24,10 +25,10 @@ const REDELIVER_AFTER_SEC = 120;
 
 const STATUS_FLOW: Record<HqIncident['status'], string> = {
   new: '신규 → 확인 중 → 전달 → 현장 확인 → 결과',
-  waiting: '✓ 전달 · 현장 확인 대기',
-  deferred: '판단 보류 · 추가 확인 필요',
-  revising: '✓ 전달 · 결과 수정 중',
-  closed: '✓ 사건 종결',
+  waiting: `✓ 전달 · ${STATUS_LABEL.waiting}`,
+  deferred: `${STATUS_LABEL.deferred} · 추가 확인 필요`,
+  revising: `✓ 전달 · ${STATUS_LABEL.revising}`,
+  closed: `✓ ${STATUS_LABEL.closed}`,
 };
 
 const dbm = (rssi: number) => `${rssi < 0 ? '−' : ''}${Math.abs(rssi)} dBm`;
