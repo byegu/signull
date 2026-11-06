@@ -31,15 +31,22 @@ describe('shellClassFor', () => {
     expect(shellClassFor('proctor', 'toString')).toBeUndefined();
   });
 
-  it('본부 대시보드·실시간에 각 화면 틀을 쓰고 리포트는 그대로 둔다', () => {
+  it('본부 대시보드·실시간에 각 화면 틀을 쓴다', () => {
     expect(shellClassFor('hq_admin', '/hq')).toBe('hq-dashboard-shell');
     expect(shellClassFor('hq_admin', '/hq/')).toBe('hq-dashboard-shell');
     expect(shellClassFor('hq_admin', '/hq/live')).toBe('hq-live-shell');
     expect(shellClassFor('hq_admin', '/hq/live/')).toBe('hq-live-shell');
     expect(shellClassFor('hq_admin', '/hq/live/unknown')).toBeUndefined();
-    expect(shellClassFor('hq_admin', '/hq/reports')).toBeUndefined();
     expect(shellClassFor('hq_admin', '/')).toBeUndefined();
     expect(shellClassFor('hq_admin', '/setup/layout')).toBeUndefined();
+  });
+
+  it('리포트 목록에만 전용 화면 틀을 적용하고 상세는 유지한다', () => {
+    expect(shellClassFor('hq_admin', '/hq/reports')).toBe('hq-report-list-shell');
+    expect(shellClassFor('hq_admin', '/hq/reports/')).toBe('hq-report-list-shell');
+    expect(shellClassFor('hq_admin', '/hq/reports/r-2-B')).toBeUndefined();
+    expect(shellClassFor('hq_admin', '/hq/reports/unknown')).toBeUndefined();
+    expect(shellClassFor('proctor', '/hq/reports')).toBeUndefined();
   });
 
   it('본부 종료 요약의 교시 경로만 전용 화면 틀을 적용한다', () => {

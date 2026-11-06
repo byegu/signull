@@ -63,6 +63,7 @@ export function shellClassFor(role: Role, pathname: string) {
   if (role === 'hq_admin') {
     if (path === '/hq') return 'hq-dashboard-shell';
     if (path === '/hq/live') return 'hq-live-shell';
+    if (path === '/hq/reports') return 'hq-report-list-shell';
     if (/^\/hq\/summary\/[1-9]\d*$/.test(path)) return 'hq-summary-shell';
     return undefined;
   }
