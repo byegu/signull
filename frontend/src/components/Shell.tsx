@@ -175,10 +175,7 @@ function HqSide() {
 }
 
 function SideUser({ user }: { user: User }) {
-  const { logout } = useAuth();
   const [confirmLogout, setConfirmLogout] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const navigate = useNavigate();
   return (
     <div className="side-user">
       <Link to="/account">
@@ -194,22 +191,32 @@ function SideUser({ user }: { user: User }) {
       >
         로그아웃
       </button>
-      <Modal open={confirmLogout} title="로그아웃하시겠어요?" className="logout-modal" onClose={() => !busy && setConfirmLogout(false)} actions={<>
-        <button type="button" className="btn" disabled={busy} onClick={() => setConfirmLogout(false)}>취소</button>
-        <button type="button" className="btn btn-primary" disabled={busy} onClick={async () => {
-          setBusy(true);
-          try {
-            await logout();
-          } catch {
-            // AuthProvider가 서버 오류에도 로컬 인증 정보를 정리한다.
-          } finally {
-            navigate('/login', { replace: true });
-          }
-        }}>{busy ? '로그아웃 중…' : '로그아웃'}</button>
-      </>}>
-        현재 계정에서 로그아웃하고 접속 화면으로 이동합니다.
-      </Modal>
+      <LogoutDialog open={confirmLogout} onClose={() => setConfirmLogout(false)} />
     </div>
+  );
+}
+
+/** 로그아웃 확인 창. 사이드바와 내 정보 화면이 같은 확인 절차를 쓴다. */
+export function LogoutDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { logout } = useAuth();
+  const [busy, setBusy] = useState(false);
+  const navigate = useNavigate();
+  return (
+    <Modal open={open} title="로그아웃하시겠어요?" className="logout-modal" onClose={() => !busy && onClose()} actions={<>
+      <button type="button" className="btn" disabled={busy} onClick={onClose}>취소</button>
+      <button type="button" className="btn btn-primary" disabled={busy} onClick={async () => {
+        setBusy(true);
+        try {
+          await logout();
+        } catch {
+          // AuthProvider가 서버 오류에도 로컬 인증 정보를 정리한다.
+        } finally {
+          navigate('/login', { replace: true });
+        }
+      }}>{busy ? '로그아웃 중…' : '로그아웃'}</button>
+    </>}>
+      현재 계정에서 로그아웃하고 접속 화면으로 이동합니다.
+    </Modal>
   );
 }
 
