@@ -240,7 +240,7 @@ export function VideoImportPage() {
       const { count, positions, colors, board } = result.cloud ?? {};
       const cloud = count ? { count, positions: positions!, colors: colors!, board: board ?? null } : undefined;
       const input = { ...toScanLayoutInput(result, name, markerSensors), cloud };
-      // 서버 토큰이 있을 때만(기관 계정 접속) 서버에도 저장한다. 감독관 로그인은 BE 계약 미정
+      // 서버로 로그인한 감독관이면 배정 고사실에도 저장한다 (개발 서버 감독관 로그인)
       if (SERVICE_API && hasServiceToken()) await saveServerRoom(input);
       await api.importScanLayout(input);
       navigate('/setup/layout');

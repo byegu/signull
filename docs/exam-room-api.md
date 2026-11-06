@@ -105,7 +105,9 @@ READY/STARTING/RUNNING/STOPPING 세션 또는 확정/진행 교시, RUNNING 시�
 
 FE 연결(`frontend/src/api/service.ts`, 공통 adapter S15P31B104-109 전 임시): `frontend/.env.local`에 `VITE_SERVICE_API=true`를 넣으면 로그인 화면에 "기관 계정으로 접속 (서버)"이 생깁니다. BE 로그인은 기관 계정뿐이라 이 계정은 본부 화면을 쓰며, 토큰은 `signull.serviceToken`에 두고 새로고침 시 `GET /me`로 복원합니다. 요청이 401이면 FE가 토큰을 지우고 페이지를 다시 불러 로그인 화면으로 보냅니다(목업 고사실로 넘어가지 않게). 본부 평면도·3D는 목업 고사실 목록 순서(A→첫 고사실, B→둘째)로 BE 고사실 상세·센서 설치 위치·점군을 읽습니다. 사건·고사실 목록은 아직 목업입니다.
 
-배치 변환(S15P31B104-113 범위와 겹침): 좌석은 위 책상 중심 역변환에 책상이 벽을 넘지 않게 안쪽으로 붙입니다. 구역은 화면 사각형을 네 꼭짓점 polygon으로 보내고 type은 `DOOR`·`WINDOW`·`LECTERN` 등 대문자, label이 없으면 한글 기본 이름, 원래 zoneType·zM·heightM은 확장 필드로 둡니다. 두께 0인 문·창문은 방 안쪽으로 0.05 m 두께를 줍니다. 경계는 교실 사각형이며 벽 선분→다각형 변환은 하지 않았습니다. 영상 등록 확정의 서버 저장(첫 고사실에 `PUT /layout`(`confirmed:false`)·`/cloud`)은 서버 토큰이 있을 때만 실행하도록 연결만 해 두었습니다. 영상 등록은 감독관 화면이고 서버 토큰은 기관(본부) 로그인으로만 생기므로 지금은 실행되지 않습니다. 개발 서버 감독관 로그인(S15P31B104-145)을 FE에 붙이면 배정 고사실(`/me`의 `roomIds`)로 저장하게 바꿉니다.
+배치 변환(S15P31B104-113 범위와 겹침): 좌석은 위 책상 중심 역변환에 책상이 벽을 넘지 않게 안쪽으로 붙입니다. 구역은 화면 사각형을 네 꼭짓점 polygon으로 보내고 type은 `DOOR`·`WINDOW`·`LECTERN` 등 대문자, label이 없으면 한글 기본 이름, 원래 zoneType·zM·heightM은 확장 필드로 둡니다. 두께 0인 문·창문은 방 안쪽으로 0.05 m 두께를 줍니다. 경계는 교실 사각형이며 벽 선분→다각형 변환은 하지 않았습니다. 영상 등록 확정은 서버로 로그인한 감독관이면 배정 고사실(`/me`의 `roomIds` 첫 번째)에 `PUT /layout`(`confirmed:false`)·`/cloud`를 보냅니다.
+
+감독관 로그인(S15P31B104-145 개발 서버 감독관 로그인 연결): `VITE_SERVICE_API=true`에서 메인 접속 폼에 16진 8자리 코드를 넣으면 FE가 `POST /api/v1/auth/dev/proctor/login`으로 로그인하고, `/me`의 `role: PROCTOR`면 감독관 화면으로 보냅니다. 그 밖의 코드(목업 데모 계정)는 그대로 목업 로그인입니다. 감독관의 나머지 화면(홈·센서·기준선)은 아직 목업이라 서버 로그인 때 목업 감독관 세션도 같이 열고, 로그아웃·401 때 둘 다 닫습니다. 로컬에서 확인하려면 BE를 `--signull.dev-proctor.enabled=true`로 실행하고 로컬 Postgres에 `infra/provision-dev-proctors.sql`을 실행합니다(`docker exec -i signull-local-postgres-1 psql -Xq --csv -U signull_dev -d signull < infra/provision-dev-proctors.sql > <권한 제한 파일>`). 출력된 코드는 커밋·공유하지 않습니다.
 
 Windows에서 `Bad address: listen`이 나면 `DB_URL=jdbc:postgresql://127.0.0.1:5433/signull`·`--server.address=::1`로 띄우고 `.env.local`에 `SERVICE_API_PROXY=http://[::1]:8080`을 넣습니다.
 

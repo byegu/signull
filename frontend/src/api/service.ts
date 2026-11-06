@@ -1,10 +1,11 @@
 import { DESK_FORWARD } from '../lib/grid';
+import { setToken } from './token';
 import { ApiError, type RoomCloud, type RoomLayout, type ScanLayoutInput, type SensorPlacement, type User, type Zone, type ZoneType } from './types';
 
 /**
- * service-api(/api/v1) 직접 연결. 앱 전체 공통 adapter(S15P31B104-109) 전까지 기관 로그인·고사실 배치·점군만 여기로 주고받는다.
- * BE 로그인은 기관 계정뿐이라 기관 계정으로 접속하면 본부 화면을 BE 데이터로 그린다. 기관 범위는 BE 가 토큰으로 막는다 (다른 기관 403).
- * 감독관 로그인은 BE 계약이 미정이라 감독관(목업 로그인)은 서버 토큰이 없고 영상 등록을 서버에 저장하지 않는다.
+ * service-api(/api/v1) 직접 연결. 앱 전체 공통 adapter(S15P31B104-109) 전까지 로그인·고사실 배치·점군만 여기로 주고받는다.
+ * 기관 계정은 본부 화면을 BE 데이터로 그리고, 감독관(개발 서버 테스트 로그인 S15P31B104-145)은 영상 등록 결과를 배정 고사실에 저장한다.
+ * 기관·배정 범위는 BE 가 토큰으로 막는다 (다른 기관·미배정 고사실 403).
  */
 export const SERVICE_API = import.meta.env.VITE_SERVICE_API === 'true';
 
@@ -40,6 +41,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
     if (res.status === 401 && token) {
       // 화면에 남은 로그인 상태로 목업 고사실을 서버 것처럼 그리지 않게, 토큰을 지우고 새로 불러 로그인 화면으로 보낸다
       storage.set(null);
+      setToken(null); // 같이 연 목업 감독관 세션도 닫는다 (안 닫으면 새로고침 뒤 목업 감독관으로 남는다)
       window.location.reload();
       throw new ApiError(401, '서버 로그인이 만료됐어요. 다시 로그인해 주세요');
     }
@@ -52,12 +54,29 @@ interface ServerMe {
   name: string;
   role: string;
   organizationId: string;
+  /** 감독관의 배정 고사실. 기관 계정은 빈 배열 */
+  roomIds: string[];
 }
-/** 기관 계정은 본부 화면을 쓴다. ponytail: 본부·감독관 계정이 BE 에 생기면 role 별로 나눈다 */
-const toUser = (me: ServerMe): User => ({ userId: Number(me.organizationId), name: me.name, email: '', organizationName: me.name, role: 'hq_admin', createdAt: '' });
+/** 감독관은 감독관 화면, 나머지(기관·본부)는 본부 화면 */
+const toUser = (me: ServerMe): User => ({
+  userId: Number(me.organizationId),
+  name: me.name,
+  email: '',
+  organizationName: me.role === 'PROCTOR' ? '' : me.name,
+  role: me.role === 'PROCTOR' ? 'proctor' : 'hq_admin',
+  createdAt: '',
+});
 
 export async function serviceLogin(loginId: string, password: string): Promise<User> {
   const { accessToken } = await call<{ accessToken: string }>('POST', '/auth/organization/login', { loginId, password });
+  storage.set(accessToken);
+  return serviceMe();
+}
+/** 개발 서버 감독관 로그인 (docs/dev-proctor-login.md). 코드는 16진 8자리라 목업 코드는 여기로 보내지 않는다 */
+export const isServerProctorCode = (code: string) => /^[0-9a-f]{8}$/i.test(code.replace(/[^0-9a-z]/gi, ''));
+export async function serviceProctorLogin(name: string, code: string): Promise<User> {
+  const c = code.replace(/[^0-9a-z]/gi, '');
+  const { accessToken } = await call<{ accessToken: string }>('POST', '/auth/dev/proctor/login', { name: name.trim(), accessCode: `${c.slice(0, 4)}-${c.slice(4)}` });
   storage.set(accessToken);
   return serviceMe();
 }
@@ -180,6 +199,12 @@ async function roomAt(index: number): Promise<RoomDetail | null> {
   return room ? call<RoomDetail>('GET', `/rooms/${room.roomId}`) : null;
 }
 
+/** 감독관은 배정 고사실(여럿이면 첫 번째), 기관 계정은 첫 고사실 */
+async function myRoom(): Promise<RoomDetail | null> {
+  const [id] = (await call<ServerMe>('GET', '/me')).roomIds;
+  return id ? call<RoomDetail>('GET', `/rooms/${id}`) : roomAt(0);
+}
+
 /** 모니터링 화면용: BE 에서 index 번째 고사실의 배치·센서 설치 위치와 점군(3D 를 열 때 받음) */
 export async function serverRoom(index: number) {
   const room = await roomAt(index);
@@ -202,10 +227,10 @@ export async function serverRoom(index: number) {
 /**
  * 영상 등록 확정: 배치와 점군을 BE 고사실에 저장한다. 점군이 없으면(사진 등록 등) 점군 없이 둔다.
  * 이전 점군을 먼저 지워서, 중간에 실패해도 새 배치에 이전 점군이 겹쳐 보이지 않게 한다 (최악은 점군 없는 배치).
- * ponytail: 감독관 배정 고사실을 알 수 없어 첫 고사실에 저장한다. 감독관 로그인·배정 조회가 생기면 그 roomId 로
+ * ponytail: 감독관이 고사실 여럿에 배정되면 첫 번째에 저장한다. 고를 화면이 생기면 roomId 를 받는다
  */
 export async function saveServerRoom(input: ScanLayoutInput) {
-  const room = await roomAt(0);
+  const room = await myRoom();
   if (!room) throw new ApiError(404, '서버에 저장할 고사실이 없어요');
   await call('DELETE', `/rooms/${room.roomId}/cloud`);
   await call('PUT', `/rooms/${room.roomId}/layout`, { expectedVersion: room.layoutVersion, layout: toRoom04(input), confirmed: false });

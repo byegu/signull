@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { api, type User } from '../api';
+import { api, USE_MOCK, type User } from '../api';
+import { DEMO_LOGINS } from '../api/mock/db';
 import { getToken, setToken } from '../api/token';
-import { hasServiceToken, serviceLogout, serviceMe } from '../api/service';
+import { SERVICE_API, hasServiceToken, isServerProctorCode, serviceLogout, serviceMe, serviceProctorLogin } from '../api/service';
 import { AuthContext } from './authContext';
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -26,6 +27,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const login = useCallback(async (name: string, code: string) => {
+    // 개발 서버 감독관 코드(16진 8자리)는 서버로 로그인한다. 영상 등록 결과가 배정 고사실에 저장된다.
+    // ponytail: 감독관의 나머지 화면(홈·센서·기준선)은 아직 목업이라 목업 감독관 세션도 같이 연다. 공통 adapter(109)가 오면 뺀다
+    if (SERVICE_API && isServerProctorCode(code)) {
+      const serverUser = await serviceProctorLogin(name, code);
+      if (USE_MOCK) setToken((await api.login(DEMO_LOGINS.proctor.name, DEMO_LOGINS.proctor.code)).token);
+      setUser(serverUser);
+      return serverUser;
+    }
     const session = await api.login(name, code);
     setToken(session.token);
     setUser(session.user);
