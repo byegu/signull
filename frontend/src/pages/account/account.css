@@ -59,4 +59,5 @@
   .account-grid { grid-template-columns: minmax(0, 1fr); }
   .account-card { padding: 20px; }
   .account-profile > div { grid-template-columns: 80px minmax(0, 1fr); gap: 12px; }
+  .account-card .btn { min-height: 44px; }
 }

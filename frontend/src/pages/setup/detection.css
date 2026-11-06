@@ -71,4 +71,6 @@
   .detection-status::before { width: 10px; height: 10px; }
   .detection-card-actions > .btn { flex: 1 1 140px; min-width: 0; }
   .detection-actions .right { width: 100%; margin-left: 0; justify-content: flex-end; }
+  .detection-page .btn, .detection-page .seg button { min-height: 44px; }
+  .detection-page .seg button { padding: 0 14px; }
 }

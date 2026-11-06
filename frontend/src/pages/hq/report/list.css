@@ -68,4 +68,6 @@
   .hq-report-list-table td:nth-child(2) { grid-column: 1 / -1; }
   .hq-report-list-table td[data-label]::before { content: attr(data-label) ' '; color: var(--muted); font-size: 11px; margin-right: 6px; }
   .hq-report-list-table .hq-report-open { grid-column: 2; grid-row: 1; text-align: right; }
+  .hq-report-list-filters select, .hq-report-list-page .state-box .btn { min-height: 44px; }
+  .hq-report-open a { display: inline-flex; align-items: center; min-height: 44px; margin: -12px -8px; }
 }

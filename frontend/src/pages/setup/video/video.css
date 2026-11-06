@@ -133,4 +133,11 @@
   .video-import-page .video-clip { grid-template-columns: 1fr; }
   .video-import-page .photo-size { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .video-import-page .actions .right { width: 100%; margin-left: 0; justify-content: flex-end; }
+  /* 휴대폰에서 누르기 쉽게: 버튼·입력칸·펼침 제목 44px, 아래 버튼은 줄을 채운다 */
+  .video-import-page .btn, .video-replace-modal .btn { min-height: 44px; }
+  .video-options input { height: 44px; }
+  .video-options summary { min-height: 44px; }
+  .video-guide-more summary { min-height: 44px; padding-block: 12px; }
+  .video-lidar-link { display: inline-flex; align-items: center; justify-content: flex-end; min-height: 44px; flex-basis: 100%; }
+  .video-import-page .actions .right .btn { flex: 1 1 140px; }
 }

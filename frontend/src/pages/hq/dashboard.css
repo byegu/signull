@@ -92,7 +92,7 @@
   .hq-dashboard-shell .sidebar { position: static; height: auto; padding: 16px; gap: 12px; }
   .hq-dashboard-shell .home-logo { margin-bottom: 0; width: 70px; }
   .hq-dashboard-shell .side-nav { flex-direction: row; flex-wrap: wrap; }
-  .hq-dashboard-shell .side-nav a { padding: 8px; font-size: 12px; gap: 6px; }
+  .hq-dashboard-shell .side-nav a { padding: 8px; font-size: 12px; gap: 6px; min-height: 44px; }
   .hq-dashboard-shell .side-label, .hq-dashboard-shell .side-sep, .hq-dashboard-shell .hq-side-room { display: none; }
   .hq-dashboard-shell .side-user { padding-top: 12px; }
   .hq-dashboard-shell .hq-top { flex-wrap: wrap; padding: 16px; }
@@ -108,4 +108,10 @@
   .hq-dashboard-featured { grid-template-columns: 1fr; padding: 20px; }
   .hq-dashboard-rooms { grid-template-columns: 1fr; }
   .hq-dashboard-shell .hq-high-banner { flex-wrap: wrap; padding: 16px; }
+  /* 상단 교시 일정·시험 종료는 실시간 탐지 화면도 같이 쓴다 */
+  .hq-dashboard-schedule summary { min-height: 44px; padding-block: 12px; }
+  .hq-top-actions > .btn { min-height: 44px; }
+  .hq-dashboard-page .btn { min-height: 44px; }
+  .hq-dashboard-history summary { min-height: 44px; padding-block: 12px; }
+  .hq-dashboard-demo .link { display: inline-flex; align-items: center; min-height: 44px; }
 }

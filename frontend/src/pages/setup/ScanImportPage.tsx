@@ -156,7 +156,7 @@ export function ScanImportPage() {
 
   if (!draft || !twin) {
     return (
-      <Page crumbs={['감독관', '고사실', '스캔']}>
+      <Page crumbs={['감독관', '고사실', '스캔']} className="scan-import-page">
         {head}
         <div className="grid-main grid-scan">
           <section className="card">
@@ -242,7 +242,7 @@ export function ScanImportPage() {
   const autoSplitOff = !!selected && draft.edits.noAutoSplit.includes(selected.id);
 
   return (
-    <Page crumbs={['감독관', '고사실', '스캔']}>
+    <Page crumbs={['감독관', '고사실', '스캔']} className="scan-import-page">
       {head}
       <div className="grid-main grid-scan">
         <section className="card">

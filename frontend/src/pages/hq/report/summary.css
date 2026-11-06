@@ -60,4 +60,6 @@
   .hq-summary-actions { margin-top: 8px; }
   .hq-summary-actions .btn { width: 100%; }
   .hq-summary-rooms { border-top: 1px solid var(--line); padding-top: 22px; }
+  .hq-summary-actions .link { display: inline-flex; align-items: center; min-height: 44px; }
+  .hq-summary-page .state-box .btn { min-height: 44px; }
 }

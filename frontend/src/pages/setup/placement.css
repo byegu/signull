@@ -52,4 +52,5 @@
   .placement-settings .kv { align-items: flex-start; }
   .placement-page .actions .right { width: 100%; margin-left: 0; justify-content: flex-end; }
   .placement-modal { padding: 24px; }
+  .placement-page input, .placement-page .btn, .placement-modal .btn { min-height: 44px; }
 }
