@@ -91,6 +91,8 @@
   .hq-report-detail-toggle.btn { width: 100%; }
   .hq-report-conditions h2 button { padding: 24px 20px; }
   .hq-report-conditions-grid { padding: 0 20px 24px; }
+  .hq-report-detail-actions .link, .hq-report-detail-page > .link { display: inline-flex; align-items: center; min-height: 44px; }
+  .hq-report-detail-actions .btn, .hq-report-detail-page .state-box .btn { min-height: 44px; }
 }
 @media print {
   :root:has(.hq-report-detail-page) { background: #fff; }

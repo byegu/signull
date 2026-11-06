@@ -87,4 +87,5 @@
   .baseline-actions .right { width: 100%; margin-left: 0; justify-content: flex-end; }
   .baseline-modal { padding: 24px; }
   .baseline-modal .modal-actions { flex-wrap: wrap; }
+  .baseline-page .btn, .baseline-page .baseline-signal-actions .btn, .baseline-modal .btn { min-height: 44px; }
 }

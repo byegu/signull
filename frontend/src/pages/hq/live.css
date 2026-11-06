@@ -122,4 +122,6 @@
   .hq-live-actions { gap: 8px; }
   .hq-live-page .btn { padding: 12px; font-size: 12px; }
   .hq-live-incidents { padding: 16px; }
+  .hq-live-rooms a, .hq-tabs button, .hq-live-page .btn { min-height: 44px; }
+  .hq-live-soft summary, .hq-live-evidence summary, .hq-live-history summary, .hq-live-incidents summary { min-height: 44px; padding-block: 12px; }
 }
