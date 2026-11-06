@@ -31,7 +31,7 @@ describe('shellClassFor', () => {
     expect(shellClassFor('proctor', 'toString')).toBeUndefined();
   });
 
-  it('본부 대시보드·실시간만 각 화면 틀을 쓰고 리포트는 그대로 둔다', () => {
+  it('본부 대시보드·실시간에 각 화면 틀을 쓰고 리포트는 그대로 둔다', () => {
     expect(shellClassFor('hq_admin', '/hq')).toBe('hq-dashboard-shell');
     expect(shellClassFor('hq_admin', '/hq/')).toBe('hq-dashboard-shell');
     expect(shellClassFor('hq_admin', '/hq/live')).toBe('hq-live-shell');
@@ -40,6 +40,15 @@ describe('shellClassFor', () => {
     expect(shellClassFor('hq_admin', '/hq/reports')).toBeUndefined();
     expect(shellClassFor('hq_admin', '/')).toBeUndefined();
     expect(shellClassFor('hq_admin', '/setup/layout')).toBeUndefined();
+  });
+
+  it('본부 종료 요약의 교시 경로만 전용 화면 틀을 적용한다', () => {
+    expect(shellClassFor('hq_admin', '/hq/summary/1')).toBe('hq-summary-shell');
+    expect(shellClassFor('hq_admin', '/hq/summary/2/')).toBe('hq-summary-shell');
+    for (const path of ['/hq/summary', '/hq/summary/0', '/hq/summary/2/unknown', '/hq/summary/abc', '/hq/reports/r-2-B']) {
+      expect(shellClassFor('hq_admin', path)).toBeUndefined();
+    }
+    expect(shellClassFor('proctor', '/hq/summary/2')).toBeUndefined();
   });
 });
 
