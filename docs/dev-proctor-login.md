@@ -23,6 +23,23 @@ fi
 - CSV의 열은 이름, 개인별 코드, 고사실 ID, 만료 시각입니다. 코드는 개인별로 전달하고 파일을 정리합니다. 배치 실행 출력이나 파일을 Git, GitLab 잡 로그, Jira에 올리지 않습니다.
 - 코드는 7일간 유효합니다. 기존 `credential_hash`에는 BCrypt 해시와 만료 시각, 발급 버전만 저장합니다. 재실행은 같은 시험·고사실에 12명 코드를 재발급하고 이전 코드와 토큰을 폐기합니다. 기존 테스트 감독관의 배정은 위 기준으로 되돌립니다.
 
+## 개발자용 임시 가입
+
+provision SQL을 한 번 실행한 서버에서는 개발자가 직접 테스트 감독관을 만들 수 있습니다. 화면은 FE `/dev/signup`이며 로그인·메인 화면 어디에도 링크가 없어 주소로만 들어갑니다. FE는 `VITE_SERVICE_API=true`일 때만 서버로 보냅니다.
+
+`POST /api/v1/auth/dev/proctor/signup`에 `name`(1~60자), `room`(`A` 또는 `B`)을 보냅니다. 같은 `signull.dev-proctor.enabled=true`에서만 열리고 인증 없이 호출합니다. 성공하면 201과 `data.name`, `data.accessCode`(`XXXX-XXXX`), `data.roomId`, `data.expiresAt`를 반환하며 캐싱을 금지합니다. 코드는 이 응답에서 한 번만 보이고 DB에는 provision과 같은 형식(BCrypt 해시·7일 만료·발급 버전)으로 저장합니다.
+
+| 상태 | 조건 |
+| --- | --- |
+| 201 | 테스트 시험에 감독관을 만들고 A실 또는 B실에 배정 |
+| 400 | 이름 공백·60자 초과, room이 A/B가 아님 |
+| 409 | `DEV_PROCTOR_NOT_PROVISIONED` provision 전, `DEV_PROCTOR_NAME_TAKEN` 같은 이름 있음, `DEV_PROCTOR_LIMIT` 테스트 시험 감독관 100명 도달 |
+| 429 | 감독관 로그인과 같은 시도 제한 초과 |
+
+- 가입한 감독관도 provision이 만든 테스트 기관·시험 안에만 생기며, 그 시험의 A·B실 외에는 접근할 수 없습니다. 운영 Compose는 이 경로가 꺼져 있습니다.
+- 로그인은 이름으로 한 명을 찾으므로 이름이 겹치면 가입을 막습니다. provision 재실행은 `테스트감독관01~12`만 재발급하고 가입한 감독관은 건드리지 않습니다. 가입과 provision은 같은 advisory lock을 씁니다.
+- 공유 개발 서버에서는 누구나 이 경로로 테스트 감독관을 만들 수 있습니다. 테스트 시험의 합성 데이터만 다루므로 허용했고, 실제 기관 데이터나 운영 담당자 인증(AUTH-02)과는 무관합니다.
+
 ## API 사용
 
 `POST /api/v1/auth/dev/proctor/login` 요청에 `name`, `accessCode`를 보냅니다. 코드의 소문자와 가운데 하이픈은 허용합니다. 성공 응답은 `data.accessToken`을 반환하며 캐싱을 금지합니다.

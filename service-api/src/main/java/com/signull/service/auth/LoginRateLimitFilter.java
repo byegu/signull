@@ -30,18 +30,20 @@ public class LoginRateLimitFilter extends OncePerRequestFilter {
     }
     @Override protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = request.getServletPath();
-        return !request.getMethod().equals("POST") || (!path.equals("/api/v1/auth/organization/login")
-                && !(devProctorEnabled && path.equals(DevProctorLoginController.LOGIN_PATH)));
+        return !request.getMethod().equals("POST") || (!path.equals("/api/v1/auth/organization/login") && !devProctorPath(path));
     }
     @Override protected void doFilterInternal(HttpServletRequest request,HttpServletResponse response,FilterChain chain)
             throws ServletException,IOException {
-        var limiter = request.getServletPath().equals(DevProctorLoginController.LOGIN_PATH)
-                ? proctorLimiter : organizationLimiter;
+        var limiter = devProctorPath(request.getServletPath()) ? proctorLimiter : organizationLimiter;
         var decision=limiter.acquire(request.getRemoteAddr());
         if(decision.allowed()) { chain.doFilter(request,response); return; }
         response.setStatus(429); response.setHeader("Retry-After",Long.toString(decision.retryAfterSeconds()));
         response.setHeader("Cache-Control","no-store"); response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         response.setCharacterEncoding("UTF-8");
         mapper.writeValue(response.getOutputStream(),ApiError.of("RATE_LIMITED","잠시 후 다시 시도해 주세요.",request));
+    }
+    /** 개발 감독관 로그인과 임시 가입은 같은 한도를 나눠 씁니다. */
+    private boolean devProctorPath(String path) {
+        return devProctorEnabled && (path.equals(DevProctorLoginController.LOGIN_PATH) || path.equals(DevProctorLoginController.SIGNUP_PATH));
     }
 }

@@ -44,7 +44,7 @@ public class SecurityConfig {
                 .addFilterBefore(new LoginRateLimitFilter(properties,clock,objectMapper,devProctorEnabled),UsernamePasswordAuthenticationFilter.class)
                 .authorizeHttpRequests(auth -> {
                     if (devProctorEnabled) {
-                        auth.requestMatchers(HttpMethod.POST, DevProctorLoginController.LOGIN_PATH).permitAll();
+                        auth.requestMatchers(HttpMethod.POST, DevProctorLoginController.LOGIN_PATH, DevProctorLoginController.SIGNUP_PATH).permitAll();
                     }
                     auth.requestMatchers(EndpointRequest.to(HealthEndpoint.class)).permitAll()
                         .requestMatchers(org.springframework.http.HttpMethod.POST,"/api/v1/auth/organization/login").permitAll()
