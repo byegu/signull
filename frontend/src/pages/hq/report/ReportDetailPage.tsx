@@ -1,143 +1,195 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import { USE_MOCK } from '../../../api';
 import { reportApi, type ReportDetail, type ReportIncident } from '../../../api/report';
 import { FloorPlan, layoutPlanProps, type FloorHit } from '../../../components/FloorPlan';
 import { Page } from '../../../components/Shell';
-import { ErrorState } from '../../../components/ui';
+import { EmptyState, ErrorState } from '../../../components/ui';
 import { averageUptime, incidentTotals, shortExamName } from '../../../lib/reports';
 import { useAsync } from '../../../lib/useAsync';
 import { KindBadge, ResultBadge, resultLabel } from './reportBadges';
+import './detail.css';
 
 const WEEK = '일월화수목금토';
 const dateText = (d: string) => `${d.slice(5).replace('-', '.')} (${WEEK[new Date(`${d}T00:00:00`).getDay()]})`;
+const incidentNo = (no: number) => `#${String(no).padStart(3, '0')}`;
 
-/** D-03 리포트 상세. 사건을 고르면 왼쪽에 후보 좌석·신호·처리 기록이 나온다 */
+/** D-03. 리포트가 바뀌면 불러오기와 사건 선택 상태를 초기화한다. */
 export function ReportDetailPage() {
   const reportId = useParams().reportId ?? '';
-  // 주소의 리포트가 바뀌면 새로 불러오도록 화면을 다시 만든다
   return <ReportDetailView key={reportId} reportId={reportId} />;
 }
 
 function ReportDetailView({ reportId }: { reportId: string }) {
-  const { data: r, error, reload } = useAsync(() => reportApi.getReport(reportId));
+  const { data: report, error, loading, reload } = useAsync(() => reportApi.getReport(reportId));
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [conditionsOpen, setConditionsOpen] = useState(false);
 
-  if (error)
-    return (
-      <Page crumbs={['리포트', '상세']}>
-        <ErrorState message={error} onRetry={reload} />
-        <Link to="/hq/reports" className="link">
-          ← 목록으로
-        </Link>
-      </Page>
-    );
-  if (!r) return <Page crumbs={['리포트', '상세']}><p className="muted">불러오는 중…</p></Page>;
+  if (error) return (
+    <Page crumbs={['시험장 본부', '리포트 상세']} className="hq-report-detail-page">
+      <ErrorState message={error} onRetry={reload} />
+      <Link to="/hq/reports" className="link">← 리포트 목록으로</Link>
+    </Page>
+  );
+  if (loading || !report) return (
+    <Page crumbs={['시험장 본부', '리포트 상세']} className="hq-report-detail-page">
+      <p className="muted" role="status">리포트를 불러오는 중…</p>
+    </Page>
+  );
 
-  const totals = incidentTotals(r.incidents);
-  const uptime = averageUptime(r.sensorUptime);
-  const selected = r.incidents.find((i) => i.incidentId === selectedId) ?? r.incidents[0] ?? null;
+  const totals = incidentTotals(report.incidents);
+  const uptime = averageUptime(report.sensorUptime);
+  const selected = report.incidents.find((i) => i.incidentId === selectedId) ?? report.incidents[0] ?? null;
 
   return (
-    <Page crumbs={['리포트', r.room.name]}>
-      <div className="page-head report-head">
+    <Page crumbs={['시험장 본부', '리포트 상세']} className="hq-report-detail-page">
+      <header className="hq-report-detail-heading">
         <div>
-          <span className={`badge ${r.status === 'final' ? 'badge-green' : 'badge-orange'}`}>{r.status === 'final' ? '확정' : '처리 중'}</span>
-          <h1>{r.room.name} 리포트</h1>
-          <p className="muted" style={{ margin: 0, fontSize: 13 }}>
-            {shortExamName(r.examName)} · {r.periodNo}교시 {r.subject} · {dateText(r.examDate)} {r.startAt} – {r.endAt} · 감독관 {r.proctorName} · 작성 시험장 본부 {r.authorName}
-          </p>
+          <h1>{report.room.name} 리포트</h1>
+          <p>{report.periodNo}교시 {report.subject} <span>·</span> 사건 {totals.total}건</p>
         </div>
-        <div className="report-head-side">
-          <div className="report-actions no-print">
-            <Link to="/hq/reports" className="btn btn-sm">
-              목록
-            </Link>
-            <button type="button" className="btn btn-primary btn-sm" onClick={() => window.print()}>
-              PDF 내보내기
-            </button>
-          </div>
-          <div className="report-stats">
-            <div>
-              <b>{totals.total}</b>
-              <span>사건</span>
-            </div>
-            <div>
-              <b className={totals.found ? 'red' : ''}>{totals.found}</b>
-              <span>기기 발견</span>
-            </div>
-            <div>
-              <b>{totals.falsePositive}</b>
-              <span>오탐</span>
-            </div>
-            <div>
-              <b className={totals.pending ? 'orange' : ''}>{totals.pending}</b>
-              <span>미처리</span>
-            </div>
-            <div>
-              <b className="green">{uptime}%</b>
-              <span>센서 가동률</span>
-            </div>
-          </div>
+        <div className="hq-report-detail-actions no-print">
+          <Link to="/hq/reports" className="link">목록으로</Link>
+          <button type="button" className="btn btn-sm" onClick={() => window.print()}>PDF 내보내기</button>
         </div>
+      </header>
+      <div className="hq-report-detail-meta">
+        <span className={`badge ${report.status === 'final' ? 'badge-green' : 'badge-orange'}`}>{report.status === 'final' ? '확정' : '처리 중'}</span>
+        <span>{shortExamName(report.examName)} · {dateText(report.examDate)} · {report.startAt} – {report.endAt}</span>
+        <span>작성 시험장 본부 {report.authorName}</span>
       </div>
-
-      <div className="grid-main report-grid">
-        {selected ? (
-          <IncidentDetail report={r} incident={selected} />
-        ) : (
-          <section className="card center-msg">이 교시에는 기록된 사건이 없어요.</section>
-        )}
-
-        <div className="fields" style={{ gap: 20 }}>
-          <section className="card">
-            <p className="card-label">사건 {r.incidents.length}건</p>
-            <div className="incident-list">
-              {r.incidents.map((i) => (
-                <button key={i.incidentId} type="button" className={`incident-item ${i === selected ? 'on' : ''}`} onClick={() => setSelectedId(i.incidentId)}>
-                  <span>
-                    <KindBadge kind={i.kind} /> {i.detectedAt}
-                  </span>
-                  <b>{i.title}</b>
-                  <small className={`result-${i.result}`}>{resultLabel(i.result)}</small>
-                </button>
+      <dl className="hq-report-detail-totals">
+        <div><dt>기기 발견</dt><dd>{totals.found}건</dd></div>
+        <div><dt>오탐</dt><dd>{totals.falsePositive}건</dd></div>
+        <div><dt>미처리</dt><dd>{totals.pending}건</dd></div>
+        <div><dt>센서 가동률</dt><dd>{uptime}%</dd></div>
+      </dl>
+      {/* 화면에서는 한 사건만 펼치므로, PDF에는 선택하지 않은 사건도 남도록 전체 목록을 따로 싣는다. */}
+      <section className="hq-report-print-incidents">
+        <h2>전체 사건 {report.incidents.length}건</h2>
+        {report.incidents.length === 0 ? <p>기록된 사건이 없어요.</p> : (
+          <table>
+            <thead><tr><th scope="col">번호</th><th scope="col">감지 시각</th><th scope="col">제목</th><th scope="col">결과</th></tr></thead>
+            <tbody>
+              {report.incidents.map((item) => (
+                <tr key={item.incidentId}><td>{incidentNo(item.no)}</td><td>{item.detectedAt}</td><td>{item.title}</td><td>{resultLabel(item.result)}</td></tr>
               ))}
-              {r.incidents.length === 0 && <p className="muted" style={{ margin: 0, fontSize: 13 }}>사건 없음</p>}
-            </div>
-          </section>
-          <section className="card">
-            <p className="card-label">시험 조건</p>
-            <div className="kv">
-              <span>감독관</span>
-              <span>{r.conditions.proctor}</span>
-            </div>
-            <div className="kv">
-              <span>기준선</span>
-              <span>{r.conditions.baseline}</span>
-            </div>
-            <div className="kv">
-              <span>환경 신호</span>
-              <span>{r.conditions.envSignals}</span>
-            </div>
-            <div className="kv">
-              <span>수거함 구역</span>
-              <span>{r.conditions.collection}</span>
-            </div>
-            <p className="card-label" style={{ margin: '16px 0 8px' }}>
-              센서 가동률
-            </p>
-            {r.sensorUptime.map((s) => (
-              <div key={s.name} className="uptime-row">
-                <span>{s.name}</span>
-                <div className="bar">
-                  <div className={s.pct < 99 ? 'low' : ''} style={{ width: `${s.pct}%` }} />
+            </tbody>
+          </table>
+        )}
+      </section>
+
+      {selected ? (
+        <IncidentSummary report={report} incident={selected} onSelect={setSelectedId} />
+      ) : (
+        <section className="card hq-report-detail-empty">
+          <EmptyState title="이 교시에는 기록된 사건이 없어요" description="시험 조건과 센서 가동률은 아래에서 확인할 수 있어요." />
+        </section>
+      )}
+
+      <section className="card hq-report-conditions">
+        <h2>
+          <button type="button" aria-expanded={conditionsOpen} aria-controls="report-conditions" onClick={() => setConditionsOpen((open) => !open)}>
+            신호 세부 정보와 시험 조건 <span aria-hidden="true">{conditionsOpen ? '−' : '+'}</span>
+          </button>
+        </h2>
+        <div id="report-conditions" className="hq-report-print-content" hidden={!conditionsOpen}>
+          <div className="hq-report-conditions-grid">
+            <section>
+              <h3>선택한 사건의 신호</h3>
+              {selected?.signal ? <SignalInfo incident={selected} /> : <p className="muted">기록된 신호 정보가 없어요.</p>}
+            </section>
+            <section>
+              <h3>시험 조건</h3>
+              <dl className="hq-report-condition-values">
+                <div><dt>감독관</dt><dd>{report.conditions.proctor}</dd></div>
+                <div><dt>기준선</dt><dd>{report.conditions.baseline}</dd></div>
+                <div><dt>환경 신호</dt><dd>{report.conditions.envSignals}</dd></div>
+                <div><dt>수거함 구역</dt><dd>{report.conditions.collection}</dd></div>
+              </dl>
+            </section>
+            <section>
+              <h3>센서 가동률</h3>
+              {report.sensorUptime.length === 0 && <p className="muted">기록된 가동률이 없어요.</p>}
+              {report.sensorUptime.map((sensor) => (
+                <div key={sensor.name} className="uptime-row">
+                  <span>{sensor.name}</span>
+                  <div className="bar" aria-hidden="true"><div className={sensor.pct < 99 ? 'low' : ''} style={{ width: `${sensor.pct}%` }} /></div>
+                  <span>{sensor.pct.toFixed(1)}%</span>
                 </div>
-                <span>{s.pct.toFixed(1)}%</span>
-              </div>
-            ))}
-          </section>
+              ))}
+            </section>
+          </div>
         </div>
-      </div>
+      </section>
+      {USE_MOCK && <p className="hq-report-detail-note no-print">개발용 예시 리포트예요. 실제 시험 기록과 연동되지 않았어요.</p>}
     </Page>
+  );
+}
+
+function IncidentSummary({ report, incident, onSelect }: { report: ReportDetail; incident: ReportIncident; onSelect(id: string): void }) {
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const detailTitleRef = useRef<HTMLHeadingElement>(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (detailsOpen) detailTitleRef.current?.focus();
+  }, [detailsOpen]);
+
+  return (
+    <>
+      <section className="card hq-report-incident-summary" aria-label="사건 처리 요약">
+        <div className="hq-report-incident-intro">
+          <div className="hq-report-incident-title"><KindBadge kind={incident.kind} /><h2>{incident.title}</h2></div>
+          <div className="hq-report-incident-picker no-print" role="group" aria-labelledby="report-incident-picker-title">
+            <h3 id="report-incident-picker-title">사건 {report.incidents.length}건</h3>
+            {report.incidents.map((item) => (
+              <button key={item.incidentId} type="button" aria-pressed={item.incidentId === incident.incidentId} onClick={() => { setDetailsOpen(false); onSelect(item.incidentId); }}>
+                <span>{incidentNo(item.no)} · {item.detectedAt}</span>
+                <span>{item.title}</span>
+                <small>{resultLabel(item.result)}</small>
+              </button>
+            ))}
+          </div>
+          <button ref={toggleRef} type="button" className="btn btn-primary hq-report-detail-toggle no-print" aria-expanded={detailsOpen} aria-controls="report-incident-details" onClick={() => setDetailsOpen((open) => !open)}>
+            {detailsOpen ? '상세 정보 접기' : '상세 정보 보기'}
+          </button>
+        </div>
+        <div className="hq-report-incident-result">
+          <h3 className="hq-report-incident-result-title">처리 기록과 확인 결과</h3>
+          <ol className="hq-report-timeline">
+            {incident.steps.map((step, index) => (
+              <li key={`${step.at}-${index}`}><b>{step.title}</b><time>{step.at}</time><span>{step.detail}</span></li>
+            ))}
+          </ol>
+          {incident.steps.length === 0 && <p className="muted">아직 처리 기록이 없어요.</p>}
+          <div className="hq-report-result-line">결과 <span aria-hidden="true">·</span> <ResultBadge result={incident.result} /></div>
+          <p className="hq-report-result-help">감독관 확인 메모와 후보 좌석은 상세 정보에서 확인할 수 있어요.</p>
+          <p>담당 감독관 <b>{report.proctorName}</b></p>
+          <p>감지 시각 {incident.detectedAt}</p>
+          {incident.signal && <p>신호 {incident.signal.type} · {incident.signal.rssi === null ? '세기 기록 없음' : `${incident.signal.rssi} dBm`} · {incident.signal.durationSec}초</p>}
+        </div>
+      </section>
+      <section id="report-incident-details" className="card hq-report-expanded hq-report-print-content" hidden={!detailsOpen} aria-labelledby="report-detail-title">
+        <div className="hq-report-expanded-heading">
+          <h2 id="report-detail-title" ref={detailTitleRef} tabIndex={-1}>사건 {incidentNo(incident.no)} · 상세 정보</h2>
+          <button type="button" className="link no-print" onClick={() => { setDetailsOpen(false); toggleRef.current?.focus(); }}>접기</button>
+        </div>
+        <IncidentDetail report={report} incident={incident} />
+      </section>
+    </>
+  );
+}
+
+function SignalInfo({ incident }: { incident: ReportIncident }) {
+  const { signal } = incident;
+  if (!signal) return null;
+  return (
+    <dl className="hq-report-signal">
+      <div><dt>유형</dt><dd>{signal.type}</dd></div>
+      <div><dt>{signal.type === '센서' ? '센서' : '제조사'}</dt><dd>{signal.vendor}</dd></div>
+      <div><dt>세기</dt><dd>{signal.rssi === null ? '—' : `${signal.rssi} dBm`}</dd></div>
+      <div><dt>지속</dt><dd>{signal.durationSec}초</dd></div>
+    </dl>
   );
 }
 
@@ -147,87 +199,31 @@ function IncidentDetail({ report, incident }: { report: ReportDetail; incident: 
   const candidateIds = new Set(incident.candidates.flatMap((c) => seatOf(c.seatLabel)?.seatId ?? []));
   const top = incident.candidates[0] && seatOf(incident.candidates[0].seatLabel);
   const hits: FloorHit[] = top ? [{ no: 1, xM: top.posXM, yM: top.posYM }] : [];
-
   return (
-    <section className="card incident-detail">
-      <p className="card-label">
-        사건 #{String(incident.no).padStart(3, '0')} · 상세 <span>{incident.detectedAt} 감지</span>
-      </p>
-      <div className="incident-title">
-        <KindBadge kind={incident.kind} />
-        <h2>
-          {incident.title}
-          {incident.signal && incident.signal.type !== '센서' ? ` · ${incident.signal.type}` : ''}
-        </h2>
-        <ResultBadge result={incident.result} />
-      </div>
-
-      <div className="incident-body">
-        <FloorPlan widthM={room.widthM} depthM={room.depthM} {...layoutPlanProps(layout)} seats={layout.seats} sensors={layout.sensors} alertSeatIds={candidateIds} hits={hits} compact />
-        <div>
-          {incident.candidates.length > 0 && (
+    <>
+      <div className="hq-report-detail-body">
+        <figure>
+          <FloorPlan widthM={room.widthM} depthM={room.depthM} {...layoutPlanProps(layout)} seats={layout.seats} sensors={layout.sensors} alertSeatIds={candidateIds} hits={hits} compact />
+          <figcaption>사건 발생 당시 배치 · 후보 좌석은 위치 추정 정보예요.</figcaption>
+        </figure>
+        <section>
+          <h3>후보 좌석</h3>
+          {incident.candidates.length === 0 ? <p className="muted">이 사건에 기록된 후보 좌석이 없어요.</p> : (
             <>
-              <p className="card-label" style={{ margin: '0 0 8px' }}>
-                후보 좌석
-              </p>
-              {incident.candidates.map((c, i) => (
-                <div key={c.seatLabel} className="candidate-row">
-                  <b>{c.seatLabel}번</b>
-                  <div className="bar">
-                    <div className={i === 0 ? 'top' : ''} style={{ width: `${c.pct}%` }} />
-                  </div>
-                  <span>{c.pct}%</span>
+              <p className="hq-report-detail-note">위치 추정 가능성이며, 실제 기기 위치를 확정하지 않아요.</p>
+              {incident.candidates.map((candidate, index) => (
+                <div key={candidate.seatLabel} className="candidate-row">
+                  <b>{candidate.seatLabel}번</b>
+                  <div className="bar" aria-hidden="true"><div className={index === 0 ? 'top' : ''} style={{ width: `${candidate.pct}%` }} /></div>
+                  <span>{candidate.pct}%</span>
                 </div>
               ))}
             </>
           )}
-          {incident.signal && (
-            <>
-              <p className="card-label" style={{ margin: '16px 0 8px' }}>
-                신호
-              </p>
-              <div className="signal-grid">
-                <div>
-                  <span>유형</span>
-                  <b>{incident.signal.type}</b>
-                </div>
-                <div>
-                  <span>{incident.signal.type === '센서' ? '센서' : '제조사'}</span>
-                  <b>{incident.signal.vendor}</b>
-                </div>
-                <div>
-                  <span>세기</span>
-                  <b>{incident.signal.rssi === null ? '—' : `${incident.signal.rssi} dBm`}</b>
-                </div>
-                <div>
-                  <span>지속</span>
-                  <b>{incident.signal.durationSec}초</b>
-                </div>
-              </div>
-            </>
-          )}
-        </div>
+          <h3 className="hq-report-memo-title">감독관 메모 {incident.memo && <time>{incident.memo.at}</time>}</h3>
+          <p className="hq-report-memo">{incident.memo?.text ?? '등록된 감독관 메모가 없어요.'}</p>
+        </section>
       </div>
-
-      <p className="card-label" style={{ margin: '8px 0 0' }}>
-        처리 기록
-      </p>
-      <ol className="timeline">
-        {incident.steps.map((s, i) => (
-          <li key={s.at + s.title} className={i === incident.steps.length - 1 ? `last result-${incident.result}` : i === 0 ? 'first' : ''}>
-            <small>{s.at}</small>
-            <b>{s.title}</b>
-            <span>{s.detail}</span>
-          </li>
-        ))}
-      </ol>
-
-      {incident.memo && (
-        <div className="memo">
-          <small>감독관 메모 · {incident.memo.at}</small>
-          {incident.memo.text}
-        </div>
-      )}
-    </section>
+    </>
   );
 }
