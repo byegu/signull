@@ -1,10 +1,12 @@
-import { Link, useNavigate } from 'react-router-dom';
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { api } from '../../api';
 import { useAuth } from '../../app/authContext';
-import { Page } from '../../components/Shell';
+import { ROLE_LABEL } from '../../app/roles';
+import { LogoutDialog, Page } from '../../components/Shell';
+import { ErrorState } from '../../components/ui';
 import { useAsync } from '../../lib/useAsync';
-
-const ROLE_BADGE = { proctor: '감독관 · 사전 세팅', hq_admin: '본부 관리자' } as const;
+import './account.css';
 
 export function formatDateTime(iso: string) {
   const d = new Date(iso);
@@ -13,80 +15,43 @@ export function formatDateTime(iso: string) {
 }
 
 export function AccountPage() {
-  const { user, logout } = useAuth();
-  const navigate = useNavigate();
+  const { user } = useAuth();
   const history = useAsync(() => api.loginHistory());
+  const [confirmLogout, setConfirmLogout] = useState(false);
   if (!user) return null;
-  const since = user.createdAt.slice(0, 7).replace('-', '.');
 
   return (
-    <Page crumbs={['ACCOUNT', '마이페이지']}>
-      <div>
-        <p className="eyebrow">ACCOUNT</p>
-        <h1 style={{ margin: '0 0 8px', fontSize: 44 }}>{user.name}</h1>
-        <p className="muted" style={{ margin: 0, fontSize: 12 }}>
-          {user.role === 'proctor' ? '감독관' : '본부 관리자'} · {user.organizationName} · SINCE {since}
-        </p>
-      </div>
-      <div className="grid-main">
-        <section className="card">
-          <p className="card-label">01 — PROFILE</p>
-          <div className="kv">
-            <span>이름</span>
-            <span>{user.name}</span>
-          </div>
-          <div className="kv">
-            <span>이메일</span>
-            <span>{user.email}</span>
-          </div>
-          <div className="kv">
-            <span>소속기관</span>
-            <span>{user.organizationName}</span>
-          </div>
-          <div className="kv">
-            <span>역할</span>
-            <span className="badge badge-green">{ROLE_BADGE[user.role]}</span>
-          </div>
-          <Link to="/account/edit" className="btn btn-sm" style={{ marginTop: 16 }}>
-            정보 수정 →
-          </Link>
+    <Page crumbs={['공통', '내 정보']} className="account-page">
+      <header className="account-heading">
+        <h1>내 정보</h1>
+        <p>계정 정보와 접속 상태를 확인해 주세요.</p>
+      </header>
+      <div className="account-grid">
+        <section className="card account-card">
+          <h2>기본 정보</h2>
+          <dl className="account-profile">
+            <div><dt>이름</dt><dd>{user.name}</dd></div>
+            <div><dt>이메일</dt><dd>{user.email}</dd></div>
+            <div><dt>소속기관</dt><dd>{user.organizationName}</dd></div>
+            <div><dt>역할</dt><dd>{ROLE_LABEL[user.role]}</dd></div>
+          </dl>
+          <p className="account-help">정보가 다르면 운영팀에 문의해 주세요.</p>
+          <Link to="/account/edit" className="btn btn-primary">정보 수정</Link>
         </section>
-        <section className="card">
-          <p className="card-label">02 — SESSION</p>
-          {history.data ? (
-            <div className="fields" style={{ gap: 14 }}>
-              <div>
-                <div className="muted" style={{ fontSize: 11 }}>
-                  최근 로그인
-                </div>
-                {formatDateTime(history.data.lastLoginAt)}
-              </div>
-              <div>
-                <div className="muted" style={{ fontSize: 11 }}>
-                  접속 위치
-                </div>
-                {history.data.location}
-              </div>
-              <div>
-                <div className="muted" style={{ fontSize: 11 }}>
-                  권한
-                </div>
-                {history.data.permissions}
-              </div>
-            </div>
+        <section className="card account-card">
+          <h2>접속 정보</h2>
+          {history.error ? <ErrorState message={history.error} onRetry={history.reload} /> : history.loading || !history.data ? (
+            <p className="account-help" role="status">접속 정보를 불러오는 중…</p>
           ) : (
-            <p className="muted">{history.error ?? '불러오는 중…'}</p>
+            <dl className="account-session">
+              <div><dt>최근 로그인</dt><dd>{formatDateTime(history.data.lastLoginAt)}</dd></div>
+              <div><dt>접속 위치</dt><dd>{history.data.location}</dd></div>
+              <div><dt>권한</dt><dd>{history.data.permissions}</dd></div>
+            </dl>
           )}
-          <hr style={{ border: 0, borderTop: '1px dashed var(--line-dash)', margin: '18px 0' }} />
-          <button
-            className="btn btn-danger btn-block"
-            onClick={async () => {
-              await logout();
-              navigate('/login', { replace: true });
-            }}
-          >
-            로그아웃
-          </button>
+          <p className="account-help">공용 기기에서는 사용 후 로그아웃해 주세요.</p>
+          <button type="button" className="btn" onClick={() => setConfirmLogout(true)}>로그아웃</button>
+          <LogoutDialog open={confirmLogout} onClose={() => setConfirmLogout(false)} />
         </section>
       </div>
     </Page>

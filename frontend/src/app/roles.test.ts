@@ -2,6 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { canVisit, homeAfterLogin, shellClassFor } from './roles';
 
 describe('shellClassFor', () => {
+  it('두 역할의 내 정보·수정 경로에만 계정 화면 틀을 적용한다', () => {
+    for (const role of ['proctor', 'hq_admin'] as const) {
+      expect(shellClassFor(role, '/account')).toBe('account-shell');
+      expect(shellClassFor(role, '/account/edit/')).toBe('account-shell');
+      expect(shellClassFor(role, '/account/unknown')).toBeUndefined();
+      expect(shellClassFor(role, '/account/edit/extra')).toBeUndefined();
+    }
+  });
   it('피그마 시안을 적용한 감독관 화면만 새 사이드바 클래스를 쓴다', () => {
     expect(shellClassFor('proctor', '/')).toBe('proctor-home-shell');
     expect(shellClassFor('proctor', '/setup/room')).toBe('proctor-home-shell video-import-shell');
@@ -22,7 +30,7 @@ describe('shellClassFor', () => {
   it('하위 화면·다른 화면은 기존 사이드바 그대로', () => {
     expect(shellClassFor('proctor', '/setup/room/lidar')).toBeUndefined();
     expect(shellClassFor('proctor', '/setup/baseline/unknown')).toBeUndefined();
-    expect(shellClassFor('proctor', '/account')).toBeUndefined();
+    expect(shellClassFor('proctor', '/account/unknown')).toBeUndefined();
   });
 
   it('객체에서 상속된 키 이름의 경로에 걸리지 않는다', () => {
