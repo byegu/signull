@@ -16,7 +16,10 @@ import org.springframework.core.convert.converter.Converter;
 import org.springframework.security.authentication.AbstractAuthenticationToken;
 import org.springframework.security.oauth2.jwt.Jwt;
 import com.signull.service.auth.AuthProperties;
+import com.signull.service.auth.DevProctorLoginController;
 import com.signull.service.auth.LoginRateLimitFilter;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.http.HttpMethod;
 import java.time.Clock;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
@@ -28,7 +31,9 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 public class SecurityConfig {
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, ObjectMapper objectMapper,
-            Converter<Jwt,AbstractAuthenticationToken> principalConverter, AuthProperties properties,Clock clock) throws Exception {
+            Converter<Jwt,AbstractAuthenticationToken> principalConverter, AuthProperties properties,Clock clock,
+            ObjectProvider<DevProctorLoginController> devProctorLogin) throws Exception {
+        boolean devProctorEnabled = devProctorLogin.getIfAvailable() != null;
         return http
                 .csrf(AbstractHttpConfigurer::disable)
                 .formLogin(AbstractHttpConfigurer::disable)
@@ -36,8 +41,12 @@ public class SecurityConfig {
                 .logout(AbstractHttpConfigurer::disable)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .requestCache(cache -> cache.requestCache(new NullRequestCache()))
-                .addFilterBefore(new LoginRateLimitFilter(properties,clock,objectMapper),UsernamePasswordAuthenticationFilter.class)
-                .authorizeHttpRequests(auth -> auth.requestMatchers(EndpointRequest.to(HealthEndpoint.class)).permitAll()
+                .addFilterBefore(new LoginRateLimitFilter(properties,clock,objectMapper,devProctorEnabled),UsernamePasswordAuthenticationFilter.class)
+                .authorizeHttpRequests(auth -> {
+                    if (devProctorEnabled) {
+                        auth.requestMatchers(HttpMethod.POST, DevProctorLoginController.LOGIN_PATH).permitAll();
+                    }
+                    auth.requestMatchers(EndpointRequest.to(HealthEndpoint.class)).permitAll()
                         .requestMatchers(org.springframework.http.HttpMethod.POST,"/api/v1/auth/organization/login").permitAll()
                         .requestMatchers(org.springframework.http.HttpMethod.GET,"/api/v1/me").authenticated()
                         .requestMatchers(org.springframework.http.HttpMethod.GET,"/api/v1/exams","/api/v1/exams/{examId}").authenticated()
@@ -63,7 +72,8 @@ public class SecurityConfig {
                         .requestMatchers(org.springframework.http.HttpMethod.DELETE,"/api/v1/sessions/{sessionId}/allowed-devices/{id}").authenticated()
                         .requestMatchers(org.springframework.http.HttpMethod.POST,"/api/v1/events/{eventId}/actions").authenticated()
                         .requestMatchers(org.springframework.http.HttpMethod.GET,"/api/v1/events/{eventId}/actions").authenticated()
-                        .anyRequest().denyAll())
+                        .anyRequest().denyAll();
+                })
                 .oauth2ResourceServer(oauth -> oauth.jwt(jwt -> jwt.jwtAuthenticationConverter(principalConverter))
                         .authenticationEntryPoint((request,response,exception) -> {
                             response.setHeader("WWW-Authenticate","Bearer");
