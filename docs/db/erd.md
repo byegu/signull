@@ -1,6 +1,6 @@
 # Signull MVP 데이터 모델
 
-기준: 2026-10-28 API/ERD v0.2 · **V1+V2: 17개 테이블 / 154개 컬럼**.
+기준: 2026-10-28 API/ERD v0.2 · **V1~V3: 18개 테이블 / 160개 컬럼**.
 
 현재 구현 기준은 [Copy of 자율 pjt](https://www.erdcloud.com/d/K6DRYoJQjYxnrS8hJ)와 [API 명세서](https://app.notion.com/p/API-829c59cf09c8832d8feb01b520de3eec)의 v0.2 검토 내용입니다. 이전 24개 테이블·191개 컬럼 모델은 Git 이력에 남으며 새 DB에 적용하지 않습니다.
 
@@ -21,6 +21,8 @@ ERDCloud용은 PK/FK/UNIQUE를 ALTER TABLE로 분리하고 논리명을 인라�
 
 V2는 기존 V1과 데이터를 수정하지 않고 제어용 테이블3개만 추가합니다. [MVP 정책](../control-mvp-policy.md)과 [내부 연동 계약](../service-interface.md)을 함께 확인합니다.
 
+V3([S15P31B104-157](https://ssafy.atlassian.net/browse/S15P31B104-157))는 영상 등록 점군 테이블 `exam_room_cloud`만 추가합니다. 고사실마다 1행이며 화면 3D 배경용입니다. 세션 snapshot·분석 입력에 쓰지 않습니다. ERDCloud 다이어그램에는 생성된 `erdcloud-import.sql`을 다시 가져와야 반영됩니다.
+
 ## 영역별 테이블
 
 | 영역 | 테이블 | 역할 |
@@ -28,6 +30,7 @@ V2는 기존 V1과 데이터를 수정하지 않고 제어용 테이블3개만 �
 | 기관·시험 | organization | 기관 계정과 BCrypt 비밀번호 해시 |
 | 기관·시험 | exam / exam_period | 시험과 실제 교시. 기준선 측정을 0교시로 만들지 않습니다. |
 | 고사실·배치 | exam_room | 현재 편집 배치 JSON·배치 버전·확정 여부 |
+| 고사실·배치 | exam_room_cloud | 영상 등록으로 재구성한 3D 점군(int16 mm 좌표·RGB BYTEA). 고사실 삭제 시 함께 삭제 |
 | 고사실·배치 | room_scan | 사진 분석 작업과 적용 전 결과. 배치를 자동 덮어쓰지 않습니다. |
 | 운영 | exam_room_session | 교시×고사실. 확정 배치·설정 snapshot, 기준선, 명령 기록, 데이터 출처 |
 | 제어 | session_preparation_evidence | 인증된 준비 증거의 불변 이력·이전 기준선 원문 |

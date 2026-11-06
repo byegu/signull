@@ -476,6 +476,9 @@ a { color: inherit; }
 .login-form .error-text { color: var(--red); margin: 0 0 12px; font-size: 13px; }
 .login-demo { position: absolute; top: calc(100% + 24px); font-size: 12px; color: var(--muted); }
 .login-demo summary { cursor: pointer; margin-bottom: 8px; }
+/* 서버 기관 계정 접속. 목업 계정 상자(absolute)와 겹치지 않게 폼 안 흐름에 둔다 */
+.login-org { margin-top: 16px; font-size: 13px; color: var(--muted); }
+.login-org summary { cursor: pointer; }
 .logout-modal { --ink: #0e1b34; --muted: #5a6275; --line: #e2e5eb; padding: 30px 32px 40px; min-height: 264px; gap: 0; box-shadow: 0 8px 32px rgba(13,20,38,.16); }
 .logout-modal h2 { font-size: 22px; line-height: 28px; margin-bottom: 20px; }
 .logout-modal .modal-body { font-size: 13px; line-height: 20px; }

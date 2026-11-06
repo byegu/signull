@@ -54,6 +54,7 @@ public class SecurityConfig {
                         .requestMatchers(org.springframework.http.HttpMethod.GET,"/api/v1/rooms","/api/v1/rooms/{roomId}").authenticated()
                         .requestMatchers(org.springframework.http.HttpMethod.POST,"/api/v1/rooms").authenticated()
                         .requestMatchers(org.springframework.http.HttpMethod.PUT,"/api/v1/rooms/{roomId}/layout").authenticated()
+                        .requestMatchers("/api/v1/rooms/{roomId}/cloud").authenticated()
                         .requestMatchers(org.springframework.http.HttpMethod.GET,"/api/v1/exams/{examId}/operators").authenticated()
                         .requestMatchers(org.springframework.http.HttpMethod.POST,"/api/v1/exams/{examId}/operators").authenticated()
                         .requestMatchers(org.springframework.http.HttpMethod.PUT,"/api/v1/operators/{operatorId}/rooms").authenticated()

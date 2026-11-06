@@ -36,9 +36,9 @@ class MigrationIntegrationTest {
     @Test
     void createsApprovedSchemaWithoutDevelopmentData() throws SQLException {
         assertThat(number("SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_name<>'flyway_schema_history'"))
-                .isEqualTo(17);
+                .isEqualTo(18);
         assertThat(number("SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name<>'flyway_schema_history'"))
-                .isEqualTo(154);
+                .isEqualTo(160);
         assertThat(number("SELECT count(*) FROM organization")).isZero();
         assertThat(flyway.migrate().migrationsExecuted).isZero();
         flyway.validate();
@@ -62,6 +62,39 @@ class MigrationIntegrationTest {
         assertThat(number("SELECT count(*) FROM organization WHERE name='수정 유지'")).isEqualTo(1);
         assertThat(number("INSERT INTO organization(name,login_id,password_hash,created_at) VALUES ('추가','another','hash',now()) RETURNING organization_id"))
                 .isGreaterThan(1);
+    }
+
+    @Test
+    void developmentSeedUsesValidRealRoomModelAndMovesOldSyntheticGrid() throws Exception {
+        migration(true).migrate();
+        assertRealRoomModel();
+        // 103호 seed 이전 합성 격자(TOP_LEFT)와 그 교실 밖 센서 위치가 남은 개발 DB를 흉내 냅니다.
+        execute("UPDATE exam_room SET layout_json='{\"schemaVersion\":1,\"origin\":\"TOP_LEFT\",\"fixtureOnly\":true}' WHERE exam_room_id=1");
+        execute("UPDATE sensor_node SET placement_json=placement_json||'{\"x\":7.5,\"y\":9.5}' WHERE sensor_node_id=4");
+        execute("DELETE FROM exam_room_cloud");
+        rerunDevelopmentSeed();
+        assertRealRoomModel();
+        // 사용자가 저장한 배치(FRONT_LEFT, fixtureOnly 없음)는 seed 재실행이 덮지 않습니다.
+        execute("UPDATE exam_room SET layout_json=layout_json-'fixtureOnly' WHERE exam_room_id=2");
+        rerunDevelopmentSeed();
+        assertThat(number("SELECT count(*) FROM exam_room WHERE exam_room_id=2 AND layout_json ? 'fixtureOnly'")).isZero();
+    }
+
+    private void assertRealRoomModel() throws Exception {
+        var json=new com.fasterxml.jackson.databind.ObjectMapper(); var validator=new com.signull.service.room.LayoutValidator();
+        try (var connection=connection(); var statement=connection.createStatement();
+             var rooms=statement.executeQuery("SELECT exam_room_id,layout_json::text FROM exam_room ORDER BY exam_room_id")) {
+            while (rooms.next()) {
+                var layout=json.readTree(rooms.getString(2));
+                validator.validate(layout);
+                assertThat(layout.path("seats").size()).isEqualTo(16);
+                assertThat(layout.path("width").asDouble()).isEqualTo(7.41);
+                try (var sensors=connection.createStatement().executeQuery("SELECT placement_json::text FROM sensor_node WHERE placement_json ? 'x' AND exam_room_id="+rooms.getLong(1))) {
+                    while (sensors.next()) validator.validatePlacement(layout,json.readTree(sensors.getString(1)));
+                }
+            }
+        }
+        assertThat(number("SELECT count(*) FROM exam_room_cloud WHERE point_count=80000 AND octet_length(positions)=480000")).isEqualTo(2);
     }
 
     @Test
@@ -112,7 +145,7 @@ class MigrationIntegrationTest {
         execute("DROP SCHEMA public CASCADE; CREATE SCHEMA public");
         Flyway.configure().dataSource(POSTGRES.getJdbcUrl(),POSTGRES.getUsername(),POSTGRES.getPassword()).locations("classpath:db/migration").target("1").load().migrate();
         rerunDevelopmentSeed();execute("UPDATE exam_room_session SET control_json='{\"keep\":true}',baseline_json='{\"legacy\":true}' WHERE session_id=1");
-        assertThat(migration(false).migrate().migrationsExecuted).isEqualTo(1);
+        assertThat(migration(false).migrate().migrationsExecuted).isEqualTo(2);
         assertThat(number("SELECT count(*) FROM exam_room_session WHERE session_id=1 AND control_json='{\"keep\":true}' AND baseline_json='{\"legacy\":true}'")).isEqualTo(1);
         assertThat(number("SELECT count(*) FROM period_control_request")).isZero();migration(false).validate();
     }

@@ -4,7 +4,7 @@ import { EmptyState, LevelBadge } from '../../components/ui';
 import {
   HQ_ROOMS, RESULT_LABEL, STATUS_LABEL, canRecord, candidateLevel, isOpen,
   markDelivered, markRedelivered, recordResult, reviseResult, roomOf, signalName,
-  type HqIncident, type HqRoom, type IncidentResult,
+  type HqIncident, type HqRoom, type IncidentResult, type RoomId,
 } from './hqMock';
 import { HqHeader, Plan, liveLink } from './HqPages';
 import { useHq } from './HqState';
@@ -55,7 +55,7 @@ export function HqLivePage() {
           </details>
         )}
         <div className="hq-live-grid">
-          <PlanPanel key={room.roomId} incident={incident} />
+          <PlanPanel key={room.roomId} roomId={room.roomId} incident={incident} />
           <div className="hq-live-stack">
             {incident ? (
               // 사건을 바꾸면 입력 중인 결과·메모도 새로 시작한다.
@@ -87,7 +87,7 @@ function ObservationCard({ room, ended }: { room: HqRoom; ended: boolean }) {
   );
 }
 
-function PlanPanel({ incident }: { incident?: HqIncident }) {
+function PlanPanel({ roomId, incident }: { roomId: RoomId; incident?: HqIncident }) {
   const [view, setView] = useState<'히트맵' | '3D' | '신호' | '기록'>('히트맵');
   return (
     <section className="card hq-live-plan" aria-label="고사실 평면도">
@@ -100,7 +100,7 @@ function PlanPanel({ incident }: { incident?: HqIncident }) {
         </div>
       </div>
       {(view === '히트맵' || view === '3D') && (
-        <div className="hq-live-plan-body"><Plan incidents={incident ? [incident] : []} view3d={view === '3D'} /></div>
+        <div className="hq-live-plan-body"><Plan roomId={roomId} incidents={incident ? [incident] : []} view3d={view === '3D'} /></div>
       )}
       {view === '신호' && (
         <div className="hq-live-tab-content">

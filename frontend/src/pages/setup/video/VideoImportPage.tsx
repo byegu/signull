@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState, type DragEvent } 
 import { Link, useNavigate } from 'react-router-dom';
 import { api, type RoomLayout } from '../../../api';
 import { analyzeRoomVideo, type VideoJob, type VideoLayoutResult } from '../../../api/layout';
+import { SERVICE_API, hasServiceToken, saveServerRoom } from '../../../api/service';
 import { FloorPlan } from '../../../components/FloorPlan';
 import { Page } from '../../../components/Shell';
 import { Modal } from '../../../components/ui';
@@ -238,7 +239,10 @@ export function VideoImportPage() {
       // 점군은 홈·대시보드 3D 배경으로 같이 저장한다 (걸은 경로는 확인용이라 뺀다)
       const { count, positions, colors, board } = result.cloud ?? {};
       const cloud = count ? { count, positions: positions!, colors: colors!, board: board ?? null } : undefined;
-      await api.importScanLayout({ ...toScanLayoutInput(result, name, markerSensors), cloud });
+      const input = { ...toScanLayoutInput(result, name, markerSensors), cloud };
+      // 서버로 로그인한 감독관이면 배정 고사실에도 저장한다 (개발 서버 감독관 로그인)
+      if (SERVICE_API && hasServiceToken()) await saveServerRoom(input);
+      await api.importScanLayout(input);
       navigate('/setup/layout');
     } catch (err) {
       setError(errorMessage(err));

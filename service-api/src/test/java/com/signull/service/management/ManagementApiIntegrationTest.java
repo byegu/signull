@@ -113,6 +113,33 @@ class ManagementApiIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT organization_id FROM exam_room WHERE exam_room_id=?",Long.class,Long.parseLong(id))).isEqualTo(1);
         assertCode(call(HttpMethod.POST,"/api/v1/rooms",Map.of("name","금지","layout",layout()),"OPERATOR",1),403,"ACCESS_DENIED");
     }
+    @Test void videoCloudIsStoredPerRoomAndReadableByHeadquarters() {
+        var b64=java.util.Base64.getEncoder();
+        var cloud=new java.util.HashMap<String,Object>(Map.of("count",2,"positions",b64.encodeToString(new byte[]{1,0,2,0,3,0,-24,3,0,0,0,0}),"colors",b64.encodeToString(new byte[]{(byte)255,0,0,0,(byte)255,0})));
+        cloud.put("board",List.of(3.5,0.0));
+        assertThat(call(HttpMethod.GET,"/api/v1/rooms/1/cloud",null,"ORG",1).getBody().path("data").isNull()).isTrue();
+        assertThat(call(HttpMethod.PUT,"/api/v1/rooms/1/cloud",cloud,"OPERATOR",3).getStatusCode().value()).isEqualTo(204);
+        // 본부(HQ)는 쓰지는 못해도 같은 시험 고사실의 점군을 읽어 모니터링 화면에 그린다
+        var read=call(HttpMethod.GET,"/api/v1/rooms/1/cloud",null,"OPERATOR",1).getBody().path("data");
+        assertThat(read.path("count").asInt()).isEqualTo(2);
+        assertThat(read.path("positions").asText()).isEqualTo(cloud.get("positions"));
+        assertThat(read.path("colors").asText()).isEqualTo(cloud.get("colors"));
+        assertThat(read.path("board").get(0).asDouble()).isEqualTo(3.5);
+        cloud.put("board",null); cloud.put("count",1); cloud.put("positions",b64.encodeToString(new byte[6])); cloud.put("colors",b64.encodeToString(new byte[3]));
+        assertThat(call(HttpMethod.PUT,"/api/v1/rooms/1/cloud",cloud,"ORG",1).getStatusCode().value()).isEqualTo(204);
+        var replaced=call(HttpMethod.GET,"/api/v1/rooms/1/cloud",null,"ORG",1).getBody().path("data");
+        assertThat(replaced.path("count").asInt()).isEqualTo(1);
+        assertThat(replaced.path("board").isNull()).isTrue();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM exam_room_cloud",Integer.class)).isEqualTo(1);
+        // 크기 불일치·문자열 숫자·비정상 board·잘못된 base64는 저장하지 않는다
+        for (var bad:List.<Map<String,Object>>of(Map.of("count",2),Map.of("count","1"),Map.of("board",List.of(1.0)),Map.of("board",List.of(1.0,"2")),Map.of("positions","%%%")))
+            { var body=new java.util.HashMap<>(cloud); body.putAll(bad); assertCode(call(HttpMethod.PUT,"/api/v1/rooms/1/cloud",body,"ORG",1),400,"INVALID_REQUEST"); }
+        assertCode(call(HttpMethod.PUT,"/api/v1/rooms/1/cloud",cloud,"OPERATOR",2),403,"ACCESS_DENIED");
+        assertCode(call(HttpMethod.GET,"/api/v1/rooms/2/cloud",null,"OPERATOR",2),403,"ACCESS_DENIED");
+        assertCode(call(HttpMethod.GET,"/api/v1/rooms/3/cloud",null,"ORG",1),403,"ACCESS_DENIED");
+        assertThat(call(HttpMethod.DELETE,"/api/v1/rooms/1/cloud",null,"OPERATOR",3).getStatusCode().value()).isEqualTo(204);
+        assertThat(call(HttpMethod.GET,"/api/v1/rooms/1/cloud",null,"ORG",1).getBody().path("data").isNull()).isTrue();
+    }
     @Test void roomListAndDetailsUseRoleExamAndCurrentAssignmentBoundaries() {
         assertThat(call(HttpMethod.GET,"/api/v1/rooms",null,"ORG",1).getBody().path("data").path("items").size()).isEqualTo(3);
         assertThat(call(HttpMethod.GET,"/api/v1/rooms",null,"OPERATOR",1).getBody().path("data").path("items").size()).isEqualTo(2);

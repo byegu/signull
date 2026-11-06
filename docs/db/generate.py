@@ -32,12 +32,12 @@ def render():
     for name, body in re.findall(r'CREATE TABLE (\w+) \((.*?)\n\);',raw,re.S):
         cols=[]
         for line in body.strip().splitlines():
-            match=re.fullmatch(r'\s*(\w+)\s+(BIGSERIAL|BIGINT|INTEGER|VARCHAR\(\d+\)|TEXT|TIMESTAMPTZ|JSONB|BOOLEAN|DATE|UUID)(.*)',line.rstrip(','))
+            match=re.fullmatch(r'\s*(\w+)\s+(BIGSERIAL|BIGINT|INTEGER|VARCHAR\(\d+\)|TEXT|TIMESTAMPTZ|JSONB|BOOLEAN|DATE|UUID|BYTEA)(.*)',line.rstrip(','))
             if not match:
                 raise ValueError(f'지원하지 않는 컬럼 구문: {line}')
             col, typ, rest=match.groups()
             logical=column_names[(name,col)].replace("'", "''")
-            typ={'BIGSERIAL':'BIGINT','TIMESTAMPTZ':'DATETIME','JSONB':'JSON','UUID':'VARCHAR(36)'}.get(typ,typ)
+            typ={'BIGSERIAL':'BIGINT','TIMESTAMPTZ':'DATETIME','JSONB':'JSON','UUID':'VARCHAR(36)','BYTEA':'LONGBLOB'}.get(typ,typ)
             cols.append(f"    `{col}` {typ} {'NOT NULL' if 'NOT NULL' in rest else 'NULL'} COMMENT '{logical}'")
         count+=len(cols)
         out.append(f'CREATE TABLE `{name}` (\n'+',\n'.join(cols)+f"\n) COMMENT = '{table_names[name]}';\n")

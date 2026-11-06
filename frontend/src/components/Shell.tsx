@@ -181,7 +181,7 @@ function SideUser({ user }: { user: User }) {
       <Link to="/account">
         <b>{user.name}</b>
         <span>
-          {ROLE_LABEL[user.role]} · {user.organizationName}
+          {[ROLE_LABEL[user.role], user.organizationName].filter(Boolean).join(' · ')}
         </span>
       </Link>
       <button

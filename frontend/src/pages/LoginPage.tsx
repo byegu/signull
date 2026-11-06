@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { USE_MOCK } from '../api';
+import { SERVICE_API, serviceLogin } from '../api/service';
 import { DEMO_LOGINS } from '../api/mock/db';
 import { useAuth } from '../app/authContext';
 import { ROLE_HOME, ROLE_LABEL, homeAfterLogin } from '../app/roles';
@@ -13,7 +14,7 @@ function formatCode(raw: string) {
 }
 
 export function LoginPage() {
-  const { user, login } = useAuth();
+  const { user, login, setUser } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [name, setName] = useState('');
@@ -33,6 +34,20 @@ export function LoginPage() {
       const loggedIn = await login(name, code);
       const from = (location.state as { from?: string } | null)?.from;
       navigate(homeAfterLogin(loggedIn.role, from), { replace: true });
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submitOrg = async (loginId: string, password: string) => {
+    setError(null);
+    setBusy(true);
+    try {
+      const loggedIn = await serviceLogin(loginId, password);
+      setUser(loggedIn);
+      navigate(homeAfterLogin(loggedIn.role, (location.state as { from?: string } | null)?.from), { replace: true });
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -75,6 +90,7 @@ export function LoginPage() {
             {busy ? '확인 중…' : '접속'}
           </button>
           <p className="login-support">코드를 모르시나요? 운영팀에 문의해 주세요.</p>
+          {SERVICE_API && <OrgLogin busy={busy} onSubmit={submitOrg} />}
           {USE_MOCK && (
             <details className="login-demo"><summary>개발용 목업 계정</summary><div style={{ display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'flex-start' }}>
               {(['proctor', 'hq_admin'] as const).map((role) => (
@@ -96,5 +112,43 @@ export function LoginPage() {
         </form>
       </section>
     </div>
+  );
+}
+
+/**
+ * 서버(service-api) 기관 계정 접속. BE 에 있는 로그인은 이것뿐이라 본부 화면을 서버 데이터로 본다.
+ * ponytail: 본부·감독관 로그인 계약(이름+접속 코드)이 BE 에 생기면 위 폼으로 합친다
+ */
+function OrgLogin({ busy, onSubmit }: { busy: boolean; onSubmit: (loginId: string, password: string) => void }) {
+  const [loginId, setLoginId] = useState('');
+  const [password, setPassword] = useState('');
+  return (
+    <details className="login-org">
+      <summary>기관 계정으로 접속 (서버)</summary>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 8 }}>
+        <label className="field">
+          기관 아이디
+          <input value={loginId} onChange={(e) => setLoginId(e.target.value)} autoComplete="username" />
+        </label>
+        <label className="field">
+          비밀번호
+          <input
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            onKeyDown={(e) => {
+              // 바깥 접속 폼(이름+코드)으로 제출되지 않게 여기서 처리한다
+              if (e.key !== 'Enter') return;
+              e.preventDefault();
+              if (loginId.trim() && password) onSubmit(loginId.trim(), password);
+            }}
+            autoComplete="current-password"
+          />
+        </label>
+        <button type="button" className="btn btn-block" disabled={busy || !loginId.trim() || !password} onClick={() => onSubmit(loginId.trim(), password)}>
+          기관 계정으로 접속
+        </button>
+      </div>
+    </details>
   );
 }
