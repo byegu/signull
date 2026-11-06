@@ -82,6 +82,9 @@ deploy-dev:
   resource_group: deploy-dev
   variables:
     DEPLOY_ENV: dev
+    # FE 가 로그인·고사실·점군을 service-api(/api/v1)와 주고받게 한다 (frontend/src/api/service.ts).
+    # 빌드 때 박히는 값이라 여기서 켜야 한다. 운영은 개발 감독관 로그인이 꺼져 있어 켜지 않는다.
+    VITE_SERVICE_API: "true"
   environment:
     name: dev
     url: https://k15b104.p.ssafy.io:8443
