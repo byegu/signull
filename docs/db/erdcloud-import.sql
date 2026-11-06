@@ -207,6 +207,15 @@ CREATE TABLE `session_control_command` (
     `created_at` DATETIME NOT NULL COMMENT '서비스 서버 명령 생성 시각'
 ) COMMENT = '세션별 전송·적용 명령';
 
+CREATE TABLE `exam_room_cloud` (
+    `exam_room_id` BIGINT NOT NULL COMMENT '고사실',
+    `point_count` INTEGER NOT NULL COMMENT '점 수',
+    `positions` LONGBLOB NOT NULL COMMENT '점 좌표 int16 little-endian mm (x 오른쪽, y 뒤쪽, z 위) × 점 수',
+    `colors` LONGBLOB NOT NULL COMMENT '점 색 uint8 RGB × 점 수',
+    `board_json` JSON NULL COMMENT '앞 칠판 가운데 [x, y] m (못 찾으면 null)',
+    `updated_at` DATETIME NOT NULL COMMENT '마지막 저장 시각'
+) COMMENT = '영상 등록으로 재구성한 고사실 3D 점군 (화면 배경용, 분석 입력 아님)';
+
 ALTER TABLE organization ADD CONSTRAINT pk_organization PRIMARY KEY (organization_id);
 ALTER TABLE exam ADD CONSTRAINT pk_exam PRIMARY KEY (exam_id);
 ALTER TABLE exam ADD CONSTRAINT fk_exam_organization_id FOREIGN KEY (organization_id) REFERENCES organization (organization_id);
@@ -261,3 +270,5 @@ ALTER TABLE session_control_command ADD CONSTRAINT pk_control_command PRIMARY KE
 ALTER TABLE session_control_command ADD CONSTRAINT fk_command_request FOREIGN KEY (request_record_id) REFERENCES period_control_request (request_record_id);
 ALTER TABLE session_control_command ADD CONSTRAINT fk_command_session FOREIGN KEY (session_id) REFERENCES exam_room_session (session_id);
 ALTER TABLE session_control_command ADD CONSTRAINT uq_command_target UNIQUE (request_record_id, session_id);
+ALTER TABLE exam_room_cloud ADD CONSTRAINT pk_exam_room_cloud PRIMARY KEY (exam_room_id);
+ALTER TABLE exam_room_cloud ADD CONSTRAINT fk_cloud_room FOREIGN KEY (exam_room_id) REFERENCES exam_room (exam_room_id) ON DELETE CASCADE;
