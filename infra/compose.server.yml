@@ -21,7 +21,7 @@ services:
   # Dockerfile 도, 레지스트리도, 이미지 빌드 시간도 없습니다.
   api:
     image: eclipse-temurin:21-jre
-    command: java -jar /app/app.jar
+    command: ["java", "-jar", "/app/app.jar", "--signull.dev-proctor.enabled=false"]
     volumes:
       - ./app.jar:/app/app.jar:ro
     env_file: .env

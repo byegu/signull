@@ -7,6 +7,11 @@
 # 산출물(bootJar, frontend/dist)은 부르는 쪽이 이미 만들어 뒀다고 봅니다.
 # 비밀값·포트는 /srv/signull/<env>/.env 에 있습니다. 서버 1회 설정은 docs/infra-setup.md.
 env=$1
+case "$env" in
+  dev) dev_proctor_enabled=true ;;
+  prod) dev_proctor_enabled=false ;;
+  *) echo "배포 환경은 dev 또는 prod여야 합니다."; exit 1 ;;
+esac
 dir=/srv/signull/$env
 
 test -f "$dir/.env" || {
@@ -18,7 +23,17 @@ test -f "$dir/.env" || {
 jar=$(ls service-api/build/libs/*.jar 2>/dev/null | grep -v -- '-plain' | head -1)
 test -n "$jar" || { echo "service-api/build/libs 에 jar 이 없습니다."; exit 1; }
 
-cp infra/compose.server.yml "$dir/compose.yaml"
+# 배포 후 수동 compose up에서도 같은 환경으로 기동할 수 있도록 값을 고정합니다.
+if ! grep -Fq -- '"--signull.dev-proctor.enabled=false"' infra/compose.server.yml; then
+  echo "서버 Compose 템플릿에 개발 감독관 로그인 기본값(false)이 없습니다."
+  exit 1
+fi
+compose=$(sed "s/--signull[.]dev-proctor[.]enabled=false/--signull.dev-proctor.enabled=$dev_proctor_enabled/" infra/compose.server.yml)
+if ! printf '%s\n' "$compose" | grep -Fq -- "\"--signull.dev-proctor.enabled=$dev_proctor_enabled\""; then
+  echo "서버 Compose의 개발 감독관 로그인 설정을 확인할 수 없습니다."
+  exit 1
+fi
+printf '%s\n' "$compose" > "$dir/compose.yaml"
 
 # 먼저 멈춥니다. 두 가지 이유가 있습니다.
 #  1. docker compose up -d 는 "설정"이 바뀌어야 컨테이너를 다시 만듭니다. jar 은

@@ -119,6 +119,12 @@ class OrganizationAuthIntegrationTest {
     void operatorCredentialRouteAndInternalCallbacksStayClosed() {
         var operatorLogin = client.postForEntity("/api/v1/auth/operator/login", Map.of("name", "개발 본부 담당자", "accessCode", "1234"), JsonNode.class);
         assertThat(operatorLogin.getStatusCode().value()).isIn(401, 403);
+        var devLogin = client.postForEntity(DevProctorLoginController.LOGIN_PATH,
+                Map.of("name", "테스트감독관01", "accessCode", "AABBCCDD"), JsonNode.class);
+        assertThat(devLogin.getHeaders().getFirst("WWW-Authenticate")).contains("Bearer");
+        assertThat(devLogin.getStatusCode().value()).isEqualTo(401);
+        String devToken = token("DEV_PROCTOR", "3", "signull-service-api", "signull-web", Instant.now().plusSeconds(300), encoder);
+        assertThat(me(devToken).getStatusCode().value()).isEqualTo(401);
         var org = login("signull-dev", "signull-local-only").getBody().path("data").path("accessToken").asText();
         assertThat(get("/internal/v1/events", org).getStatusCode().value()).isEqualTo(403);
     }

@@ -385,7 +385,9 @@ curl -s -X POST https://k15b104.p.ssafy.io/api/v1/auth/organization/login   -H '
 | `429` | 로그인 시도 제한(`LoginRateLimitFilter`)에 걸렸습니다. 잠시 뒤 다시 합니다 |
 | `500` | 컨테이너 로그를 봅니다. `docker compose logs --tail=80 api` |
 
-개발 환경(`:8443`)은 seed 가 `signull-dev` 계정을 넣어 두므로 이 절차가 필요 없습니다.
+공유 개발 환경(`:8443`)도 로컬 `dev` Spring 프로필을 사용하지 않습니다. 로컬 seed의
+`signull-dev` 계정은 로컬 실행에만 적용됩니다. 공유 개발 기관 계정은 인프라 담당자에게
+개별 확인합니다. 개발용 감독관 계정 발급은 [별도 절차](dev-proctor-login.md)를 따릅니다.
 
 ### 상태 보기 · 롤백
 
