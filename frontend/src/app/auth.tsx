@@ -1,13 +1,22 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api, type User } from '../api';
 import { getToken, setToken } from '../api/token';
+import { hasServiceToken, serviceLogout, serviceMe } from '../api/service';
 import { AuthContext } from './authContext';
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
-  const [loading, setLoading] = useState(() => getToken() !== null);
+  const [loading, setLoading] = useState(() => getToken() !== null || hasServiceToken());
 
   useEffect(() => {
+    // 기관 계정(서버) 접속이면 서버 /me, 아니면 목업
+    if (hasServiceToken()) {
+      serviceMe()
+        .then(setUser)
+        .catch(serviceLogout)
+        .finally(() => setLoading(false));
+      return;
+    }
     if (!getToken()) return;
     api
       .me()
@@ -25,8 +34,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async () => {
     try {
-      await api.logout();
+      if (getToken()) await api.logout();
     } finally {
+      serviceLogout();
       setToken(null);
       setUser(null);
     }
