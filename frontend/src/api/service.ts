@@ -38,7 +38,9 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   if (!res.ok) {
     const err = await res.json().catch(() => null);
     if (res.status === 401 && token) {
+      // 화면에 남은 로그인 상태로 목업 고사실을 서버 것처럼 그리지 않게, 토큰을 지우고 새로 불러 로그인 화면으로 보낸다
       storage.set(null);
+      window.location.reload();
       throw new ApiError(401, '서버 로그인이 만료됐어요. 다시 로그인해 주세요');
     }
     throw new ApiError(res.status, err?.error?.message ?? `서버 요청에 실패했어요 (${res.status})`);
@@ -198,14 +200,15 @@ export async function serverRoom(index: number) {
 }
 
 /**
- * 영상 등록 확정: 배치와 점군을 BE 고사실에 저장한다. 점군이 없으면(사진 등록 등) 이전 점군을 지운다.
+ * 영상 등록 확정: 배치와 점군을 BE 고사실에 저장한다. 점군이 없으면(사진 등록 등) 점군 없이 둔다.
+ * 이전 점군을 먼저 지워서, 중간에 실패해도 새 배치에 이전 점군이 겹쳐 보이지 않게 한다 (최악은 점군 없는 배치).
  * ponytail: 감독관 배정 고사실을 알 수 없어 첫 고사실에 저장한다. 감독관 로그인·배정 조회가 생기면 그 roomId 로
  */
 export async function saveServerRoom(input: ScanLayoutInput) {
   const room = await roomAt(0);
   if (!room) throw new ApiError(404, '서버에 저장할 고사실이 없어요');
+  await call('DELETE', `/rooms/${room.roomId}/cloud`);
   await call('PUT', `/rooms/${room.roomId}/layout`, { expectedVersion: room.layoutVersion, layout: toRoom04(input), confirmed: false });
   const c = input.cloud;
   if (c) await call('PUT', `/rooms/${room.roomId}/cloud`, { count: c.count, positions: c.positions, colors: c.colors, board: c.board });
-  else await call('DELETE', `/rooms/${room.roomId}/cloud`);
 }
