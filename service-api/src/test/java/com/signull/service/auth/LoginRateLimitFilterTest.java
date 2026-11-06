@@ -16,6 +16,7 @@ class LoginRateLimitFilterTest {
                 Clock.systemUTC(), new ObjectMapper().findAndRegisterModules(), true);
         assertThat(post(filter, DevProctorLoginController.LOGIN_PATH, "192.0.2.1")).isEqualTo(204);
         assertThat(post(filter, DevProctorLoginController.LOGIN_PATH, "192.0.2.2")).isEqualTo(429);
+        assertThat(post(filter, DevProctorLoginController.SIGNUP_PATH, "192.0.2.3")).isEqualTo(429);
         assertThat(post(filter, "/api/v1/auth/organization/login", "192.0.2.2")).isEqualTo(204);
     }
 

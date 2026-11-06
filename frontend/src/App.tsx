@@ -7,6 +7,7 @@ import { ROLE_HOME } from './app/roles';
 import { ToastProvider } from './app/toast';
 import { Shell } from './components/Shell';
 import { LoginPage } from './pages/LoginPage';
+import { DevSignupPage } from './pages/DevSignupPage';
 import { HomePage } from './pages/HomePage';
 import { AccountPage } from './pages/account/AccountPage';
 import { AccountEditPage } from './pages/account/AccountEditPage';
@@ -49,6 +50,8 @@ export function App() {
         <BrowserRouter>
           <Routes>
             <Route path="/login" element={<LoginPage />} />
+            {/* 개발자용 임시 감독관 가입. 화면 어디에도 링크 없이 주소로만 들어온다 */}
+            <Route path="/dev/signup" element={<DevSignupPage />} />
             <Route
               element={
                 <RequireAuth>

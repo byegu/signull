@@ -80,6 +80,15 @@ export async function serviceProctorLogin(name: string, code: string): Promise<U
   storage.set(accessToken);
   return serviceMe();
 }
+/** 개발자용 임시 가입 (개발 서버 테스트 시험의 A/B실). 코드는 응답에서 한 번만 보인다 */
+export interface DevProctorIssued {
+  name: string;
+  accessCode: string;
+  roomId: string;
+  expiresAt: string;
+}
+export const serviceProctorSignup = (name: string, room: 'A' | 'B') =>
+  call<DevProctorIssued>('POST', '/auth/dev/proctor/signup', { name: name.trim(), room });
 export const serviceMe = async () => toUser(await call<ServerMe>('GET', '/me'));
 /** BE 토큰은 서버에 폐기 API 가 없어 이 브라우저에서만 지운다 */
 export const serviceLogout = () => storage.set(null);

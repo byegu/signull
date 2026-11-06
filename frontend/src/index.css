@@ -479,6 +479,10 @@ a { color: inherit; }
 /* 서버 기관 계정 접속. 목업 계정 상자(absolute)와 겹치지 않게 폼 안 흐름에 둔다 */
 .login-org { margin-top: 16px; font-size: 13px; color: var(--muted); }
 .login-org summary { cursor: pointer; }
+.dev-signup-result { display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; margin: 20px 0 24px; font-size: 14px; }
+.dev-signup-result dt { color: var(--muted); }
+.dev-signup-result dd { margin: 0; }
+.dev-signup-code { font-size: 22px; font-weight: 700; letter-spacing: 0.08em; }
 .logout-modal { --ink: #0e1b34; --muted: #5a6275; --line: #e2e5eb; padding: 30px 32px 40px; min-height: 264px; gap: 0; box-shadow: 0 8px 32px rgba(13,20,38,.16); }
 .logout-modal h2 { font-size: 22px; line-height: 28px; margin-bottom: 20px; }
 .logout-modal .modal-body { font-size: 13px; line-height: 20px; }
