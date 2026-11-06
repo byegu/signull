@@ -1,125 +1,133 @@
+import { useRef } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { USE_MOCK } from '../../../api';
 import { reportApi, type ReportRow } from '../../../api/report';
 import { Page } from '../../../components/Shell';
 import { EmptyState, ErrorState } from '../../../components/ui';
 import { filterReports, shortExamName, type ReportSort } from '../../../lib/reports';
 import { useAsync } from '../../../lib/useAsync';
+import './list.css';
 
 const PERIOD_LABEL: Record<number, string> = { 1: '1교시 국어', 2: '2교시 수학', 3: '3교시 영어', 4: '4교시 한국사·탐구', 5: '5교시 제2외국어' };
 
-function CountBadge({ row }: { row: ReportRow }) {
-  if (row.incidentCount === 0) return <span className="badge badge-green">이상 없음</span>;
-  const cls = row.topKind === 'high' || row.topKind === 'suspect' ? 'badge-red' : 'badge-orange';
-  return <span className={`badge ${cls}`}>{row.incidentCount}건</span>;
+function IncidentCount({ row }: { row: ReportRow }) {
+  const tone = row.incidentCount === 0 ? 'none' : row.topKind === 'high' || row.topKind === 'suspect' ? 'high' : 'notice';
+  return <span className={`hq-report-count hq-report-count-${tone}`}>{row.incidentCount === 0 ? '이상 없음' : `${row.incidentCount}건`}</span>;
 }
 
-/** D-02 리포트 목록. 필터는 주소(?exam=&period=&sort=)에 남겨서 뒤로 가기·공유에도 유지한다 */
+/** D-02 목록. 필터는 주소에 남겨 새로고침·뒤로 가기에도 유지한다. */
 export function ReportListPage() {
-  const { data, error, reload } = useAsync(() => reportApi.listReports());
+  const { data, error, loading, reload } = useAsync(() => reportApi.listReports());
   const [params, setParams] = useSearchParams();
+  const examSelectRef = useRef<HTMLSelectElement>(null);
   const periodNo = params.get('period') ? Number(params.get('period')) : null;
   const examName = params.get('exam');
   const sort: ReportSort = params.get('sort') === 'incidents' ? 'incidents' : 'latest';
 
   const set = (key: string, value: string | null) =>
-    setParams(
-      (p) => {
-        const next = new URLSearchParams(p);
-        if (value === null) next.delete(key);
-        else next.set(key, value);
-        return next;
-      },
-      { replace: true },
-    );
+    setParams((p) => {
+      const next = new URLSearchParams(p);
+      if (value === null) next.delete(key);
+      else next.set(key, value);
+      return next;
+    }, { replace: true });
 
   const exams = [...new Set((data ?? []).map((r) => r.examName))];
   const rows = data ? filterReports(data, { examName, periodNo, sort }) : [];
+  const validPeriod = periodNo !== null && Number.isInteger(periodNo) && periodNo > 0;
+  // 리포트가 하나라도 있는 교시만 종료 요약으로 보낸다. 없는 교시는 요약 화면에서 오류만 보게 된다.
+  const hasPeriodReports = validPeriod && (data ?? []).some((row) => row.periodNo === periodNo);
+  const filterActive = examName !== null || periodNo !== null;
+  const resetFilters = () => setParams((p) => {
+    const next = new URLSearchParams(p);
+    next.delete('exam');
+    next.delete('period');
+    return next;
+  }, { replace: true });
+  // 초기화 버튼은 결과가 생기면 사라지므로 첫 필터로 포커스를 옮긴다.
+  const resetAndFocus = () => {
+    resetFilters();
+    examSelectRef.current?.focus();
+  };
+  const statusText = loading ? '리포트를 불러오는 중…' : error ? '' : `리포트 ${rows.length}개`;
 
   return (
-    <Page crumbs={['시험장 본부', '리포트']}>
-      <div className="page-head">
+    <Page crumbs={['시험장 본부', '리포트 목록']} className="hq-report-list-page">
+      <header className="hq-report-list-heading">
         <h1>리포트</h1>
-        <div className="report-tools">
-          <label className="report-exam">
+        <p>{examName ? shortExamName(examName) : '전체 시험'} <span>·</span> {periodNo === null ? '전체 교시' : validPeriod ? `${periodNo}교시` : '교시 선택을 확인해 주세요'}</p>
+      </header>
+
+      <section className="card hq-report-list-main" aria-label="리포트 목록" aria-busy={loading}>
+        <div className="hq-report-list-filters">
+          <label>
             시험
-            <select value={examName ?? ''} onChange={(e) => set('exam', e.target.value || null)}>
-              <option value="">전체</option>
-              {exams.map((x) => (
-                <option key={x} value={x}>
-                  {shortExamName(x)}
-                </option>
-              ))}
+            <select ref={examSelectRef} value={examName ?? ''} disabled={!data} onChange={(e) => set('exam', e.target.value || null)}>
+              <option value="">전체 시험</option>
+              {examName && !exams.includes(examName) && <option value={examName}>{shortExamName(examName)}</option>}
+              {exams.map((name) => <option key={name} value={name}>{shortExamName(name)}</option>)}
             </select>
           </label>
-          <div className="chips" role="radiogroup" aria-label="정렬">
-            <button type="button" role="radio" aria-checked={sort === 'latest'} className={sort === 'latest' ? 'on' : ''} onClick={() => set('sort', null)}>
-              최신순
-            </button>
-            <button type="button" role="radio" aria-checked={sort === 'incidents'} className={sort === 'incidents' ? 'on' : ''} onClick={() => set('sort', 'incidents')}>
-              사건 많은 순
-            </button>
-          </div>
+          <label>
+            교시
+            <select value={periodNo === null ? '' : String(periodNo)} disabled={!data} onChange={(e) => set('period', e.target.value || null)}>
+              <option value="">전체 교시</option>
+              {periodNo !== null && !Object.hasOwn(PERIOD_LABEL, periodNo) && <option value={String(periodNo)}>선택한 교시 ({params.get('period')})</option>}
+              {Object.entries(PERIOD_LABEL).map(([no, label]) => <option key={no} value={no}>{label}</option>)}
+            </select>
+          </label>
+          <label>
+            정렬
+            <select value={sort} disabled={!data} onChange={(e) => set('sort', e.target.value === 'latest' ? null : 'incidents')}>
+              <option value="latest">최신순</option>
+              <option value="incidents">사건 많은 순</option>
+            </select>
+          </label>
         </div>
-      </div>
+        <div className="hq-report-list-context">
+          {/* 안내 영역은 항상 두고 글자만 바꿔야 화면 낭독기가 바뀐 개수를 읽는다. */}
+          <span role="status">{statusText}</span>
+          {hasPeriodReports && <Link to={`/hq/summary/${periodNo}`} className="link">{periodNo}교시 종료 요약 보기 →</Link>}
+        </div>
 
-      <div className="chips period-chips" role="radiogroup" aria-label="교시">
-        <button type="button" role="radio" aria-checked={periodNo === null} className={periodNo === null ? 'on' : ''} onClick={() => set('period', null)}>
-          전체
-        </button>
-        {Object.entries(PERIOD_LABEL).map(([no, label]) => (
-          <button key={no} type="button" role="radio" aria-checked={periodNo === Number(no)} className={periodNo === Number(no) ? 'on' : ''} onClick={() => set('period', no)}>
-            {label}
-          </button>
-        ))}
-        {periodNo !== null && (
-          <Link to={`/hq/summary/${periodNo}`} className="link" style={{ marginLeft: 'auto', fontSize: 13 }}>
-            {periodNo}교시 종료 요약 보기
-          </Link>
-        )}
-      </div>
-
-      <section className="card">
         {error ? (
           <ErrorState message={error} onRetry={reload} />
-        ) : !data ? (
-          <p className="muted">불러오는 중…</p>
+        ) : loading ? (
+          <p className="hq-report-list-loading" aria-hidden="true">리포트를 불러오는 중…</p>
         ) : rows.length === 0 ? (
-          <EmptyState title="리포트가 없어요" description="교시가 끝나면 고사실마다 리포트가 자동으로 만들어져요." />
+          <EmptyState
+            title="리포트가 없어요"
+            description={filterActive ? '선택한 조건에 맞는 리포트가 없어요. 다른 시험이나 교시를 선택해 주세요.' : '교시가 끝나면 고사실마다 리포트가 자동으로 만들어져요.'}
+            action={filterActive && <button type="button" className="btn btn-sm" onClick={resetAndFocus}>필터 초기화</button>}
+          />
         ) : (
-          <table className="report-table">
+          <table className="hq-report-list-table">
+            <caption>고사실별 리포트 · {sort === 'latest' ? '최신순' : '사건 많은 순'}</caption>
             <thead>
               <tr>
-                <th>날짜</th>
-                <th>시험</th>
-                <th>고사실</th>
-                <th>사건</th>
-                <th aria-label="열기" />
+                <th scope="col">날짜</th>
+                <th scope="col">시험 · 교시</th>
+                <th scope="col">고사실</th>
+                <th scope="col">사건</th>
+                <th scope="col"><span className="hq-report-list-sr">리포트 열기</span></th>
               </tr>
             </thead>
             <tbody>
-              {rows.map((r) => (
-                <tr key={r.reportId}>
-                  <td className="muted">{r.examDate.replaceAll('-', '.')}</td>
-                  <td>
-                    {shortExamName(r.examName)} · {r.periodNo}교시 {r.subject}
-                  </td>
-                  <td>
-                    <b>{r.roomName}</b>
-                  </td>
-                  <td>
-                    <CountBadge row={r} />
-                  </td>
-                  <td className="right">
-                    <Link to={`/hq/reports/${r.reportId}`} className="link">
-                      열기 →
-                    </Link>
-                  </td>
+              {rows.map((row) => (
+                <tr key={row.reportId}>
+                  <td data-label="날짜" className="hq-report-date"><time dateTime={row.examDate}>{row.examDate.replaceAll('-', '.')}</time></td>
+                  <td data-label="시험 · 교시">{shortExamName(row.examName)} · {row.periodNo}교시 {row.subject}</td>
+                  <td data-label="고사실">{row.roomName}</td>
+                  <td data-label="사건"><IncidentCount row={row} /></td>
+                  <td className="hq-report-open"><Link to={`/hq/reports/${row.reportId}`} aria-label={`${row.roomName} ${row.periodNo}교시 리포트 열기`}>열기</Link></td>
                 </tr>
               ))}
             </tbody>
           </table>
         )}
       </section>
+
+      {USE_MOCK && <p className="hq-report-list-note">개발용 예시 리포트예요. 실제 시험 기록과 연동되지 않았어요.</p>}
     </Page>
   );
 }
