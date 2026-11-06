@@ -1,0 +1,74 @@
+{
+  "experiment_id": "{{experiment_id}}",
+  "title": "TBD",
+  "date": "{{date}}",
+  "data_status": "real",
+  "research_question": "TBD",
+  "hypotheses": [],
+  "inputs": {
+    "observations": "data/raw/{{experiment_id}}/observations.csv",
+    "trials": "data/raw/{{experiment_id}}/trials.csv",
+    "extra_columns_allowed": []
+  },
+  "targets": [
+    {
+      "label": "TARGET-1",
+      "model": "TBD",
+      "firmware": "TBD",
+      "settings": {},
+      "device_ref": "devices/targets/TARGET-1.md"
+    }
+  ],
+  "observers": [
+    {
+      "id": "OBS-BLE-1",
+      "modality": "ble",
+      "model": "TBD",
+      "settings": {"scan_mode": "passive"},
+      "device_ref": "devices/collectors/OBS-BLE-1.md"
+    }
+  ],
+  "conditions": [
+    {
+      "condition_id": "P-T1-1m",
+      "sample_type": "positive",
+      "target_label": "TARGET-1",
+      "distance_m": 1,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "device_state": "TBD",
+      "distractor": "",
+      "duration_s": 30,
+      "repetitions": 5,
+      "description": ""
+    },
+    {
+      "condition_id": "N-empty",
+      "sample_type": "negative",
+      "target_label": "none",
+      "distance_m": "",
+      "orientation": "",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "device_state": "",
+      "distractor": "",
+      "duration_s": 30,
+      "repetitions": 5,
+      "description": "대상 기기 없음"
+    }
+  ],
+  "detector": {
+    "type": "signature_rule",
+    "window_s": 30,
+    "min_rssi_dbm": -90,
+    "min_matching_observations": 2,
+    "signatures": {
+      "TARGET-1": []
+    }
+  },
+  "evaluation": {
+    "modality_sets": [["ble"]],
+    "group_by": ["distance_m", "device_state"]
+  }
+}

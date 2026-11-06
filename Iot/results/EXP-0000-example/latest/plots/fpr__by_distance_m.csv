@@ -1,0 +1,13 @@
+modality_set,distance_m,fpr,unit,ci95_low,ci95_high,n
+ble,1,,ratio,,,12
+ble,3,0,ratio,0,0.390343,21
+ble,8,,ratio,,,12
+ble,n/a,0,ratio,0,0.242501,12
+wifi,1,,ratio,,,12
+wifi,3,1,ratio,0.609657,1,21
+wifi,8,,ratio,,,12
+wifi,n/a,0,ratio,0,0.242501,12
+ble+wifi,1,,ratio,,,12
+ble+wifi,3,1,ratio,0.609657,1,21
+ble+wifi,8,,ratio,,,12
+ble+wifi,n/a,0,ratio,0,0.242501,12

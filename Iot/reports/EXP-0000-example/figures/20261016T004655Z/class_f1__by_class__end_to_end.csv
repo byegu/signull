@@ -1,0 +1,10 @@
+modality_set,class,class_f1,unit,ci95_low,ci95_high,n
+ble,EXAMPLE-GLASSES-A,1,ratio,,,21
+ble,EXAMPLE-GLASSES-B,0.971429,ratio,,,18
+ble,none,0.972973,ratio,,,18
+wifi,EXAMPLE-GLASSES-A,0.615385,ratio,,,21
+wifi,EXAMPLE-GLASSES-B,0,ratio,,,18
+wifi,none,0.421053,ratio,,,18
+ble+wifi,EXAMPLE-GLASSES-A,0.875,ratio,,,21
+ble+wifi,EXAMPLE-GLASSES-B,0.971429,ratio,,,18
+ble+wifi,none,0.774194,ratio,,,18

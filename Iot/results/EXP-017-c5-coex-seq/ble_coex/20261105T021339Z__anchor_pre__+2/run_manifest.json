@@ -1,0 +1,53 @@
+{
+  "stage": "ble-coex",
+  "experiment_id": "EXP-017-c5-coex-seq",
+  "data_status": "real",
+  "run_id": "20261105T031502Z",
+  "executed_at_utc": "2026-11-05T03:15:02+00:00",
+  "invocation": {
+    "make_command": "make ble-coex EXP=EXP-017-c5-coex-seq          ",
+    "argv": [
+      "python -m aiglass",
+      "ble-coex",
+      "--exp",
+      "EXP-017-c5-coex-seq",
+      "--file",
+      "data/raw/EXP-017-c5-coex-seq/ble_coex/20261105T021339Z__anchor_pre.jsonl",
+      "data/raw/EXP-017-c5-coex-seq/ble_coex/20261105T021730Z__near.jsonl",
+      "data/raw/EXP-017-c5-coex-seq/ble_coex/20261105T031101Z__anchor_post.jsonl"
+    ],
+    "cwd": "."
+  },
+  "environment": {
+    "python": "3.10.21",
+    "implementation": "CPython",
+    "platform": "Linux-6.18.33.2-microsoft-standard-WSL2-x86_64-with-glibc2.43",
+    "git": {
+      "commit": null,
+      "dirty": null,
+      "note": "git 저장소가 아니거나 git을 사용할 수 없음"
+    }
+  },
+  "config": {
+    "path": "experiments/EXP-017-c5-coex-seq/config.json",
+    "sha256": "9d6ffdb9b77058f827892c3d42097092e2141ff086e891f534f4ead80934608b"
+  },
+  "inputs": {
+    "20261105T021339Z__anchor_pre.jsonl": {
+      "path": "data/raw/EXP-017-c5-coex-seq/ble_coex/20261105T021339Z__anchor_pre.jsonl",
+      "sha256": "fca789ecc2f761b060ca4dcd2d4d76a86b460cf6c402a61f3471821c16960b0a"
+    },
+    "20261105T021730Z__near.jsonl": {
+      "path": "data/raw/EXP-017-c5-coex-seq/ble_coex/20261105T021730Z__near.jsonl",
+      "sha256": "298994fd7439e16990c0246acc7b7d6041e62459c2589450becf512f03ba74ee"
+    },
+    "20261105T031101Z__anchor_post.jsonl": {
+      "path": "data/raw/EXP-017-c5-coex-seq/ble_coex/20261105T031101Z__anchor_post.jsonl",
+      "sha256": "3ed07615d184c703ef4fff5974f3eb7c0ebd937dbfd81c670d95edc6f93d66a5"
+    }
+  },
+  "outputs": [
+    "results/EXP-017-c5-coex-seq/ble_coex/20261105T021339Z__anchor_pre__+2/summary.csv",
+    "results/EXP-017-c5-coex-seq/ble_coex/20261105T021339Z__anchor_pre__+2/windows.csv"
+  ]
+}

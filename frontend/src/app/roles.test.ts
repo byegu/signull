@@ -31,7 +31,13 @@ describe('shellClassFor', () => {
     expect(shellClassFor('proctor', 'toString')).toBeUndefined();
   });
 
-  it('본부 관리자는 기존 사이드바 그대로', () => {
+  it('본부 대시보드·실시간만 각 화면 틀을 쓰고 리포트는 그대로 둔다', () => {
+    expect(shellClassFor('hq_admin', '/hq')).toBe('hq-dashboard-shell');
+    expect(shellClassFor('hq_admin', '/hq/')).toBe('hq-dashboard-shell');
+    expect(shellClassFor('hq_admin', '/hq/live')).toBe('hq-live-shell');
+    expect(shellClassFor('hq_admin', '/hq/live/')).toBe('hq-live-shell');
+    expect(shellClassFor('hq_admin', '/hq/live/unknown')).toBeUndefined();
+    expect(shellClassFor('hq_admin', '/hq/reports')).toBeUndefined();
     expect(shellClassFor('hq_admin', '/')).toBeUndefined();
     expect(shellClassFor('hq_admin', '/setup/layout')).toBeUndefined();
   });

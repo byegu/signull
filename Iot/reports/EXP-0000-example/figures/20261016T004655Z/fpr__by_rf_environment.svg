@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 380" width="560" height="380" role="img" aria-label="EXP-0000-example · fpr (rf_environment별)" font-family="system-ui, sans-serif">
+<style>
+svg{--bg:#fcfcfb;--ink:#1f1f1e;--muted:#6b6a64;--grid:#e4e3de;--warn:#b42318;--s0:#2a78d6;--s1:#eb6834;--s2:#1baf7a;--s3:#eda100;}
+@media (prefers-color-scheme: dark){svg{--bg:#1a1a19;--ink:#f0efec;--muted:#a09f97;--grid:#33332f;--warn:#f97066;--s0:#3987e5;--s1:#d95926;--s2:#199e70;--s3:#c98500;}}
+.t{fill:var(--ink)} .m{fill:var(--muted);font-size:11px} .g{stroke:var(--grid);stroke-width:1} .ci{stroke:var(--ink);stroke-width:1.2;opacity:.7} .bar:hover{opacity:.85}
+</style>
+<rect width="560" height="380" fill="var(--bg)"/>
+<text class="t" x="56" y="24" font-size="15" font-weight="600">EXP-0000-example · fpr (rf_environment별)</text>
+<text class="m" x="56" y="42">오탐률 FP/(FP+TN), 음성 시행 · run 20261016T004655Z</text>
+<text x="56" y="62" font-size="12" font-weight="600" fill="var(--warn)">⚠ 예시(합성) 데이터 — 실제 측정 결과가 아님</text>
+<line class="g" x1="56" x2="540" y1="316.0" y2="316.0"/>
+<text class="m" x="50" y="320.0" text-anchor="end">0</text>
+<line class="g" x1="56" x2="540" y1="255.0" y2="255.0"/>
+<text class="m" x="50" y="259.0" text-anchor="end">0.25</text>
+<line class="g" x1="56" x2="540" y1="194.0" y2="194.0"/>
+<text class="m" x="50" y="198.0" text-anchor="end">0.5</text>
+<line class="g" x1="56" x2="540" y1="133.0" y2="133.0"/>
+<text class="m" x="50" y="137.0" text-anchor="end">0.75</text>
+<line class="g" x1="56" x2="540" y1="72.0" y2="72.0"/>
+<text class="m" x="50" y="76.0" text-anchor="end">1</text>
+<path class="bar" d="M95.7,316.0 V316.0 Q95.7,316.0 95.7,316.0 H121.7 Q121.7,316.0 121.7,316.0 V316.0 Z" fill="var(--s0)"><title>ble · busy: 0.000 [95% CI 0.000–0.390] · n=6</title></path>
+<line class="ci" x1="108.7" x2="108.7" y1="316.0" y2="220.8"/>
+<line class="ci" x1="104.7" x2="112.7" y1="220.8" y2="220.8"/>
+<line class="ci" x1="104.7" x2="112.7" y1="316.0" y2="316.0"/>
+<text class="t" x="108.7" y="216.8" font-size="10" text-anchor="middle">0.00</text>
+<path class="bar" d="M123.7,316.0 V316.0 Q123.7,316.0 123.7,316.0 H149.7 Q149.7,316.0 149.7,316.0 V316.0 Z" fill="var(--s1)"><title>wifi · busy: 0.000 [95% CI 0.000–0.390] · n=6</title></path>
+<line class="ci" x1="136.7" x2="136.7" y1="316.0" y2="220.8"/>
+<line class="ci" x1="132.7" x2="140.7" y1="220.8" y2="220.8"/>
+<line class="ci" x1="132.7" x2="140.7" y1="316.0" y2="316.0"/>
+<text class="t" x="136.7" y="216.8" font-size="10" text-anchor="middle">0.00</text>
+<path class="bar" d="M151.7,316.0 V316.0 Q151.7,316.0 151.7,316.0 H177.7 Q177.7,316.0 177.7,316.0 V316.0 Z" fill="var(--s2)"><title>ble+wifi · busy: 0.000 [95% CI 0.000–0.390] · n=6</title></path>
+<line class="ci" x1="164.7" x2="164.7" y1="316.0" y2="220.8"/>
+<line class="ci" x1="160.7" x2="168.7" y1="220.8" y2="220.8"/>
+<line class="ci" x1="160.7" x2="168.7" y1="316.0" y2="316.0"/>
+<text class="t" x="164.7" y="216.8" font-size="10" text-anchor="middle">0.00</text>
+<text class="t" x="136.7" y="334" font-size="12" text-anchor="middle">busy</text>
+<path class="bar" d="M257.0,316.0 V316.0 Q257.0,316.0 257.0,316.0 H283.0 Q283.0,316.0 283.0,316.0 V316.0 Z" fill="var(--s0)"><title>ble · moderate: 0.000 [95% CI 0.000–0.390] · n=45</title></path>
+<line class="ci" x1="270.0" x2="270.0" y1="316.0" y2="220.8"/>
+<line class="ci" x1="266.0" x2="274.0" y1="220.8" y2="220.8"/>
+<line class="ci" x1="266.0" x2="274.0" y1="316.0" y2="316.0"/>
+<text class="t" x="270.0" y="216.8" font-size="10" text-anchor="middle">0.00</text>
+<path class="bar" d="M285.0,316.0 V76.0 Q285.0,72.0 289.0,72.0 H307.0 Q311.0,72.0 311.0,76.0 V316.0 Z" fill="var(--s1)"><title>wifi · moderate: 1.000 [95% CI 0.610–1.000] · n=45</title></path>
+<line class="ci" x1="298.0" x2="298.0" y1="167.2" y2="72.0"/>
+<line class="ci" x1="294.0" x2="302.0" y1="72.0" y2="72.0"/>
+<line class="ci" x1="294.0" x2="302.0" y1="167.2" y2="167.2"/>
+<text class="t" x="298.0" y="68.0" font-size="10" text-anchor="middle">1.00</text>
+<path class="bar" d="M313.0,316.0 V76.0 Q313.0,72.0 317.0,72.0 H335.0 Q339.0,72.0 339.0,76.0 V316.0 Z" fill="var(--s2)"><title>ble+wifi · moderate: 1.000 [95% CI 0.610–1.000] · n=45</title></path>
+<line class="ci" x1="326.0" x2="326.0" y1="167.2" y2="72.0"/>
+<line class="ci" x1="322.0" x2="330.0" y1="72.0" y2="72.0"/>
+<line class="ci" x1="322.0" x2="330.0" y1="167.2" y2="167.2"/>
+<text class="t" x="326.0" y="68.0" font-size="10" text-anchor="middle">1.00</text>
+<text class="t" x="298.0" y="334" font-size="12" text-anchor="middle">moderate</text>
+<path class="bar" d="M418.3,316.0 V316.0 Q418.3,316.0 418.3,316.0 H444.3 Q444.3,316.0 444.3,316.0 V316.0 Z" fill="var(--s0)"><title>ble · quiet: 0.000 [95% CI 0.000–0.390] · n=6</title></path>
+<line class="ci" x1="431.3" x2="431.3" y1="316.0" y2="220.8"/>
+<line class="ci" x1="427.3" x2="435.3" y1="220.8" y2="220.8"/>
+<line class="ci" x1="427.3" x2="435.3" y1="316.0" y2="316.0"/>
+<text class="t" x="431.3" y="216.8" font-size="10" text-anchor="middle">0.00</text>
+<path class="bar" d="M446.3,316.0 V316.0 Q446.3,316.0 446.3,316.0 H472.3 Q472.3,316.0 472.3,316.0 V316.0 Z" fill="var(--s1)"><title>wifi · quiet: 0.000 [95% CI 0.000–0.390] · n=6</title></path>
+<line class="ci" x1="459.3" x2="459.3" y1="316.0" y2="220.8"/>
+<line class="ci" x1="455.3" x2="463.3" y1="220.8" y2="220.8"/>
+<line class="ci" x1="455.3" x2="463.3" y1="316.0" y2="316.0"/>
+<text class="t" x="459.3" y="216.8" font-size="10" text-anchor="middle">0.00</text>
+<path class="bar" d="M474.3,316.0 V316.0 Q474.3,316.0 474.3,316.0 H500.3 Q500.3,316.0 500.3,316.0 V316.0 Z" fill="var(--s2)"><title>ble+wifi · quiet: 0.000 [95% CI 0.000–0.390] · n=6</title></path>
+<line class="ci" x1="487.3" x2="487.3" y1="316.0" y2="220.8"/>
+<line class="ci" x1="483.3" x2="491.3" y1="220.8" y2="220.8"/>
+<line class="ci" x1="483.3" x2="491.3" y1="316.0" y2="316.0"/>
+<text class="t" x="487.3" y="216.8" font-size="10" text-anchor="middle">0.00</text>
+<text class="t" x="459.3" y="334" font-size="12" text-anchor="middle">quiet</text>
+<rect x="56" y="358" width="10" height="10" rx="2" fill="var(--s0)"/>
+<text class="t" x="70" y="367" font-size="11">ble</text>
+<rect x="109" y="358" width="10" height="10" rx="2" fill="var(--s1)"/>
+<text class="t" x="123" y="367" font-size="11">wifi</text>
+<rect x="169" y="358" width="10" height="10" rx="2" fill="var(--s2)"/>
+<text class="t" x="183" y="367" font-size="11">ble+wifi</text>
+<text class="m" x="540" y="367" text-anchor="end">막대 수염: 95% Wilson CI</text>
+</svg>

@@ -1,0 +1,231 @@
+{
+  "experiment_id": "EXP-011-wifi-traffic",
+  "title": "X01 Ultra 미디어 전송 중 Wi-Fi 데이터 프레임을 ESP32-C5 로 셀 수 있는가 (채널 단위 집계, 송신원 비귀속)",
+  "date": "2026-11-03",
+  "data_status": "real",
+  "research_question": "X01 Ultra 가 폰으로 미디어를 보내는 동안 그 Wi-Fi 운영 채널에서 ESP32-C5(20 MHz 1x1, node_wifi 0.2.0 TRAFFIC)가 세는 강신호 데이터 프레임 수가 대조 상태보다 뚜렷이 늘어나는가? 그 프레임은 C5 가 디코드하는 형식(11g/HT)인가, MISC(디코드 실패)인가? 거리에 따라 줄어드는가(위치 추정 단서)?",
+  "hypotheses": [
+    "H1: 1 m 에서 media_transfer 의 강신호(RSSI >= -55 dBm) 데이터 프레임률이 같은 채널 off 대비 5배 이상이고 차이가 10 frames/s 이상이다 (반복 3/3)",
+    "H2: 그 증가분은 디코드된 데이터 프레임(fmt 11g+HT)이 MISC 증가분보다 크다 (안경 송신이 C5 로 셀 수 있는 형식)",
+    "H3: media_transfer 강신호 데이터 프레임률 중앙값이 1 m > 4 m 이다 (거리 감쇠, 위치 단서)",
+    "H4(대조): 안경 없이 폰만 같은 채널에서 전송하는 N-phone-only 에서는 1 m 기준 강신호 데이터 프레임률이 H1 기준을 넘지 않는다 — 넘으면 폰 송신이 혼동 요인",
+    "H5: 1단계에서 귀속한 안경 토큰(live.watch.wifi_tokens)의 media_transfer 데이터 프레임률(dsum frames_hz)이 1 m > 4 m 이고, 같은 상태에서 rssi_mean 이 1 m 가 4 m 보다 6 dB 이상 높다 (반복 3회 중앙값)"
+  ],
+  "inputs": {
+    "observations": "data/raw/EXP-011-wifi-traffic/observations.csv",
+    "trials": "data/raw/EXP-011-wifi-traffic/trials.csv",
+    "extra_columns_allowed": []
+  },
+  "targets": [
+    {
+      "label": "GLASSES-X01ULTRA",
+      "model": "X01 Ultra 스마트 카메라 안경 (판매 표기: BT 5.3, Wi-Fi 4, JL7018F6 + Allwinner V821 — 미검증)",
+      "firmware": "TBD (측정 당일 앱에서 확인)",
+      "settings": {
+        "companion_app": "TBD",
+        "transfer_mode": "TBD (안경 AP / Wi-Fi Direct — 1단계에서 확인)"
+      },
+      "device_ref": "devices/targets/GLASSES-X01ULTRA.md"
+    }
+  ],
+  "observers": [
+    {
+      "id": "OBS-C5-WIFI",
+      "modality": "wifi",
+      "model": "Espressif ESP32-C5-DevKitC-1-N8R8 (PCB 안테나)",
+      "settings": {
+        "mode": "promiscuous",
+        "bandwidth": "HT20 (보조 채널 없음)",
+        "channel": "TBD (1단계 채널 탐색 후 확정)",
+        "filter": "ALL",
+        "output": "usb",
+        "firmware": "node_wifi 0.3.0",
+        "dsum": true,
+        "dsum_window_ms": 500,
+        "traffic": true
+      },
+      "device_ref": "devices/collectors/OBS-C5-WIFI.md"
+    },
+    {
+      "id": "OBS-C5-COMBO",
+      "modality": "wifi+ble",
+      "model": "Espressif ESP32-C5-DevKitC-1-N8R8 (PCB 안테나, OBS-C5-WIFI 와 같은 보드)",
+      "settings": {
+        "firmware": "node_combo 0.1.1",
+        "mode": "BLE·Wi-Fi 시분할(앱 TDM)",
+        "slot_wifi_ms": 300,
+        "slot_ble_ms": 200,
+        "wifi": "promiscuous HT20, FILTER ALL, TRAFFIC, DSUM 500 ms, 채널은 [안경 따라가기]",
+        "ble": "passive 확장 스캔, 간격=창 60 ms",
+        "output": "usb",
+        "slot_jitter_ms": 100
+      },
+      "device_ref": "devices/collectors/OBS-C5-COMBO.md"
+    },
+    {
+      "id": "OBS-C1-BLE",
+      "modality": "ble",
+      "model": "Seeed XIAO ESP32-C3 (칩 rev v0.4)",
+      "settings": {
+        "firmware": "node_ble 0.2.0 (esp32c3 빌드)",
+        "mode": "passive 확장 스캔, 간격=창 60 ms(상시)",
+        "filter": "ALL",
+        "detail": true,
+        "output": "usb"
+      },
+      "device_ref": "devices/collectors/OBS-C1-BLE.md"
+    }
+  ],
+  "conditions": [
+    {
+      "condition_id": "P-X01-off-1m",
+      "sample_type": "positive",
+      "target_label": "GLASSES-X01ULTRA",
+      "distance_m": 1,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "device_state": "off",
+      "distractor": "",
+      "duration_s": 60,
+      "repetitions": 3,
+      "description": "안경 전원 꺼짐, 폰은 같은 위치(기준 상태 off)"
+    },
+    {
+      "condition_id": "P-X01-idle-1m",
+      "sample_type": "positive",
+      "target_label": "GLASSES-X01ULTRA",
+      "distance_m": 1,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "device_state": "connected_idle",
+      "distractor": "",
+      "duration_s": 60,
+      "repetitions": 3,
+      "description": "폰 앱과 BLE 연결, 조작 없음"
+    },
+    {
+      "condition_id": "P-X01-xfer-1m",
+      "sample_type": "positive",
+      "target_label": "GLASSES-X01ULTRA",
+      "distance_m": 1,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "device_state": "media_transfer",
+      "distractor": "",
+      "duration_s": 60,
+      "repetitions": 3,
+      "description": "앱에서 미디어 가져오기 (같은 파일 묶음, 매 반복 동일 크기)"
+    },
+    {
+      "condition_id": "P-X01-xfer-4m",
+      "sample_type": "positive",
+      "target_label": "GLASSES-X01ULTRA",
+      "distance_m": 4,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "device_state": "media_transfer",
+      "distractor": "",
+      "duration_s": 60,
+      "repetitions": 3,
+      "description": "같은 전송을 센서에서 4 m"
+    },
+    {
+      "condition_id": "N-phone-only-1m",
+      "sample_type": "negative",
+      "target_label": "none",
+      "distance_m": "",
+      "orientation": "",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "device_state": "phone_only_transfer",
+      "distractor": "phone",
+      "duration_s": 60,
+      "repetitions": 3,
+      "description": "안경 꺼짐, 폰이 같은 채널 AP 로 같은 크기 전송 (혼동 요인 확인)"
+    },
+    {
+      "condition_id": "N-empty",
+      "sample_type": "negative",
+      "target_label": "none",
+      "distance_m": "",
+      "orientation": "",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "device_state": "",
+      "distractor": "",
+      "duration_s": 60,
+      "repetitions": 3,
+      "description": "대상·폰 없음, 채널 배경 트래픽"
+    },
+    {
+      "condition_id": "C-pc-upload",
+      "sample_type": "control",
+      "target_label": "none",
+      "distance_m": "",
+      "orientation": "",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "device_state": "pc_upload",
+      "distractor": "",
+      "duration_s": 60,
+      "repetitions": 1,
+      "description": "연구실 PC 의 알려진 업로드 (장비 점검·형식 확인용, 지표 제외)"
+    }
+  ],
+  "detector": {
+    "type": "signature_rule",
+    "window_s": 60,
+    "min_rssi_dbm": -55,
+    "min_matching_observations": 1,
+    "signatures": {
+      "GLASSES-X01ULTRA": []
+    }
+  },
+  "evaluation": {
+    "modality_sets": [
+      [
+        "wifi"
+      ]
+    ],
+    "group_by": [
+      "device_state",
+      "distance_m"
+    ]
+  },
+  "live": {
+    "states": [
+      "off",
+      "pairing",
+      "connected_idle",
+      "media_transfer",
+      "phone_only_transfer",
+      "empty",
+      "pc_upload"
+    ],
+    "onset": {
+      "state": "media_transfer",
+      "window_s": 20,
+      "min_obs": 3
+    },
+    "traffic": {
+      "baseline_state": "off"
+    },
+    "dsum": {
+      "window_ms": 500
+    },
+    "watch": {
+      "wifi_tokens": [
+        "84f76affd6c0939d"
+      ]
+    },
+    "slot": {
+      "ble_ms": 200,
+      "wifi_ms": 300,
+      "jitter_ms": 100
+    }
+  }
+}

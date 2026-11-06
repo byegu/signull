@@ -1,0 +1,318 @@
+{
+  "experiment_id": "EXP-012-loc-chanprobe",
+  "title": "모서리 BLE 센서 4개의 기준 비컨 위치 오차: 채널 탐침 펌웨어 전(A) vs 후(B)",
+  "date": "2026-11-03",
+  "data_status": "real",
+  "research_question": "4 m × 4 m 구역 모서리의 ESP32-C5 BLE 노드 4개가 기준 비컨(0xFFFF)의 위치를 RSSI 로 얼마나 정확히 추정하는가(단계 A, node_ble 0.2.0)? 컨트롤러 수신 채널을 보고에 붙이는 CHAN_PROBE 펌웨어(단계 B)로 채널 정보를 쓰면 위치 오차가 얼마나 줄어드는가?",
+  "hypotheses": [
+    "H1(수정 전 성능, 기술): 단계 A 에서 방법별 위치 오차 중앙값·p90·사분면 정확도를 95% CI 와 함께 보고한다. 기준: 최선 방법의 사분면 정확도 ≥ 0.75 이고 중앙 오차 ≤ 1.0 m 이면 '사분면 판정 가능'",
+    "H2(주 가설, 채널 정보 효과): 단계 B 같은 데이터에서 pathloss+ch 와 knn+ch 의 중앙 오차가 채널 무시 변형보다 작고, 점 단위 짝지은 부트스트랩 95% CI 상한 < 0 m 이다",
+    "H3(수정 전→후 전체 효과): B 의 +ch 변형 중앙 오차가 A 의 같은 방법(채널 무시)보다 작고 CI 상한 < 0 m 이다",
+    "H4(대조, 단계 간 환경 차이): 같은 채널 무시 변형의 A 와 B 차이 CI 가 0 을 포함한다. 포함하지 않으면 H3 에 측정일·환경 차이가 섞인 것으로 보고 H2 를 주 판정으로 쓴다"
+  ],
+  "inputs": {
+    "observations": "data/raw/EXP-012-loc-chanprobe/observations.csv",
+    "trials": "data/raw/EXP-012-loc-chanprobe/trials.csv",
+    "extra_columns_allowed": []
+  },
+  "targets": [
+    {
+      "label": "REF-BEACON",
+      "model": "기준 비컨: ESP32 보드 1개, node_ble MODE BEACON (Company ID 0xFFFF 테스트용 예약값, 비연결 레거시 광고 100 ms)",
+      "firmware": "node_ble 0.2.0 (MODE BEACON, CHAN_PROBE 무관 — 송신 동작 동일)",
+      "settings": {
+        "adv_interval_ms": 100,
+        "tx_power": "컨트롤러 기본값",
+        "height_m": 1.2,
+        "antenna": "고정 방향 (두 단계 동일)"
+      },
+      "device_ref": "devices/targets/REF-BEACON.md"
+    }
+  ],
+  "observers": [
+    {
+      "id": "OBS-C1-BLE",
+      "modality": "ble",
+      "model": "Espressif ESP32-C5-DevKitC-1 (PCB 안테나) — 두 단계 같은 보드·같은 자리",
+      "settings": {
+        "scan": "passive, interval=window=60 ms, duplicates on",
+        "phase_A_firmware": "node_ble 0.2.0 (CONFIG_AIGLASS_CHAN_PROBE=n)",
+        "phase_B_firmware": "node_ble 0.2.0 + CONFIG_AIGLASS_CHAN_PROBE=y (libble_app.a SHA-256 8ddce407…c6e9)",
+        "detail": true,
+        "output": "usb"
+      },
+      "device_ref": "devices/collectors/OBS-C1-BLE.md"
+    },
+    {
+      "id": "OBS-C2-BLE",
+      "modality": "ble",
+      "model": "Espressif ESP32-C5-DevKitC-1 (PCB 안테나) — 두 단계 같은 보드·같은 자리",
+      "settings": {
+        "scan": "passive, interval=window=60 ms, duplicates on",
+        "phase_A_firmware": "node_ble 0.2.0 (CONFIG_AIGLASS_CHAN_PROBE=n)",
+        "phase_B_firmware": "node_ble 0.2.0 + CONFIG_AIGLASS_CHAN_PROBE=y (libble_app.a SHA-256 8ddce407…c6e9)",
+        "detail": true,
+        "output": "usb"
+      },
+      "device_ref": "devices/collectors/OBS-C2-BLE.md"
+    },
+    {
+      "id": "OBS-C3-BLE",
+      "modality": "ble",
+      "model": "Espressif ESP32-C5-DevKitC-1 (PCB 안테나) — 두 단계 같은 보드·같은 자리",
+      "settings": {
+        "scan": "passive, interval=window=60 ms, duplicates on",
+        "phase_A_firmware": "node_ble 0.2.0 (CONFIG_AIGLASS_CHAN_PROBE=n)",
+        "phase_B_firmware": "node_ble 0.2.0 + CONFIG_AIGLASS_CHAN_PROBE=y (libble_app.a SHA-256 8ddce407…c6e9)",
+        "detail": true,
+        "output": "usb"
+      },
+      "device_ref": "devices/collectors/OBS-C3-BLE.md"
+    },
+    {
+      "id": "OBS-C4-BLE",
+      "modality": "ble",
+      "model": "Espressif ESP32-C5-DevKitC-1 (PCB 안테나) — 두 단계 같은 보드·같은 자리",
+      "settings": {
+        "scan": "passive, interval=window=60 ms, duplicates on",
+        "phase_A_firmware": "node_ble 0.2.0 (CONFIG_AIGLASS_CHAN_PROBE=n)",
+        "phase_B_firmware": "node_ble 0.2.0 + CONFIG_AIGLASS_CHAN_PROBE=y (libble_app.a SHA-256 8ddce407…c6e9)",
+        "detail": true,
+        "output": "usb"
+      },
+      "device_ref": "devices/collectors/OBS-C4-BLE.md"
+    }
+  ],
+  "conditions": [
+    {
+      "condition_id": "P-grid-A",
+      "sample_type": "positive",
+      "target_label": "REF-BEACON",
+      "distance_m": "",
+      "orientation": "fixed",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "device_state": "beacon_on",
+      "distractor": "",
+      "duration_s": 30,
+      "repetitions": 3,
+      "phase": "A-baseline",
+      "description": "격자 16점 × 방문 3회, 점마다 30 s. 방문마다 점 순서 무작위"
+    },
+    {
+      "condition_id": "P-grid-B",
+      "sample_type": "positive",
+      "target_label": "REF-BEACON",
+      "distance_m": "",
+      "orientation": "fixed",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "device_state": "beacon_on",
+      "distractor": "",
+      "duration_s": 30,
+      "repetitions": 3,
+      "phase": "B-chanprobe",
+      "description": "A 와 같은 배치·같은 점·같은 절차, 센서 펌웨어만 CHAN_PROBE"
+    },
+    {
+      "condition_id": "N-empty",
+      "sample_type": "negative",
+      "target_label": "none",
+      "distance_m": "",
+      "orientation": "",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "device_state": "",
+      "distractor": "",
+      "duration_s": 60,
+      "repetitions": 1,
+      "description": "비컨 꺼짐: 0xFFFF 관측이 0건인지(오탐 원천 확인)"
+    }
+  ],
+  "detector": {
+    "type": "signature_rule",
+    "window_s": 1,
+    "min_rssi_dbm": -100,
+    "min_matching_observations": 1,
+    "signatures": {
+      "REF-BEACON": [
+        {
+          "modality": "ble",
+          "ble_company_id": [
+            "0xFFFF"
+          ]
+        }
+      ]
+    }
+  },
+  "evaluation": {
+    "modality_sets": [
+      [
+        "ble"
+      ]
+    ],
+    "group_by": [
+      "phase"
+    ]
+  },
+  "live": {
+    "states": [
+      "P11",
+      "P12",
+      "P13",
+      "P14",
+      "P21",
+      "P22",
+      "P23",
+      "P24",
+      "P31",
+      "P32",
+      "P33",
+      "P34",
+      "P41",
+      "P42",
+      "P43",
+      "P44",
+      "moving",
+      "pause"
+    ]
+  },
+  "localization": {
+    "area_m": {
+      "x": [
+        0,
+        4
+      ],
+      "y": [
+        0,
+        4
+      ]
+    },
+    "quadrant_split_m": {
+      "x": 2.0,
+      "y": 2.0
+    },
+    "anchors": {
+      "OBS-C1-BLE": {
+        "x": 0,
+        "y": 0,
+        "z": 1.2
+      },
+      "OBS-C2-BLE": {
+        "x": 4,
+        "y": 0,
+        "z": 1.2
+      },
+      "OBS-C3-BLE": {
+        "x": 4,
+        "y": 4,
+        "z": 1.2
+      },
+      "OBS-C4-BLE": {
+        "x": 0,
+        "y": 4,
+        "z": 1.2
+      }
+    },
+    "points": {
+      "P11": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "P12": {
+        "x": 0.5,
+        "y": 1.5
+      },
+      "P13": {
+        "x": 0.5,
+        "y": 2.5
+      },
+      "P14": {
+        "x": 0.5,
+        "y": 3.5
+      },
+      "P21": {
+        "x": 1.5,
+        "y": 0.5
+      },
+      "P22": {
+        "x": 1.5,
+        "y": 1.5
+      },
+      "P23": {
+        "x": 1.5,
+        "y": 2.5
+      },
+      "P24": {
+        "x": 1.5,
+        "y": 3.5
+      },
+      "P31": {
+        "x": 2.5,
+        "y": 0.5
+      },
+      "P32": {
+        "x": 2.5,
+        "y": 1.5
+      },
+      "P33": {
+        "x": 2.5,
+        "y": 2.5
+      },
+      "P34": {
+        "x": 2.5,
+        "y": 3.5
+      },
+      "P41": {
+        "x": 3.5,
+        "y": 0.5
+      },
+      "P42": {
+        "x": 3.5,
+        "y": 1.5
+      },
+      "P43": {
+        "x": 3.5,
+        "y": 2.5
+      },
+      "P44": {
+        "x": 3.5,
+        "y": 3.5
+      }
+    },
+    "target": {
+      "company_ids": [
+        "0xFFFF"
+      ]
+    },
+    "target_z_m": 1.2,
+    "window_s": 1.0,
+    "settle_s": 3.0,
+    "min_anchors": 3,
+    "min_obs_per_anchor": 3,
+    "methods": [
+      "wcentroid",
+      "pathloss",
+      "knn"
+    ],
+    "knn_k": 3,
+    "grid_step_m": 0.05,
+    "bootstrap": 2000,
+    "seed": 12,
+    "channel_field_verified": false,
+    "phases": {
+      "A-baseline": {
+        "firmware": "node_ble 0.2.0, CHAN_PROBE 꺼짐",
+        "channel_info": false
+      },
+      "B-chanprobe": {
+        "firmware": "node_ble 0.2.0 + CHAN_PROBE (ble_rx_chan)",
+        "channel_info": true
+      }
+    },
+    "compare": {
+      "a": "A-baseline",
+      "b": "B-chanprobe"
+    }
+  }
+}

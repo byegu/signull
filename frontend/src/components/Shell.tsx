@@ -78,7 +78,7 @@ export function Shell() {
   const { pathname } = useLocation();
   if (!user) return null;
   const home = ROLE_HOME[user.role];
-  // 피그마 시안을 적용한 감독관 화면만 새 사이드바 모양·로고를 쓴다 (app/roles.ts 의 경로 표)
+  // 피그마 시안을 적용한 화면만 새 사이드바 모양·로고를 쓴다 (app/roles.ts 의 경로 표)
   const shellClass = shellClassFor(user.role, pathname);
 
   return (
@@ -87,7 +87,7 @@ export function Shell() {
         <Link to={home} aria-label="홈">
           {shellClass ? <img className="home-logo" src="/images/signull-logo.png" width="82" height="48" alt="Signull" /> : <Logo />}
         </Link>
-        <p className="side-label">MENU</p>
+        <p className="side-label">{shellClass === 'hq-dashboard-shell' ? '메뉴' : 'MENU'}</p>
         <nav className="side-nav">
           {ROLE_NAV[user.role].map((item) => {
             const Icon = NAV_ICON[item.icon];

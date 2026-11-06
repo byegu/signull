@@ -1,0 +1,467 @@
+{
+  "experiment_id": "EXP-0000-example",
+  "title": "[예시] BLE vs Wi-Fi 관측 방식별 탐지·식별 파이프라인 시연",
+  "date": "2026-10-16",
+  "data_status": "synthetic_example",
+  "notice": "이 실험의 모든 데이터는 example_data.py 로 생성한 합성 값이다. 실제 기기·실측과 무관하며 성능 근거로 쓰면 안 된다.",
+  "research_question": "[예시] 수동 BLE 스캔과 Wi-Fi 관리 프레임 관측 중 어느 쪽이 대상 기기 존재 탐지와 기종 식별에 유리한가?",
+  "hypotheses": [
+    "[예시] BLE 광고 특징만으로 탐지 재현율이 Wi-Fi보다 높다",
+    "[예시] 같은 제조사 제품이 있는 환경에서는 Wi-Fi OUI 규칙의 오탐률이 높아진다"
+  ],
+  "inputs": {
+    "observations": "data/raw/EXP-0000-example/observations.csv",
+    "trials": "data/raw/EXP-0000-example/trials.csv",
+    "extra_columns_allowed": []
+  },
+  "targets": [
+    {
+      "label": "EXAMPLE-GLASSES-A",
+      "model": "(예시) 가상 안경 A",
+      "firmware": "EXAMPLE",
+      "settings": {
+        "companion_app": "EXAMPLE"
+      },
+      "device_ref": "devices/targets/EXAMPLE-GLASSES-A.md"
+    },
+    {
+      "label": "EXAMPLE-GLASSES-B",
+      "model": "(예시) 가상 안경 B",
+      "firmware": "EXAMPLE",
+      "settings": {},
+      "device_ref": "devices/targets/EXAMPLE-GLASSES-B.md"
+    }
+  ],
+  "observers": [
+    {
+      "id": "OBS-BLE-1",
+      "modality": "ble",
+      "model": "(예시) 가상 BLE 스캐너",
+      "settings": {
+        "scan_mode": "passive",
+        "scan_window_ms": 100,
+        "scan_interval_ms": 100
+      },
+      "device_ref": "devices/collectors/EXAMPLE-BLE-SCANNER.md"
+    },
+    {
+      "id": "OBS-WIFI-1",
+      "modality": "wifi",
+      "model": "(예시) 가상 Wi-Fi 모니터",
+      "settings": {
+        "capture": "management_frames_only",
+        "channels": [
+          1,
+          6,
+          11
+        ],
+        "dwell_ms": 200
+      },
+      "device_ref": "devices/collectors/EXAMPLE-WIFI-MONITOR.md"
+    }
+  ],
+  "conditions": [
+    {
+      "condition_id": "P-A-1m-idle",
+      "sample_type": "positive",
+      "target_label": "EXAMPLE-GLASSES-A",
+      "distance_m": 1,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "moderate",
+      "device_state": "idle",
+      "distractor": "",
+      "duration_s": 30,
+      "repetitions": 3,
+      "description": "[예시] EXAMPLE-GLASSES-A 1m 정면, 장애물 없음, 상태 idle"
+    },
+    {
+      "condition_id": "P-A-1m-active",
+      "sample_type": "positive",
+      "target_label": "EXAMPLE-GLASSES-A",
+      "distance_m": 1,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "moderate",
+      "device_state": "active",
+      "distractor": "",
+      "duration_s": 30,
+      "repetitions": 3,
+      "description": "[예시] EXAMPLE-GLASSES-A 1m 정면, 장애물 없음, 상태 active"
+    },
+    {
+      "condition_id": "P-A-3m-idle",
+      "sample_type": "positive",
+      "target_label": "EXAMPLE-GLASSES-A",
+      "distance_m": 3,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "moderate",
+      "device_state": "idle",
+      "distractor": "",
+      "duration_s": 30,
+      "repetitions": 3,
+      "description": "[예시] EXAMPLE-GLASSES-A 3m 정면, 장애물 없음, 상태 idle"
+    },
+    {
+      "condition_id": "P-A-3m-active",
+      "sample_type": "positive",
+      "target_label": "EXAMPLE-GLASSES-A",
+      "distance_m": 3,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "moderate",
+      "device_state": "active",
+      "distractor": "",
+      "duration_s": 30,
+      "repetitions": 3,
+      "description": "[예시] EXAMPLE-GLASSES-A 3m 정면, 장애물 없음, 상태 active"
+    },
+    {
+      "condition_id": "P-A-8m-idle",
+      "sample_type": "positive",
+      "target_label": "EXAMPLE-GLASSES-A",
+      "distance_m": 8,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "moderate",
+      "device_state": "idle",
+      "distractor": "",
+      "duration_s": 30,
+      "repetitions": 3,
+      "description": "[예시] EXAMPLE-GLASSES-A 8m 정면, 장애물 없음, 상태 idle"
+    },
+    {
+      "condition_id": "P-A-8m-active",
+      "sample_type": "positive",
+      "target_label": "EXAMPLE-GLASSES-A",
+      "distance_m": 8,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "moderate",
+      "device_state": "active",
+      "distractor": "",
+      "duration_s": 30,
+      "repetitions": 3,
+      "description": "[예시] EXAMPLE-GLASSES-A 8m 정면, 장애물 없음, 상태 active"
+    },
+    {
+      "condition_id": "P-B-1m-idle",
+      "sample_type": "positive",
+      "target_label": "EXAMPLE-GLASSES-B",
+      "distance_m": 1,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "moderate",
+      "device_state": "idle",
+      "distractor": "",
+      "duration_s": 30,
+      "repetitions": 3,
+      "description": "[예시] EXAMPLE-GLASSES-B 1m 정면, 장애물 없음, 상태 idle"
+    },
+    {
+      "condition_id": "P-B-1m-active",
+      "sample_type": "positive",
+      "target_label": "EXAMPLE-GLASSES-B",
+      "distance_m": 1,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "moderate",
+      "device_state": "active",
+      "distractor": "",
+      "duration_s": 30,
+      "repetitions": 3,
+      "description": "[예시] EXAMPLE-GLASSES-B 1m 정면, 장애물 없음, 상태 active"
+    },
+    {
+      "condition_id": "P-B-3m-idle",
+      "sample_type": "positive",
+      "target_label": "EXAMPLE-GLASSES-B",
+      "distance_m": 3,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "moderate",
+      "device_state": "idle",
+      "distractor": "",
+      "duration_s": 30,
+      "repetitions": 3,
+      "description": "[예시] EXAMPLE-GLASSES-B 3m 정면, 장애물 없음, 상태 idle"
+    },
+    {
+      "condition_id": "P-B-3m-active",
+      "sample_type": "positive",
+      "target_label": "EXAMPLE-GLASSES-B",
+      "distance_m": 3,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "moderate",
+      "device_state": "active",
+      "distractor": "",
+      "duration_s": 30,
+      "repetitions": 3,
+      "description": "[예시] EXAMPLE-GLASSES-B 3m 정면, 장애물 없음, 상태 active"
+    },
+    {
+      "condition_id": "P-B-8m-idle",
+      "sample_type": "positive",
+      "target_label": "EXAMPLE-GLASSES-B",
+      "distance_m": 8,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "moderate",
+      "device_state": "idle",
+      "distractor": "",
+      "duration_s": 30,
+      "repetitions": 3,
+      "description": "[예시] EXAMPLE-GLASSES-B 8m 정면, 장애물 없음, 상태 idle"
+    },
+    {
+      "condition_id": "P-B-8m-active",
+      "sample_type": "positive",
+      "target_label": "EXAMPLE-GLASSES-B",
+      "distance_m": 8,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "moderate",
+      "device_state": "active",
+      "distractor": "",
+      "duration_s": 30,
+      "repetitions": 3,
+      "description": "[예시] EXAMPLE-GLASSES-B 8m 정면, 장애물 없음, 상태 active"
+    },
+    {
+      "condition_id": "P-A-3m-wall",
+      "sample_type": "positive",
+      "target_label": "EXAMPLE-GLASSES-A",
+      "distance_m": 3,
+      "orientation": "front",
+      "obstruction": "wall",
+      "rf_environment": "moderate",
+      "device_state": "active",
+      "distractor": "",
+      "duration_s": 30,
+      "repetitions": 3,
+      "description": "[예시] 석고벽 1장 사이에 둠"
+    },
+    {
+      "condition_id": "N-empty",
+      "sample_type": "negative",
+      "target_label": "none",
+      "distance_m": "",
+      "orientation": "",
+      "obstruction": "none",
+      "rf_environment": "quiet",
+      "device_state": "",
+      "distractor": "",
+      "duration_s": 30,
+      "repetitions": 6,
+      "description": "[예시] 대상 기기 없음, 조용한 환경"
+    },
+    {
+      "condition_id": "N-busy",
+      "sample_type": "negative",
+      "target_label": "none",
+      "distance_m": "",
+      "orientation": "",
+      "obstruction": "none",
+      "rf_environment": "busy",
+      "device_state": "",
+      "distractor": "",
+      "duration_s": 30,
+      "repetitions": 6,
+      "description": "[예시] 대상 기기 없음, 주변 기기 많음"
+    },
+    {
+      "condition_id": "N-distractor",
+      "sample_type": "negative",
+      "target_label": "none",
+      "distance_m": 3,
+      "orientation": "",
+      "obstruction": "none",
+      "rf_environment": "moderate",
+      "device_state": "",
+      "distractor": "sim-other-product",
+      "duration_s": 30,
+      "repetitions": 6,
+      "description": "[예시] 대상 없음, 같은 제조사 다른 제품(일부 특징 공유)"
+    },
+    {
+      "condition_id": "K-beacon",
+      "sample_type": "control",
+      "target_label": "none",
+      "distance_m": 1,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "quiet",
+      "device_state": "",
+      "distractor": "",
+      "duration_s": 30,
+      "repetitions": 3,
+      "description": "[예시] 기준 비콘으로 수집 장비 동작 확인 (지표 계산 제외)"
+    }
+  ],
+  "detector": {
+    "type": "signature_rule",
+    "window_s": 30,
+    "min_rssi_dbm": -90,
+    "min_matching_observations": 2,
+    "signatures": {
+      "EXAMPLE-GLASSES-A": [
+        {
+          "modality": "ble",
+          "ble_company_id": [
+            "0xFFFF"
+          ],
+          "ble_service_uuids": [
+            "FFF0"
+          ]
+        },
+        {
+          "modality": "wifi",
+          "wifi_oui": [
+            "EXAMPLE-OUI-A"
+          ]
+        }
+      ],
+      "EXAMPLE-GLASSES-B": [
+        {
+          "modality": "ble",
+          "ble_company_id": [
+            "0xFFFF"
+          ],
+          "ble_service_uuids": [
+            "FFF1"
+          ]
+        }
+      ]
+    }
+  },
+  "evaluation": {
+    "modality_sets": [
+      [
+        "ble"
+      ],
+      [
+        "wifi"
+      ],
+      [
+        "ble",
+        "wifi"
+      ]
+    ],
+    "group_by": [
+      "distance_m",
+      "device_state",
+      "obstruction",
+      "rf_environment"
+    ]
+  },
+  "synthetic_generator": {
+    "seed": 20261016,
+    "event_time_s": 5,
+    "background_distance_m": 3,
+    "path_loss": {
+      "rssi_at_1m_dbm": -59,
+      "exponent": 3.0,
+      "noise_db": 4,
+      "sensitivity_dbm": -92,
+      "obstruction_loss_db": {
+        "none": 0,
+        "wall": 10
+      }
+    },
+    "profiles": {
+      "EXAMPLE-GLASSES-A": {
+        "ble": {
+          "rate_hz": {
+            "idle": 0.5,
+            "active": 2.0
+          },
+          "features": {
+            "ble_pdu_type": "ADV_IND",
+            "ble_company_id": "0xFFFF",
+            "ble_service_uuids": "FFF0",
+            "ble_name_pattern": "PAT-EXAMPLE-A"
+          }
+        },
+        "wifi": {
+          "rate_hz": {
+            "idle": 0.03,
+            "active": 0.3
+          },
+          "features": {
+            "wifi_frame_subtype": "probe_req",
+            "wifi_oui": "EXAMPLE-OUI-A",
+            "wifi_mac_randomized": 0,
+            "wifi_ie_signature": "ie-example-a01"
+          }
+        }
+      },
+      "EXAMPLE-GLASSES-B": {
+        "ble": {
+          "rate_hz": {
+            "idle": 0.2,
+            "active": 1.0
+          },
+          "features": {
+            "ble_pdu_type": "ADV_NONCONN_IND",
+            "ble_company_id": "0xFFFF",
+            "ble_service_uuids": "FFF1"
+          }
+        }
+      }
+    },
+    "control_beacon": {
+      "ble": {
+        "rate_hz": 1.0,
+        "features": {
+          "ble_pdu_type": "ADV_NONCONN_IND",
+          "ble_service_uuids": "EXAMPLE-CTRL"
+        }
+      }
+    },
+    "background_devices": {
+      "quiet": 1,
+      "moderate": 4,
+      "busy": 12
+    },
+    "background_profiles": [
+      {
+        "modality": "ble",
+        "rate_hz": 1.0,
+        "features": {
+          "ble_pdu_type": "ADV_IND",
+          "ble_service_uuids": "EXAMPLE-BG1"
+        }
+      },
+      {
+        "modality": "ble",
+        "rate_hz": 0.5,
+        "features": {
+          "ble_pdu_type": "ADV_NONCONN_IND",
+          "ble_service_uuids": "EXAMPLE-BG2"
+        }
+      },
+      {
+        "modality": "wifi",
+        "rate_hz": 0.1,
+        "features": {
+          "wifi_frame_subtype": "probe_req",
+          "wifi_mac_randomized": 1
+        }
+      }
+    ],
+    "distractors": {
+      "sim-other-product": {
+        "modality": "wifi",
+        "rate_hz": 0.1,
+        "features": {
+          "wifi_frame_subtype": "probe_req",
+          "wifi_oui": "EXAMPLE-OUI-A",
+          "wifi_mac_randomized": 0,
+          "wifi_ie_signature": "ie-example-x07"
+        }
+      }
+    }
+  }
+}

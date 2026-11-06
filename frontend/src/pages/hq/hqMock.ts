@@ -17,6 +17,15 @@ export const RESULT_LABEL: Record<IncidentResult, string> = {
   hold: '판단 보류',
 };
 
+/** 사건 처리 단계의 짧은 이름. 대시보드와 실시간 탐지 화면이 같은 문구를 쓴다 */
+export const STATUS_LABEL: Record<IncidentStatus, string> = {
+  new: '새 알림',
+  waiting: '현장 확인 대기',
+  deferred: '판단 보류',
+  revising: '결과 수정 중',
+  closed: '사건 종결',
+};
+
 export interface HqRoom {
   roomId: RoomId;
   label: string;

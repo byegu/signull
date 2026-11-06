@@ -1,0 +1,333 @@
+{
+  "experiment_id": "EXP-017-c5-coex-seq",
+  "title": "C5 Wi-Fi 엿듣기 + BLE 업링크: 기준 핫스팟 비컨 일련번호로 센 놓침 비율 (BLE 상태·송신 방식·연결 간격)",
+  "date": "2026-11-05",
+  "data_status": "real",
+  "research_question": "ESP32-C5 가 Wi-Fi 를 엿들으며 BLE 로 게이트웨이에 보낼 때, 기준 핫스팟 비컨의 놓침 비율(일련번호 공백)이 BLE 상태(OFF/ADV/IDLE/ON), 송신 방식(AUTO/WIN), 연결 간격(50–1000 ms)에 따라 얼마나 달라지는가? 업링크는 손실 없이 전달되는가?",
+  "hypotheses": [
+    "H1: ADV·IDLE 의 놓침 비율 중앙값 ≤ OFF + 2 %p",
+    "H2: AUTO 는 간격이 짧을수록 놓침이 크다: 중앙값 AUTO100 ≥ AUTO400 ≥ AUTO1000",
+    "H3: AUTO 중 적어도 한 조건의 놓침 중앙값 ≤ OFF + 2 %p",
+    "H4: WIN400 − WIN50 ≥ 10 %p 이고, WIN 의 놓침 ≈ OFF + 엿듣기 멈춤 비율(차이 ≤ 5 %p)",
+    "H5: ON 조건 모두 데이터그램 유실 0, 끊김 0, 전달률(창 안 관측) ≥ 0.99, 추가 지연 p90 ≤ 1500 ms",
+    "H6: BT 끈 빌드(BTOFF)와 OFF 의 놓침 중앙값 차이 ≤ 2 %p (BT 스택이 있기만 해서 생기는 손실 없음)"
+  ],
+  "inputs": {
+    "observations": "data/raw/EXP-017-c5-coex-seq/observations.csv",
+    "trials": "data/raw/EXP-017-c5-coex-seq/trials.csv",
+    "extra_columns_allowed": [
+      "wifi_seq"
+    ]
+  },
+  "targets": [
+    {
+      "label": "REF-HOTSPOT-LAPTOP",
+      "model": "노트북 Windows 모바일 핫스팟(2.4 GHz, 채널 6)",
+      "firmware": "Windows",
+      "settings": {
+        "channel": 6,
+        "beacon_per_s_observed": 10
+      },
+      "device_ref": "devices/targets/REF-HOTSPOT-LAPTOP.md"
+    }
+  ],
+  "observers": [
+    {
+      "id": "OBS-C1-WIFI",
+      "modality": "wifi",
+      "model": "Espressif ESP32-C5-DevKitC-1 (rev v1.2)",
+      "settings": {
+        "firmware": "node_wifi 0.5.0-ble (BTOFF 블록: BT 끈 빌드)",
+        "channel": 6,
+        "filter": "ALL",
+        "batch_ms": 1000,
+        "upz": "ON"
+      },
+      "device_ref": "devices/collectors/OBS-C1-WIFI.md"
+    },
+    {
+      "id": "OBS-GW-1",
+      "modality": "ble",
+      "model": "Espressif ESP32-C5-DevKitC-1 (rev v1.2)",
+      "settings": {
+        "firmware": "node_gw 0.2.0"
+      },
+      "device_ref": "devices/collectors/OBS-GW-1.md"
+    }
+  ],
+  "conditions": [
+    {
+      "condition_id": "OFF",
+      "sample_type": "control",
+      "target_label": "REF-HOTSPOT-LAPTOP",
+      "distance_m": 0.3,
+      "orientation": "",
+      "obstruction": "none",
+      "rf_environment": "사무실(채널 6 주변 AP 있음)",
+      "device_state": "OFF",
+      "distractor": "",
+      "duration_s": 60,
+      "repetitions": 5,
+      "description": "BLE 조용(광고·연결 없음) — 같은 펌웨어 기준선"
+    },
+    {
+      "condition_id": "ADV",
+      "sample_type": "positive",
+      "target_label": "REF-HOTSPOT-LAPTOP",
+      "distance_m": 0.3,
+      "orientation": "",
+      "obstruction": "none",
+      "rf_environment": "사무실(채널 6 주변 AP 있음)",
+      "device_state": "ADV",
+      "distractor": "",
+      "duration_s": 60,
+      "repetitions": 5,
+      "description": "연결 불가 광고만"
+    },
+    {
+      "condition_id": "IDLE",
+      "sample_type": "positive",
+      "target_label": "REF-HOTSPOT-LAPTOP",
+      "distance_m": 0.3,
+      "orientation": "",
+      "obstruction": "none",
+      "rf_environment": "사무실(채널 6 주변 AP 있음)",
+      "device_state": "IDLE",
+      "distractor": "",
+      "duration_s": 60,
+      "repetitions": 5,
+      "description": "연결 유지(간격 400 ms), 데이터 없음"
+    },
+    {
+      "condition_id": "AUTO100",
+      "sample_type": "positive",
+      "target_label": "REF-HOTSPOT-LAPTOP",
+      "distance_m": 0.3,
+      "orientation": "",
+      "obstruction": "none",
+      "rf_environment": "사무실(채널 6 주변 AP 있음)",
+      "device_state": "AUTO100",
+      "distractor": "",
+      "duration_s": 60,
+      "repetitions": 5,
+      "description": "1 s 묶음, 자동 공존, 간격 100 ms"
+    },
+    {
+      "condition_id": "AUTO400",
+      "sample_type": "positive",
+      "target_label": "REF-HOTSPOT-LAPTOP",
+      "distance_m": 0.3,
+      "orientation": "",
+      "obstruction": "none",
+      "rf_environment": "사무실(채널 6 주변 AP 있음)",
+      "device_state": "AUTO400",
+      "distractor": "",
+      "duration_s": 60,
+      "repetitions": 5,
+      "description": "1 s 묶음, 자동 공존, 간격 400 ms"
+    },
+    {
+      "condition_id": "AUTO1000",
+      "sample_type": "positive",
+      "target_label": "REF-HOTSPOT-LAPTOP",
+      "distance_m": 0.3,
+      "orientation": "",
+      "obstruction": "none",
+      "rf_environment": "사무실(채널 6 주변 AP 있음)",
+      "device_state": "AUTO1000",
+      "distractor": "",
+      "duration_s": 60,
+      "repetitions": 5,
+      "description": "1 s 묶음, 자동 공존, 간격 1000 ms"
+    },
+    {
+      "condition_id": "WIN50",
+      "sample_type": "positive",
+      "target_label": "REF-HOTSPOT-LAPTOP",
+      "distance_m": 0.3,
+      "orientation": "",
+      "obstruction": "none",
+      "rf_environment": "사무실(채널 6 주변 AP 있음)",
+      "device_state": "WIN50",
+      "distractor": "",
+      "duration_s": 60,
+      "repetitions": 5,
+      "description": "1 s 묶음, 송신 중 엿듣기 멈춤, 간격 50 ms"
+    },
+    {
+      "condition_id": "WIN400",
+      "sample_type": "positive",
+      "target_label": "REF-HOTSPOT-LAPTOP",
+      "distance_m": 0.3,
+      "orientation": "",
+      "obstruction": "none",
+      "rf_environment": "사무실(채널 6 주변 AP 있음)",
+      "device_state": "WIN400",
+      "distractor": "",
+      "duration_s": 60,
+      "repetitions": 5,
+      "description": "1 s 묶음, 송신 중 엿듣기 멈춤, 간격 400 ms"
+    },
+    {
+      "condition_id": "BTOFF",
+      "sample_type": "control",
+      "target_label": "REF-HOTSPOT-LAPTOP",
+      "distance_m": 0.3,
+      "orientation": "",
+      "obstruction": "none",
+      "rf_environment": "사무실(채널 6 주변 AP 있음)",
+      "device_state": "BTOFF",
+      "distractor": "",
+      "duration_s": 60,
+      "repetitions": 6,
+      "description": "BT 를 끈 node_wifi 빌드(펌웨어 교체 필요) — 처음·끝 기준점"
+    }
+  ],
+  "detector": {
+    "type": "signature_rule",
+    "window_s": 60,
+    "min_rssi_dbm": -100,
+    "min_matching_observations": 1,
+    "signatures": {
+      "REF-HOTSPOT-LAPTOP": [
+        {
+          "modality": "wifi",
+          "device_token": [
+            "a868e5946f76a2b1"
+          ]
+        }
+      ]
+    }
+  },
+  "evaluation": {
+    "modality_sets": [
+      [
+        "wifi"
+      ]
+    ],
+    "group_by": [
+      "condition_id"
+    ]
+  },
+  "live": {
+    "watch": {
+      "wifi_tokens": [
+        "a868e5946f76a2b1"
+      ]
+    }
+  },
+  "ble_coex": {
+    "channel": 6,
+    "ref_tokens": [
+      "a868e5946f76a2b1"
+    ],
+    "baseline": "OFF",
+    "duration_s": 60,
+    "settle_s": 8,
+    "tail_s": 3,
+    "batch_ms": 1000,
+    "upz": "ON",
+    "seed": 17,
+    "check_windows_hotspot": true,
+    "conditions": [
+      {
+        "id": "OFF",
+        "up": "OFF",
+        "mode": "AUTO",
+        "itvl_ms": null
+      },
+      {
+        "id": "ADV",
+        "up": "ADV",
+        "mode": "AUTO",
+        "itvl_ms": null
+      },
+      {
+        "id": "IDLE",
+        "up": "IDLE",
+        "mode": "AUTO",
+        "itvl_ms": 400
+      },
+      {
+        "id": "AUTO100",
+        "up": "ON",
+        "mode": "AUTO",
+        "itvl_ms": 100
+      },
+      {
+        "id": "AUTO400",
+        "up": "ON",
+        "mode": "AUTO",
+        "itvl_ms": 400
+      },
+      {
+        "id": "AUTO1000",
+        "up": "ON",
+        "mode": "AUTO",
+        "itvl_ms": 1000
+      },
+      {
+        "id": "WIN50",
+        "up": "ON",
+        "mode": "WIN",
+        "itvl_ms": 50
+      },
+      {
+        "id": "WIN400",
+        "up": "ON",
+        "mode": "WIN",
+        "itvl_ms": 400
+      },
+      {
+        "id": "BTOFF",
+        "up": null,
+        "mode": "AUTO",
+        "itvl_ms": null
+      }
+    ],
+    "blocks": {
+      "anchor_pre": {
+        "conditions": [
+          "BTOFF"
+        ],
+        "reps": 3,
+        "shuffle": false
+      },
+      "near": {
+        "conditions": [
+          "OFF",
+          "ADV",
+          "IDLE",
+          "AUTO100",
+          "AUTO400",
+          "AUTO1000",
+          "WIN50",
+          "WIN400"
+        ],
+        "reps": 5,
+        "shuffle": true
+      },
+      "anchor_post": {
+        "conditions": [
+          "BTOFF"
+        ],
+        "reps": 3,
+        "shuffle": false
+      },
+      "far": {
+        "conditions": [
+          "OFF",
+          "ADV",
+          "IDLE",
+          "AUTO100",
+          "AUTO400",
+          "AUTO1000",
+          "WIN50",
+          "WIN400"
+        ],
+        "reps": 5,
+        "shuffle": true
+      }
+    }
+  }
+}

@@ -1,0 +1,16 @@
+modality_set,scope,class,support,precision,recall,f1
+ble,conditional,EXAMPLE-GLASSES-A,21,1,1,1
+ble,conditional,EXAMPLE-GLASSES-B,17,1,1,1
+ble,end_to_end,EXAMPLE-GLASSES-A,21,1,1,1
+ble,end_to_end,EXAMPLE-GLASSES-B,18,1,0.944444,0.971429
+ble,end_to_end,none,18,0.947368,1,0.972973
+wifi,conditional,EXAMPLE-GLASSES-A,12,1,1,1
+wifi,conditional,EXAMPLE-GLASSES-B,0,,,
+wifi,end_to_end,EXAMPLE-GLASSES-A,21,0.666667,0.571429,0.615385
+wifi,end_to_end,EXAMPLE-GLASSES-B,18,,0,0
+wifi,end_to_end,none,18,0.307692,0.666667,0.421053
+ble+wifi,conditional,EXAMPLE-GLASSES-A,21,1,1,1
+ble+wifi,conditional,EXAMPLE-GLASSES-B,17,1,1,1
+ble+wifi,end_to_end,EXAMPLE-GLASSES-A,21,0.777778,1,0.875
+ble+wifi,end_to_end,EXAMPLE-GLASSES-B,18,1,0.944444,0.971429
+ble+wifi,end_to_end,none,18,0.923077,0.666667,0.774194

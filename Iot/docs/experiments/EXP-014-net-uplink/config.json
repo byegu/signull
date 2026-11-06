@@ -1,0 +1,219 @@
+{
+  "experiment_id": "EXP-014-net-uplink",
+  "title": "무선 업링크(node_ble NET_UPLINK, Wi-Fi STA+TCP)의 줄 손실과 BLE 관측 간섭 — 노트북 USB 센서 1 + 배터리 무선 센서 1",
+  "date": "2026-11-04",
+  "data_status": "real",
+  "research_question": "배터리로 동작하는 XIAO C3 센서가 BLE 관측 줄을 Wi-Fi(STA+TCP)로 노트북에 보낼 때 (1) 보드가 낸 관측 줄 중 몇 %가 노트북에 도착하는가(거리·공유기 끊김 포함), (2) 그 Wi-Fi 송신이 자기 BLE 스캔과 옆 센서(노트북 USB, C5)의 BLE 수신을 줄이는가, (3) 그 송신이 관측 대역(공유기 채널)에 얼마만큼의 배경 트래픽을 더하는가?",
+  "hypotheses": [
+    "H1 (손실, 가까움): W-net-usbpwr·W-net-batt-near 의 모든 시행에서 전달률 = (노트북이 받은 W obs 줄 수) / (W hb n_out 증가분) ≥ 0.99 이고 hb n_drop·n_net_drop 증가 0",
+    "H2 (손실, 멂): W-net-batt-far(공유기에서 5.7 m) 의 모든 시행에서 전달률 ≥ 0.99",
+    "H3 (끊김 복구): W-net-linkdrop 에서 공유기 복구 후 30 s 안에 TCP 재접속(hb/hello 재수신)하고 재부팅(t_dev_ms 되감김) 없음. 끊긴 동안 손실 줄 수는 보고(기준 없음)",
+    "H4 (자기 BLE 간섭): W 의 REF-BEACON 수신율이 W-net-usbpwr ≥ 0.9 × W-usb-baseline (반복 3회 중앙값)",
+    "H5 (옆 센서 간섭): L(OBS-C5-COMBO) 의 REF-BEACON BLE 수신율이 W-net-usbpwr ≥ 0.9 × W-usb-baseline (반복 3회 중앙값)",
+    "H6 (기술): L 이 공유기 채널에서 본 W 토큰의 데이터 프레임률·바이트율(dsum)을 조건별로 보고한다 (판정 기준 없음, 모서리 4대 배치 시 배경 트래픽 계산 근거)"
+  ],
+  "inputs": {
+    "observations": "data/raw/EXP-014-net-uplink/observations.csv",
+    "trials": "data/raw/EXP-014-net-uplink/trials.csv",
+    "extra_columns_allowed": []
+  },
+  "targets": [
+    {
+      "label": "REF-BEACON",
+      "model": "기준 BLE 비컨: XIAO ESP32-C3, node_ble MODE BEACON (0xFFFF, 비연결 레거시 광고 100 ms, 37/38/39)",
+      "firmware": "node_ble 0.2.0 (esp32c3, MODE BEACON)",
+      "settings": {
+        "adv_interval_ms": 100,
+        "power": "보조배터리",
+        "height_m": 1.2
+      },
+      "device_ref": "devices/targets/REF-BEACON.md"
+    }
+  ],
+  "observers": [
+    {
+      "id": "OBS-C1-BLE",
+      "modality": "ble",
+      "model": "Seeed XIAO ESP32-C3 (칩 rev v0.4) — 이 실험의 무선 센서 W",
+      "settings": {
+        "firmware": "node_ble 0.3.1-net (CONFIG_AIGLASS_NET_UPLINK, NET_BATCH_MS 150)",
+        "scan": "passive 확장 스캔, 간격=창 60 ms(상시)",
+        "filter": "ALL",
+        "detail": false,
+        "uplink": "Wi-Fi STA → 노트북 Windows 모바일 핫스팟(2.4 GHz) → TCP → 같은 노트북 WSL2(mirrored) make live PORT=tcp:7777",
+        "power": "조건별 (w_power)",
+        "height_m": 1.2
+      },
+      "device_ref": "devices/collectors/OBS-C1-BLE.md"
+    },
+    {
+      "id": "OBS-C5-COMBO",
+      "modality": "wifi+ble",
+      "model": "Espressif ESP32-C5-DevKitC-1-N8R8 (칩 rev v1.2) — 이 실험의 노트북 USB 센서 L",
+      "settings": {
+        "firmware": "node_combo 0.1.1",
+        "slot": "BLE 200 / Wi-Fi 300 / jitter 100 (전 조건 고정)",
+        "wifi": "promiscuous HT20, 공유기 채널 고정, DSUM 500 ms, 안경 따라가기 끔",
+        "ble": "passive 확장 스캔, 간격=창 60 ms",
+        "output": "usb",
+        "height_m": 1.2
+      },
+      "device_ref": "devices/collectors/OBS-C5-COMBO.md"
+    }
+  ],
+  "conditions": [
+    {
+      "condition_id": "W-usb-baseline",
+      "sample_type": "control",
+      "target_label": "REF-BEACON",
+      "distance_m": 1,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "device_state": "w_usb_baseline",
+      "distractor": "",
+      "w_power": "laptop_usb",
+      "w_transport": "usb",
+      "w_ap_distance_m": "",
+      "duration_s": 120,
+      "repetitions": 3,
+      "description": "W 를 노트북 USB 에 연결(전원+데이터), NET OFF — Wi-Fi 송신 없음. 간섭 기준선"
+    },
+    {
+      "condition_id": "W-net-usbpwr",
+      "sample_type": "positive",
+      "target_label": "REF-BEACON",
+      "distance_m": 1,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "device_state": "w_net_usbpwr",
+      "distractor": "",
+      "w_power": "laptop_usb",
+      "w_transport": "tcp",
+      "w_ap_distance_m": 1,
+      "duration_s": 120,
+      "repetitions": 3,
+      "description": "W 위치·전원(노트북 USB)은 기준선과 같고 NET ON. USB 포트는 make live 가 열지 않음(전원만). 업링크 효과만 분리"
+    },
+    {
+      "condition_id": "W-net-batt-near",
+      "sample_type": "positive",
+      "target_label": "REF-BEACON",
+      "distance_m": 1,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "device_state": "w_net_batt_near",
+      "distractor": "",
+      "w_power": "battery",
+      "w_transport": "tcp",
+      "w_ap_distance_m": 1,
+      "duration_s": 120,
+      "repetitions": 3,
+      "description": "W 를 보조배터리로, 같은 위치, NET ON. 실제 배치 전원"
+    },
+    {
+      "condition_id": "W-net-batt-far",
+      "sample_type": "positive",
+      "target_label": "REF-BEACON",
+      "distance_m": 1,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "device_state": "w_net_batt_far",
+      "distractor": "",
+      "w_power": "battery",
+      "w_transport": "tcp",
+      "w_ap_distance_m": 5.7,
+      "duration_s": 120,
+      "repetitions": 3,
+      "description": "W 와 REF-BEACON 을 함께 노트북(핫스팟)에서 5.7 m(4 m 정사각형 대각선, 최악 모서리)로 옮김. L 은 그대로"
+    },
+    {
+      "condition_id": "W-net-linkdrop",
+      "sample_type": "positive",
+      "target_label": "REF-BEACON",
+      "distance_m": 1,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "device_state": "w_net_linkdrop",
+      "distractor": "",
+      "w_power": "battery",
+      "w_transport": "tcp",
+      "w_ap_distance_m": 1,
+      "duration_s": 120,
+      "repetitions": 3,
+      "description": "W-net-batt-near 배치. 시행 40–70 s 동안 노트북 핫스팟 끔 → 손실·재접속 측정"
+    },
+    {
+      "condition_id": "N-w-off",
+      "sample_type": "negative",
+      "target_label": "none",
+      "distance_m": "",
+      "orientation": "",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "device_state": "w_off",
+      "distractor": "",
+      "w_power": "off",
+      "w_transport": "none",
+      "w_ap_distance_m": "",
+      "duration_s": 120,
+      "repetitions": 3,
+      "description": "W 전원 끔, REF-BEACON 켬. L 의 공유기 채널 배경(W 토큰 0 확인)"
+    }
+  ],
+  "detector": {
+    "type": "signature_rule",
+    "window_s": 120,
+    "min_rssi_dbm": -90,
+    "min_matching_observations": 1,
+    "signatures": {
+      "REF-BEACON": [
+        {
+          "modality": "ble",
+          "ble_company_id": [
+            "0xFFFF"
+          ]
+        }
+      ]
+    }
+  },
+  "evaluation": {
+    "modality_sets": [
+      [
+        "ble"
+      ]
+    ],
+    "group_by": [
+      "device_state"
+    ]
+  },
+  "live": {
+    "states": [
+      "w_usb_baseline",
+      "w_net_usbpwr",
+      "w_net_batt_near",
+      "w_net_batt_far",
+      "w_net_linkdrop",
+      "w_off",
+      "ap_off"
+    ],
+    "watch": {
+      "company_ids": [
+        "0xFFFF"
+      ],
+      "wifi_tokens": []
+    },
+    "dsum": {
+      "window_ms": 500
+    },
+    "slot": {
+      "ble_ms": 200,
+      "wifi_ms": 300,
+      "jitter_ms": 100
+    }
+  }
+}

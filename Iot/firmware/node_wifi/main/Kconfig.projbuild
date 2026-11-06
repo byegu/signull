@@ -1,0 +1,40 @@
+menu "AI glasses lab: node_wifi"
+
+    config AIGLASS_FW_NAME
+        string "Firmware name"
+        default "node_wifi-0.3.0"
+
+    config AIGLASS_OBSERVER_ID
+        string "Default observer_id (config.json observers[].id)"
+        default "OBS-C1-WIFI"
+
+    config AIGLASS_DEFAULT_CHANNEL
+        int "Default channel (override with CH command)"
+        default 6
+
+    config AIGLASS_COUNTRY_CODE
+        string "Wi-Fi country code"
+        default "KR"
+
+    config AIGLASS_ACCEPT_DATA_TYPE
+        bool "Also accept frames the driver labels as DATA (re-filtered by Frame Control)"
+        default n
+
+    config AIGLASS_QUEUE_LEN
+        int "Frame queue length"
+        default 32
+
+    config AIGLASS_BLE_UPLINK
+        bool "Send lines to a BLE gateway (node_gw) over GATT notifications (G-29)"
+        default n
+        help
+            The node advertises (connectable) and transmits over BLE. Wi-Fi stays receive-only (sniffer).
+            Coexistence table (ESP32-C5): Sniffer RX x BLE connected = C1 (unstable) -> measure sniff loss.
+
+    config AIGLASS_UP_BATCH_MS
+        int "BLE uplink batching period (ms)"
+        default 1000
+        range 100 5000
+        depends on AIGLASS_BLE_UPLINK
+
+endmenu

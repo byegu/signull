@@ -1,0 +1,10 @@
+modality_set,rf_environment,fpr,unit,ci95_low,ci95_high,n
+ble,busy,0,ratio,0,0.390343,6
+ble,moderate,0,ratio,0,0.390343,45
+ble,quiet,0,ratio,0,0.390343,6
+wifi,busy,0,ratio,0,0.390343,6
+wifi,moderate,1,ratio,0.609657,1,45
+wifi,quiet,0,ratio,0,0.390343,6
+ble+wifi,busy,0,ratio,0,0.390343,6
+ble+wifi,moderate,1,ratio,0.609657,1,45
+ble+wifi,quiet,0,ratio,0,0.390343,6
