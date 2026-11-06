@@ -41,18 +41,24 @@ describe('shellClassFor', () => {
     expect(shellClassFor('hq_admin', '/setup/layout')).toBeUndefined();
   });
 
-  it('리포트 목록에만 전용 화면 틀을 적용하고 상세는 유지한다', () => {
+  it('리포트 목록에는 목록 화면 틀을 적용한다', () => {
     expect(shellClassFor('hq_admin', '/hq/reports')).toBe('hq-report-list-shell');
     expect(shellClassFor('hq_admin', '/hq/reports/')).toBe('hq-report-list-shell');
-    expect(shellClassFor('hq_admin', '/hq/reports/r-2-B')).toBeUndefined();
-    expect(shellClassFor('hq_admin', '/hq/reports/unknown')).toBeUndefined();
     expect(shellClassFor('proctor', '/hq/reports')).toBeUndefined();
+  });
+
+  it('리포트 상세는 한 개의 ID 경로에만 전용 화면 틀을 적용한다', () => {
+    expect(shellClassFor('hq_admin', '/hq/reports/r-2-B')).toBe('hq-report-detail-shell');
+    expect(shellClassFor('hq_admin', '/hq/reports/r-1-A/')).toBe('hq-report-detail-shell');
+    expect(shellClassFor('hq_admin', '/hq/reports/unknown')).toBe('hq-report-detail-shell');
+    expect(shellClassFor('hq_admin', '/hq/reports/r-2-B/extra')).toBeUndefined();
+    expect(shellClassFor('proctor', '/hq/reports/r-2-B')).toBeUndefined();
   });
 
   it('본부 종료 요약의 교시 경로만 전용 화면 틀을 적용한다', () => {
     expect(shellClassFor('hq_admin', '/hq/summary/1')).toBe('hq-summary-shell');
     expect(shellClassFor('hq_admin', '/hq/summary/2/')).toBe('hq-summary-shell');
-    for (const path of ['/hq/summary', '/hq/summary/0', '/hq/summary/2/unknown', '/hq/summary/abc', '/hq/reports/r-2-B']) {
+    for (const path of ['/hq/summary', '/hq/summary/0', '/hq/summary/2/unknown', '/hq/summary/abc']) {
       expect(shellClassFor('hq_admin', path)).toBeUndefined();
     }
     expect(shellClassFor('proctor', '/hq/summary/2')).toBeUndefined();
