@@ -10,6 +10,7 @@ import { Logo } from './Logo';
 import { Modal } from './ui';
 import { HQ_ROOMS, isOpen, resetHqState } from '../pages/hq/hqMock';
 import { useHq } from '../pages/hq/HqState';
+import { SERVICE_API, hasServiceToken } from '../api/service';
 
 function HomeIcon() {
   return (
@@ -99,7 +100,7 @@ export function Shell() {
                 end={!item.matchPrefix}
                 className={item.matchPrefix ? () => (pathname.startsWith(item.matchPrefix!) ? 'active' : '') : undefined}
               >
-                <Icon /> {item.label}
+                <Icon /> {user.role === 'hq_admin' && SERVICE_API && hasServiceToken() && item.to === '/hq/live' ? '고사실 상세' : item.label}
               </NavLink>
             );
           })}
@@ -111,7 +112,7 @@ export function Shell() {
       <div className="main">
         <Outlet />
       </div>
-      {USE_MOCK && (
+      {USE_MOCK && !(user.role === 'hq_admin' && SERVICE_API && hasServiceToken()) && (
         <button
           className="mock-tag"
           title="목업 데이터를 처음 상태로 되돌립니다"
@@ -158,6 +159,7 @@ function ProctorSide() {
 /** 시험장 본부: 고사실 목록과 상태가 들어갈 자리. 본부 API 계약(교시·고사실 상태)이 정해지면 채운다 */
 function HqSide() {
   const { state } = useHq();
+  if (SERVICE_API && hasServiceToken()) return <><p className="side-label">서버 데이터</p><Link className="hq-side-room" to="/hq"><span>기관 고사실 현황</span><small>저장 정보 자동 갱신</small></Link></>;
   if (!USE_MOCK) return null;
   return (
     <>
