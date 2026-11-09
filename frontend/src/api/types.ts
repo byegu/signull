@@ -8,7 +8,12 @@ export type Role = 'proctor' | 'hq_admin';
 
 /** app_user */
 export interface User {
-  userId: number;
+  userId: number | string;
+  subjectId?: string;
+  examName?: string | null;
+  enrollmentStatus?: 'PENDING' | 'APPROVED' | null;
+  credentialExpiresAt?: string | null;
+  roomIds?: string[];
   name: string;
   email: string;
   organizationName: string;
@@ -37,7 +42,7 @@ export interface LoginHistory {
 
 /** exam */
 export interface Exam {
-  examId: number;
+  examId: number | string;
   name: string;
   examDate: string; // YYYY-MM-DD
 }
@@ -53,7 +58,7 @@ export interface ExamPeriod {
 
 /** exam_room */
 export interface ExamRoom {
-  examRoomId: number;
+  examRoomId: number | string;
   name: string;
   building: string;
   widthM: number;

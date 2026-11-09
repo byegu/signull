@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
-import { Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { USE_MOCK } from '../api';
-import { SERVICE_API, serviceLogin } from '../api/service';
+import { SERVICE_API, isPersonalCode, serviceLogin } from '../api/service';
 import { DEMO_LOGINS } from '../api/mock/db';
 import { useAuth } from '../app/authContext';
 import { ROLE_HOME, ROLE_LABEL, homeAfterLogin } from '../app/roles';
@@ -9,6 +9,7 @@ import { errorMessage } from '../lib/useAsync';
 
 /** 입력을 "7KQ2 – M9XD" 형태로 맞춘다 */
 function formatCode(raw: string) {
+  if (/^\s*[pi]/i.test(raw)) return raw.slice(0, 80);
   const v = raw.replace(/[^0-9a-z]/gi, '').toUpperCase().slice(0, 8);
   return v.length > 4 ? `${v.slice(0, 4)} – ${v.slice(4)}` : v;
 }
@@ -22,18 +23,19 @@ export function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  if (user) return <Navigate to={ROLE_HOME[user.role]} replace />;
+  if (user) return <Navigate to={user.enrollmentStatus === 'PENDING' ? '/waiting' : ROLE_HOME[user.role]} replace />;
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    if (busy) return;
     setError(null);
     if (!name.trim()) return setError('이름을 입력해 주세요');
-    if (code.replace(/[^0-9a-z]/gi, '').length !== 8) return setError('접속 코드 8자리를 입력해 주세요');
+    if (!isPersonalCode(code) && code.replace(/[^0-9a-z]/gi, '').length !== 8) return setError('개인 접속 코드(P-로 시작) 또는 개발용 8자리 코드를 입력해 주세요');
     setBusy(true);
     try {
       const loggedIn = await login(name, code);
       const from = (location.state as { from?: string } | null)?.from;
-      navigate(homeAfterLogin(loggedIn.role, from), { replace: true });
+      navigate(loggedIn.enrollmentStatus === 'PENDING' ? '/waiting' : homeAfterLogin(loggedIn.role, from), { replace: true });
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -42,6 +44,7 @@ export function LoginPage() {
   };
 
   const submitOrg = async (loginId: string, password: string) => {
+    if (busy) return;
     setError(null);
     setBusy(true);
     try {
@@ -76,10 +79,10 @@ export function LoginPage() {
             <input
               value={code}
               onChange={(e) => setCode(formatCode(e.target.value))}
-              placeholder="8자리 코드"
+              placeholder="P-로 시작하는 개인 접속 코드"
               autoComplete="one-time-code"
             />
-            <span className="help">감독관 또는 시험장 본부 코드를 입력해 주세요.</span>
+            <span className="help">등록할 때 받은 개인 코드 또는 개발용 8자리 코드를 입력해 주세요.</span>
           </label>
           {error && (
             <p className="error-text" role="alert">
@@ -89,7 +92,8 @@ export function LoginPage() {
           <button className="btn btn-primary btn-block" disabled={busy}>
             {busy ? '확인 중…' : '접속'}
           </button>
-          <p className="login-support">코드를 모르시나요? 운영팀에 문의해 주세요.</p>
+          <p className="login-support">코드를 분실했나요? 시험장 본부에 재발급을 요청해 주세요.</p>
+          <p><Link to="/join">시험 초대 코드로 감독관 등록</Link></p>
           {SERVICE_API && <OrgLogin busy={busy} onSubmit={submitOrg} />}
           {USE_MOCK && (
             <details className="login-demo"><summary>개발용 목업 계정</summary><div style={{ display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'flex-start' }}>

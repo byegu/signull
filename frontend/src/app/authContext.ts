@@ -7,6 +7,7 @@ export interface AuthValue {
   /** 로그인한 사용자를 돌려준다. 역할에 따라 이동할 화면이 다르다 */
   login(name: string, code: string): Promise<User>;
   logout(): Promise<void>;
+  refreshUser(): Promise<User>;
   setUser(user: User): void;
 }
 

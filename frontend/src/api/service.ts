@@ -1,9 +1,9 @@
 import { DESK_FORWARD } from '../lib/grid';
 import { setToken } from './token';
-import { ApiError, type RoomLayout, type ScanLayoutInput, type SensorPlacement, type User, type Zone, type ZoneType } from './types';
+import { ApiError, type ProctorHome, type RoomLayout, type ScanLayoutInput, type SensorPlacement, type User, type Zone, type ZoneType } from './types';
 
 /**
- * service-api(/api/v1) 직접 연결. 앱 전체 공통 adapter(S15P31B104-109) 전까지 로그인·고사실 배치·점군만 여기로 주고받는다.
+ * service-api(/api/v1) 직접 연결. 로그인·감독관 등록/관리·고사실 배치·점군 계약을 연결한다.
  * 기관 계정은 본부 화면을 BE 데이터로 그리고, 감독관(개발 서버 테스트 로그인 S15P31B104-145)은 영상 등록 결과를 배정 고사실에 저장한다.
  * 기관·배정 범위는 BE 가 토큰으로 막는다 (다른 기관·미배정 고사실 403).
  */
@@ -56,6 +56,11 @@ export async function serviceRequest<T>(method: string, path: string, body?: unk
 const call = serviceRequest;
 
 interface ServerMe {
+  examId?: string | null;
+  subjectId?: string;
+  examName?: string | null;
+  enrollmentStatus?: User['enrollmentStatus'];
+  credentialExpiresAt?: string | null;
   name: string;
   role: string;
   organizationId: string;
@@ -64,13 +69,18 @@ interface ServerMe {
   /** 감독관의 배정 고사실. 기관 계정은 빈 배열 */
   roomIds: string[];
 }
-/** 감독관은 감독관 화면, 나머지(기관·본부)는 본부 화면 */
+/** 대기 감독관도 감독관으로 분류하되 enrollmentStatus로 업무 화면 진입을 차단한다. */
 const toUser = (me: ServerMe): User => ({
-  userId: Number(me.organizationId),
+  userId: me.subjectId ?? `${me.role}:${me.organizationId}`,
+  subjectId: me.subjectId,
+  examName: me.examName ?? null,
+  enrollmentStatus: me.enrollmentStatus ?? null,
+  credentialExpiresAt: me.credentialExpiresAt ?? null,
+  roomIds: me.roomIds,
   name: me.name,
   email: '',
   organizationName: me.organizationName ?? '',
-  role: me.role === 'PROCTOR' ? 'proctor' : 'hq_admin',
+  role: ['PROCTOR', 'PENDING_PROCTOR'].includes(me.role) ? 'proctor' : 'hq_admin',
   createdAt: '',
 });
 
@@ -80,10 +90,15 @@ export async function serviceLogin(loginId: string, password: string): Promise<U
   return serviceMe();
 }
 /** 개발 서버 감독관 로그인 (docs/dev-proctor-login.md). 코드는 16진 8자리라 목업 코드는 여기로 보내지 않는다 */
-export const isServerProctorCode = (code: string) => /^[0-9a-f]{8}$/i.test(code.replace(/[^0-9a-z]/gi, ''));
+export const isPersonalCode = (code: string) => /^p[0-9a-f]{32}$/i.test(code.replace(/[\s-]/g, ''));
+export const isInvitationCode = (code: string) => /^i[0-9a-f]{24}$/i.test(code.replace(/[\s-]/g, ''));
+export const isServerProctorCode = (code: string) => isPersonalCode(code) || /^[0-9a-f]{8}$/i.test(code.replace(/[^0-9a-z]/gi, ''));
 export async function serviceProctorLogin(name: string, code: string): Promise<User> {
   const c = code.replace(/[^0-9a-z]/gi, '');
-  const { accessToken } = await call<{ accessToken: string }>('POST', '/auth/dev/proctor/login', { name: name.trim(), accessCode: `${c.slice(0, 4)}-${c.slice(4)}` });
+  const personal = isPersonalCode(code);
+  const { accessToken } = await call<{ accessToken: string }>('POST', personal ? '/auth/proctor/login' : '/auth/dev/proctor/login', personal
+    ? { name: name.trim(), personalCode: code.trim() }
+    : { name: name.trim(), accessCode: `${c.slice(0, 4)}-${c.slice(4)}` });
   storage.set(accessToken);
   return serviceMe();
 }
@@ -218,11 +233,12 @@ async function myRoom(): Promise<RoomDetail | null> {
 }
 
 
-/** 영상 작업을 시작/복원할 배정 고사실. 현재 화면 계약에 따라 첫 배정을 사용한다. */
-export async function getServerVideoRoomId(signal?: AbortSignal): Promise<string> {
+/** 선택한 배정 고사실을 확인한다. 선택이 없는 기존 개발 흐름은 첫 배정을 사용한다. */
+export async function getServerVideoRoomId(signal?: AbortSignal, selectedRoomId?: string): Promise<string> {
   const me = await call<ServerMe>('GET', '/me', undefined, signal);
   if (me.role !== 'PROCTOR' || !me.roomIds[0]) throw new ApiError(403, '영상 등록을 진행할 배정 고사실이 없어요');
-  return me.roomIds[0];
+  if (selectedRoomId && !me.roomIds.includes(selectedRoomId)) throw new ApiError(403, '선택한 고사실의 배정이 없어요. 본부에 확인해 주세요.');
+  return selectedRoomId || me.roomIds[0];
 }
 
 /**
@@ -238,7 +254,7 @@ export async function saveServerRoom(input: ScanLayoutInput, expectedRoomId?: st
     if (storage.get() !== sessionToken) throw new ApiError(401, '로그인이 변경됐어요. 영상 등록을 다시 시작해 주세요');
     return call<T>(method, path, body, signal);
   };
-  if (expectedRoomId !== undefined && await getServerVideoRoomId(signal) !== expectedRoomId) {
+  if (expectedRoomId !== undefined && await getServerVideoRoomId(signal, expectedRoomId) !== expectedRoomId) {
     throw new ApiError(409, '배정 고사실이 바뀌었어요. 영상 등록 화면을 다시 열어 주세요');
   }
   const room = expectedRoomId !== undefined ? await saveCall<RoomDetail>('GET', `/rooms/${expectedRoomId}`) : await myRoom();
@@ -247,4 +263,70 @@ export async function saveServerRoom(input: ScanLayoutInput, expectedRoomId?: st
   await saveCall('PUT', `/rooms/${room.roomId}/layout`, { expectedVersion: room.layoutVersion, layout: toRoom04(input), confirmed: false });
   const c = input.cloud;
   if (c) await saveCall('PUT', `/rooms/${room.roomId}/cloud`, { count: c.count, positions: c.positions, colors: c.colors, board: c.board });
+}
+
+/** 시험 초대/등록 관리. 비밀 코드는 발급 응답에만 존재하며 저장하지 않는다. */
+export interface PersonalCodeIssued { operatorId: string; personalCode: string; expiresAt: string; version?: number }
+export interface ProctorRegistered extends PersonalCodeIssued { name: string; examId: string; examName: string; organizationName: string }
+export interface InvitationStatus { available: boolean; issuedAt: string | null; expiresAt: string | null; revokedAt: string | null; maxRegistrations: number; registrationCount: number }
+export interface InvitationIssued { invitationCode: string; issuedAt: string; expiresAt: string; maxRegistrations: number; registrationCount: number }
+export interface ProctorRegistration { operatorId: string; name: string; status: 'PENDING' | 'APPROVED' | 'REVOKED'; roomIds: string[]; createdAt: string; expiresAt: string; version: number }
+export const registerProctor = (name: string, invitationCode: string) => call<ProctorRegistered>('POST', '/auth/proctor/register', { name: name.trim(), invitationCode: invitationCode.trim() });
+export const invitationStatus = (examId: string, signal?: AbortSignal) => call<InvitationStatus>('GET', `/exams/${encodeURIComponent(examId)}/invitations`, undefined, signal);
+export const issueInvitation = (examId: string) => call<InvitationIssued>('POST', `/exams/${encodeURIComponent(examId)}/invitations`);
+export const revokeInvitation = (examId: string) => call<void>('DELETE', `/exams/${encodeURIComponent(examId)}/invitations`);
+const registrationPath = (examId: string, operatorId: string) => `/exams/${encodeURIComponent(examId)}/registrations/${encodeURIComponent(operatorId)}`;
+export const approveProctor = (examId: string, operatorId: string, roomIds: string[], expectedVersion: number) => call<ProctorRegistration>('POST', `${registrationPath(examId, operatorId)}/approve`, { roomIds, expectedVersion });
+export const revokeProctor = (examId: string, operatorId: string, expectedVersion: number) => call<ProctorRegistration>('POST', `${registrationPath(examId, operatorId)}/revoke`, { expectedVersion });
+export const reissuePersonalCode = (examId: string, operatorId: string, expectedVersion: number) => call<PersonalCodeIssued>('POST', `${registrationPath(examId, operatorId)}/personal-code`, { expectedVersion });
+
+export interface ProctorWorkspace extends ProctorHome { serverRoom: RoomDetail; assignedRooms: RoomDetail[] }
+/** 관리형 감독관의 선택 고사실 편집 자료. 센서·측정 결과를 목업으로 채우지 않는다. */
+export async function loadProctorWorkspace(selectedRoomId?: string): Promise<ProctorWorkspace> {
+  const me = await call<ServerMe>('GET', '/me');
+  if (me.role !== 'PROCTOR' || me.enrollmentStatus !== 'APPROVED' || !me.roomIds.length) throw new ApiError(403, '승인된 고사실 배정이 없어요. 본부에 확인해 주세요.');
+  if (selectedRoomId && !me.roomIds.includes(selectedRoomId)) throw new ApiError(403, '선택한 고사실의 배정이 없어요. 본부에 확인해 주세요.');
+  const rooms = await Promise.all(me.roomIds.map(id => call<RoomDetail>('GET', `/rooms/${encodeURIComponent(id)}`)));
+  const room = rooms.find(item => item.roomId === selectedRoomId) ?? rooms[0]; const raw = room.layout;
+  return { serverRoom: room, assignedRooms: rooms, exam: { examId: me.examId ?? '', name: me.examName ?? '', examDate: '' }, proctorName: me.name,
+    room: { examRoomId: room.roomId, name: room.name, building: '', widthM: raw.width, depthM: raw.depth },
+    layout: fromRoom04(raw, room.layoutVersion, []), periods: [], steps: [], sensors: [] };
+}
+/** 화면에서 읽은 버전을 사용해 타 사용자의 수정 덮어쓰기를 막고 기존 경계·구역을 보존한다. */
+export async function saveProctorLayout(workspace: ProctorWorkspace, layout: RoomLayout) {
+  const token = storage.get();
+  const currentRoom = await getServerVideoRoomId(undefined, workspace.serverRoom.roomId);
+  if (token !== storage.get() || currentRoom !== workspace.serverRoom.roomId) throw new ApiError(409, '배정 또는 로그인이 변경됐어요. 홈에서 고사실을 다시 확인해 주세요.');
+  const raw = workspace.serverRoom.layout;
+  const originals = new Map(raw.seats.map(seat => [seat.id, seat]));
+  const oldDesks = new Set(raw.seats.map(seat => seat.deskId));
+  const usedIds = new Set(raw.objects.map(object => object.id));
+  const movements = new Map<string, { x: number; y: number }>();
+  const additions: Room04['objects'] = [];
+  const seats = layout.seats.map(seat => {
+    const original = originals.get(seat.seatId);
+    if (original) {
+      if (original.deskId) {
+        // 저장 좌표와 같은 mm 정밀도로 비교해 동일 이동의 부동소수 오차를 없앤다.
+        const delta = { x: r3(seat.posXM - original.x), y: r3(seat.posYM - original.y) };
+        const previous = movements.get(original.deskId);
+        if (previous && (previous.x !== delta.x || previous.y !== delta.y)) throw new ApiError(409, '하나의 책상을 공유하는 좌석은 함께 이동해 주세요.');
+        movements.set(original.deskId, delta);
+      }
+      return { ...original, label: seat.label, x: seat.posXM, y: seat.posYM };
+    }
+    const generated = toRoom04({ ...layout, seats: [seat], name: workspace.serverRoom.name, widthM: raw.width, depthM: raw.depth, heightM: raw.height, deskHM: layout.deskHM ?? 0.75 });
+    let deskId = `desk-${seat.seatId}`; let suffix = 1;
+    while (usedIds.has(deskId)) deskId = `desk-${seat.seatId}-${suffix++}`;
+    usedIds.add(deskId);
+    additions.push({ ...generated.objects[0], id: deskId });
+    return { ...generated.seats[0], deskId };
+  });
+  const retainedDesks = new Set(seats.map(seat => seat.deskId));
+  const objects = raw.objects.filter(object => !oldDesks.has(object.id) || retainedDesks.has(object.id)).map(object => {
+    const delta = movements.get(object.id);
+    return delta && (delta.x || delta.y) ? { ...object, x: r3(object.x + delta.x), y: r3(object.y + delta.y) } : object;
+  });
+  return call<{ roomId: string; layoutVersion: number; confirmed: boolean }>('PUT', `/rooms/${encodeURIComponent(currentRoom)}/layout`, { expectedVersion: workspace.serverRoom.layoutVersion, confirmed: false,
+    layout: { ...raw, seats, objects: [...objects, ...additions] } });
 }

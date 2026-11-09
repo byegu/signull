@@ -1,6 +1,6 @@
 # Signull MVP 데이터 모델
 
-기준: 2026-10-28 API/ERD v0.2 + 2026-11-09 기관 본부 기록자 확장 · **V1~V4: 18개 테이블 / 161개 컬럼**.
+기준: 2026-10-28 API/ERD v0.2 + 2026-11-09 기관 본부 기록자·시험 초대 확장 · **V1~V5: 20개 테이블 / 176개 컬럼**.
 
 현재 구현 기준은 [Copy of 자율 pjt](https://www.erdcloud.com/d/K6DRYoJQjYxnrS8hJ)와 [API 명세서](https://app.notion.com/p/API-829c59cf09c8832d8feb01b520de3eec)의 v0.2 검토 내용입니다. 이전 24개 테이블·191개 컬럼 모델은 Git 이력에 남으며 새 DB에 적용하지 않습니다.
 
@@ -8,7 +8,7 @@
 |---|---|
 | [`V1__create_mvp_schema.sql`](../../service-api/src/main/resources/db/migration/V1__create_mvp_schema.sql) | **실행 원본**. 앱이 Flyway로 적용합니다. 한글 논리명은 COMMENT ON에 있습니다. |
 | [`R__development_seed.sql`](../../service-api/src/main/resources/db/devmigration/R__development_seed.sql) | dev 전용 초기 데이터. 운영 location에 포함하지 않습니다. |
-| [`schema.sql`](schema.sql) | V1~V4 누적 참조용 복사본. DB에 별도로 실행하지 않습니다. |
+| [`schema.sql`](schema.sql) | V1~V5 누적 참조용 복사본. DB에 별도로 실행하지 않습니다. |
 | [`erdcloud-import.sql`](erdcloud-import.sql) | ERDCloud MySQL 파서용. 실제 PostgreSQL 실행용이 아닙니다. |
 | [`generate.py`](generate.py) | Flyway에서 위 참조 파일을 생성합니다. `--check`로 최신 여부를 확인합니다. |
 
@@ -20,6 +20,8 @@ python docs/db/generate.py --check
 ERDCloud용은 PK/FK/UNIQUE를 ALTER TABLE로 분리하고 논리명을 인라인 COMMENT로 옮깁니다. PostgreSQL의 JSONB/TIMESTAMPTZ/UUID는 시각화용 타입으로 변환합니다. CHECK·부분 UNIQUE·일반 인덱스·기본값은 변환하지 않으므로 **실제 제약은 Flyway를 기준으로 확인**합니다. 생성기는 누적 CREATE/COMMENT·제약 추가·단순 ADD COLUMN·DROP NOT NULL을 지원하며 그 밖의 변환은 명시적으로 실패합니다.
 
 V4는 사건 조치 기록자에 기관 FK `recorder_organization_id`를 추가합니다. 담당자 FK와 기관 FK 중 정확히 하나만 존재하도록 CHECK를 적용하며 기존 담당자 이력은 그대로 보존합니다. 실제 ERDCloud 화면은 별도 갱신 전까지 이 생성 파일과 다를 수 있습니다.
+
+V5는 [시험 초대·등록 계약](../exam-proctor-onboarding.md)에 따라 `exam_invitation`과 `exam_proctor_registration`을 추가합니다. 공용 초대와 개인 코드는 서로 다른 무작위 자격이며 원문 대신 SHA-256 다이제스트만 저장합니다. 등록 상태, JWT 자격 UUID 버전, 낙관적 잠금 버전, 발급·변경 기관과 시각을 보관합니다. 기존 exam_operator와 operator_room을 그대로 재사용하며 기존 개발 계정은 신규 등록으로 자동 전환하지 않습니다.
 
 V2는 기존 V1과 데이터를 수정하지 않고 제어용 테이블3개만 추가합니다. [MVP 정책](../control-mvp-policy.md)과 [내부 연동 계약](../service-interface.md)을 함께 확인합니다.
 
@@ -39,6 +41,8 @@ V3([S15P31B104-157](https://ssafy.atlassian.net/browse/S15P31B104-157))는 영�
 | 제어 | period_control_request | 교시 범위 UUID·generation·최초 접수 영수증·종료 cutoff |
 | 제어 | session_control_command | 고정 세션 명령·전송 임대·재시도·적용 결과 |
 | 운영 | exam_operator / operator_room | HQ/HALLWAY/PROCTOR 담당자와 고사실 배정. 기관 회원과 별도입니다. |
+| 인증·등록 | exam_invitation | 시험별 현재 초대 다이제스트·유효기간·폐기 시각·발급 기관 |
+| 인증·등록 | exam_proctor_registration | 감독관 승인 상태, 개인 자격 다이제스트·만료·JWT 버전·관리 버전·최종 변경자 |
 | 센서 | sensor_node | 현재 기관·고사실·설치 위치·실측 검증 기능·서버 수신 시각 |
 | 신호 | allowed_device | 세션별 허용 신호와 해제 이력 |
 | 사건 | detection_event | 분석 사건 revision과 운영 변경까지 포함하는 resource version |
@@ -52,6 +56,7 @@ V3([S15P31B104-157](https://ssafy.atlassian.net/browse/S15P31B104-157))는 영�
 - exam → exam_period / exam_operator
 - exam_period + exam_room → exam_room_session
 - exam_operator + exam_room → operator_room (assigned_by는 organization)
+- exam → exam_invitation (issued_by는 organization), exam_operator → exam_proctor_registration (changed_by는 organization)
 - exam_room → room_scan / sensor_node(미배정이면 NULL)
 - session → allowed_device / detection_event / sensor_fault / exam_report
 - event → event_action (corrects_action_id로 같은 테이블의 원본 조치 참조)

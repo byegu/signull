@@ -57,6 +57,12 @@ auth:
     max-attempts: ${AUTH_LOGIN_MAX_ATTEMPTS:20}
     window: ${AUTH_LOGIN_WINDOW:PT1M}
 
+signull:
+  proctor:
+    invitation-ttl: ${PROCTOR_INVITATION_TTL:PT24H}
+    credential-ttl: ${PROCTOR_CREDENTIAL_TTL:P7D}
+    max-registrations: ${PROCTOR_MAX_REGISTRATIONS:200}
+
 control:
   minimum-sensors: ${CONTROL_MINIMUM_SENSORS:4}
   heartbeat-max-age: ${CONTROL_HEARTBEAT_MAX_AGE:PT30S}

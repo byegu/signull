@@ -217,6 +217,27 @@ CREATE TABLE `exam_room_cloud` (
     `updated_at` DATETIME NOT NULL COMMENT '마지막 저장 시각'
 ) COMMENT = '영상 등록으로 재구성한 고사실 3D 점군 (화면 배경용, 분석 입력 아님)';
 
+CREATE TABLE `exam_invitation` (
+    `exam_id` BIGINT NOT NULL COMMENT '초대를 발급한 시험',
+    `code_digest` VARCHAR(64) NOT NULL COMMENT '정규화한 공용 초대 코드의 SHA-256 다이제스트',
+    `issued_by` BIGINT NOT NULL COMMENT '현재 초대를 발급한 기관 계정',
+    `issued_at` DATETIME NOT NULL COMMENT '현재 초대 발급 시각',
+    `expires_at` DATETIME NOT NULL COMMENT '현재 초대 만료 시각',
+    `revoked_at` DATETIME NULL COMMENT '현재 초대 폐기 시각. 유효하면 NULL'
+) COMMENT = '시험별 현재 공용 초대. 원문 대신 SHA-256 다이제스트만 보관';
+
+CREATE TABLE `exam_proctor_registration` (
+    `operator_id` BIGINT NOT NULL COMMENT '시험 소속 감독관',
+    `status` VARCHAR(20) NOT NULL COMMENT 'PENDING 승인 대기, APPROVED 승인, REVOKED 해제',
+    `code_digest` VARCHAR(64) NOT NULL COMMENT '정규화한 개인 접속 코드의 SHA-256 다이제스트',
+    `credential_version` VARCHAR(36) NOT NULL COMMENT '코드 재발급과 해제 시 교체하는 JWT 자격 버전',
+    `created_at` DATETIME NOT NULL COMMENT '최초 등록 시각',
+    `expires_at` DATETIME NOT NULL COMMENT '현재 개인 자격 만료 시각',
+    `version` INTEGER NOT NULL COMMENT '본부 관리 요청의 낙관적 잠금 버전',
+    `changed_by` BIGINT NULL COMMENT '마지막 승인·해제·개인 코드 재발급을 실행한 기관 계정. 최초 가입은 NULL',
+    `updated_at` DATETIME NOT NULL COMMENT '가입 또는 마지막 관리 변경 시각'
+) COMMENT = '공개 초대 가입 감독관의 승인 상태와 개인 자격. 동명이인 허용';
+
 ALTER TABLE organization ADD CONSTRAINT pk_organization PRIMARY KEY (organization_id);
 ALTER TABLE exam ADD CONSTRAINT pk_exam PRIMARY KEY (exam_id);
 ALTER TABLE exam ADD CONSTRAINT fk_exam_organization_id FOREIGN KEY (organization_id) REFERENCES organization (organization_id);
@@ -274,3 +295,11 @@ ALTER TABLE session_control_command ADD CONSTRAINT uq_command_target UNIQUE (req
 ALTER TABLE exam_room_cloud ADD CONSTRAINT pk_exam_room_cloud PRIMARY KEY (exam_room_id);
 ALTER TABLE exam_room_cloud ADD CONSTRAINT fk_cloud_room FOREIGN KEY (exam_room_id) REFERENCES exam_room (exam_room_id) ON DELETE CASCADE;
 ALTER TABLE event_action ADD CONSTRAINT fk_event_action_recorder_organization FOREIGN KEY (recorder_organization_id) REFERENCES organization (organization_id);
+ALTER TABLE exam_invitation ADD CONSTRAINT pk_exam_invitation PRIMARY KEY (exam_id);
+ALTER TABLE exam_invitation ADD CONSTRAINT fk_exam_invitation_exam FOREIGN KEY (exam_id) REFERENCES exam (exam_id);
+ALTER TABLE exam_invitation ADD CONSTRAINT fk_exam_invitation_issuer FOREIGN KEY (issued_by) REFERENCES organization (organization_id);
+ALTER TABLE exam_invitation ADD CONSTRAINT uq_exam_invitation_digest UNIQUE (code_digest);
+ALTER TABLE exam_proctor_registration ADD CONSTRAINT pk_exam_proctor_registration PRIMARY KEY (operator_id);
+ALTER TABLE exam_proctor_registration ADD CONSTRAINT fk_exam_proctor_registration_operator FOREIGN KEY (operator_id) REFERENCES exam_operator (operator_id);
+ALTER TABLE exam_proctor_registration ADD CONSTRAINT fk_exam_proctor_registration_actor FOREIGN KEY (changed_by) REFERENCES organization (organization_id);
+ALTER TABLE exam_proctor_registration ADD CONSTRAINT uq_exam_proctor_registration_digest UNIQUE (code_digest);

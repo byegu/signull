@@ -1,8 +1,9 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api, type RoomLayout } from '../../../api';
 import type { VideoLayoutResult } from '../../../api/layout';
-import { SERVICE_API, getServerVideoRoomId, hasServiceToken, saveServerRoom } from '../../../api/service';
+import { SERVICE_API, getServerVideoRoomId, hasServiceToken, loadProctorWorkspace, saveServerRoom } from '../../../api/service';
+import { useAuth } from '../../../app/authContext';
 import { FloorPlan } from '../../../components/FloorPlan';
 import { Page } from '../../../components/Shell';
 import { Modal } from '../../../components/ui';
@@ -37,8 +38,15 @@ const num = (t: string) => (t.trim() === '' || !(Number(t) > 0) ? null : Number(
  * 확정은 사진 등록과 같은 api.importScanLayout 으로 하므로 배치 편집 이후 단계는 그대로 이어진다.
  */
 export function VideoImportPage() {
+  const [params] = useSearchParams();
+  const roomId = params.get('room') || undefined;
+  return <VideoImport key={roomId ?? 'default'} selectedRoomId={roomId} />;
+}
+function VideoImport({ selectedRoomId }: { selectedRoomId?: string }) {
   const navigate = useNavigate();
-  const home = useAsync(() => api.getHome());
+  const { user } = useAuth();
+  const managed = user?.enrollmentStatus === 'APPROVED';
+  const home = useAsync(() => managed ? loadProctorWorkspace(selectedRoomId) : api.getHome());
   const { workflow, state } = useVideoWorkflow();
   const { clip, frames, extracting, thumbs, room, desk, grid, name, job, analyzing, error, result, stale } = state;
   const setRoom = (value: typeof room | ((v: typeof room) => typeof room)) => workflow.set('room', value);
@@ -64,11 +72,17 @@ export function VideoImportPage() {
     if (!home.data) return;
     let active = true;
     const homeData = home.data;
-    const scope = SERVICE_API && hasServiceToken()
-      ? getServerVideoRoomId().then((id) => 'server:' + id)
+    const scope = (managed || SERVICE_API) && hasServiceToken()
+      ? getServerVideoRoomId(undefined, managed ? selectedRoomId : undefined).then((id) => 'server:' + id)
       : Promise.resolve('mock:' + homeData.exam?.examId + ':' + (homeData.room?.examRoomId ?? 'new'));
     void scope.then((id) => {
       if (!active) return;
+      const previous = workflow.getSnapshot();
+      if (managed && previous.roomScope && previous.roomScope !== id && (previous.clip || previous.result)
+        && !window.confirm('고사실을 바꾸면 현재 영상 작업과 결과가 초기화됩니다. 계속할까요?')) {
+        setScopeError('고사실 변경을 취소했어요. 메뉴의 진행 중인 영상으로 돌아가거나 다시 확인해 주세요.');
+        return;
+      }
       workflow.bindRoom(id);
       if (!workflow.getSnapshot().name) workflow.set('name', homeData.room?.name || '교육장 A');
       setScopeReady(true);
@@ -160,11 +174,11 @@ export function VideoImportPage() {
       // 서버로 로그인한 감독관이면 배정 고사실에도 저장한다 (개발 서버 감독관 로그인)
       if (scope?.startsWith('server:')) await saveServerRoom(input, scope.slice('server:'.length), signal);
       signal.throwIfAborted();
-      await api.importScanLayout(input);
+      if (!managed) await api.importScanLayout(input);
     });
     if (mounted.current) {
       setReplaceOpen(false);
-      if (saved) navigate('/setup/layout');
+      if (saved) navigate(managed && scope?.startsWith('server:') ? `/setup/layout?room=${encodeURIComponent(scope.slice('server:'.length))}` : '/setup/layout');
     }
   };
 
@@ -231,6 +245,7 @@ export function VideoImportPage() {
     <Page crumbs={['감독관', '영상으로 등록']} className={`video-import-page ${result ? 'has-result' : ''}`}>
       <header className="setup-heading video-heading">
         <h1>영상으로 고사실 등록</h1>
+        {managed && <p>저장 대상: {home.data?.room?.name}</p>}
         <p>교실 영상을 분석해 좌석 배치를 준비해요.</p>
         <p>분석 중 홈이나 다른 메뉴로 이동해도 계속 진행돼요. 이 화면으로 돌아오면 진행 상황과 결과를 볼 수 있어요. 새로고침하거나 브라우저 탭을 닫으면 작업이 종료돼요.</p>
         <nav aria-label="준비 단계">01 영상 · 02 배치 · 03 센서 · 04 구역 · 05 기준선</nav>

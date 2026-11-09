@@ -3,7 +3,7 @@ import type { BaselineState, Exam, ExamPeriod, ExamRoom, RoomCloud, RoomLayout, 
 /** 목업 서버의 상태. localStorage 에 저장해서 새로고침해도 흐름이 이어진다 */
 export interface MockDb {
   users: (User & { code: string })[];
-  sessions: Record<string, number>; // token → userId
+  sessions: Record<string, number | string>; // token → userId
   exam: Exam;
   periods: ExamPeriod[];
   room: ExamRoom | null;

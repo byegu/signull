@@ -77,6 +77,10 @@ public class OperatorService {
                 .optional().orElseThrow(OperatorService::denied);
         access.requireOrganization(subject,OPERATOR_MANAGE);
         access.requireExam(subject,operator.examId(),OPERATOR_MANAGE);
+        var enrollment=jdbc.sql("SELECT status FROM exam_proctor_registration WHERE operator_id=:id FOR UPDATE")
+                .param("id",operatorId).query(String.class).optional();
+        if(enrollment.isPresent() && !enrollment.get().equals("APPROVED"))
+            throw new ApiProblem(HttpStatus.CONFLICT,"REGISTRATION_STATE_CONFLICT","승인된 감독관만 고사실 배정을 변경할 수 있습니다.",Map.of());
         rejectPeriodRestriction(input.periodIds());
         var wanted=roomIds(input.roomIds());
         var existing=assignments(List.of(operatorId));

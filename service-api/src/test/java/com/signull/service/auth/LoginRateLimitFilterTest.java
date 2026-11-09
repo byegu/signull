@@ -11,6 +11,14 @@ import org.springframework.mock.web.MockHttpServletResponse;
 
 class LoginRateLimitFilterTest {
     @Test
+    void publicRegistrationAndLoginShareQuotaWhenDevelopmentLoginIsDisabled() throws Exception {
+        var filter = new LoginRateLimitFilter(new AuthProperties(null,new AuthProperties.Login(1,Duration.ofMinutes(1))),
+                Clock.systemUTC(),new ObjectMapper().findAndRegisterModules(),false);
+        assertThat(post(filter,"/api/v1/auth/proctor/register","192.0.2.1")).isEqualTo(204);
+        assertThat(post(filter,"/api/v1/auth/proctor/login","192.0.2.2")).isEqualTo(429);
+        assertThat(post(filter,"/api/v1/auth/organization/login","192.0.2.2")).isEqualTo(204);
+    }
+    @Test
     void proctorAttemptsDoNotConsumeOrganizationQuotaAndForwardedIpCannotBypassLimit() throws Exception {
         var filter = new LoginRateLimitFilter(new AuthProperties(null, new AuthProperties.Login(1, Duration.ofMinutes(1))),
                 Clock.systemUTC(), new ObjectMapper().findAndRegisterModules(), true);

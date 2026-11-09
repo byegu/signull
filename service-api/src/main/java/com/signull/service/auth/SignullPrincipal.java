@@ -23,7 +23,8 @@ public record SignullPrincipal(Type type, long subjectId, long organizationId, L
         /** 기관 자원 관리. */ ORG,
         /** 배정 시험의 본부 운영. */ HQ,
         /** 배정 고사실 모니터링·전달. */ HALLWAY,
-        /** 배정 고사실 사전 준비. */ PROCTOR
+        /** 배정 고사실 사전 준비. */ PROCTOR,
+        /** 승인 대기. 내 정보 외 업무 권한 없음. DB 역할로 저장하지 않음. */ PENDING_PROCTOR
     }
     @Override public String getName() { return type + ":" + subjectId; }
 }

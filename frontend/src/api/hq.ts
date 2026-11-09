@@ -20,7 +20,7 @@ export interface HqOverview {
 }
 
 /** CursorPage를 끝까지 조회하며 BIGINT ID는 문자열로 유지한다. */
-async function allPages<T>(path: string, signal?: AbortSignal): Promise<T[]> {
+export async function allPages<T>(path: string, signal?: AbortSignal): Promise<T[]> {
   const result: T[] = []; const seen = new Set<string>(); let cursor: string | null = null;
   do {
     const suffix: string = cursor ? `&cursor=${encodeURIComponent(cursor)}` : '';

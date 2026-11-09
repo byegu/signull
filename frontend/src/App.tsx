@@ -10,6 +10,9 @@ import { useAuth } from './app/authContext';
 import { ROLE_HOME } from './app/roles';
 import { ToastProvider } from './app/toast';
 import { Shell } from './components/Shell';
+import { JoinPage, WaitingPage } from './pages/OnboardingPages';
+import { ServerProctorHome, ManagedFeatureUnavailable } from './pages/ServerProctorHome';
+import { ProctorManagementPage } from './pages/hq/ProctorManagementPage';
 import { LoginPage } from './pages/LoginPage';
 import { DevSignupPage } from './pages/DevSignupPage';
 import { HomePage } from './pages/HomePage';
@@ -34,6 +37,12 @@ import { HqLivePage } from './pages/hq/HqLivePage';
 import { SERVICE_API, hasServiceToken } from './api/service';
 import { HqServerPage, HqServerUnavailable } from './pages/hq/HqServerPage';
 
+function ProctorRoute({ children, home = false }: { children: ReactNode; home?: boolean }) {
+  const { user } = useAuth();
+  if (user?.enrollmentStatus === 'APPROVED') return home ? <ServerProctorHome /> : <ManagedFeatureUnavailable />;
+  return children;
+}
+
 function HqRoute({ detail = false }: { detail?: boolean }) {
   const { user } = useAuth();
   if (user && SERVICE_API && hasServiceToken()) return <HqServerPage detail={detail} />;
@@ -44,11 +53,12 @@ function ReportRoute({ children }: { children: ReactNode }) {
   return user && SERVICE_API && hasServiceToken() ? <HqServerUnavailable /> : children;
 }
 
-function RequireAuth({ children }: { children: ReactNode }) {
+export function RequireAuth({ children }: { children: ReactNode }) {
   const { user, loading } = useAuth();
   const location = useLocation();
   if (loading) return <div className="center-msg">불러오는 중…</div>;
   if (!user) return <Navigate to="/login" replace state={{ from: location.pathname }} />;
+  if (user.enrollmentStatus === 'PENDING') return <Navigate to="/waiting" replace />;
   return <VideoWorkflowProvider key={`${user.role}:${user.userId}`}>{children}</VideoWorkflowProvider>;
 }
 
@@ -62,6 +72,8 @@ function RequireRole({ role }: { role: Role }) {
 const router = createBrowserRouter(createRoutesFromElements(
   <>
     <Route path="/login" element={<LoginPage />} />
+    <Route path="/join" element={<JoinPage />} />
+    <Route path="/waiting" element={<WaitingPage />} />
     {/* 개발자용 임시 감독관 가입. 화면 어디에도 링크 없이 주소로만 들어온다 */}
     <Route path="/dev/signup" element={<DevSignupPage />} />
     <Route
@@ -77,24 +89,25 @@ const router = createBrowserRouter(createRoutesFromElements(
 
       {/* 감독관 · 고사실 사전 세팅 */}
       <Route element={<RequireRole role="proctor" />}>
-        <Route index element={<HomePage />} />
-        <Route path="setup" element={<SetupEntry />} />
+        <Route index element={<ProctorRoute home><HomePage /></ProctorRoute>} />
+        <Route path="setup" element={<ProctorRoute home><SetupEntry /></ProctorRoute>} />
         {/* 고사실 스캔은 휴대폰 영상 등록이 기본. LiDAR 스캔 파일은 따로, 사진 등록은 버튼만 내렸다 */}
         <Route path="setup/room" element={<VideoImportPage />} />
-        <Route path="setup/room/lidar" element={<ScanImportPage />} />
-        <Route path="setup/room/photo" element={<PhotoImportPage />} />
+        <Route path="setup/room/lidar" element={<ProctorRoute><ScanImportPage /></ProctorRoute>} />
+        <Route path="setup/room/photo" element={<ProctorRoute><PhotoImportPage /></ProctorRoute>} />
         <Route path="setup/room/video" element={<Navigate to="/setup/room" replace />} />
         <Route path="setup/scan" element={<Navigate to="/setup/room" replace />} />
         <Route path="setup/layout" element={<LayoutEditPage />} />
-        <Route path="setup/sensors" element={<SensorConnectPage />} />
-        <Route path="setup/placement" element={<PlacementPage />} />
-        <Route path="setup/baseline" element={<BaselinePage />} />
-        <Route path="setup/detect-test" element={<DetectTestPage />} />
+        <Route path="setup/sensors" element={<ProctorRoute><SensorConnectPage /></ProctorRoute>} />
+        <Route path="setup/placement" element={<ProctorRoute><PlacementPage /></ProctorRoute>} />
+        <Route path="setup/baseline" element={<ProctorRoute><BaselinePage /></ProctorRoute>} />
+        <Route path="setup/detect-test" element={<ProctorRoute><DetectTestPage /></ProctorRoute>} />
       </Route>
 
       {/* 시험장 본부 · 시험 진행과 리포트 */}
       <Route path="hq" element={<RequireRole role="hq_admin" />}>
         <Route index element={<HqRoute />} />
+        <Route path="proctors" element={<ProctorManagementPage />} />
         <Route path="live" element={<HqRoute detail />} />
         <Route path="summary/:periodNo" element={<ReportRoute><PeriodSummaryPage /></ReportRoute>} />
         <Route path="reports" element={<ReportRoute><ReportListPage /></ReportRoute>} />
