@@ -74,8 +74,13 @@ export function defaultSensorPlacements(widthM: number, depthM: number, nodeIds:
     [widthM - inset, inset],
     [inset, depthM - inset],
     [widthM - inset, depthM - inset],
+    // 5개 이상(팀 합의: 6개까지): 5=왼벽 가운데 6=오른벽 가운데 7=앞벽 가운데 8=뒷벽 가운데
+    [inset, depthM / 2],
+    [widthM - inset, depthM / 2],
+    [widthM / 2, inset],
+    [widthM / 2, depthM - inset],
   ];
-  return nodeIds.slice(0, 4).map((id, i) => ({
+  return nodeIds.slice(0, corners.length).map((id, i) => ({
     sensorNodeId: id,
     anchorNo: i + 1,
     posXM: round2(corners[i][0]),
