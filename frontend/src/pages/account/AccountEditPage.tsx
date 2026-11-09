@@ -1,6 +1,8 @@
 import { useId, useRef, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../../api';
+import { hasServiceToken } from '../../api/service';
+import { ServerAccountPage } from './ServerAccountPage';
 import { useAuth } from '../../app/authContext';
 import { ROLE_LABEL } from '../../app/roles';
 import { Page } from '../../components/Shell';
@@ -9,6 +11,10 @@ import { errorMessage, useAsync } from '../../lib/useAsync';
 import './account.css';
 
 export function AccountEditPage() {
+  return hasServiceToken() ? <ServerAccountPage editing /> : <MockAccountEditPage />;
+}
+
+function MockAccountEditPage() {
   const { user, setUser } = useAuth();
   const navigate = useNavigate();
   const code = useAsync(() => api.accessCode());

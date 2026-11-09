@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../api';
+import { hasServiceToken } from '../../api/service';
+import { ServerAccountPage } from './ServerAccountPage';
 import { useAuth } from '../../app/authContext';
 import { ROLE_LABEL } from '../../app/roles';
 import { LogoutDialog, Page } from '../../components/Shell';
@@ -15,6 +17,10 @@ export function formatDateTime(iso: string) {
 }
 
 export function AccountPage() {
+  return hasServiceToken() ? <ServerAccountPage /> : <MockAccountPage />;
+}
+
+function MockAccountPage() {
   const { user } = useAuth();
   const history = useAsync(() => api.loginHistory());
   const [confirmLogout, setConfirmLogout] = useState(false);
