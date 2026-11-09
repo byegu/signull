@@ -119,9 +119,9 @@ S15P31B104-102부터 고사실 객체는 [중심 기준 회전 계약](exam-room
 
 [Jira24](https://ssafy.atlassian.net/browse/S15P31B104-24), [Draft MR21](https://lab.ssafy.com/s15-final/S15P31B104/-/merge_requests/21). 기능 커밋2db6e3a. Jira의 기존 담당·에픽·진행 중 상태·현재 스프린트와 저장된 기한10/30·초기 추정3SP·선행98 연결을 확인했습니다. 사람 리뷰는 남아 있습니다.
 
-검증 명령: service-api에서 `gradlew.bat integrationTest --tests '*SensorApiIntegrationTest'`, 전체 `gradlew.bat check bootJar javadoc`. 결과와 리뷰 보완은 아래에 기록합니다.
+검증 명령: backend에서 `gradlew.bat integrationTest --tests '*SensorApiIntegrationTest'`, 전체 `gradlew.bat check bootJar javadoc`. 결과와 리뷰 보완은 아래에 기록합니다.
 
-2026-10-28 최종 검증: 단위24 + 실제 PostgreSQL 통합100 = **124개**, 실패·오류·건너뜀0. 새 센서 통합 테스트21개가 포함됩니다. Javadoc은 service-api/build/docs/javadoc/index.html에 생성되며 기존 기본 생성자 설명 경고6개가 유지됩니다. UTF-8/DocLint를 낮추지 않았습니다.
+2026-10-28 최종 검증: 단위24 + 실제 PostgreSQL 통합100 = **124개**, 실패·오류·건너뜀0. 새 센서 통합 테스트21개가 포함됩니다. Javadoc은 backend/build/docs/javadoc/index.html에 생성되며 기존 기본 생성자 설명 경고6개가 유지됩니다. UTF-8/DocLint를 낮추지 않았습니다.
 
 별도 일회용 PostgreSQL에서 dev JAR로 기관 로그인 → 미설치4개 조회 → 새 방 생성 → 미설치 node5 설치 → 해당 방 센서1개 조회를 확인했습니다. 설치 후 UNKNOWN 상태를 유지하고 범위 밖 좌표400/INVALID_PLACEMENT, 무인증401을 확인했습니다. 앱·검증 DB를 종료했고 기존 개발 DB는 변경하지 않았습니다. 첫 실행의 JAR 파일명 오기를 바로잡은 후 검증했으며 제품 결함은 아니었습니다.
 

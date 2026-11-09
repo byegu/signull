@@ -145,7 +145,7 @@ import { summarizeTrace } from "./index.js";
 const trace = [
   "2026-11-02T04:50:12.000Z 00O \u001b[36;1mRunning with gitlab-runner 19.5.0\u001b[0;m",
   "2026-11-02T04:50:12.100Z 00O Preparing environment",
-  "2026-11-02T04:50:13.000Z 00O $ cd service-api",
+  "2026-11-02T04:50:13.000Z 00O $ cd backend",
   "2026-11-02T04:51:00.000Z 01O > Task :compileJava UP-TO-DATE",
   "2026-11-02T04:51:40.730Z 01O 2026-11-02T04:51:40.730Z  INFO 111328 --- [tomcat-shutdown] GracefulShutdown : complete",
   "2026-11-02T04:52:41.185Z 01E 321 tests completed, 1 failed",

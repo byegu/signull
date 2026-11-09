@@ -96,9 +96,9 @@ POST는 위처럼 data.sessions 배열을 반환합니다. GET /sessions/101의 
 
 기준 커밋1c88642, 브랜치 feature/S15P31B104-100-period-session-api. 선행 MR21이 미병합이므로 임시 target은 feature/S15P31B104-24-sensor-placement-api입니다. 현재 checkout의 기본 push 옵션이 기존 MR target도 develop으로 바꿀 수 있으므로 **매 push에** `-o merge_request.target=feature/S15P31B104-24-sensor-placement-api`를 명시합니다. GitLab UI의 target·실제 변경 파일·커밋 목록도 확인합니다. 선행 MR17→18→19→20→21 병합 후 최신 develop으로 이번 변경만 정렬하고 target 변경·사람 리뷰·최종 CI를 진행합니다. 자동 병합·배포하지 않습니다.
 
-검증 명령은 service-api에서 `gradlew.bat integrationTest --tests '*SessionApiIntegrationTest'`와 전체 `gradlew.bat check bootJar javadoc`입니다. 최종 결과·후속 항목은 아래에 기록합니다.
+검증 명령은 backend에서 `gradlew.bat integrationTest --tests '*SessionApiIntegrationTest'`와 전체 `gradlew.bat check bootJar javadoc`입니다. 최종 결과·후속 항목은 아래에 기록합니다.
 
-2026-10-28 최종 전체 검증: **단위24 + 실제 PostgreSQL 통합125 =149개**, 실패·오류·건너뜀0. 신규 세션25개가 포함됩니다. Javadoc은 service-api/build/docs/javadoc/index.html에 생성되며 기존 기본 생성자 설명 경고6개가 유지됩니다. UTF-8/DocLint는 유지했습니다.
+2026-10-28 최종 전체 검증: **단위24 + 실제 PostgreSQL 통합125 =149개**, 실패·오류·건너뜀0. 신규 세션25개가 포함됩니다. Javadoc은 backend/build/docs/javadoc/index.html에 생성되며 기존 기본 생성자 설명 경고6개가 유지됩니다. UTF-8/DocLint는 유지했습니다.
 
 독립 Astra 리뷰에서 담당자 동시 생성의 FK 암묵 잠금과 새 시험 FOR UPDATE의 교착1건을 발견했습니다. 실제 PostgreSQL에서 방 우선 잠금→세션의 방 대기→담당자 FK INSERT 순서를 강제해 HTTP500과 deadlock을 재현한 뒤, 시험·교시 보호를 FOR NO KEY UPDATE로 변경하여 같은 테스트를 통과시켰습니다. 수정 후 전체149개를 재검증했습니다. 미해결 Critical/Important 또는 후속 Minor는 없습니다. 이는 이번 변경 리뷰 범위이며 사람 리뷰를 대체하지 않습니다.
 

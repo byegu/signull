@@ -7,7 +7,7 @@
 
 | 항목 | 구성 |
 |---|---|
-| 서비스 서버 | `service-api/`, Java 21, Spring Boot 3.5.16, Gradle Wrapper 8.14.3 |
+| 서비스 서버 | `backend/`, Java 21, Spring Boot 3.5.16, Gradle Wrapper 8.14.3 |
 | 데이터 계층 | Spring Data JPA, PostgreSQL 16, Flyway. 스키마 생성은 Flyway만 담당합니다. |
 | 로컬 메시징 | Mosquitto 2. MQTT 수집·판정은 추후 Python 분석 서버에서 구현합니다. |
 | 초기 HTTP | `/actuator/health`, `/actuator/health/liveness`, `/actuator/health/readiness` |
@@ -36,11 +36,11 @@ docker compose -f infra/compose.local.yml ps
 ## 2. 개발 서버 실행
 
 ```powershell
-cd service-api
+cd backend
 .\gradlew.bat bootRun --args='--spring.profiles.active=dev'
 ```
 
-macOS/Linux에서는 `./gradlew`를 사용합니다. IntelliJ는 `service-api/build.gradle`을 Gradle 프로젝트로 열고 Gradle JVM과 Project SDK를 Java 21로 지정합니다. 실행 프로필에 `dev`를 명시합니다.
+macOS/Linux에서는 `./gradlew`를 사용합니다. IntelliJ는 `backend/build.gradle`을 Gradle 프로젝트로 열고 Gradle JVM과 Project SDK를 Java 21로 지정합니다. 실행 프로필에 `dev`를 명시합니다.
 
 별도 터미널에서 확인합니다.
 
@@ -79,7 +79,7 @@ docker compose -f infra/compose.local.yml exec postgres psql -U signull_dev -d s
 
 ## 4. 테스트와 빌드
 
-`service-api/`에서 실행합니다.
+`backend/`에서 실행합니다.
 
 ```powershell
 .\gradlew.bat test

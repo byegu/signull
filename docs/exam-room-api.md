@@ -128,7 +128,7 @@ Windows에서 `Bad address: listen`이 나면 `DB_URL=jdbc:postgresql://127.0.0.
 
 ## 실행·검증·병합
 
-Docker가 켜진 상태에서 service-api의 `gradlew.bat check bootJar javadoc`를 실행합니다. dev 프로필은 기존 Compose와 개발 seed를 사용합니다. V1/개발 seed는 이번 작업에서 변경하지 않았습니다. 프로덕션 키·토큰을 문서나 Jira에 붙이지 않습니다.
+Docker가 켜진 상태에서 backend의 `gradlew.bat check bootJar javadoc`를 실행합니다. dev 프로필은 기존 Compose와 개발 seed를 사용합니다. V1/개발 seed는 이번 작업에서 변경하지 않았습니다. 프로덕션 키·토큰을 문서나 Jira에 붙이지 않습니다.
 
 기준 커밋 f42f562, 브랜치 feature/S15P31B104-97-exam-room-api. 선행 MR17/18이 미병합이므로 임시 target은 feature/S15P31B104-95-organization-auth입니다. 17→18 병합 후 새 develop 기준으로 이번 커밋만 정렬·target 변경하고 사람 리뷰·최종 검증을 거쳐야 합니다. CI의 relay/review 통과는 Gradle 통합 검증과 구분합니다. 자동 병합·배포는 하지 않습니다.
 

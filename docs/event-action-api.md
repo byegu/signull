@@ -112,8 +112,8 @@ ACK의 실제 수행자는 로그인한 본인으로 제한합니다. 기관은 
 실제 PostgreSQL16 Testcontainers HTTP 통합 테스트 `EventActionApiIntegrationTest`: 역할별 확인·메모·재조회, 사건 분석/상태 보존, 동시 요청 중복/내용 충돌, 영수증 재사용, 스냅샷 보존, 배정 회수와 잠금 대기, 미정 정책·타입·커서 경계를 확인합니다. 합성 사건은 테스트 전용 fixture이며 실제 안경 탐지나 데이터 수집이 구현되었다는 근거가 아닙니다.
 
 ```powershell
-.\service-api\gradlew.bat -p service-api integrationTest --tests '*EventActionApiIntegrationTest'
-.\service-api\gradlew.bat -p service-api check bootJar javadoc
+.\backend\gradlew.bat -p backend integrationTest --tests '*EventActionApiIntegrationTest'
+.\backend\gradlew.bat -p backend check bootJar javadoc
 ```
 
-2026-10-29 검증: 전체 `check bootJar javadoc --rerun-tasks` 통과. 단위51 + 실제 PostgreSQL 통합283 = **334개**, 실패/오류/건너뜀0. 신규 사건 확인 테스트31개 포함. Javadoc은 UTF-8/DocLint 유지, 기존 기본 생성자 경고6개이며 새 경고는 없습니다. 생성 위치는 `service-api/build/docs/javadoc/`이고 생성물을 커밋하지 않습니다. GitLab의 기존 Node relay CI와 로컬 Java/PostgreSQL 실행 결과는 별개입니다.
+2026-10-29 검증: 전체 `check bootJar javadoc --rerun-tasks` 통과. 단위51 + 실제 PostgreSQL 통합283 = **334개**, 실패/오류/건너뜀0. 신규 사건 확인 테스트31개 포함. Javadoc은 UTF-8/DocLint 유지, 기존 기본 생성자 경고6개이며 새 경고는 없습니다. 생성 위치는 `backend/build/docs/javadoc/`이고 생성물을 커밋하지 않습니다. GitLab의 기존 Node relay CI와 로컬 Java/PostgreSQL 실행 결과는 별개입니다.

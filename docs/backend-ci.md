@@ -4,13 +4,13 @@ Jira S15P31B104-132. 기존 INFRA 작업115/MR32가 Java21·Docker·`check bootJ
 
 ## 실행 범위와 명령
 
-`.gitlab-ci.yml`의 `backend-test`는 MR·develop·master에서 필수로 실행됩니다. 경로별 생략이나 자동 재시도는 없습니다. `check`는 `service-api/build.gradle`의 `integrationTest`를 포함하며, 테스트가 띄운 PostgreSQL16 컨테이너에서 Flyway·HTTP·권한·동시성을 검증합니다. 로컬 Compose/운영 DB·H2를 사용하지 않습니다.
+`.gitlab-ci.yml`의 `backend-test`는 MR·develop·master에서 필수로 실행됩니다. 경로별 생략이나 자동 재시도는 없습니다. `check`는 `backend/build.gradle`의 `integrationTest`를 포함하며, 테스트가 띄운 PostgreSQL16 컨테이너에서 Flyway·HTTP·권한·동시성을 검증합니다. 로컬 Compose/운영 DB·H2를 사용하지 않습니다.
 
 ```bash
 java -version
 javac -version
 docker version --format 'Docker client={{.Client.Version}} server={{.Server.Version}}'
-cd service-api
+cd backend
 ./gradlew --no-daemon --console=plain clean check bootJar javadoc
 ```
 
@@ -20,10 +20,10 @@ shell executor는 호스트의 JDK·Docker를 사용하므로 Docker 이미지�
 
 ## 결과와 배포의 경계
 
-- JUnit: `service-api/build/test-results/test/TEST-*.xml`, `integrationTest/TEST-*.xml`. 실패/오류/건너뜀을 실제 결과로 확인합니다. JUnit 업로드 자체가 성공/실패를 판정하는 것은 아니며 Gradle의 종료 코드가 job을 결정합니다.
-- HTML: `service-api/build/reports/tests/test/index.html`, `integrationTest/index.html`. XML 원본과 함께 실패한 job에서도 artifact로 보관합니다. 테스트 전 기동 오류라면 리포트가 없을 수 있으므로 job 로그의 환경 진단·실패 task도 확인합니다.
-- JAR: `service-api/build/libs/*.jar` 경로와 deploy의 `needs: [backend-test]`를 유지합니다. 검증 실패 시 필수 job은 실패하며 배포에 성공 산출물로 넘기지 않습니다.
-- Javadoc: UTF-8·DocLint를 유지하고 `service-api/build/docs/javadoc/`에 생성합니다. 생성물을 Git에 올리지 않습니다. 경고와 오류를 구분하고 경고 개수를 숨기지 않습니다.
+- JUnit: `backend/build/test-results/test/TEST-*.xml`, `integrationTest/TEST-*.xml`. 실패/오류/건너뜀을 실제 결과로 확인합니다. JUnit 업로드 자체가 성공/실패를 판정하는 것은 아니며 Gradle의 종료 코드가 job을 결정합니다.
+- HTML: `backend/build/reports/tests/test/index.html`, `integrationTest/index.html`. XML 원본과 함께 실패한 job에서도 artifact로 보관합니다. 테스트 전 기동 오류라면 리포트가 없을 수 있으므로 job 로그의 환경 진단·실패 task도 확인합니다.
+- JAR: `backend/build/libs/*.jar` 경로와 deploy의 `needs: [backend-test]`를 유지합니다. 검증 실패 시 필수 job은 실패하며 배포에 성공 산출물로 넘기지 않습니다.
+- Javadoc: UTF-8·DocLint를 유지하고 `backend/build/docs/javadoc/`에 생성합니다. 생성물을 Git에 올리지 않습니다. 경고와 오류를 구분하고 경고 개수를 숨기지 않습니다.
 - MR의 `deploy-dev`는 별도 수동 job입니다. CI 점검 목적으로 실행하지 않습니다. develop/master 병합 뒤 배포는 기존 CD 계약을 따릅니다.
 
 GitLab은 이름이 중복된 테스트를 UI에서 한 번만 표시할 수 있습니다. 화면의 개수를 원본 XML 합계와 동일하다고 가정하거나 고정 숫자에 맞추지 않습니다. [GitLab JUnit 문서](https://docs.gitlab.com/ci/testing/unit_test_reports/). 현재 `@Testcontainers` 통합 테스트는 Docker가 없을 때 실패하며, skip 또는 H2로 대체하는 구성을 추가하지 않습니다.

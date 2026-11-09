@@ -1,6 +1,6 @@
 """Flyway migration에서 DB 참조 SQL과 ERDCloud import 파일을 만듭니다.
 
-실행 원본은 service-api/src/main/resources/db/migration/V*.sql입니다.
+실행 원본은 backend/src/main/resources/db/migration/V*.sql입니다.
 누적 CREATE/제약 추가/COMMENT, ADD COLUMN, DROP NOT NULL을 지원합니다.
 그 밖의 컬럼/테이블 변환은 명시적으로 거부합니다.
 --check는 생성 파일이 최신인지 확인하며 파일을 쓰지 않습니다.
@@ -10,7 +10,7 @@ import re
 from pathlib import Path
 
 BASE = Path(__file__).resolve().parent
-MIGRATIONS = BASE.parents[1] / 'service-api/src/main/resources/db/migration'
+MIGRATIONS = BASE.parents[1] / 'backend/src/main/resources/db/migration'
 
 
 def render():

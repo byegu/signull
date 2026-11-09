@@ -20,8 +20,8 @@ test -f "$dir/.env" || {
 }
 
 # bootJar 외에 -plain.jar 이 같이 남을 수 있어 그것만 걸러냅니다.
-jar=$(ls service-api/build/libs/*.jar 2>/dev/null | grep -v -- '-plain' | head -1)
-test -n "$jar" || { echo "service-api/build/libs 에 jar 이 없습니다."; exit 1; }
+jar=$(ls backend/build/libs/*.jar 2>/dev/null | grep -v -- '-plain' | head -1)
+test -n "$jar" || { echo "backend/build/libs 에 jar 이 없습니다."; exit 1; }
 
 # 배포 후 수동 compose up에서도 같은 환경으로 기동할 수 있도록 값을 고정합니다.
 if ! grep -Fq -- '"--signull.dev-proctor.enabled=false"' infra/compose.server.yml; then

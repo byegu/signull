@@ -27,10 +27,10 @@
 
 ## 현재 구조·계약
 
-- `service-api/`: Java 21 / Spring Boot / PostgreSQL / Flyway. 실행·검증은 [`docs/backend-bootstrap.md`](docs/backend-bootstrap.md).
+- `backend/`: Java 21 / Spring Boot / PostgreSQL / Flyway. 실행·검증은 [`docs/backend-bootstrap.md`](docs/backend-bootstrap.md).
 - `frontend/`: React/TypeScript. 새 프레임워크·디자인 시스템을 임의 도입하지 않고 현재 패키지와 공통 UI를 먼저 확인합니다.
 - `infra/`: 로컬 Compose와 팀 인프라·GitLab 알림 연동. 운영 설정과 로컬 개발 설정을 구분합니다.
-- Flyway `service-api/src/main/resources/db/migration/`가 실행 스키마 원본입니다. `docs/db/schema.sql`·ERDCloud import는 생성 참조 파일입니다. 적용된 migration은 수정하지 않습니다.
+- Flyway `backend/src/main/resources/db/migration/`가 실행 스키마 원본입니다. `docs/db/schema.sql`·ERDCloud import는 생성 참조 파일입니다. 적용된 migration은 수정하지 않습니다.
 - API DTO·역할·상태·ID·좌표·null·오류·인증·이벤트 버전은 문서/FE/BE/Python 사이에서 맞춥니다. 현재 FE mock 타입을 최신 서버 계약으로 단정하지 않습니다.
 - 미정인 담당자 인증·명령/context API·최소 센서 수·실측 성공 기준은 임의 확정하지 않습니다.
 - 장비 하드웨어 지원, 펌웨어 구현, 실측 검증을 구분합니다. 무선 신호로 안경 모델·부정행위·정확한 좌석을 검증 없이 확정하지 않습니다.
@@ -38,7 +38,7 @@
 ## 검증과 인수
 
 - 변경에 필요한 테스트를 실행합니다. PostgreSQL JSONB·부분 UNIQUE·Flyway는 실제 PostgreSQL에서 검증하고 H2 결과로 대체하지 않습니다.
-- `service-api`의 `./gradlew check bootJar`는 Docker가 필요한 통합 테스트를 포함합니다. Windows는 `gradlew.bat`를 사용합니다. 건너뛴 테스트를 통과로 보고하지 않습니다.
+- `backend`의 `./gradlew check bootJar`는 Docker가 필요한 통합 테스트를 포함합니다. Windows는 `gradlew.bat`를 사용합니다. 건너뛴 테스트를 통과로 보고하지 않습니다.
 - FE 변경은 해당 프로젝트의 현재 lint/typecheck/build 명령을 확인해 실행합니다. 화면 변경은 실제 화면도 확인합니다.
 - 비밀값을 Git·Jira·일반 응답에 넣지 않습니다. 개발 seed·실측 데이터·replay·운영 데이터를 구분합니다.
 - 문서·Jira·코드 간 범위와 상태를 맞추고, 실행 명령·검증 결과·미정 항목·후속 작업을 남깁니다. 현재 지시가 있으면 재사용 메모도 갱신하되 과거 제안을 확정 사실로 승격하지 않습니다.
