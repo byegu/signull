@@ -33,7 +33,7 @@ public class LifecycleService {
     public JsonNode request(SignullPrincipal subject,long period,String operation,JsonNode commandValue,JsonNode reason){
         require(subject,period);String command=json.uuid(commandValue);var fingerprint=json.object().put("periodId",Long.toString(period)).put("operation",operation);
         if(reason!=null&&!reason.isNull())fingerprint.put("reason",json.text(json.object().set("value",reason),"value",4000));
-        String payloadHash=json.hash(fingerprint);var locked=store.lock(period);requireAll(subject,locked);
+        String payloadHash=json.hash(fingerprint);var locked=store.lock(period);var principal=requireAll(subject,locked);
         var existing=jdbc.sql("SELECT request_record_id,payload_hash,receipt_json::text FROM period_control_request WHERE period_id=:period AND command_id=CAST(:id AS uuid)").param("period",period).param("id",command).query((r,n)->new Receipt(r.getLong(1),r.getString(2),json.read(r.getString(3)))).optional();
         if(existing.isPresent()){
             if(!existing.get().hash().equals(payloadHash))throw payloadConflict();
@@ -70,7 +70,7 @@ public class LifecycleService {
             var payload=json.object().put("schemaVersion",1).put("sessionId",Long.toString(s.id())).put("commandId",child).put("generation",generation).put("type",operation).put("configHash",hash).put("dataKind",s.dataKind());
             payload.set("configSnapshot",s.snapshot());payload.set("baseline",s.snapshot().path("baselineEvidence"));payload.set("allowedSignals",s.snapshot().path("allowedSignals"));if(!start)payload.put("effectiveAt",now.toString());payloads.put(child,payload);
         }
-        var actor=json.object().put("type",subject.type().name()).put("id",Long.toString(subject.subjectId())).put("role","HQ");
+        var actor=json.object().put("type",principal.type().name()).put("id",Long.toString(principal.subjectId())).put("role",principal.role().name());
         long record=jdbc.sql("""
             INSERT INTO period_control_request(period_id,command_id,operation,generation,payload_hash,receipt_json,actor_json,accepted_at,effective_at)
             VALUES(:period,CAST(:command AS uuid),:op,:generation,:hash,CAST(:receipt AS jsonb),CAST(:actor AS jsonb),:now,:effective) RETURNING request_record_id
@@ -151,8 +151,8 @@ public class LifecycleService {
         jdbc.sql("UPDATE session_control_command SET state='QUEUED',round_attempts=0,next_attempt_at=:now,lease_id=NULL,lease_until=NULL,last_error=NULL WHERE request_record_id=:id AND state='FAILED' AND result_hash IS NULL").param("now",clock.instant().atOffset(ZoneOffset.UTC)).param("id",record.id()).update();return statusRows(subject,period,id);
     }
     private JsonNode resultView(String command,String state,String sessionState,boolean ignored){return json.object().put("commandId",command).put("state",state).put("sessionState",sessionState).put("ignored",ignored);}
-    private void require(SignullPrincipal p,long period){access.requireCapability(p,PERIOD_CONTROL);auth.scope(p);access.requirePeriod(p,period,PERIOD_CONTROL);}
-    private void requireAll(SignullPrincipal p,LifecycleStore.Locked lock){require(p,lock.periodId());for(var s:lock.sessions())access.requireSession(p,s.id(),PERIOD_CONTROL);}
+    private SignullPrincipal require(SignullPrincipal p,long period){var current=access.requireCapability(p,PERIOD_CONTROL);auth.scope(current);access.requirePeriod(current,period,PERIOD_CONTROL);return current;}
+    private SignullPrincipal requireAll(SignullPrincipal p,LifecycleStore.Locked lock){var current=require(p,lock.periodId());for(var s:lock.sessions())access.requireSession(current,s.id(),PERIOD_CONTROL);return current;}
     private ApiProblem payloadConflict(){return new ApiProblem(HttpStatus.CONFLICT,"COMMAND_PAYLOAD_CONFLICT","동일 명령의 내용이 다릅니다.",Map.of());}
     private record Receipt(long id,String hash,JsonNode data){}
     private record Request(long id,long generation,String operation){}

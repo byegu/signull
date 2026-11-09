@@ -132,13 +132,14 @@ CREATE TABLE `event_action` (
     `detection_event_id` BIGINT NOT NULL COMMENT '사건 ID',
     `request_id` VARCHAR(36) NOT NULL COMMENT '중복 방지 요청 ID. UNIQUE(detection_event_id,request_id)',
     `action_type` VARCHAR(30) NOT NULL COMMENT '조치 종류. HQ_ACK / HALLWAY_ACK / RELAY / FIELD_RESULT / CORRECTION',
-    `recorder_operator_id` BIGINT NOT NULL COMMENT '기록한 담당자 ID',
+    `recorder_operator_id` BIGINT NULL COMMENT '기록 담당자 ID',
     `actor_json` JSON NOT NULL COMMENT '실제 수행자·수신자. 이름,역할,담당자 ID(있을 때),전달 채널. 실제 확인자와 기록자를 구분',
     `result_value` VARCHAR(30) NULL COMMENT '현장 결과',
     `note` TEXT NULL COMMENT '메모·정정 사유',
     `corrects_action_id` BIGINT NULL COMMENT '정정 대상 조치 ID. 동일 사건의 기존 조치만 지정; 원본 삭제 금지',
     `acted_at` DATETIME NOT NULL COMMENT '실제 수행 시각',
-    `recorded_at` DATETIME NOT NULL COMMENT '시스템 기록 시각'
+    `recorded_at` DATETIME NOT NULL COMMENT '시스템 기록 시각',
+    `recorder_organization_id` BIGINT NULL COMMENT '기록 기관 ID'
 ) COMMENT = '사건 확인·전달·결과 이력';
 
 CREATE TABLE `sensor_fault` (
@@ -272,3 +273,4 @@ ALTER TABLE session_control_command ADD CONSTRAINT fk_command_session FOREIGN KE
 ALTER TABLE session_control_command ADD CONSTRAINT uq_command_target UNIQUE (request_record_id, session_id);
 ALTER TABLE exam_room_cloud ADD CONSTRAINT pk_exam_room_cloud PRIMARY KEY (exam_room_id);
 ALTER TABLE exam_room_cloud ADD CONSTRAINT fk_cloud_room FOREIGN KEY (exam_room_id) REFERENCES exam_room (exam_room_id) ON DELETE CASCADE;
+ALTER TABLE event_action ADD CONSTRAINT fk_event_action_recorder_organization FOREIGN KEY (recorder_organization_id) REFERENCES organization (organization_id);

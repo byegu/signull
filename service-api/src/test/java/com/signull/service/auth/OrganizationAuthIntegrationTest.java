@@ -55,6 +55,8 @@ class OrganizationAuthIntegrationTest {
         var me = me(data.path("accessToken").asText());
         assertThat(me.getStatusCode().value()).isEqualTo(200);
         assertThat(me.getBody().path("data").path("role").asText()).isEqualTo("ORG");
+        assertThat(me.getBody().at("/data/permissions").toString())
+                .contains("\"PERIOD_CONTROL\"","\"DASHBOARD_READ\"","\"EVENT_READ\"","\"ACTION_WRITE\"");
         assertThat(me.getBody().path("data").path("name").asText()).isEqualTo("Signull 개발 기관");
         assertThat(me.getBody().toString()).doesNotContain("password", "credential", "accessCode", "$2a$");
         assertThat(me.getBody().path("meta").path("requestId").asText()).isEqualTo(me.getHeaders().getFirst("X-Request-ID"));

@@ -86,7 +86,7 @@ class PeriodControlApiIntegrationTest {
     }
     @ParameterizedTest @ValueSource(strings={"start","stop"})
     void onlyHeadquartersCanControlAndAuthenticationIsAlwaysRequired(String action) {
-        for(String bearer:List.of(org,token("OPERATOR",2),token("OPERATOR",3))) code(control("1",action,command(),bearer),403,"ACCESS_DENIED");
+        for(String bearer:List.of(token("ORG",2),token("OPERATOR",2),token("OPERATOR",3))) code(control("1",action,command(),bearer),403,"ACCESS_DENIED");
         code(control("1",action,command(),null),401,"AUTH_REQUIRED");
     }
     @ParameterizedTest @ValueSource(strings={"2","3","999"})

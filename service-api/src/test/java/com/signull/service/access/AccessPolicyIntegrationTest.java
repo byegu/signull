@@ -39,10 +39,15 @@ class AccessPolicyIntegrationTest {
         jdbc.update("INSERT INTO exam_room_session(session_id,period_id,exam_room_id,state,data_kind) VALUES (100,100,100,'PREPARING','SYNTHETIC'),(200,200,200,'PREPARING','SYNTHETIC')");
     }
 
-    @Test void organizationCanManageOwnedExamButCannotUseHqCommandsOrOtherOrganizations() {
+    @Test void organizationIsHeadquartersForOwnedExamsOnly() {
         assertThatCode(()->policy.requireExam(org,1,EXAM_MANAGE)).doesNotThrowAnyException();
         denied(()->policy.requireExam(org,100,EXAM_MANAGE));
-        denied(()->policy.requirePeriod(org,1,PERIOD_CONTROL));
+        policy.requirePeriod(org,1,PERIOD_CONTROL);
+        policy.requireSession(org,1,DASHBOARD_READ);
+        policy.requireSession(org,1,EVENT_READ);
+        policy.requireSession(org,1,ACTION_WRITE);
+        denied(()->policy.requirePeriod(org,100,PERIOD_CONTROL));
+        denied(()->policy.requireSession(org,100,EVENT_READ));
     }
     @Test void hqCanAccessWholeAssignedExamButNotAnotherExamInSameOrganization() {
         policy.requireSession(hq,2,DASHBOARD_READ); policy.requirePeriod(hq,1,PERIOD_CONTROL);
