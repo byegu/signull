@@ -5,7 +5,7 @@ import { resetMockDb } from '../api/mock/db';
 import { saveDraft } from '../lib/scan/draftStore';
 import { useAuth } from '../app/authContext';
 import { useEditProtection } from '../app/editProtection';
-import { ROLE_HOME, ROLE_LABEL, ROLE_NAV, shellClassFor, type NavIcon } from '../app/roles';
+import { ROLE_HOME, ROLE_LABEL, ROLE_NAV, shellClassFor, shellClassesFor, type NavIcon } from '../app/roles';
 import { Logo } from './Logo';
 import { Modal } from './ui';
 import { HQ_ROOMS, isOpen, resetHqState } from '../pages/hq/hqMock';
@@ -86,7 +86,7 @@ export function Shell() {
   const shellClass = shellClassFor(user.role, pathname);
 
   return (
-    <div className={`shell ${shellClass ?? ''}`}>
+    <div className={`shell ${shellClassesFor(user.role, pathname) ?? ''}`}>
       <aside className="sidebar">
         <Link to={home} aria-label="홈">
           {shellClass ? <img className="home-logo" src="/images/signull-logo.png" width="82" height="48" alt="Signull" /> : <Logo />}

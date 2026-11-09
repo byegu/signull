@@ -17,7 +17,7 @@ function DetectTestHead({ running, failed }: { running?: boolean; failed?: boole
   if (running) description = '시험 기기의 신호가 감지되는지 확인하고 있어요.';
   if (failed) description = '시험 결과를 확인하고 다시 시험해 주세요.';
   return (
-    <header className="detection-heading">
+    <header className="setup-heading detection-heading">
       <h1>탐지 시험</h1>
       <p>{description}</p>
       {/* 탐지 시험은 5단계를 모두 마친 뒤의 확인이라 단계 뒤에 현재 위치를 붙인다 */}

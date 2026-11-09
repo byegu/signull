@@ -1,17 +1,5 @@
 /* D-02 전용. 상세 리포트와 다른 본부 화면에는 적용하지 않는다. */
-.shell.hq-report-list-shell { background: #fff; --ink: #0e1b34; --muted: #5a6275; --line: #e2e5eb; }
-.hq-report-list-shell .sidebar { background: #faf9f5; border-right: 1px solid var(--line); padding: 22px 24px; }
-.hq-report-list-shell .home-logo { display: block; width: 82px; height: auto; margin-bottom: 54px; }
-.hq-report-list-shell .side-label, .hq-report-list-shell .side-sep, .hq-report-list-shell .hq-side-room { display: none; }
-.hq-report-list-shell .side-nav { gap: 8px; }
-.hq-report-list-shell .side-nav a { padding: 12px 0; font-size: 14px; gap: 10px; }
 .hq-report-list-shell .side-nav a.active { background: transparent; }
-.hq-report-list-shell .side-user { border-top: 1px solid #deded9; padding-top: 20px; gap: 10px; }
-.hq-report-list-shell .side-user b, .hq-report-list-shell .side-logout { font-size: 13px; }
-.hq-report-list-shell .topbar { padding: 0 30px; }
-.hq-report-list-shell .crumbs { font-size: 14px; }
-.hq-report-list-shell .crumbs b { color: var(--muted); font-size: inherit; font-weight: 400; margin-left: 6px; }
-.hq-report-list-shell .topbar-date { display: none; }
 .page.hq-report-list-page { padding: 44px 40px 40px; gap: 20px; }
 .hq-report-list-heading { margin-bottom: 14px; }
 .hq-report-list-heading h1 { font-size: 27px; line-height: 1.5; margin: 0 0 14px; letter-spacing: -.02em; }
@@ -45,14 +33,6 @@
   .hq-report-list-filters { justify-content: flex-start; }
 }
 @media (max-width: 760px) {
-  .shell.hq-report-list-shell { grid-template-columns: minmax(0, 1fr); align-content: start; }
-  .hq-report-list-shell .sidebar { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--line); padding: 18px 20px; }
-  .hq-report-list-shell .home-logo { margin-bottom: 20px; }
-  .hq-report-list-shell .side-nav { flex-direction: row; flex-wrap: wrap; gap: 16px; }
-  .hq-report-list-shell .side-nav a { font-size: 12px; padding: 8px 0; gap: 6px; }
-  .hq-report-list-shell .side-user { margin-top: 16px; padding-top: 12px; }
-  .hq-report-list-shell .topbar { padding: 0 16px; }
-  .hq-report-list-shell .crumbs { font-size: 12px; }
   .page.hq-report-list-page { padding: 28px 16px; gap: 16px; }
   .hq-report-list-heading { margin-bottom: 6px; }
   .hq-report-list-heading h1 { font-size: 23px; }
