@@ -83,6 +83,8 @@ function seed(): MockDb {
       { sensorNodeId: 2, name: 'S2', positionHint: '우측 앞', macSuffix: '7C:02', status: 'offline', lastRssi: null, lastSeenAt: null },
       { sensorNodeId: 3, name: 'S3', positionHint: '좌측 뒤', macSuffix: '91:E4', status: 'online', lastRssi: -55, lastSeenAt: null },
       { sensorNodeId: 4, name: 'S4', positionHint: '우측 뒤', macSuffix: '5B:A8', status: 'online', lastRssi: -61, lastSeenAt: null },
+      { sensorNodeId: 5, name: 'S5', positionHint: '좌측 가운데', macSuffix: 'C4:6D', status: 'online', lastRssi: -52, lastSeenAt: null },
+      { sensorNodeId: 6, name: 'S6', positionHint: '우측 가운데', macSuffix: 'E2:19', status: 'online', lastRssi: -58, lastSeenAt: null },
     ],
     baseline: emptyBaseline(),
     afterEntryRuns: 0,
@@ -105,6 +107,10 @@ export function db(): MockDb {
   // 본부 계정이 생기기 전에 저장된 목업 데이터에도 데모 계정을 채운다
   for (const u of seedUsers()) {
     if (!cache.users.some((x) => x.userId === u.userId)) cache.users.push(u);
+  }
+  // 센서 4개일 때 저장된 목업 데이터에도 늘어난 센서(S5·S6)를 채운다 (기준 6개)
+  for (const s of seed().sensors) {
+    if (!cache.sensors.some((x) => x.sensorNodeId === s.sensorNodeId)) cache.sensors.push(s);
   }
   // 오프라인 센서의 last seen 은 "4분 전"처럼 보이게 시작 시각을 맞춘다
   const now = Date.now();
