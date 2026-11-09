@@ -10,7 +10,7 @@ import {
   type SensorNode,
   type SetupStep,
 } from '../types';
-import { defaultSensorPlacements, defaultZones, withMarkerSensors } from '../../lib/grid';
+import { scanLayout } from '../../lib/grid';
 import { db, emptyBaseline, loadCloud, save, saveCloud } from './db';
 import { getToken } from '../token';
 
@@ -198,20 +198,8 @@ export const mockApi: Api = {
       throw new ApiError(400, '스캔한 교실 크기가 3~30 m 범위를 벗어나요. 다시 스캔해 주세요');
     if (input.seats.length === 0) throw new ApiError(400, '좌석이 하나 이상 있어야 해요');
     d.room = { examRoomId: 1, name: input.name.trim(), building: d.room?.building ?? '내선 202', widthM: input.widthM, depthM: input.depthM };
-    d.layout = {
-      roomLayoutId: 1,
-      versionNo: (d.layout?.versionNo ?? 0) + 1,
-      source: 'scan',
-      deskWM: input.deskWM,
-      deskDM: input.deskDM,
-      deskHM: input.deskHM,
-      heightM: input.heightM,
-      walls: input.walls,
-      seats: input.seats,
-      // 수거함·감독관은 다음 단계에서 옮긴다. 센서는 스캔 마커로 찾은 위치, 못 찾은 센서는 새 교실 모서리
-      zones: [...input.zones, ...defaultZones(input.widthM, input.depthM, input.seats, input.zones, input.deskWM, input.deskDM)],
-      sensors: withMarkerSensors(defaultSensorPlacements(input.widthM, input.depthM, d.sensors.map((s) => s.sensorNodeId)), input.sensors),
-    };
+    // 수거함·감독관은 다음 단계에서 옮긴다. 센서는 스캔 마커로 찾은 위치, 못 찾은 센서는 새 교실 모서리
+    d.layout = scanLayout(input, d.sensors.map((s) => s.sensorNodeId), (d.layout?.versionNo ?? 0) + 1);
     d.layoutConfirmed = false;
     d.placementSaved = false;
     save();

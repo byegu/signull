@@ -114,12 +114,60 @@ class EventActionApiIntegrationTest {
         assertThat(jdbc.queryForList("SELECT note FROM event_action ORDER BY event_action_id",String.class)).containsExactly("현장 전달 전 확인","추가 확인");
         assertThat(version()).isEqualTo(2);
     }
-    @Test void orgProctorMissingAuthAndWrongRoleCannotCreateAcknowledgement() {
+    @Test void proctorMissingAuthAndWrongRoleCannotCreateAcknowledgement() {
         code(post(ack("HQ_ACK",1),null),401,"AUTH_REQUIRED");code(list(null),401,"AUTH_REQUIRED");
-        for(String bearer:List.of(org,token("OPERATOR",3))) {code(post(ack("HQ_ACK",1),bearer),403,"ACCESS_DENIED");code(list(bearer),403,"ACCESS_DENIED");}
+        for(String bearer:List.of(token("OPERATOR",3))) {code(post(ack("HQ_ACK",1),bearer),403,"ACCESS_DENIED");code(list(bearer),403,"ACCESS_DENIED");}
         code(post(ack("HQ_ACK",2),token("OPERATOR",2)),403,"ACCESS_DENIED");
         code(post(ack("HALLWAY_ACK",1),token("OPERATOR",1)),403,"ACCESS_DENIED");assertThat(count()).isZero();
     }
+    @Test void organizationAcknowledgementKeepsActualRecorderAndOriginalReceipt() {
+        var before=event();var input=organizationAck();
+        var first=post(input,org);code(first,201,null);
+        assertThat(jdbc.queryForObject("SELECT recorder_organization_id FROM event_action",Long.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT recorder_operator_id FROM event_action",Long.class)).isNull();
+        assertPreserved(before,1);
+        jdbc.execute("UPDATE organization SET name='변경기관' WHERE organization_id=1");
+        var replay=post(input,org);code(replay,201,null);
+        assertThat(replay.getBody().path("data")).isEqualTo(first.getBody().path("data"));
+        var listed=list(org);code(listed,200,null);var row=listed.getBody().at("/data/items/0");
+        assertThat(row.path("recorderOrganizationId").asText()).isEqualTo("1");
+        assertThat(row.path("recorderOperatorId").isNull()).isTrue();
+        assertThat(row.at("/actor/organizationId").asText()).isEqualTo("1");
+        assertThat(row.at("/actor/name").asText()).isEqualTo("기관1");
+        assertThat(row.at("/actor/role").asText()).isEqualTo("ORG");
+        code(post(input.deepCopy().put("note","변경"),org),409,"COMMAND_PAYLOAD_CONFLICT");
+    }
+    @Test void organizationScopeAndActorTypeCannotBeSpoofed() {
+        var input=organizationAck();
+        for(String eventId:List.of("2","999")) {
+            code(call(HttpMethod.POST,"/api/v1/events/"+eventId+"/actions",input,org),403,"ACCESS_DENIED");
+            code(call(HttpMethod.GET,"/api/v1/events/"+eventId+"/actions",null,org),403,"ACCESS_DENIED");
+        }
+        code(post(input,token("ORG",2)),403,"ACCESS_DENIED");
+        code(post(input,token("OPERATOR",1)),403,"ACCESS_DENIED");
+        code(post(ack("HQ_ACK",1),org),403,"ACCESS_DENIED");
+        code(post(input.deepCopy().put("actionType","HALLWAY_ACK"),org),403,"ACCESS_DENIED");
+        input.withObject("actor").put("operatorId","1");code(post(input,org),400,"INVALID_REQUEST");
+        input=organizationAck();input.withObject("actor").put("organizationId","2");code(post(input,org),403,"ACCESS_DENIED");
+        assertThat(count()).isZero();
+        code(call(HttpMethod.POST,"/api/v1/events/3/actions",organizationAck(),org),201,null);
+    }
+    @Test void identicalNumericIdsDoNotAllowReplayingAnotherPrincipalTypesReceipt() {
+        var operator=ack("HQ_ACK",1);var organization=organizationAck().put("requestId",operator.path("requestId").asText());
+        code(post(operator,token("OPERATOR",1)),201,null);
+        code(post(organization,org),409,"COMMAND_PAYLOAD_CONFLICT");
+        operator.put("requestId",UUID.randomUUID().toString());organization.put("requestId",operator.path("requestId").asText());
+        code(post(organization,org),201,null);
+        code(post(operator,token("OPERATOR",1)),409,"COMMAND_PAYLOAD_CONFLICT");
+        assertThat(count()).isEqualTo(2);
+    }
+    @Test void databaseRequiresExactlyOneExistingRecorder() {
+        code(post(organizationAck(),org),201,null);
+        assertThatThrownBy(()->jdbc.execute("UPDATE event_action SET recorder_operator_id=1")).isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+        assertThatThrownBy(()->jdbc.execute("UPDATE event_action SET recorder_organization_id=NULL")).isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+        assertThatThrownBy(()->jdbc.execute("UPDATE event_action SET recorder_organization_id=999")).isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+    }
+    ObjectNode organizationAck() {var input=ack("HQ_ACK",1);input.putObject("actor").put("organizationId","1");return input;}
     @ParameterizedTest @ValueSource(strings={"2","3","999"})
     void foreignOtherExamAndMissingEventsHaveSameNonDisclosingResponse(String event) {
         var bearer=token("OPERATOR",1);

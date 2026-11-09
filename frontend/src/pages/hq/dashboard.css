@@ -1,15 +1,13 @@
 /* C-01 대시보드에만 적용한다. 실시간 탐지·리포트 화면은 기존 화면 틀을 유지한다. */
-.hq-dashboard-shell { --ink: #0e1b34; --muted: #5a6275; --line: #e2e5eb; background: #fff; }
-.hq-dashboard-shell .sidebar { background: #faf9f5; border-right: 1px solid var(--line); padding: 22px 20px; }
-.hq-dashboard-shell .home-logo { display: block; width: 82px; height: auto; margin: 0 4px 40px; }
+.hq-dashboard-shell .sidebar { padding: 22px 20px; }
+.hq-dashboard-shell .home-logo { margin: 0 4px 40px; }
 .hq-dashboard-shell .side-label { font-size: 12px; margin-left: 4px; }
 .hq-dashboard-shell .side-nav { gap: 4px; }
 .hq-dashboard-shell .side-nav a { min-height: 40px; }
 .hq-dashboard-shell .side-nav a.active { background: #ffede3; }
 .hq-dashboard-shell .side-sep { border-color: var(--line); }
 .hq-dashboard-shell .hq-side-room { font-size: 12px; }
-.hq-dashboard-shell .side-user { border-top: 1px solid #deded9; padding: 20px 4px 0; gap: 10px; }
-.hq-dashboard-shell .side-user b, .hq-dashboard-shell .side-logout { font-size: 13px; }
+.hq-dashboard-shell .side-user { padding: 20px 4px 0; }
 .hq-dashboard-shell .hq-top { padding: 12px 28px; }
 .hq-dashboard-crumb { font-size: 13px; color: var(--muted); }
 .hq-dashboard-shell .hq-top .hq-pill { font-size: 11px; }
@@ -92,7 +90,7 @@
   .hq-dashboard-shell .sidebar { position: static; height: auto; padding: 16px; gap: 12px; }
   .hq-dashboard-shell .home-logo { margin-bottom: 0; width: 70px; }
   .hq-dashboard-shell .side-nav { flex-direction: row; flex-wrap: wrap; }
-  .hq-dashboard-shell .side-nav a { padding: 8px; font-size: 12px; gap: 6px; }
+  .hq-dashboard-shell .side-nav a { padding: 8px; font-size: 12px; gap: 6px; min-height: 44px; }
   .hq-dashboard-shell .side-label, .hq-dashboard-shell .side-sep, .hq-dashboard-shell .hq-side-room { display: none; }
   .hq-dashboard-shell .side-user { padding-top: 12px; }
   .hq-dashboard-shell .hq-top { flex-wrap: wrap; padding: 16px; }
@@ -108,4 +106,10 @@
   .hq-dashboard-featured { grid-template-columns: 1fr; padding: 20px; }
   .hq-dashboard-rooms { grid-template-columns: 1fr; }
   .hq-dashboard-shell .hq-high-banner { flex-wrap: wrap; padding: 16px; }
+  /* 상단 교시 일정·시험 종료는 실시간 탐지 화면도 같이 쓴다 */
+  .hq-dashboard-schedule summary { min-height: 44px; padding-block: 12px; }
+  .hq-top-actions > .btn { min-height: 44px; }
+  .hq-dashboard-page .btn { min-height: 44px; }
+  .hq-dashboard-history summary { min-height: 44px; padding-block: 12px; }
+  .hq-dashboard-demo .link { display: inline-flex; align-items: center; min-height: 44px; }
 }

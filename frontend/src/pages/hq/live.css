@@ -1,20 +1,17 @@
 /* C-02 전용. 다른 본부 화면·공통 평면도 스타일은 바꾸지 않는다. */
-.shell.hq-live-shell { grid-template-columns: 220px minmax(0, 1fr); --ink: #0e1b34; --muted: #5a6275; --line: #e2e5eb; background: #fff; }
-.hq-live-shell .sidebar { background: #faf9f5; border-right: 1px solid var(--line); padding: 22px 24px; }
-.hq-live-shell .home-logo { display: block; width: 82px; height: auto; margin-bottom: 38px; }
+.shell.hq-live-shell { grid-template-columns: 220px minmax(0, 1fr); }
+.hq-live-shell .home-logo { margin-bottom: 38px; }
 .hq-live-shell .side-label { font-size: 12px; }
 .hq-live-shell .side-nav a { padding: 12px; font-size: 13px; }
 .hq-live-shell .side-nav a.active { background: #e2e5eb; }
 .hq-live-shell .hq-side-room { font-size: 12px; flex-wrap: wrap; gap: 4px; }
-.hq-live-shell .side-user { border-top: 1px solid #deded9; padding-top: 20px; gap: 10px; }
-.hq-live-shell .side-user b, .hq-live-shell .side-logout { font-size: 13px; }
+.hq-live-shell .side-user { padding-top: 20px; }
 .hq-live-shell .hq-top { min-height: 68px; padding: 12px 36px; }
 .hq-live-shell .hq-top-actions { flex-wrap: wrap; justify-content: flex-end; }
 .hq-live-shell .hq-top-actions > .btn { border: 0; font-size: 13px; }
 .hq-live-shell .hq-pill { font-size: 11px; }
 .hq-live-shell .hq-top > div:first-child { min-width: 0; font-size: 14px; }
 .hq-live-shell .hq-top .hq-muted { font-weight: 600; color: var(--ink); }
-.hq-live-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 
 .hq-live-page { padding: 24px 36px 36px; display: flex; flex-direction: column; gap: 20px; }
 .hq-live-page .card { border-radius: 10px; }
@@ -122,4 +119,6 @@
   .hq-live-actions { gap: 8px; }
   .hq-live-page .btn { padding: 12px; font-size: 12px; }
   .hq-live-incidents { padding: 16px; }
+  .hq-live-rooms a, .hq-tabs button, .hq-live-page .btn { min-height: 44px; }
+  .hq-live-soft summary, .hq-live-evidence summary, .hq-live-history summary, .hq-live-incidents summary { min-height: 44px; padding-block: 12px; }
 }

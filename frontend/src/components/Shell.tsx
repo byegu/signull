@@ -4,11 +4,14 @@ import { api, USE_MOCK, type Exam, type User } from '../api';
 import { resetMockDb } from '../api/mock/db';
 import { saveDraft } from '../lib/scan/draftStore';
 import { useAuth } from '../app/authContext';
-import { ROLE_HOME, ROLE_LABEL, ROLE_NAV, shellClassFor, type NavIcon } from '../app/roles';
+import { useEditProtection } from '../app/editProtection';
+import { ROLE_HOME, ROLE_LABEL, ROLE_NAV, shellClassFor, shellClassesFor, type NavIcon } from '../app/roles';
 import { Logo } from './Logo';
 import { Modal } from './ui';
 import { HQ_ROOMS, isOpen, resetHqState } from '../pages/hq/hqMock';
 import { useHq } from '../pages/hq/HqState';
+import { SERVICE_API, hasServiceToken } from '../api/service';
+import { useVideoWorkflow } from '../app/videoWorkflow';
 
 function HomeIcon() {
   return (
@@ -75,6 +78,7 @@ function shortExamName(name: string) {
 
 export function Shell() {
   const { user } = useAuth();
+  const { state: video } = useVideoWorkflow();
   const { pathname } = useLocation();
   if (!user) return null;
   const home = ROLE_HOME[user.role];
@@ -82,7 +86,7 @@ export function Shell() {
   const shellClass = shellClassFor(user.role, pathname);
 
   return (
-    <div className={`shell ${shellClass ?? ''}`}>
+    <div className={`shell ${shellClassesFor(user.role, pathname) ?? ''}`}>
       <aside className="sidebar">
         <Link to={home} aria-label="홈">
           {shellClass ? <img className="home-logo" src="/images/signull-logo.png" width="82" height="48" alt="Signull" /> : <Logo />}
@@ -98,11 +102,17 @@ export function Shell() {
                 end={!item.matchPrefix}
                 className={item.matchPrefix ? () => (pathname.startsWith(item.matchPrefix!) ? 'active' : '') : undefined}
               >
-                <Icon /> {item.label}
+                <Icon /> {user.role === 'hq_admin' && SERVICE_API && hasServiceToken() && item.to === '/hq/live' ? '고사실 상세' : item.label}
               </NavLink>
             );
           })}
         </nav>
+        {user.role === 'proctor' && (video.extracting || video.analyzing || video.result || video.error) && (
+          <Link className="video-workflow-link" to="/setup/room" aria-live="polite">
+            <span>{video.extracting ? '영상 준비 중' : video.analyzing ? '영상 배치 분석 중' : video.error ? '영상 등록 확인 필요' : '영상 분석 완료'}</span>
+            <small>{video.analyzing ? `${Math.round((video.job?.progress ?? 0) * 100)}% · 진행 확인` : '영상 등록으로 돌아가기'}</small>
+          </Link>
+        )}
         <hr className="side-sep" />
         {user.role === 'proctor' ? <ProctorSide /> : <HqSide />}
         <SideUser user={user} />
@@ -110,7 +120,7 @@ export function Shell() {
       <div className="main">
         <Outlet />
       </div>
-      {USE_MOCK && (
+      {USE_MOCK && !(user.role === 'hq_admin' && SERVICE_API && hasServiceToken()) && (
         <button
           className="mock-tag"
           title="목업 데이터를 처음 상태로 되돌립니다"
@@ -157,6 +167,7 @@ function ProctorSide() {
 /** 시험장 본부: 고사실 목록과 상태가 들어갈 자리. 본부 API 계약(교시·고사실 상태)이 정해지면 채운다 */
 function HqSide() {
   const { state } = useHq();
+  if (SERVICE_API && hasServiceToken()) return <><p className="side-label">서버 데이터</p><Link className="hq-side-room" to="/hq"><span>기관 고사실 현황</span><small>저장 정보 자동 갱신</small></Link></>;
   if (!USE_MOCK) return null;
   return (
     <>
@@ -175,16 +186,13 @@ function HqSide() {
 }
 
 function SideUser({ user }: { user: User }) {
-  const { logout } = useAuth();
   const [confirmLogout, setConfirmLogout] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const navigate = useNavigate();
   return (
     <div className="side-user">
       <Link to="/account">
         <b>{user.name}</b>
         <span>
-          {ROLE_LABEL[user.role]} · {user.organizationName}
+          {[ROLE_LABEL[user.role], user.organizationName].filter(Boolean).join(' · ')}
         </span>
       </Link>
       <button
@@ -194,22 +202,35 @@ function SideUser({ user }: { user: User }) {
       >
         로그아웃
       </button>
-      <Modal open={confirmLogout} title="로그아웃하시겠어요?" className="logout-modal" onClose={() => !busy && setConfirmLogout(false)} actions={<>
-        <button type="button" className="btn" disabled={busy} onClick={() => setConfirmLogout(false)}>취소</button>
-        <button type="button" className="btn btn-primary" disabled={busy} onClick={async () => {
-          setBusy(true);
-          try {
-            await logout();
-          } catch {
-            // AuthProvider가 서버 오류에도 로컬 인증 정보를 정리한다.
-          } finally {
-            navigate('/login', { replace: true });
-          }
-        }}>{busy ? '로그아웃 중…' : '로그아웃'}</button>
-      </>}>
-        현재 계정에서 로그아웃하고 접속 화면으로 이동합니다.
-      </Modal>
+      <LogoutDialog open={confirmLogout} onClose={() => setConfirmLogout(false)} />
     </div>
+  );
+}
+
+/** 로그아웃 확인 창. 사이드바와 내 정보 화면이 같은 확인 절차를 쓴다. */
+export function LogoutDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { logout } = useAuth();
+  const protection = useEditProtection();
+  const [busy, setBusy] = useState(false);
+  const navigate = useNavigate();
+  return (
+    <Modal open={open} title="로그아웃하시겠어요?" className="logout-modal" onClose={() => !busy && onClose()} actions={<>
+      <button type="button" className="btn" disabled={busy} onClick={onClose}>취소</button>
+      <button type="button" className="btn btn-primary" disabled={busy || protection.busy} onClick={async () => {
+        setBusy(true);
+        try {
+          await logout();
+        } catch {
+          // AuthProvider가 서버 오류에도 로컬 인증 정보를 정리한다.
+        } finally {
+          navigate('/login', { replace: true });
+        }
+      }}>{busy ? '로그아웃 중…' : '로그아웃'}</button>
+    </>}>
+      <p>현재 계정에서 로그아웃하고 접속 화면으로 이동합니다.</p>
+      {protection.dirty && <p>저장하지 않은 편집 내용은 사라져요. 내용을 유지하려면 취소하고 먼저 저장해 주세요.</p>}
+      {protection.busy && <p role="status">저장 중이에요. 저장이 끝난 뒤 로그아웃해 주세요.</p>}
+    </Modal>
   );
 }
 

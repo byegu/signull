@@ -11,7 +11,7 @@ S15P31B104-136 · CONTROL-01/02 · 2026-11-04. 기존105 검증 전용 경계를
 | GET /api/v1/periods/{periodId}/commands/{commandId} | 최초 영수증+현재 세션 명령 상태 | 200 |
 | POST /api/v1/periods/{periodId}/commands/{commandId}/retry | 전송/타임아웃 실패 명령만 재큐잉 | 202 |
 
-모두 현재 DB의 해당 시험 HQ만 가능합니다. 기관 계정·HALLWAY·PROCTOR·다른 시험 담당자는403입니다. 담당자 인증 발급 API를 새로 만든 것은 아닙니다.
+모두 해당 시험을 소유한 기관(ORG=본부)과 기존 해당 시험 HQ가 가능합니다. 타기관·HALLWAY·PROCTOR·다른 시험 담당자는403입니다. 별도 본부 로그인은 만들지 않습니다. 교시 명령 actor에는 DB에서 재확인한 실제 type/id/role을 저장합니다. 기관은 ORG이며 HQ로 위장하지 않습니다.
 
 ```json
 {"commandId":"8a6a6264-1fe7-4c5c-9ab2-f81d3cef14a8"}

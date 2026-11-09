@@ -20,7 +20,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 본부·복도 담당자의 확인과 선택 메모를 변경 불가능한 조치 이력으로 저장합니다.
+ * 기관 본부·기존 본부 및 복도 담당자의 확인과 선택 메모를 변경 불가능한 이력으로 저장합니다.
  * <p>사건 행 잠금 후 권한을 다시 검사하고 동일 requestId의 원 응답을 DB에 함께 보관합니다.
  * 확인을 분석 판정·전달·종결로 해석하지 않으며 분석 revision과 원본 JSON을 변경하지 않습니다.
  */
@@ -44,13 +44,13 @@ public class EventActionService {
                 .optional().orElseThrow(EventActionService::denied);
         var principal=require(subject,eventId,true);
         var request=validate(input);
-        if(request.type().equals("HQ_ACK") && principal.role()!=SignullPrincipal.Role.HQ
+        if(request.type().equals("HQ_ACK") && principal.role()!=SignullPrincipal.Role.HQ && principal.role()!=SignullPrincipal.Role.ORG
                 || request.type().equals("HALLWAY_ACK") && principal.role()!=SignullPrincipal.Role.HALLWAY) throw denied();
-        if(request.actorId()!=principal.subjectId()) throw denied();
+        if(request.actorType()!=principal.type() || request.actorId()!=principal.subjectId()) throw denied();
 
-        var existing=jdbc.sql("SELECT recorder_operator_id,actor_json::text AS metadata FROM event_action WHERE detection_event_id=:event AND request_id=:request")
+        var existing=jdbc.sql("SELECT recorder_operator_id,recorder_organization_id,actor_json::text AS metadata FROM event_action WHERE detection_event_id=:event AND request_id=:request")
                 .param("event",eventId).param("request",request.id())
-                .query((r,n)->new Existing(r.getLong("recorder_operator_id"),r.getString("metadata"))).optional();
+                .query((r,n)->new Existing(r.getObject("recorder_operator_id",Long.class),r.getObject("recorder_organization_id",Long.class),r.getString("metadata"))).optional();
         if(existing.isPresent()) return replay(existing.get(),request,principal);
 
         if(!Set.of("HQ_ACK","HALLWAY_ACK").contains(request.type())) throw unresolved("EVENT_ACTION_POLICY");
@@ -58,14 +58,18 @@ public class EventActionService {
                 || request.actorRole()!=null && !request.actorRole().equals(principal.role().name())) throw ApiProblem.invalid();
         if(event.version()==Long.MAX_VALUE) throw new ApiProblem(HttpStatus.CONFLICT,"EVENT_STATE_CONFLICT","사건 버전을 갱신할 수 없습니다.",Map.of("reason","VERSION_EXHAUSTED"));
 
-        var metadata=json.createObjectNode().put("schemaVersion",1);
-        metadata.set("actor",json.valueToTree(new Actor(Long.toString(principal.subjectId()),principal.displayName(),principal.role().name())));
+        boolean organization=principal.type()==SignullPrincipal.Type.ORG;
+        var metadata=json.createObjectNode().put("schemaVersion",organization?2:1);
+        metadata.putObject("actor").put(organization?"organizationId":"operatorId",Long.toString(principal.subjectId()))
+                .put("name",principal.displayName()).put("role",principal.role().name());
         metadata.set("canonicalRequest",request.canonical());
         var receipt=jdbc.sql("""
-                INSERT INTO event_action(detection_event_id,request_id,action_type,recorder_operator_id,actor_json,note,acted_at,recorded_at)
-                VALUES (:event,:request,:type,:recorder,CAST(:metadata AS jsonb),:note,:acted,:recorded)
+                INSERT INTO event_action(detection_event_id,request_id,action_type,recorder_operator_id,recorder_organization_id,actor_json,note,acted_at,recorded_at)
+                VALUES (:event,:request,:type,:operator,:organization,CAST(:metadata AS jsonb),:note,:acted,:recorded)
                 RETURNING event_action_id,recorded_at
-                """).param("event",eventId).param("request",request.id()).param("type",request.type()).param("recorder",principal.subjectId())
+                """).param("event",eventId).param("request",request.id()).param("type",request.type())
+                .param("operator",organization?null:principal.subjectId(),java.sql.Types.BIGINT)
+                .param("organization",organization?principal.subjectId():null,java.sql.Types.BIGINT)
                 .param("metadata",metadata.toString()).param("note",request.note(),java.sql.Types.VARCHAR)
                 .param("acted",java.sql.Timestamp.from(request.actedAt())).param("recorded",java.sql.Timestamp.from(clock.instant()))
                 .query((r,n)->new Receipt(r.getString("event_action_id"),r.getTimestamp("recorded_at").toInstant(),event.status())).single();
@@ -97,7 +101,8 @@ public class EventActionService {
         return principal;
     }
     private Receipt replay(Existing stored,Validated request,SignullPrincipal principal) {
-        if(stored.recorder()!=principal.subjectId()) throw payloadConflict();
+        Long recorder=principal.type()==SignullPrincipal.Type.ORG?stored.organizationId():stored.operatorId();
+        if(!Objects.equals(recorder,principal.subjectId())) throw payloadConflict();
         var metadata=object(stored.metadata());
         if(!knownSchema(metadata)
                 || !metadata.path("canonicalRequest").isObject() || !metadata.path("receipt").isObject()) throw unresolved("EVENT_ACTION_RECEIPT_STORAGE");
@@ -123,29 +128,35 @@ public class EventActionService {
         } catch(IllegalArgumentException | DateTimeException error) {throw ApiProblem.invalid();}
         if(!Set.of("HQ_ACK","HALLWAY_ACK","RELAY","FIELD_RESULT","CORRECTION").contains(type)) throw ApiProblem.invalid();
         if(input.actor()==null || !input.actor().isObject()) throw ApiProblem.invalid();
-        long actor=ListQuery.id(text(input.actor().get("operatorId"),19));
+        boolean organization=present(input.actor().get("organizationId"));
+        if(organization==present(input.actor().get("operatorId"))) throw ApiProblem.invalid();
+        String actorIdField=organization?"organizationId":"operatorId";
+        long actor=ListQuery.id(text(input.actor().get(actorIdField),19));
         String actorName=optionalText(input.actor().get("name"),100),actorRole=optionalText(input.actor().get("role"),30),note=optionalText(input.note(),4000);
         if(Set.of("HQ_ACK","HALLWAY_ACK").contains(type)) {
             for(var field:Arrays.asList(input.recipient(),input.channel(),input.result(),input.correctsActionId())) if(present(field)) throw ApiProblem.invalid();
         }
         var canonical=json.createObjectNode().put("actionType",type).put("actedAt",actedAt.toString()).put("note",note);
-        canonical.putObject("actor").put("operatorId",Long.toString(actor)).put("name",actorName).put("role",actorRole);
+        canonical.putObject("actor").put(actorIdField,Long.toString(actor)).put("name",actorName).put("role",actorRole);
         // 미정 조치는 저장하지 않으며 기존 requestId의 다른 내용은 충돌로 구분합니다.
         canonical.set("recipient",input.recipient()==null?json.nullNode():input.recipient());
         canonical.set("channel",input.channel()==null?json.nullNode():input.channel());
         canonical.set("result",input.result()==null?json.nullNode():input.result());
         canonical.set("correctsActionId",input.correctsActionId()==null?json.nullNode():input.correctsActionId());
-        return new Validated(request,type,actedAt,actor,actorName,actorRole,note,canonical);
+        return new Validated(request,type,actedAt,organization?SignullPrincipal.Type.ORG:SignullPrincipal.Type.OPERATOR,actor,actorName,actorRole,note,canonical);
     }
     private Action action(ResultSet r) throws SQLException {
         var metadata=object(r.getString("actor_json"));Actor actor=null;
         var snapshot=metadata.path("actor");
+        boolean organization=metadata.path("schemaVersion").asInt()==2;
+        String idField=organization?"organizationId":"operatorId";
         if(knownSchema(metadata) && snapshot.isObject()
-                && snapshot.path("operatorId").isTextual() && snapshot.path("name").isTextual() && snapshot.path("role").isTextual()) {
-            actor=new Actor(snapshot.get("operatorId").asText(),snapshot.get("name").asText(),snapshot.get("role").asText());
+                && snapshot.path(idField).isTextual() && snapshot.path("name").isTextual() && snapshot.path("role").isTextual()) {
+            String id=snapshot.get(idField).asText();
+            actor=new Actor(organization?null:id,organization?id:null,snapshot.get("name").asText(),snapshot.get("role").asText());
         }
         return new Action(r.getString("event_action_id"),r.getString("detection_event_id"),r.getString("request_id"),r.getString("action_type"),
-                r.getString("recorder_operator_id"),actor,r.getString("result_value"),r.getString("note"),r.getString("corrects_action_id"),
+                r.getString("recorder_operator_id"),r.getString("recorder_organization_id"),actor,r.getString("result_value"),r.getString("note"),r.getString("corrects_action_id"),
                 r.getTimestamp("acted_at").toInstant(),r.getTimestamp("recorded_at").toInstant());
     }
     private ObjectNode object(String value) {
@@ -154,7 +165,7 @@ public class EventActionService {
     }
     private static boolean knownSchema(ObjectNode metadata) {
         var version=metadata.path("schemaVersion");
-        return version.isIntegralNumber() && version.canConvertToInt() && version.intValue()==1;
+        return version.isIntegralNumber() && version.canConvertToInt() && (version.intValue()==1 || version.intValue()==2);
     }
     private static boolean present(JsonNode value) {return value!=null && !value.isNull();}
     private static String optionalText(JsonNode value,int max) {return present(value)?text(value,max):null;}
@@ -166,6 +177,6 @@ public class EventActionService {
     private static ApiProblem payloadConflict() {return new ApiProblem(HttpStatus.CONFLICT,"COMMAND_PAYLOAD_CONFLICT","같은 requestId의 기록자 또는 요청 내용이 다릅니다.",Map.of());}
     private static AccessDeniedException denied() {return new AccessDeniedException("Event action access denied");}
     private record EventState(String status,long version) { }
-    private record Existing(long recorder,String metadata) { }
-    private record Validated(UUID id,String type,Instant actedAt,long actorId,String actorName,String actorRole,String note,ObjectNode canonical) { }
+    private record Existing(Long operatorId,Long organizationId,String metadata) { }
+    private record Validated(UUID id,String type,Instant actedAt,SignullPrincipal.Type actorType,long actorId,String actorName,String actorRole,String note,ObjectNode canonical) { }
 }

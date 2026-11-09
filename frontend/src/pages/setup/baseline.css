@@ -1,9 +1,5 @@
 /* 기준선 측정: 기존 준비 화면과 같은 화면 틀, 이 화면 안에서만 적용 */
-.baseline-shell { --ink: #101d37; --muted: #687388; --line: #dfe4ec; background: #fff; }
 .page.baseline-page { padding-top: 44px; gap: 24px; }
-.baseline-heading h1 { margin: 0 0 14px; font-size: 27px; }
-.baseline-heading p { margin: 0; font-size: 14px; color: var(--muted); }
-.baseline-heading nav { margin-top: 26px; font-size: 12px; color: var(--muted); word-spacing: 5px; }
 .baseline-heading nav b { color: var(--ink); }
 .baseline-grid { display: grid; grid-template-columns: minmax(0, 720fr) minmax(330px, 380fr); align-items: start; gap: 20px; }
 .baseline-page .card { border-radius: 10px; padding: 24px; min-width: 0; }
@@ -71,7 +67,6 @@
 .baseline-reasons > label.is-selected { border-color: var(--ink); }
 .baseline-reasons input[type='radio'] { accent-color: var(--ink); margin: 0; flex-shrink: 0; }
 .baseline-reasons .baseline-other-reason { margin-top: 8px; }
-.baseline-page .sr-only, .baseline-modal .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 
 @media (max-width: 1100px) {
   .baseline-grid { grid-template-columns: 1fr; }
@@ -87,4 +82,5 @@
   .baseline-actions .right { width: 100%; margin-left: 0; justify-content: flex-end; }
   .baseline-modal { padding: 24px; }
   .baseline-modal .modal-actions { flex-wrap: wrap; }
+  .baseline-page .btn, .baseline-page .baseline-signal-actions .btn, .baseline-modal .btn { min-height: 44px; }
 }

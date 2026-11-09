@@ -1,59 +1,62 @@
 import { lazy, Suspense, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { api } from '../../api';
 import { db } from '../../api/mock/db';
+import { room103, room103Cloud } from '../../api/mock/room103';
 import { FloorPlan } from '../../components/FloorPlan';
 import { EmptyState, LevelBadge, Modal, StatusDot } from '../../components/ui';
-import type { RoomLayout, Seat, SensorPlacement, WallSegment, Zone } from '../../api';
-import { DESK_D, DESK_W } from '../../lib/grid';
-import { HQ_ASSIGNMENT, HQ_ROOMS, RESULT_LABEL, STATUS_LABEL, addHighAlert, endExam, isOpen, periodPills, roomOf, summaryLink, type HqIncident } from './hqMock';
+import type { RoomCloud, RoomLayout } from '../../api';
+import { useAsync } from '../../lib/useAsync';
+import { HQ_ASSIGNMENT, HQ_ROOMS, RESULT_LABEL, STATUS_LABEL, addHighAlert, endExam, isOpen, periodPills, roomOf, summaryLink, type HqIncident, type RoomId } from './hqMock';
 import { useHq } from './HqState';
 import './hq.css';
 import './dashboard.css';
 
-// Figma의 불규칙 고사실 배치를 재현한 예시 좌표. 실제 데이터는 추후 본부 API에서 받는다.
-const seatPositions = [[5, 1.3], [5.8, 1.3], [5, 2.05], [5.8, 2.05], [5, 2.9], [5.8, 2.8], [1.5, 3.35], [5.2, 3.2], [5.65, 3.25], [1.2, 4], [1.5, 4.65], [2.75, 5.05], [3.4, 5.05], [5.15, 4.95], [5.95, 4.95], [3.8, 5.35]];
-const seats: Seat[] = seatPositions.map(([posXM, posYM], index) => ({
-  seatId: String(index + 1), label: String(index + 1), posXM, posYM,
-  rowNo: null, colNo: null, rotDeg: 0,
-}));
-const sensors: SensorPlacement[] = [[0.35, 1.05], [6.5, 0.55], [0.35, 5.3], [6.5, 5.6]].map(([posXM, posYM], index) => ({ sensorNodeId: index + 1, anchorNo: index + 1, posXM, posYM, heightM: 1 }));
-const walls: WallSegment[] = [
-  { x1: 0.2, y1: 0.3, x2: 6.7, y2: 0.3 }, { x1: 0.2, y1: 0.3, x2: 0.2, y2: 5.5 },
-  { x1: 0.2, y1: 5.5, x2: 1, y2: 5.5 }, { x1: 1, y1: 5.5, x2: 1, y2: 5.8 },
-  { x1: 1, y1: 5.8, x2: 2.5, y2: 5.8 }, { x1: 2.5, y1: 5.8, x2: 2.5, y2: 5.55 },
-  { x1: 2.5, y1: 5.55, x2: 4.75, y2: 5.55 }, { x1: 4.75, y1: 5.55, x2: 4.75, y2: 5.85 },
-  { x1: 4.75, y1: 5.85, x2: 6.55, y2: 5.85 }, { x1: 6.55, y1: 5.85, x2: 6.55, y2: 5.55 },
-  { x1: 6.7, y1: 0.3, x2: 6.7, y2: 5.55 },
-];
-const zones: Zone[] = [{ zoneId: 'collection', zoneType: 'collection', label: '수거함', xM: .45, yM: 1.45, wM: .9, hM: 1.3 }];
-// 3D 보기용으로 같은 예시 배치를 묶는다
-const layout: RoomLayout = { roomLayoutId: 0, versionNo: 1, source: 'scan', deskWM: DESK_W, deskDM: DESK_D, walls, seats, zones, sensors };
-
 // Three.js 는 3D 를 처음 열 때만 불러온다
 const Room3D = lazy(() => import('../../components/Room3D').then((m) => ({ default: m.Room3D })));
 
-/** 사건의 후보 좌석을 경고 표시한다. 예시 좌석은 번호와 seatId가 같다. view3d 면 같은 표시를 3D 교실에 */
-export function Plan({ incidents = [], compact = false, view3d = false }: { incidents?: HqIncident[]; compact?: boolean; view3d?: boolean }) {
-  const alertSeatIds = new Set(incidents.flatMap((incident) => incident.candidates.map((candidate) => candidate.seatLabel)));
-  if (view3d)
-    return (
-      <Suspense fallback={<div className="room3d center-msg">3D 불러오는 중…</div>}>
-        <Room3D widthM={7} depthM={6.2} layout={layout} sensors={sensors} alertSeatIds={alertSeatIds} />
-      </Suspense>
-    );
+type PlanRoom = { widthM: number; depthM: number; layout: RoomLayout; cloud: () => Promise<RoomCloud | null> };
+
+/**
+ * 목업 전용 미리보기. 실제 서버 계정은 HqServerPage에서 ID로 조회한다.
+ */
+async function loadPlanRoom(): Promise<PlanRoom> {
+  const home = await api.getHome().catch(() => null);
+  if (home?.room && home.layout) return { widthM: home.room.widthM, depthM: home.room.depthM, layout: home.layout, cloud: () => api.getRoomCloud() };
+  return { ...room103(), cloud: room103Cloud };
+}
+
+/** 사건의 후보 좌석(번호)을 경고 표시한다. view3d 면 같은 표시를 3D 교실에 */
+export function Plan({ incidents = [], compact = false, view3d = false }: { roomId?: RoomId; incidents?: HqIncident[]; compact?: boolean; view3d?: boolean }) {
+  const { data: room, error } = useAsync(loadPlanRoom);
+  if (error) return <div className="hq-plan-canvas center-msg">고사실을 불러오지 못했어요 · {error}</div>;
+  if (!room) return <div className="hq-plan-canvas center-msg">고사실 불러오는 중…</div>;
+  const labels = new Set(incidents.flatMap((incident) => incident.candidates.map((candidate) => candidate.seatLabel)));
+  const alerts = new Set(room.layout.seats.filter((seat) => labels.has(seat.label)).map((seat) => seat.seatId));
+  if (view3d) return <Plan3D room={room} alerts={alerts} />;
   return (
-    <div className={`hq-plan-canvas${alertSeatIds.size ? ' has-alert' : ''}`}>
+    <div className={`hq-plan-canvas${alerts.size ? ' has-alert' : ''}`}>
       <FloorPlan
-        widthM={7}
-        depthM={6.2}
-        seats={seats}
-        sensors={sensors}
-        walls={walls}
-        zones={zones}
+        widthM={room.widthM}
+        depthM={room.depthM}
+        seats={room.layout.seats}
+        sensors={room.layout.sensors}
+        walls={room.layout.walls}
+        zones={room.layout.zones}
         compact={compact}
-        alertSeatIds={alertSeatIds.size ? alertSeatIds : undefined}
+        alertSeatIds={alerts.size ? alerts : undefined}
       />
     </div>
+  );
+}
+
+/** 점군(약 1 MB)은 3D 를 열 때만 받는다 */
+function Plan3D({ room, alerts }: { room: PlanRoom; alerts: Set<string> }) {
+  const { data: cloud } = useAsync(room.cloud);
+  return (
+    <Suspense fallback={<div className="room3d center-msg">3D 불러오는 중…</div>}>
+      <Room3D widthM={room.widthM} depthM={room.depthM} layout={room.layout} sensors={room.layout.sensors} alertSeatIds={alerts} cloud={cloud} />
+    </Suspense>
   );
 }
 
@@ -195,7 +198,7 @@ export function HqDashboardPage() {
             </div>
             <div className="hq-dashboard-featured-plan">
               <p>{roomOf(featured.roomId).label} · 위치 미리보기 · 예시</p>
-              <Plan compact incidents={[featured]} />
+              <Plan key={featured.roomId} compact roomId={featured.roomId} incidents={[featured]} />
             </div>
           </section>
         )}

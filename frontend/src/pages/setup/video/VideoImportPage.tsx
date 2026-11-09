@@ -1,27 +1,24 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api, type RoomLayout } from '../../../api';
-import { analyzeRoomVideo, type VideoJob, type VideoLayoutResult } from '../../../api/layout';
+import type { VideoLayoutResult } from '../../../api/layout';
+import { SERVICE_API, getServerVideoRoomId, hasServiceToken, saveServerRoom } from '../../../api/service';
 import { FloorPlan } from '../../../components/FloorPlan';
 import { Page } from '../../../components/Shell';
 import { Modal } from '../../../components/ui';
 import { CEILING_H, DESK_D, DESK_H, DESK_W } from '../../../lib/grid';
 import { MAX_COLS, MAX_ROWS, photoSeats, seatTemplate, toScanLayoutInput } from '../../../lib/photo/toLayout';
-import { errorMessage, useAsync } from '../../../lib/useAsync';
-import { extractFrames, MAX_SECONDS, MIN_SECONDS, type VideoFrames } from '../../../lib/video/frames';
+import { useAsync } from '../../../lib/useAsync';
+import { MAX_SECONDS, MIN_SECONDS } from '../../../lib/video/frames';
 import { foundPlacements, videoSensors } from '../../../lib/video/sensors';
-import { ObjectUrls, roomSizeError } from '../../../lib/video/inputs';
+import { roomSizeError } from '../../../lib/video/inputs';
+import { useVideoWorkflow } from '../../../app/videoWorkflow';
+import { MAX_VIDEO_MB } from '../../../lib/video/workflow';
 import '../photo/photo.css';
 import './video.css';
 
 // three.js 는 3D 보기를 열 때만 받는다
 const Room3D = lazy(() => import('../../../components/Room3D').then((m) => ({ default: m.Room3D })));
-
-const MB = 1024 * 1024;
-/** 원본 영상 최대 용량. 브라우저에서 프레임만 뽑아 보내므로 서버로 가지는 않는다 */
-const MAX_VIDEO_MB = 1024;
-/** 미리보기로 보여 줄 키프레임 수 */
-const THUMBS = 6;
 
 const SCALE_SOURCE: Record<VideoLayoutResult['video']['scale']['source'], string> = {
   marker: '센서 시트',
@@ -33,11 +30,6 @@ const SCALE_SOURCE: Record<VideoLayoutResult['video']['scale']['source'], string
 /** 숫자 칸: 비우면 null. 입력 중인 "0." 같은 글자는 그대로 둔다 */
 const num = (t: string) => (t.trim() === '' || !(Number(t) > 0) ? null : Number(t));
 
-interface Clip {
-  file: File;
-  url: string;
-}
-
 /**
  * B-04 고사실 등록 — 휴대폰 영상으로 등록하기.
  * 교실 둘레를 걸으며 찍은 영상에서 브라우저가 프레임을 뽑아 보내면, 분석 서버(ai/layout-api, POST /video)가
@@ -47,46 +39,46 @@ interface Clip {
 export function VideoImportPage() {
   const navigate = useNavigate();
   const home = useAsync(() => api.getHome());
-  const [clip, setClip] = useState<Clip | null>(null);
-  const [frames, setFrames] = useState<VideoFrames | null>(null);
-  const [extracting, setExtracting] = useState<{ done: number; total: number } | null>(null);
-  const [thumbs, setThumbs] = useState<string[]>([]);
+  const { workflow, state } = useVideoWorkflow();
+  const { clip, frames, extracting, thumbs, room, desk, grid, name, job, analyzing, error, result, stale } = state;
+  const setRoom = (value: typeof room | ((v: typeof room) => typeof room)) => workflow.set('room', value);
+  const setDesk = (value: typeof desk | ((v: typeof desk) => typeof desk)) => workflow.set('desk', value);
+  const setGrid = (value: typeof grid | ((v: typeof grid) => typeof grid)) => workflow.set('grid', value);
+  const setName = (value: string) => workflow.set('name', value);
   const [over, setOver] = useState(false);
-  const [room, setRoom] = useState({ w: '', d: '', h: '' });
-  const [desk, setDesk] = useState({ w: '', d: '', h: '' });
-  const [grid, setGrid] = useState({ rows: '', cols: '', pairs: false });
-  const [name, setName] = useState('');
-  const [job, setJob] = useState<VideoJob | null>(null);
-  const [analyzing, setAnalyzing] = useState(false);
   const [replaceOpen, setReplaceOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<VideoLayoutResult | null>(null);
+  const busy = state.saving;
+  const [scopeReady, setScopeReady] = useState(false);
+  const [scopeError, setScopeError] = useState<string | null>(null);
   const [view, setView] = useState<'plan' | '3d'>('plan');
-  // 결과를 낸 뒤 입력값을 바꿨는지. 결과는 지우지 않고 다시 분석하라고만 알린다
-  const [stale, setStale] = useState(false);
   const message = useRef<HTMLParagraphElement>(null);
-  const extractor = useRef<AbortController | null>(null);
-  const aborter = useRef<AbortController | null>(null);
-  const urls = useRef(new ObjectUrls());
+  const mounted = useRef(false);
 
   useEffect(() => {
-    if (home.data) setName((n) => n || home.data!.room?.name || '교육장 A');
-  }, [home.data]);
-
-  // 화면을 떠나면 프레임 뽑기·상태 묻기를 멈추고 미리보기 주소를 정리한다 (서버 작업은 30분 뒤 지워진다)
-  useEffect(() => {
-    const made = urls.current;
-    return () => {
-      extractor.current?.abort();
-      aborter.current?.abort();
-      made.revokeAll();
-    };
+    mounted.current = true;
+    return () => { mounted.current = false; };
   }, []);
 
-  const objectUrl = (b: Blob) => urls.current.add(b);
-  /** 영상을 바꾸거나 지우면 이전 영상·썸네일 주소를 바로 놓는다 (영상 주소가 원본 파일을 붙잡고 있다) */
-  const dropPreviews = () => urls.current.revoke(clip?.url, ...thumbs);
+  // 복귀할 때 배정을 다시 확인한다. 변경된 방에 지난 영상/결과가 넘어가지 않게 한다.
+  useEffect(() => {
+    if (!home.data) return;
+    let active = true;
+    const homeData = home.data;
+    const scope = SERVICE_API && hasServiceToken()
+      ? getServerVideoRoomId().then((id) => 'server:' + id)
+      : Promise.resolve('mock:' + homeData.exam?.examId + ':' + (homeData.room?.examRoomId ?? 'new'));
+    void scope.then((id) => {
+      if (!active) return;
+      workflow.bindRoom(id);
+      if (!workflow.getSnapshot().name) workflow.set('name', homeData.room?.name || '교육장 A');
+      setScopeReady(true);
+    }).catch((err: unknown) => {
+      if (active) {
+        setScopeError(workflow.handleScopeFailure(err));
+      }
+    });
+    return () => { active = false; };
+  }, [home.data, workflow]);
 
   const roomW = num(room.w);
   const roomD = num(room.d);
@@ -96,7 +88,7 @@ export function VideoImportPage() {
   const roomRangeError = roomOk ? roomSizeError(roomW, roomD) : null;
   const tpl = seatTemplate(grid.rows, grid.cols, grid.pairs);
   const tplError = 'error' in tpl ? tpl.error : null;
-  const canAnalyze = !!frames && roomOk && !roomRangeError && !tplError && !analyzing && !extracting;
+  const canAnalyze = scopeReady && !!frames && roomOk && !roomRangeError && !tplError && !analyzing && !extracting && !busy;
   const seats = useMemo(() => (result ? photoSeats(result) : []), [result]);
   // 센서 시트로 찾은 센서 (마커 번호 = 센서 번호). 평면도에는 찾은 센서만 그린다
   const sensorNodes = home.data?.sensors ?? [];
@@ -132,122 +124,47 @@ export function VideoImportPage() {
   }, [error]);
 
   /** 크기·좌석 값을 바꾸면 이전 결과와 맞지 않는다. 몇 분 걸린 결과라 지우지 않고 표시만 한다 */
-  const changed = () => setStale(true);
-
-  const pickFile = async (file: File | undefined) => {
-    if (!file) return;
-    setError(null);
-    if (!file.type.startsWith('video/')) {
-      setError('영상 파일(MP4·MOV)만 올릴 수 있어요.');
-      return;
-    }
-    if (file.size > MAX_VIDEO_MB * MB) {
-      setError(`${MAX_VIDEO_MB / 1024}GB 이하 영상만 올릴 수 있어요. ${MAX_SECONDS / 60}분 안으로 찍어 주세요.`);
-      return;
-    }
-    extractor.current?.abort();
-    aborter.current?.abort();
-    const ctl = new AbortController();
-    extractor.current = ctl;
-    dropPreviews();
-    setClip({ file, url: objectUrl(file) });
-    setFrames(null);
-    setThumbs([]);
-    setResult(null);
-    setJob(null);
-    setAnalyzing(false);
-    setExtracting({ done: 0, total: 0 });
-    try {
-      const f = await extractFrames(file, { signal: ctl.signal, onProgress: (done, total) => setExtracting({ done, total }) });
-      if (ctl.signal.aborted) return;
-      setFrames(f);
-      const step = Math.max(1, Math.floor(f.keyframes.length / THUMBS));
-      setThumbs(f.keyframes.filter((_, i) => i % step === 0).slice(0, THUMBS).map((k) => objectUrl(f.frames[k])));
-    } catch (err) {
-      if (!ctl.signal.aborted) setError(errorMessage(err));
-    } finally {
-      if (!ctl.signal.aborted) setExtracting(null);
-    }
-  };
-
-  const removeClip = () => {
-    extractor.current?.abort();
-    aborter.current?.abort();
-    setError(null);
-    dropPreviews();
-    setClip(null);
-    setFrames(null);
-    setThumbs([]);
-    setExtracting(null);
-    setAnalyzing(false);
-    setJob(null);
-    setResult(null);
-  };
-
-  /** 분석 취소. 서버 작업도 같이 멈춘다 (analyzeRoomVideo 가 abort 때 cancel 을 보낸다) */
-  const cancelAnalysis = () => {
-    aborter.current?.abort();
-    setAnalyzing(false);
-    setJob(null);
-  };
+  const changed = () => workflow.set('stale', true);
+  const { pickFile, removeClip, cancelAnalysis } = workflow;
 
   const onDrop = (e: DragEvent) => {
     e.preventDefault();
     setOver(false);
-    pickFile(e.dataTransfer.files[0]);
+    if (scopeReady) void pickFile(e.dataTransfer.files[0]);
   };
 
-  const analyze = async () => {
-    if (!frames) return;
-    aborter.current?.abort();
-    const ctl = new AbortController();
-    aborter.current = ctl;
-    setAnalyzing(true);
-    setError(null);
-    setResult(null);
-    setJob(null);
-    try {
-      const r = await analyzeRoomVideo(
-        {
-          frames: frames.frames,
-          keyframes: frames.keyframes,
-          room: { w: roomW, d: roomD, h: num(room.h) ?? CEILING_H },
-          desk: { w: num(desk.w) ?? DESK_W, d: num(desk.d) ?? DESK_D, h: num(desk.h) ?? DESK_H },
-          template: 'template' in tpl ? tpl.template : null,
-        },
-        { signal: ctl.signal, onProgress: setJob },
-      );
-      if (ctl.signal.aborted) return;
-      if (!r.twin.seats.length) throw new Error('책상을 찾지 못했어요. 책상이 화면에 크게 들어오게 다시 찍어 주세요.');
-      setResult(r);
-      setStale(false);
-    } catch (err) {
-      if (!ctl.signal.aborted) setError(errorMessage(err));
-    } finally {
-      if (!ctl.signal.aborted) setAnalyzing(false);
-    }
+  const analyze = () => {
+    if (!canAnalyze || !frames) return;
+    void workflow.analyze({
+      frames: frames.frames,
+      keyframes: frames.keyframes,
+      room: { w: roomW, d: roomD, h: num(room.h) ?? CEILING_H },
+      desk: { w: num(desk.w) ?? DESK_W, d: num(desk.d) ?? DESK_D, h: num(desk.h) ?? DESK_H },
+      template: 'template' in tpl ? tpl.template : null,
+    });
   };
 
   const confirmLayout = async (replaceConfirmed = false) => {
-    if (!result) return;
+    if (!result || !scopeReady || workflow.getSnapshot().saving) return;
+    const scope = state.roomScope;
     // 이미 배치가 있으면 바꾸기 전에 모달로 한 번 더 묻는다
     if (home.data?.layout && !replaceConfirmed) {
       setReplaceOpen(true);
       return;
     }
-    setBusy(true);
-    setError(null);
-    try {
+    const saved = await workflow.save(async (signal) => {
       // 점군은 홈·대시보드 3D 배경으로 같이 저장한다 (걸은 경로는 확인용이라 뺀다)
       const { count, positions, colors, board } = result.cloud ?? {};
       const cloud = count ? { count, positions: positions!, colors: colors!, board: board ?? null } : undefined;
-      await api.importScanLayout({ ...toScanLayoutInput(result, name, markerSensors), cloud });
-      navigate('/setup/layout');
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
+      const input = { ...toScanLayoutInput(result, name, markerSensors), cloud };
+      // 서버로 로그인한 감독관이면 배정 고사실에도 저장한다 (개발 서버 감독관 로그인)
+      if (scope?.startsWith('server:')) await saveServerRoom(input, scope.slice('server:'.length), signal);
+      signal.throwIfAborted();
+      await api.importScanLayout(input);
+    });
+    if (mounted.current) {
       setReplaceOpen(false);
-      setBusy(false);
+      if (saved) navigate('/setup/layout');
     }
   };
 
@@ -303,11 +220,19 @@ export function VideoImportPage() {
     </div>
   );
 
+  if (!scopeReady) return (
+    <Page crumbs={['감독관', '영상으로 등록']}>
+      <p role={scopeError || home.error ? 'alert' : 'status'}>{scopeError || home.error || '배정 고사실을 확인하는 중…'}</p>
+      {(scopeError || home.error) && <button className="btn" disabled={home.loading} onClick={() => { setScopeError(null); void home.reload(); }}>다시 확인</button>}
+    </Page>
+  );
+
   return (
     <Page crumbs={['감독관', '영상으로 등록']} className={`video-import-page ${result ? 'has-result' : ''}`}>
-      <header className="video-heading">
+      <header className="setup-heading video-heading">
         <h1>영상으로 고사실 등록</h1>
         <p>교실 영상을 분석해 좌석 배치를 준비해요.</p>
+        <p>분석 중 홈이나 다른 메뉴로 이동해도 계속 진행돼요. 이 화면으로 돌아오면 진행 상황과 결과를 볼 수 있어요. 새로고침하거나 브라우저 탭을 닫으면 작업이 종료돼요.</p>
         <nav aria-label="준비 단계">01 영상 · 02 배치 · 03 센서 · 04 구역 · 05 기준선</nav>
       </header>
       {/* 위에는 오류만, 지금 할 일은 아래 버튼 줄에 적는다. 확정 버튼에서 난 오류도 보이게 위로 올린다 */}
@@ -362,14 +287,14 @@ export function VideoImportPage() {
                         type="file"
                         accept="video/*"
                         hidden
-                        disabled={analyzing}
+                        disabled={analyzing || busy}
                         onChange={(e) => {
                           pickFile(e.target.files?.[0]);
                           e.target.value = '';
                         }}
                       />
                     </label>
-                    <button type="button" className="btn btn-sm" disabled={analyzing} onClick={removeClip}>
+                    <button type="button" className="btn btn-sm" disabled={analyzing || busy} onClick={removeClip}>
                       삭제
                     </button>
                   </div>

@@ -85,6 +85,32 @@ FE의 책상+의자 세트 중심을 (sx,sy), 앞쪽 오프셋을 f, 각도를 �
 
 READY/STARTING/RUNNING/STOPPING 세션 또는 확정/진행 교시, RUNNING 시험이 연결되어 있으면 SESSION_STATE_CONFLICT로 거부합니다. READY 이후 재편집·기준선 무효화 정책을 확정하지 않았기 때문에 자동으로 준비 상태를 되돌리지 않습니다. ENDED 세션의 snapshot은 현재 배치를 편집해도 그대로 유지합니다. 앞으로 준비/시작/배정 변경 API는 같은 고사실 잠금 순서와 트랜잭션 계약을 따라야 하며, 이번 작업이 외부 SQL 쓰기·미구현 제어 API와의 원자성까지 보장하지는 않습니다.
 
+## 영상 등록 점군 (S15P31B104-157)
+
+| Method / URL | 접근 | 결과 |
+|---|---|---|
+| GET /api/v1/rooms/{roomId}/cloud | ROOM_READ (ORG/HQ/HALLWAY/PROCTOR·배정 범위) | 점군 또는 `data: null`, 200 |
+| PUT /api/v1/rooms/{roomId}/cloud | PREPARATION_WRITE (ORG/HQ/PROCTOR) | 고사실당 1개를 덮어씀, 204 |
+| DELETE /api/v1/rooms/{roomId}/cloud | PREPARATION_WRITE | 없어도 성공, 204 |
+
+```json
+{"count":2,"positions":"AQACAAMA6AMAAAAA","colors":"/wAAAP8A","board":[3.5,0.0]}
+```
+
+본문은 분석 서버(`ai/layout-api` `video.room_cloud`) 출력과 같습니다. positions는 점마다 int16 little-endian mm (x 오른쪽, y 뒤쪽, z 위) 6바이트, colors는 uint8 RGB 3바이트이며 JSON에서는 base64입니다. count는 1~500,000 정수이고 디코드한 길이가 count×6·count×3과 다르면 400 INVALID_REQUEST입니다. board는 생략/null 또는 유한한 숫자 2개입니다. 문자열 숫자·잘못된 base64도 400입니다. DB는 `exam_room_cloud`의 CHECK로 같은 길이 조건을 한 번 더 강제합니다.
+
+조회 범위는 고사실 상세와 같습니다. 고사실의 기관과 인증 주체의 기관이 다르면 403이며, 같은 기관에서도 담당자는 배정·담당 시험 범위만 봅니다. 점군은 화면 배경이라 세션 상태와 무관하게 저장할 수 있고 세션 snapshot에 넣지 않습니다. 배치와 점군을 한 트랜잭션으로 묶지 않으므로 FE는 등록할 때 DELETE로 이전 점군을 먼저 지우고 배치, 점군 순으로 저장합니다. 중간에 실패해도 새 배치에 이전 점군이 겹치지 않고 최악은 점군 없는 배치입니다. 배포 nginx는 `/api/` 기본 본문 한도가 1 MB라 이 경로만 8 MB로 엽니다(`infra/nginx/signull.conf`, 서버에 수동 반영).
+
+개발 seed의 제1·제2고사실은 실제 103호 영상(103_test_4.MOV, 2026-11-06, GPU 222초) 분석 결과입니다. 교실 7.41×9.04 m(실측 없이 추정), 좌석 16개(전부 검출), 점군 8만 점입니다. 기존 합성 격자(`origin: TOP_LEFT`, `fixtureOnly`)가 남은 개발 DB만 seed 재실행 때 옮기고 사용자가 저장한 배치는 덮지 않습니다. 교실 밖으로 나가는 개발용 센서 위치(x 7.5·y 9.5)도 새 교실 안쪽 0.5 m로 옮깁니다. FE mock의 본부·리포트 예시 고사실도 같은 결과(`frontend/src/api/mock/fixtures/room103*.json`)를 영상 등록과 같은 변환으로 씁니다.
+
+FE 연결(`frontend/src/api/service.ts`, 공통 adapter S15P31B104-109 전 임시): `frontend/.env.local`에 `VITE_SERVICE_API=true`를 넣으면 로그인 화면에 "기관 계정으로 접속 (서버)"이 생깁니다. BE 로그인은 기관 계정뿐이라 이 계정은 본부 화면을 쓰며, 토큰은 `signull.serviceToken`에 두고 새로고침 시 `GET /me`로 복원합니다. 요청이 401이면 FE가 토큰을 지우고 페이지를 다시 불러 로그인 화면으로 보냅니다(목업 고사실로 넘어가지 않게). 본부 평면도·3D는 목업 고사실 목록 순서(A→첫 고사실, B→둘째)로 BE 고사실 상세·센서 설치 위치·점군을 읽습니다. 사건·고사실 목록은 아직 목업입니다.
+
+배치 변환(S15P31B104-113 범위와 겹침): 좌석은 위 책상 중심 역변환에 책상이 벽을 넘지 않게 안쪽으로 붙입니다. 구역은 화면 사각형을 네 꼭짓점 polygon으로 보내고 type은 `DOOR`·`WINDOW`·`LECTERN` 등 대문자, label이 없으면 한글 기본 이름, 원래 zoneType·zM·heightM은 확장 필드로 둡니다. 두께 0인 문·창문은 방 안쪽으로 0.05 m 두께를 줍니다. 경계는 교실 사각형이며 벽 선분→다각형 변환은 하지 않았습니다. 영상 등록 확정은 서버로 로그인한 감독관이면 배정 고사실(`/me`의 `roomIds` 첫 번째)에 `PUT /layout`(`confirmed:false`)·`/cloud`를 보냅니다.
+
+감독관 로그인(S15P31B104-145 개발 서버 감독관 로그인 연결): `VITE_SERVICE_API=true`에서 메인 접속 폼에 16진 8자리 코드를 넣으면 FE가 `POST /api/v1/auth/dev/proctor/login`으로 로그인하고, `/me`의 `role: PROCTOR`면 감독관 화면으로 보냅니다. 그 밖의 코드(목업 데모 계정)는 그대로 목업 로그인입니다. 감독관의 나머지 화면(홈·센서·기준선)은 아직 목업이라 서버 로그인 때 목업 감독관 세션도 같이 열고, 로그아웃·401 때 둘 다 닫습니다. 로컬에서 확인하려면 BE를 `--signull.dev-proctor.enabled=true`로 실행하고 로컬 Postgres에 `infra/provision-dev-proctors.sql`을 실행합니다(`docker exec -i signull-local-postgres-1 psql -Xq --csv -U signull_dev -d signull < infra/provision-dev-proctors.sql > <권한 제한 파일>`). 출력된 코드는 커밋·공유하지 않습니다.
+
+Windows에서 `Bad address: listen`이 나면 `DB_URL=jdbc:postgresql://127.0.0.1:5433/signull`·`--server.address=::1`로 띄우고 `.env.local`에 `SERVICE_API_PROXY=http://[::1]:8080`을 넣습니다.
+
 ## 오류와 미정 경계
 
 | HTTP / code | 상황 |
