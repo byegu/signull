@@ -59,7 +59,8 @@ class OrganizationAuthIntegrationTest {
                 .contains("\"PERIOD_CONTROL\"","\"DASHBOARD_READ\"","\"EVENT_READ\"","\"ACTION_WRITE\"");
         assertThat(me.getBody().path("data").path("name").asText()).isEqualTo("Signull 개발 기관");
         assertThat(me.getBody().at("/data/organizationName").asText()).isEqualTo("Signull 개발 기관");
-        assertThat(me.getBody().toString()).doesNotContain("password", "credential", "accessCode", "$2a$");
+        assertThat(me.getBody().toString()).doesNotContain("password", "credential_hash", "accessCode", "$2a$");
+        assertThat(me.getBody().at("/data/credentialExpiresAt").isNull()).isTrue();
         assertThat(me.getBody().path("meta").path("requestId").asText()).isEqualTo(me.getHeaders().getFirst("X-Request-ID"));
     }
 

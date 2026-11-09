@@ -7,12 +7,13 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import java.util.List;
+import java.time.Instant;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
-/** 기관 로그인과 현재 인증 정보만 공개합니다. 담당자 로그인·코드·갱신 API는 미정으로 남깁니다. */
+/** 기관 로그인과 DB에서 다시 확인한 현재 인증·등록 정보를 제공합니다. */
 @RestController
 @RequestMapping("/api/v1")
 public class AuthController {
@@ -25,7 +26,8 @@ public class AuthController {
         @Override public String toString() { return "LoginInput[REDACTED]"; }
     }
     record Me(String name, SignullPrincipal.Role role, String organizationId, String organizationName, String examId,
-              List<String> roomIds, List<String> periodIds, List<String> permissions) { }
+              List<String> roomIds, List<String> periodIds, List<String> permissions,
+              String subjectId,String examName,String enrollmentStatus,Instant credentialExpiresAt) { }
 
     @PostMapping("/auth/organization/login")
     ResponseEntity<ApiResponse<OrganizationAuthService.LoginResult>> login(@Valid @RequestBody LoginInput input, HttpServletRequest request) {
@@ -36,9 +38,11 @@ public class AuthController {
     ResponseEntity<ApiResponse<Me>> me(@AuthenticationPrincipal SignullPrincipal principal, HttpServletRequest request) {
         var current = store.resolve(principal.type(),principal.subjectId());
         var scope = store.scope(current);
+        var enrollment=store.enrollment(current);
         var data = new Me(current.displayName(),current.role(),Long.toString(current.organizationId()),
                 store.organizationName(current.organizationId()), current.examId()==null ? null : current.examId().toString(),
-                scope.roomIds(),scope.periodIds(),policy.permissionsFor(current));
+                scope.roomIds(),scope.periodIds(),policy.permissionsFor(current),Long.toString(current.subjectId()),
+                enrollment.examName(),enrollment.status(),enrollment.expiresAt());
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ApiResponse.of(data,request));
     }
 }

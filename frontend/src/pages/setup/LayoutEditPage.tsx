@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api, type RoomLayout, type Seat } from '../../api';
+import { useAuth } from '../../app/authContext';
+import { loadProctorWorkspace, saveProctorLayout, type ProctorWorkspace } from '../../api/service';
 import { FloorPlan, layoutPlanProps } from '../../components/FloorPlan';
 import { Page } from '../../components/Shell';
 import { SetupHead } from '../../components/Stepper';
@@ -29,8 +31,15 @@ const HINT: Record<Tool, string> = {
 };
 
 export function LayoutEditPage() {
+  const [params] = useSearchParams();
+  const roomId = params.get('room') || undefined;
+  return <LayoutEditor key={roomId ?? 'default'} selectedRoomId={roomId} />;
+}
+function LayoutEditor({ selectedRoomId }: { selectedRoomId?: string }) {
   const navigate = useNavigate();
-  const home = useAsync(() => api.getHome());
+  const { user } = useAuth();
+  const managed = user?.enrollmentStatus === 'APPROVED';
+  const home = useAsync(() => managed ? loadProctorWorkspace(selectedRoomId) : api.getHome());
   const [layout, setLayout] = useState<RoomLayout | null>(null);
   // 끌기 한 번·좌석 번호 입력 한 번을 실행 취소 한 단계로 묶는다
   const moving = useRef(false);
@@ -141,18 +150,19 @@ export function LayoutEditPage() {
   });
 
   const save = async () => {
-    if (!layout) return;
+    if (!layout || busy) return;
     // 저장 전에 배치 단계가 끝나 있었으면 재편집, 아니면 이번 저장으로 고사실 등록이 끝난다
     const firstRegistration = home.data?.steps.find((s) => s.key === 'layout')?.state !== 'done';
     setBusy(true);
     setError(null);
     try {
-      await api.saveLayout(layout);
+      if (managed) await saveProctorLayout(home.data as ProctorWorkspace, layout);
+      else await api.saveLayout(layout);
       // 저장 성공 뒤에는 완료 안내에서 이동해도 미저장으로 보지 않는다.
       flushSync(() => setBaseline(layout));
       // 이어갈 준비 단계는 저장 뒤 최신 단계 상태로 정한다. 다시 못 읽으면 저장 전 값으로 짐작하지 않는다
-      const steps = await api.getHome().then((h) => h.steps, () => null);
-      setSaved({ firstRegistration, next: afterLayoutSave(steps) });
+      const steps = managed ? null : await api.getHome().then((h) => h.steps, () => null);
+      setSaved({ firstRegistration: managed ? false : firstRegistration, next: afterLayoutSave(steps) });
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -220,7 +230,7 @@ export function LayoutEditPage() {
       <header className="setup-heading layout-heading">
         <h1>배치 확인 · 편집</h1>
         <p>교실 배치를 확인하고 잘못 인식된 좌석을 수정해 주세요.</p>
-        <nav aria-label="준비 단계">01 영상 · 02 배치 · 03 센서 · 04 구역 · 05 기준선</nav>
+        {managed ? <p>저장 대상: {room.name} · 현재 버전 {home.data?.layout?.versionNo}</p> : <nav aria-label="준비 단계">01 영상 · 02 배치 · 03 센서 · 04 구역 · 05 기준선</nav>}
       </header>
       <div className="grid-editor">
         <section className="card layout-toolbar">
@@ -406,7 +416,7 @@ export function LayoutEditPage() {
               </>
             )}
           </p>
-          <button type="button" className="btn btn-block" disabled={busy} onClick={() => requestLeave('/setup/room')}>
+          <button type="button" className="btn btn-block" disabled={busy} onClick={() => requestLeave(managed && room ? `/setup/room?room=${encodeURIComponent(String(room.examRoomId))}` : '/setup/room')}>
             영상 다시 등록
           </button>
         </section>
@@ -487,7 +497,8 @@ export function LayoutEditPage() {
           </>
         )}
         {saved?.next.status === 'allDone' && <p>시험 준비 단계도 모두 마친 상태예요. 홈에서 준비 상태를 확인해 주세요.</p>}
-        {saved?.next.status === 'unknown' && (
+        {managed && saved && <p>실제 고사실에 배치를 저장했어요. 본부에서 같은 배치를 확인할 수 있습니다.</p>}
+        {!managed && saved?.next.status === 'unknown' && (
           <>
             <p>배치는 저장했지만 시험 준비 상태를 불러오지 못했어요.</p>
             <p>홈에서 준비 상태를 확인한 뒤 이어서 진행해 주세요.</p>

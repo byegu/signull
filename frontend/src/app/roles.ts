@@ -32,6 +32,7 @@ export const ROLE_NAV: Record<Role, NavItem[]> = {
   ],
   hq_admin: [
     { to: '/hq', label: '대시보드', icon: 'dashboard' },
+    { to: '/hq/proctors', label: '감독관 관리', icon: 'room' },
     { to: '/hq/live', label: '실시간 탐지', icon: 'live' },
     { to: '/hq/reports', label: '리포트', icon: 'report' },
   ],

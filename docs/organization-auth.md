@@ -1,7 +1,9 @@
 # 기관 로그인·역할별 권한 구현
 
 작업: S15P31B104-95 · 상위 에픽 44 · 강병구 · High · 초기 5SP · 4주차 · 검토 목표 2026-10-30.
-기준: API 명세 MVP v0.2 §3–4, AUTH-01/03 상세와 현재 Flyway V1. 담당자 인증 자격 정책은 미정으로 유지합니다.
+기준: API 명세 MVP v0.2 §3–4, AUTH-01/03 상세와 Flyway V1 당시 구현 기록입니다.
+
+**2026-11-09 확장:** 사용자 승인으로 시험 초대·감독관 승인/배정·개인 코드 인증을 추가했습니다. 현재 감독관 인증은 [시험 초대·등록 계약](exam-proctor-onboarding.md)을 우선합니다. 아래의 ‘미정’은 당시 범위이며 신규 PROCTOR 경로에는 적용하지 않습니다. HQ/HALLWAY 담당자 자격과 교시 제한은 여전히 별도 정책입니다. `/me`의 `subjectId`는 기관/감독관 각각의 주체 ID이며 `organizationName`, `examName`, `enrollmentStatus`, `credentialExpiresAt`도 제공합니다. PENDING_PROCTOR는 승인 대기용 파생 역할로 업무 권한이 없습니다.
 
 ## 구현 API
 

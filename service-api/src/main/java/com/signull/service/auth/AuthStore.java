@@ -2,6 +2,9 @@ package com.signull.service.auth;
 
 import java.util.List;
 import java.util.Optional;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.OffsetDateTime;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.access.AccessDeniedException;
@@ -11,7 +14,8 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class AuthStore {
     private final JdbcClient jdbc;
-    AuthStore(JdbcClient jdbc) { this.jdbc = jdbc; }
+    private final Clock clock;
+    AuthStore(JdbcClient jdbc,Clock clock) { this.jdbc = jdbc;this.clock=clock; }
 
     record Credentials(long id, String passwordHash) {
         @Override public String toString() { return "Credentials[id=" + id + ", passwordHash=REDACTED]"; }
@@ -43,13 +47,19 @@ public class AuthStore {
                     .optional().orElseThrow(AuthStore::invalidIdentity);
         }
         return jdbc.sql("""
-                SELECT o.operator_id,e.organization_id,o.exam_id,o.role,o.name,o.access_policy_json='{}'::jsonb AS known_policy
+                SELECT o.operator_id,e.organization_id,o.exam_id,o.role,o.name,o.access_policy_json='{}'::jsonb AS known_policy,
+                r.status AS enrollment_status,r.expires_at,e.status AS exam_status
                 FROM exam_operator o JOIN exam e ON e.exam_id=o.exam_id JOIN organization g ON g.organization_id=e.organization_id
+                LEFT JOIN exam_proctor_registration r ON r.operator_id=o.operator_id
                 WHERE o.operator_id=:id
                 """).param("id",id).query((rs,n) -> {
                     if (!rs.getBoolean("known_policy")) throw invalidIdentity();
+                    String enrollment=rs.getString("enrollment_status");
+                    if(enrollment!=null && (enrollment.equals("REVOKED") || rs.getString("exam_status").equals("ENDED")
+                            || !rs.getObject("expires_at",OffsetDateTime.class).toInstant().isAfter(clock.instant())
+                            || !rs.getString("role").equals("PROCTOR"))) throw invalidIdentity();
                     return new SignullPrincipal(type,id,rs.getLong("organization_id"),rs.getLong("exam_id"),
-                            SignullPrincipal.Role.valueOf(rs.getString("role")),rs.getString("name"));
+                            "PENDING".equals(enrollment)?SignullPrincipal.Role.PENDING_PROCTOR:SignullPrincipal.Role.valueOf(rs.getString("role")),rs.getString("name"));
                 }).optional().orElseThrow(AuthStore::invalidIdentity);
     }
 
@@ -63,7 +73,7 @@ public class AuthStore {
      * @return 현재 배정. 목록 SQL의 추가 필터에만 사용
      */
     public Scope scope(SignullPrincipal p) {
-        if (p.type() == SignullPrincipal.Type.ORG) return new Scope(List.of(),List.of());
+        if (p.type() == SignullPrincipal.Type.ORG || p.role()==SignullPrincipal.Role.PENDING_PROCTOR) return new Scope(List.of(),List.of());
         if (p.role() != SignullPrincipal.Role.HQ) {
             boolean unresolved = jdbc.sql("""
                     SELECT EXISTS(SELECT 1 FROM operator_room a JOIN exam_room r ON r.exam_room_id=a.exam_room_id
@@ -83,6 +93,15 @@ public class AuthStore {
         var periods = jdbc.sql("SELECT period_id FROM exam_period WHERE exam_id=:exam ORDER BY period_no")
                 .param("exam",p.examId()).query(String.class).list();
         return new Scope(rooms,periods);
+    }
+    boolean managedRegistration(long operator) {
+        return jdbc.sql("SELECT EXISTS(SELECT 1 FROM exam_proctor_registration WHERE operator_id=:id)").param("id",operator).query(Boolean.class).single();
+    }
+    record Enrollment(String examName,String status,Instant expiresAt) { }
+    Enrollment enrollment(SignullPrincipal p) {
+        if(p.type()==SignullPrincipal.Type.ORG) return new Enrollment(null,null,null);
+        return jdbc.sql("SELECT e.name,r.status,r.expires_at FROM exam_operator o JOIN exam e ON e.exam_id=o.exam_id LEFT JOIN exam_proctor_registration r ON r.operator_id=o.operator_id WHERE o.operator_id=:id")
+                .param("id",p.subjectId()).query((r,n)->new Enrollment(r.getString(1),r.getString(2),r.getObject(3)==null?null:r.getObject(3,OffsetDateTime.class).toInstant())).single();
     }
     private static BadCredentialsException invalidIdentity() { return new BadCredentialsException("Invalid authenticated identity"); }
 }

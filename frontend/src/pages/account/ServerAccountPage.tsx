@@ -28,6 +28,9 @@ export function ServerAccountPage({ editing = false }: { editing?: boolean }) {
               <div><dt>이름</dt><dd>{user.name}</dd></div>
               <div><dt>소속기관</dt><dd>{user.organizationName || '기관명 정보가 제공되지 않았어요'}</dd></div>
               <div><dt>역할</dt><dd>{ROLE_LABEL[user.role]}</dd></div>
+              {user.examName && <div><dt>시험</dt><dd>{user.examName}</dd></div>}
+              {user.enrollmentStatus && <div><dt>등록 상태</dt><dd>{user.enrollmentStatus === 'APPROVED' ? '승인됨' : '승인 대기'}</dd></div>}
+              {user.credentialExpiresAt && <div><dt>개인 코드 만료</dt><dd>{new Date(user.credentialExpiresAt).toLocaleString('ko-KR')}</dd></div>}
             </dl>
           )}
           <p className="account-help">이름·이메일 수정은 현재 지원하지 않아요. 정보 변경이 필요하면 운영팀에 문의해 주세요.</p>
@@ -35,7 +38,7 @@ export function ServerAccountPage({ editing = false }: { editing?: boolean }) {
         </section>
         <section className="card account-card">
           <h2>계정 이용 안내</h2>
-          <p className="account-code-help">로그인 이력 조회와 접속 코드 조회·재발급은 현재 지원하지 않아요.</p>
+          <p className="account-code-help">로그인 이력과 기존 코드 조회는 현재 지원하지 않아요. 개인 코드를 분실하면 본부에 재발급을 요청해 주세요.</p>
           <p className="account-help">공용 기기에서는 사용 후 로그아웃해 주세요.</p>
           <button type="button" className="btn" onClick={() => setConfirmLogout(true)}>로그아웃</button>
           <LogoutDialog open={confirmLogout} onClose={() => setConfirmLogout(false)} />

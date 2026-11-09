@@ -24,7 +24,7 @@ import org.springframework.security.oauth2.jwt.*;
 
 /** Spring Security의 서명·발급자·대상·시각 검증과 DB 기반 주체 변환을 구성합니다. */
 @Configuration
-@EnableConfigurationProperties(AuthProperties.class)
+@EnableConfigurationProperties({AuthProperties.class,ExamProctorProperties.class})
 public class JwtConfig {
     @Bean Clock authClock() { return Clock.systemUTC(); }
 
@@ -65,14 +65,21 @@ public class JwtConfig {
     }
 
     @Bean
-    Converter<Jwt, AbstractAuthenticationToken> principalConverter(AuthStore store, ObjectProvider<DevProctorAuth> devAuth) {
+    Converter<Jwt, AbstractAuthenticationToken> principalConverter(AuthStore store, ObjectProvider<DevProctorAuth> devAuth,ExamProctorService examAuth) {
         return new Converter<Jwt,AbstractAuthenticationToken>() {
         @Override public AbstractAuthenticationToken convert(Jwt jwt) {
             try {
                 String tokenType = jwt.getClaimAsString("principalType");
                 boolean devProctor = DevProctorAuth.TOKEN_TYPE.equals(tokenType);
-                var type = devProctor ? SignullPrincipal.Type.OPERATOR : SignullPrincipal.Type.valueOf(tokenType);
+                boolean examProctor = ExamProctorService.TOKEN_TYPE.equals(tokenType);
+                var type = devProctor || examProctor ? SignullPrincipal.Type.OPERATOR : SignullPrincipal.Type.valueOf(tokenType);
                 var principal = store.resolve(type,Long.parseLong(jwt.getSubject()));
+                if (examProctor) {
+                    if (!examAuth.validVersion(principal.subjectId(),jwt.getClaimAsString(ExamProctorService.TOKEN_VERSION_CLAIM)))
+                        throw new OAuth2AuthenticationException(new OAuth2Error("invalid_token"));
+                } else if(type==SignullPrincipal.Type.OPERATOR && store.managedRegistration(principal.subjectId())) {
+                    throw new OAuth2AuthenticationException(new OAuth2Error("invalid_token"));
+                }
                 if (devProctor) {
                     var dev = devAuth.getIfAvailable();
                     if (dev == null || principal.role() != SignullPrincipal.Role.PROCTOR

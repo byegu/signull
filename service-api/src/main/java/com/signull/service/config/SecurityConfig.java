@@ -47,6 +47,11 @@ public class SecurityConfig {
                         auth.requestMatchers(HttpMethod.POST, DevProctorLoginController.LOGIN_PATH, DevProctorLoginController.SIGNUP_PATH).permitAll();
                     }
                     auth.requestMatchers(EndpointRequest.to(HealthEndpoint.class)).permitAll()
+                        .requestMatchers(HttpMethod.POST,"/api/v1/auth/proctor/register","/api/v1/auth/proctor/login").permitAll()
+                        .requestMatchers("/api/v1/exams/{examId}/invitations","/api/v1/exams/{examId}/registrations",
+                                "/api/v1/exams/{examId}/registrations/{operatorId}/approve",
+                                "/api/v1/exams/{examId}/registrations/{operatorId}/revoke",
+                                "/api/v1/exams/{examId}/registrations/{operatorId}/personal-code").authenticated()
                         .requestMatchers(org.springframework.http.HttpMethod.POST,"/api/v1/auth/organization/login").permitAll()
                         .requestMatchers(org.springframework.http.HttpMethod.GET,"/api/v1/me").authenticated()
                         .requestMatchers(org.springframework.http.HttpMethod.GET,"/api/v1/exams","/api/v1/exams/{examId}").authenticated()

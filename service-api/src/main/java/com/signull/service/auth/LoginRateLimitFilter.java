@@ -30,11 +30,12 @@ public class LoginRateLimitFilter extends OncePerRequestFilter {
     }
     @Override protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = request.getServletPath();
-        return !request.getMethod().equals("POST") || (!path.equals("/api/v1/auth/organization/login") && !devProctorPath(path));
+        return !request.getMethod().equals("POST") || (!path.equals("/api/v1/auth/organization/login") && !devProctorPath(path) && !examProctorPath(path));
     }
     @Override protected void doFilterInternal(HttpServletRequest request,HttpServletResponse response,FilterChain chain)
             throws ServletException,IOException {
-        var limiter = devProctorPath(request.getServletPath()) ? proctorLimiter : organizationLimiter;
+        response.setHeader("Cache-Control","no-store");
+        var limiter = devProctorPath(request.getServletPath()) || examProctorPath(request.getServletPath()) ? proctorLimiter : organizationLimiter;
         var decision=limiter.acquire(request.getRemoteAddr());
         if(decision.allowed()) { chain.doFilter(request,response); return; }
         response.setStatus(429); response.setHeader("Retry-After",Long.toString(decision.retryAfterSeconds()));
@@ -45,5 +46,8 @@ public class LoginRateLimitFilter extends OncePerRequestFilter {
     /** 개발 감독관 로그인과 임시 가입은 같은 한도를 나눠 씁니다. */
     private boolean devProctorPath(String path) {
         return devProctorEnabled && (path.equals(DevProctorLoginController.LOGIN_PATH) || path.equals(DevProctorLoginController.SIGNUP_PATH));
+    }
+    private boolean examProctorPath(String path) {
+        return path.equals("/api/v1/auth/proctor/register") || path.equals("/api/v1/auth/proctor/login");
     }
 }

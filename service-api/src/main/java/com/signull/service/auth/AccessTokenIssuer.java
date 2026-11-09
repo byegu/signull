@@ -26,6 +26,15 @@ class AccessTokenIssuer {
     }
 
     String issue(SignullPrincipal principal, Instant deadline, String devCredentialVersion) {
+        return issue(principal,deadline,devCredentialVersion==null?principal.type().name():DevProctorAuth.TOKEN_TYPE,
+                DevProctorAuth.TOKEN_VERSION_CLAIM,devCredentialVersion);
+    }
+
+    String issueExamProctor(SignullPrincipal principal,Instant deadline,String version) {
+        return issue(principal,deadline,ExamProctorService.TOKEN_TYPE,ExamProctorService.TOKEN_VERSION_CLAIM,version);
+    }
+
+    private String issue(SignullPrincipal principal,Instant deadline,String tokenType,String versionClaim,String version) {
         var now = clock.instant();
         if (deadline != null && !deadline.isAfter(now)) {
             throw new BadCredentialsException("Expired login credentials");
@@ -38,9 +47,9 @@ class AccessTokenIssuer {
                 .issuer(properties.jwt().issuer()).audience(List.of(properties.jwt().audience()))
                 .subject(Long.toString(principal.subjectId())).issuedAt(now).notBefore(now)
                 .expiresAt(expiresAt).id(UUID.randomUUID().toString())
-                .claim("principalType", devCredentialVersion == null ? principal.type().name() : DevProctorAuth.TOKEN_TYPE);
-        if (devCredentialVersion != null) {
-            claims.claim(DevProctorAuth.TOKEN_VERSION_CLAIM, devCredentialVersion);
+                .claim("principalType", tokenType);
+        if (version != null) {
+            claims.claim(versionClaim, version);
         }
         return encoder.encode(JwtEncoderParameters.from(
                 JwsHeader.with(MacAlgorithm.HS256).build(), claims.build())).getTokenValue();

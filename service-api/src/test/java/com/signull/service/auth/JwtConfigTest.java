@@ -9,8 +9,10 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 class JwtConfigTest {
     private final ApplicationContextRunner runner=new ApplicationContextRunner().withUserConfiguration(JwtConfig.class)
             .withBean(AuthStore.class,()->mock(AuthStore.class))
+            .withBean(ExamProctorService.class,()->mock(ExamProctorService.class))
             .withPropertyValues("auth.jwt.issuer=signull-service-api","auth.jwt.audience=signull-web",
-                    "auth.jwt.access-token-ttl=PT5M","auth.login.max-attempts=20","auth.login.window=PT1M");
+                    "auth.jwt.access-token-ttl=PT5M","auth.login.max-attempts=20","auth.login.window=PT1M",
+                    "signull.proctor.invitation-ttl=PT24H","signull.proctor.credential-ttl=P7D","signull.proctor.max-registrations=200");
     @Test void productionRequiresExplicitSigningSecret() {
         runner.run(context->{assertThat(context).hasFailed(); assertThat(context.getStartupFailure()).hasStackTraceContaining("AUTH_JWT_SECRET_BASE64 is required");});
     }

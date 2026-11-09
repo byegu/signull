@@ -108,13 +108,13 @@ export function Shell() {
           })}
         </nav>
         {user.role === 'proctor' && (video.extracting || video.analyzing || video.result || video.error) && (
-          <Link className="video-workflow-link" to="/setup/room" aria-live="polite">
+          <Link className="video-workflow-link" to={video.roomScope?.startsWith('server:') ? `/setup/room?room=${encodeURIComponent(video.roomScope.slice(7))}` : '/setup/room'} aria-live="polite">
             <span>{video.extracting ? '영상 준비 중' : video.analyzing ? '영상 배치 분석 중' : video.error ? '영상 등록 확인 필요' : '영상 분석 완료'}</span>
             <small>{video.analyzing ? `${Math.round((video.job?.progress ?? 0) * 100)}% · 진행 확인` : '영상 등록으로 돌아가기'}</small>
           </Link>
         )}
         <hr className="side-sep" />
-        {user.role === 'proctor' ? <ProctorSide /> : <HqSide />}
+        {user.role === 'proctor' ? user.enrollmentStatus === 'APPROVED' ? <div className="upcoming">{user.examName}</div> : <ProctorSide /> : <HqSide />}
         <SideUser user={user} />
       </aside>
       <div className="main">
