@@ -121,7 +121,7 @@ ID는 JSON 문자열 양의 BIGINT, 서로 같은 old/new는 400입니다. `expe
 
 ## 5. 민석 담당 내부 구현 지점
 
-파일은 `service-api/src/main/java/com/signull/service/` 아래입니다.
+파일은 `backend/src/main/java/com/signull/service/` 아래입니다.
 
 1. `sensor/SensorOperationService`: `executeIdentify`, `executeReplacement`, `executeExclusion`의 501을 실제 구현으로 대체합니다. 현재 Service는 **readOnly 트랜잭션**입니다. 쓰기 구현 시 트랜잭션·노드→방 잠금 및 기존 lifecycle 잠금 순서를 조정하고, 잠금 뒤 현재 권한·버전을 재검증합니다. 다른 방/교시가 사용 중인 노드 점유, 최소 센서 수, 준비 증거/구성 hash·스냅샷, 재측정과 진행 중 허용 여부가 선행 결정입니다. 현재 설치 초안 갱신만으로 과거 세션 snapshot을 덮으면 안 됩니다.
 2. `session/DetectionTestService`: `executeStart`, `executeStop`. TEST 실행 상태/수명·시간 제한·멱등 키·ACK·늦은 응답·실교시와 센서 점유를 정합니다. TEST는 dataKind(LIVE/REPLAY/SYNTHETIC)가 아니며 실교시 `/periods/.../start`를 호출해 대신하면 안 됩니다. 서버 재기동 후 복구가 가능한 명령 저장까지 구현한 뒤에만 202를 반환합니다.

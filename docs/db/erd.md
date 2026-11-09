@@ -6,8 +6,8 @@
 
 | 파일 | 용도 |
 |---|---|
-| [`V1__create_mvp_schema.sql`](../../service-api/src/main/resources/db/migration/V1__create_mvp_schema.sql) | **실행 원본**. 앱이 Flyway로 적용합니다. 한글 논리명은 COMMENT ON에 있습니다. |
-| [`R__development_seed.sql`](../../service-api/src/main/resources/db/devmigration/R__development_seed.sql) | dev 전용 초기 데이터. 운영 location에 포함하지 않습니다. |
+| [`V1__create_mvp_schema.sql`](../../backend/src/main/resources/db/migration/V1__create_mvp_schema.sql) | **실행 원본**. 앱이 Flyway로 적용합니다. 한글 논리명은 COMMENT ON에 있습니다. |
+| [`R__development_seed.sql`](../../backend/src/main/resources/db/devmigration/R__development_seed.sql) | dev 전용 초기 데이터. 운영 location에 포함하지 않습니다. |
 | [`schema.sql`](schema.sql) | V1~V5 누적 참조용 복사본. DB에 별도로 실행하지 않습니다. |
 | [`erdcloud-import.sql`](erdcloud-import.sql) | ERDCloud MySQL 파서용. 실제 PostgreSQL 실행용이 아닙니다. |
 | [`generate.py`](generate.py) | Flyway에서 위 참조 파일을 생성합니다. `--check`로 최신 여부를 확인합니다. |

@@ -81,7 +81,7 @@ dev에서 서명키를 생략하면 **매 기동마다 임시 난수 키**를 �
 
 ## 로컬 실행·검증
 
-기존 로컬 Compose를 실행한 뒤 `service-api/`에서 실행합니다.
+기존 로컬 Compose를 실행한 뒤 `backend/`에서 실행합니다.
 
 ```powershell
 .\gradlew.bat check bootJar javadoc
@@ -92,7 +92,7 @@ dev seed 계정으로 로그인하여 받은 토큰을 `Authorization: Bearer` �
 
 테스트는 실제 PostgreSQL에서 로그인/역할·현재 DB 배정·타기관·타시험·잘못 연결된 부모·감독관 상태·미정 제한을 검증합니다. 정상 로그인 외에 같은 실패 응답·바이트 길이·필수 claim·만료·변조·발급자/대상·내부 경로 차단도 확인합니다. Testcontainers 데이터와 직접 서명한 담당자 fixture를 운영 자격으로 사용하지 않습니다.
 
-2026-10-28 검증 결과: `check bootJar javadoc` 성공. 단위 10개와 PostgreSQL 통합 37개, 총 47개 모두 통과했으며 실패·오류·건너뜀은 없습니다. 추가 검토에서 발견한 복도 고사실 상세/목록 권한 구분, 감독관의 상위 자원 준비 가드 우회, HQ 범위 목록과 가드의 배정 기관 조건 불일치를 회귀 테스트로 재현한 뒤 수정했습니다. Javadoc은 `service-api/build/docs/javadoc/index.html`에 생성되며 기본 생성자 설명 경고 5개(기존 4개, JwtConfig 1개)가 남습니다. DocLint·UTF-8은 유지했습니다.
+2026-10-28 검증 결과: `check bootJar javadoc` 성공. 단위 10개와 PostgreSQL 통합 37개, 총 47개 모두 통과했으며 실패·오류·건너뜀은 없습니다. 추가 검토에서 발견한 복도 고사실 상세/목록 권한 구분, 감독관의 상위 자원 준비 가드 우회, HQ 범위 목록과 가드의 배정 기관 조건 불일치를 회귀 테스트로 재현한 뒤 수정했습니다. Javadoc은 `backend/build/docs/javadoc/index.html`에 생성되며 기본 생성자 설명 경고 5개(기존 4개, JwtConfig 1개)가 남습니다. DocLint·UTF-8은 유지했습니다.
 
 로컬 dev JAR/기존 PostgreSQL로 실제 HTTP를 확인했습니다: 기관 로그인 200 → `/me` 200/ORG, 내부 경로 403, 토큰 누락 401/Bearer challenge, 잘못된 비밀번호 401. 시연용 한도를 2회로 낮춘 서버에서 세 번째 로그인은 429/Retry-After였으며 임의 X-Forwarded-For로 제한을 우회하지 못했습니다. 테스트용 앱은 종료했습니다. Gradle 테스트 worker의 일시적 `Bad address: bind/listen`은 코드 변경 없이 재실행하면 해소됐고 원인은 확정하지 않았습니다. 최종 전체 검증은 성공했습니다.
 

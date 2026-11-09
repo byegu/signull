@@ -19,11 +19,11 @@
 
 ## 검증 근거와 남은 경계
 
-- 최종 누적 소스의 단위24+실제 PostgreSQL 통합147=171개, 실패/오류/건너뜀0. `service-api/gradlew.bat check bootJar javadoc`.
+- 최종 누적 소스의 단위24+실제 PostgreSQL 통합147=171개, 실패/오류/건너뜀0. `backend/gradlew.bat check bootJar javadoc`.
 - FE 소스 변경 없이 현재 lockfile로 설치한 테스트60개와 tsc/Vite 빌드 통과. 현재 FE가 실서버와 연동됐다는 뜻은 아닙니다.
 - 준비 요청은 별도 일회용 DB/JAR에서409 차단 사유, 버전 충돌409, 타입 오류400, 무인증401과 상태 보존을 확인했습니다. 검증용 앱/DB는 종료했습니다.
 - 독립 Astra 최종 리뷰는 새 준비 검증과 주변 누적 권한·잠금 코드를 확인했고 지적0건입니다. 기존 센서 label의 숫자/boolean 문자열 변환 허용은 비차단 후속 항목으로 남습니다.
-- Javadoc은 UTF-8/DocLint 유지, 기존 기본 생성자 경고6개입니다. 생성 위치는 `service-api/build/docs/javadoc/`이며 생성물을 커밋하지 않습니다.
+- Javadoc은 UTF-8/DocLint 유지, 기존 기본 생성자 경고6개입니다. 생성 위치는 `backend/build/docs/javadoc/`이며 생성물을 커밋하지 않습니다.
 - 현재 GitLab test job은 relay Node 테스트입니다. CI Passed를 Java/Docker 테스트가 원격 실행된 증거로 쓰지 않으며 실제 DB 검증은 로컬에서 별도로 수행했습니다.
 
 **실제200 READY·불변 snapshot 생성은 미구현입니다.** 최소 센서 수/품질·기준선 통과/검토·분석 준비 증거가 미정이므로409로 차단합니다. 담당자 인증 발급, 기준선/명령/ACK/heartbeat, 사건·알림·보고서는 후속 범위입니다. 상세는 [준비 요청 계약](session-preparation-api.md), [팀원 구현 대조와 후속 요구사항](backend-requirements-audit.md)을 확인합니다.

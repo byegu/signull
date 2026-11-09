@@ -18,7 +18,7 @@ sh .githooks/setup.sh
 |---|---|
 | `infra/gitlab-mm-relay/` | GitLab 웹훅 → Mattermost 알림 + Jira 카드 동기화 |
 | `.githooks/` | commit-msg 훅, 초기 설정 스크립트 |
-| `service-api/` | Java 21·Spring Boot 서비스 서버, Flyway, 개발 데이터, 테스트 |
+| `backend/` | Java 21·Spring Boot 서비스 서버, Flyway, 개발 데이터, 테스트 |
 | `infra/compose.local.yml` | 로컬 PostgreSQL 16·Mosquitto 2 |
 | `docs/db/` | Flyway 기반 DB 참조 문서·ERDCloud import 생성 파일 |
 

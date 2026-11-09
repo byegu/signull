@@ -29,18 +29,18 @@ backend-test:
     - java -version
     - javac -version
     - docker version --format 'Docker client={{.Client.Version}} server={{.Server.Version}}'
-    - cd service-api
+    - cd backend
     # 이전 실행 리포트를 재사용하지 않고 실제 PostgreSQL 검증·패키징·DocLint 를 실행한다.
     - ./gradlew --no-daemon --console=plain clean check bootJar javadoc
   artifacts:
     when: always # 실패했을 때야말로 리포트가 필요하다
     expire_in: 1 day
     paths:
-      - service-api/build/libs/*.jar # deploy 잡이 다시 빌드하지 않게 넘긴다
-      - service-api/build/reports/tests/
-      - service-api/build/test-results/
+      - backend/build/libs/*.jar # deploy 잡이 다시 빌드하지 않게 넘긴다
+      - backend/build/reports/tests/
+      - backend/build/test-results/
     reports:
-      junit: service-api/build/test-results/*/TEST-*.xml
+      junit: backend/build/test-results/*/TEST-*.xml
 
 # 테스트가 통과한 MR만 리뷰한다. 컴파일도 안 되는 코드를 읽을 이유가 없다.
 # CLAUDE_CODE_OAUTH_TOKEN 은 구독 토큰(추론 전용), GITLAB_TOKEN 은 코멘트 작성용.
