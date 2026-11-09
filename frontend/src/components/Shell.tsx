@@ -4,6 +4,7 @@ import { api, USE_MOCK, type Exam, type User } from '../api';
 import { resetMockDb } from '../api/mock/db';
 import { saveDraft } from '../lib/scan/draftStore';
 import { useAuth } from '../app/authContext';
+import { useEditProtection } from '../app/editProtection';
 import { ROLE_HOME, ROLE_LABEL, ROLE_NAV, shellClassFor, type NavIcon } from '../app/roles';
 import { Logo } from './Logo';
 import { Modal } from './ui';
@@ -199,12 +200,13 @@ function SideUser({ user }: { user: User }) {
 /** 로그아웃 확인 창. 사이드바와 내 정보 화면이 같은 확인 절차를 쓴다. */
 export function LogoutDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { logout } = useAuth();
+  const protection = useEditProtection();
   const [busy, setBusy] = useState(false);
   const navigate = useNavigate();
   return (
     <Modal open={open} title="로그아웃하시겠어요?" className="logout-modal" onClose={() => !busy && onClose()} actions={<>
       <button type="button" className="btn" disabled={busy} onClick={onClose}>취소</button>
-      <button type="button" className="btn btn-primary" disabled={busy} onClick={async () => {
+      <button type="button" className="btn btn-primary" disabled={busy || protection.busy} onClick={async () => {
         setBusy(true);
         try {
           await logout();
@@ -215,7 +217,9 @@ export function LogoutDialog({ open, onClose }: { open: boolean; onClose: () => 
         }
       }}>{busy ? '로그아웃 중…' : '로그아웃'}</button>
     </>}>
-      현재 계정에서 로그아웃하고 접속 화면으로 이동합니다.
+      <p>현재 계정에서 로그아웃하고 접속 화면으로 이동합니다.</p>
+      {protection.dirty && <p>저장하지 않은 편집 내용은 사라져요. 내용을 유지하려면 취소하고 먼저 저장해 주세요.</p>}
+      {protection.busy && <p role="status">저장 중이에요. 저장이 끝난 뒤 로그아웃해 주세요.</p>}
     </Modal>
   );
 }

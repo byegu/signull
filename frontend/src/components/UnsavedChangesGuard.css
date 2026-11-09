@@ -1,0 +1,4 @@
+.modal.unsaved-changes-confirm h2 {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
