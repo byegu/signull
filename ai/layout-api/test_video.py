@@ -12,6 +12,7 @@ import video
 from desk_fit import DeskSpec
 from video import (Track, View, analyze_video, desk_rect, fit_floor, marker_hits, pick_template_block,
                    scale_from_markers, sensor_positions, split_rect)
+from video import merge_close
 
 SPEC = DeskSpec(0.6, 0.4, 0.72)
 ROOM_W, ROOM_D, ROOM_H = 8.0, 9.0, 2.8
@@ -498,6 +499,15 @@ def test_pick_template_block_ignores_outer_desks():
     assert len(outside) == len(OUTER)
 
 
+def test_pick_template_block_with_duplicate_desks_keeps_seat_block():
+    """좌석 묶음 안에 같은 책상이 둘로 잡혀도(IMG_9562: 옆으로 0.47 m·앞뒤로 0.47 m) 앞쪽 바깥 책상이 섞인 묶음을 고르지 않는다."""
+    dups = [(5.47, 3.08), (4.95, 4.97)]
+    desks = [{"x": x, "y": y} for x, y in SEATS_3X3 + OUTER + dups]
+    inside, outside = pick_template_block(desks, {"rows": 3, "cols": 3, "pairs": False}, SPEC)
+    assert sorted((d["x"], d["y"]) for d in inside) == sorted(SEATS_3X3)
+    assert len(outside) == len(OUTER)
+
+
 def test_pick_template_block_keeps_all_when_counts_match():
     desks = [{"x": x, "y": y} for x, y in SEATS_3X3]
     assert pick_template_block(desks, {"rows": 3, "cols": 3, "pairs": False}, SPEC) is None
@@ -876,6 +886,23 @@ def test_sticky_cuda_error_exits_process_by_default(monkeypatch):
     server.mark_gpu_broken(RuntimeError("CUDA error: out of memory"))
     assert started == [(server.EXIT_DELAY, os._exit, (3,))]
     assert server.EXIT_DELAY >= 2  # 화면은 2초마다 작업 상태를 묻는다
+
+
+def test_merge_close_joins_offset_desk_never_seen_together():
+    """장면마다 재구성이 어긋나 같은 책상이 앞뒤 0.5 m 떨어진 두 자리로 잡혀도, 한 장면에 함께 나온 적이 없으면 하나로 합친다.
+    한 장면에 함께 나온 붙은 짝꿍(폭만큼 떨어짐)·마주 보는 책상(깊이만큼 떨어짐)은 따로 남는다."""
+    ax = np.array([1.0, 0.0])
+
+    def item(x, y, frames, n=100):
+        return {"c": np.array([x, y]), "axis": ax, "n": n, "score": 0.9, "tracks": {(x, y)}, "frames": set(frames)}
+
+    drift = merge_close([item(0, 0, [2, 25, 27], 500), item(0.05, 0.5, [38, 49, 65])], SPEC)
+    assert len(drift) == 1 and drift[0]["frames"] == {2, 25, 27, 38, 49, 65}
+    pair = merge_close([item(0, 0, [10, 11]), item(0.65, 0, [11, 12])], SPEC)
+    facing = merge_close([item(0, 0, [10, 11]), item(0, 0.47, [11])], SPEC)
+    assert len(pair) == 2 and len(facing) == 2
+    far = merge_close([item(0, 0, [1]), item(0, 1.4, [2])], SPEC)  # 다음 줄 책상은 같은 장면에 안 나와도 따로
+    assert len(far) == 2
 
 
 def test_auto_frame_limit_from_gpu_and_ram(monkeypatch):
