@@ -58,8 +58,26 @@ class OrganizationAuthIntegrationTest {
         assertThat(me.getBody().at("/data/permissions").toString())
                 .contains("\"PERIOD_CONTROL\"","\"DASHBOARD_READ\"","\"EVENT_READ\"","\"ACTION_WRITE\"");
         assertThat(me.getBody().path("data").path("name").asText()).isEqualTo("Signull 개발 기관");
+        assertThat(me.getBody().at("/data/organizationName").asText()).isEqualTo("Signull 개발 기관");
         assertThat(me.getBody().toString()).doesNotContain("password", "credential", "accessCode", "$2a$");
         assertThat(me.getBody().path("meta").path("requestId").asText()).isEqualTo(me.getHeaders().getFirst("X-Request-ID"));
+    }
+
+    @Test
+    void profileOrganizationComesFromCurrentDatabaseInsteadOfClientParameters() {
+        String operator = token("OPERATOR", "3", "signull-service-api", "signull-web", Instant.now().plusSeconds(300), encoder);
+        jdbc.update("INSERT INTO organization(organization_id,name,login_id,password_hash) VALUES (181,'별도 기관','profile-foreign','hash')");
+        try {
+            var profile = get("/api/v1/me?organizationId=181", operator);
+            assertThat(profile.getStatusCode().value()).isEqualTo(200);
+            assertThat(profile.getBody().at("/data/organizationId").asText()).isEqualTo("1");
+            assertThat(profile.getBody().at("/data/organizationName").asText()).isEqualTo("Signull 개발 기관");
+            jdbc.update("UPDATE organization SET name='변경된 기관명' WHERE organization_id=1");
+            assertThat(me(operator).getBody().at("/data/organizationName").asText()).isEqualTo("변경된 기관명");
+        } finally {
+            jdbc.update("UPDATE organization SET name='Signull 개발 기관' WHERE organization_id=1");
+            jdbc.update("DELETE FROM organization WHERE organization_id=181");
+        }
     }
 
     @Test
