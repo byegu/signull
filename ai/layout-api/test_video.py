@@ -442,6 +442,15 @@ def test_pick_template_block_ignores_outer_desks():
     assert len(outside) == len(OUTER)
 
 
+def test_pick_template_block_with_duplicate_desks_keeps_seat_block():
+    """좌석 묶음 안에 같은 책상이 둘로 잡혀도(IMG_9562: 옆으로 0.47 m·앞뒤로 0.47 m) 앞쪽 바깥 책상이 섞인 묶음을 고르지 않는다."""
+    dups = [(5.47, 3.08), (4.95, 4.97)]
+    desks = [{"x": x, "y": y} for x, y in SEATS_3X3 + OUTER + dups]
+    inside, outside = pick_template_block(desks, {"rows": 3, "cols": 3, "pairs": False}, SPEC)
+    assert sorted((d["x"], d["y"]) for d in inside) == sorted(SEATS_3X3)
+    assert len(outside) == len(OUTER)
+
+
 def test_pick_template_block_keeps_all_when_counts_match():
     desks = [{"x": x, "y": y} for x, y in SEATS_3X3]
     assert pick_template_block(desks, {"rows": 3, "cols": 3, "pairs": False}, SPEC) is None
