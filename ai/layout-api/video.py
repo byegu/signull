@@ -9,6 +9,8 @@
   2) 책상 추적 번호마다 마스크 × 깊이 → 3D 점 → 바닥 위 높이
   3) 크기 보정: 센서 시트 AprilTag → 책상 상판 높이 → 교실 실측 → 모델 값 그대로
      센서 시트가 보이면 마커 번호 = 센서 번호로 센서 자리(마커 중심 +X 13 cm)도 교실 좌표로 낸다
+     시트 값이 책상 높이 값과 크게 다르면(바닥만 보이는 접사는 재구성 깊이가 2배쯤 틀린다) 책상 높이 값을 쓰고,
+     고른 값으로 책상이 하나도 안 남으면 다음 후보로 다시 해 본다
   4) 상판 점 → 바닥 사각형(중심·방향). 두 책상을 한 번호로 잡았으면 나누고, 다시 보여 새 번호를 받은 같은 책상은 합친다
   5) 교실 축: 책상 방향으로 축을 맞추고 칠판 쪽이 앞, 바닥 점으로 앞-왼쪽 모서리(원점)를 정한다
 
@@ -17,6 +19,7 @@
 from __future__ import annotations
 
 import base64
+import logging
 from dataclasses import dataclass
 
 import cv2
@@ -24,6 +27,8 @@ import numpy as np
 
 from desk_fit import DeskSpec
 from markers import OFFSET_M, TAG_M, make_detector, marker_object
+
+log = logging.getLogger("uvicorn.error")
 
 
 @dataclass
@@ -60,6 +65,11 @@ SPLIT_RATIO = 1.6
 MERGE_W, MERGE_D = 0.5, 1.0
 # 마커 한 변이 이보다 작게 보이면 크기 기준으로 쓰지 않는다 (px)
 MARKER_MIN_PX = 20.0
+# 센서 시트로 잰 크기가 책상 높이로 잰 크기와 이만큼 넘게 다르면 시트 값을 버린다.
+# 실제 영상(시트를 1 m 위에서 내려다본 접사 6장): 시트 0.40 · 책상 높이 0.75 → 상판이 0.39 m 로 계산돼 책상이 모두 걸러졌다
+MARKER_REJECT = 0.25
+# 키프레임 중 센서 시트 장면은 이 비율까지만 (나머지는 교실이 보이는 장면)
+SHEET_SHARE = 0.5
 # 센서 자리가 교실 밖으로 이만큼(m) 넘으면 다른 물건에 붙은 마커로 보고 뺀다 (스캔 등록 MARKER_MARGIN 과 같은 뜻)
 SENSOR_MARGIN = 0.5
 # 벽 찾기는 두 번: 먼저 책상·의자보다 높은 점(WALL_HIGH)으로 책상 묶음 바로 바깥(WALL_NEAR)부터 → 벽에 붙은 책상도 된다.
@@ -211,6 +221,55 @@ def marker_hits(views: list[View], grays: dict[int, np.ndarray], tag_m: float = 
 def scale_from_markers(views: list[View], grays: dict[int, np.ndarray], tag_m: float = TAG_M) -> list[float]:
     """센서 받침 시트 AprilTag: 실제 거리(solvePnP, m) ÷ 모델 깊이. 검출마다 하나."""
     return [h["scale"] for h in marker_hits(views, grays, tag_m)]
+
+
+def sharpness(gray: np.ndarray, long: int = 192) -> float:
+    """선명도: 긴 변 long 으로 줄인 흑백의 라플라시안 분산 (프런트 frames.ts sharpness 와 같은 값)."""
+    h, w = gray.shape[:2]
+    s = min(1.0, long / max(h, w))
+    g = cv2.resize(gray, (max(2, round(w * s)), max(2, round(h * s))), interpolation=cv2.INTER_AREA).astype(np.float64)
+    lap = 4 * g[1:-1, 1:-1] - g[1:-1, :-2] - g[1:-1, 2:] - g[:-2, 1:-1] - g[2:, 1:-1]
+    return float(lap.var())
+
+
+def sheet_keyframes(grays: list[np.ndarray], count: int) -> list[int] | None:
+    """센서 시트가 보이는 영상이면 3D 재구성 키프레임을 다시 고른다 → 프레임 번호(오름차순). 시트가 없으면 None.
+
+    프런트는 구간마다 가장 선명한 프레임을 키프레임으로 고르는데, 시트 앞에서 멈춘 장면은 카펫 질감 때문에 선명도가 높아
+    키프레임 절반 가까이가 바닥 접사가 된다 (실제 영상 16장 중 6장). 접사는 교실이 안 보여 재구성이 약해지므로
+      - 시트 장면: 마커 번호마다 1장, 마커가 가장 작게(멀리) 보인 장면 (주변이 같이 보여 깊이가 덜 틀린다)
+      - 나머지: 시트가 안 보이는 프레임을 시간 순으로 나눠 구간마다 가장 선명한 장면
+    """
+    if len(grays) <= count:
+        return None
+    detector = make_detector()
+    best: dict[int, tuple[float, int]] = {}  # 마커 번호 → (한 변 px, 프레임)
+    sheet = set()
+    for i, g in enumerate(grays):
+        corners, ids, _ = detector.detectMarkers(g)
+        if ids is None:
+            continue
+        sheet.add(i)
+        for c, tag_id in zip(corners, ids.ravel()):
+            c = c.reshape(4, 2)
+            side = float(np.mean([np.linalg.norm(c[k] - c[(k + 1) % 4]) for k in range(4)]))
+            if side >= MARKER_MIN_PX and (int(tag_id) not in best or side < best[int(tag_id)][0]):
+                best[int(tag_id)] = (side, i)
+    if not best:
+        return None
+    picked = sorted({i for _, i in best.values()})
+    cap = max(1, int(count * SHEET_SHARE))
+    if len(picked) > cap:
+        picked = [picked[int(k)] for k in np.linspace(0, len(picked) - 1, cap).round()]
+    # 시트가 안 보이는 프레임부터 채우고, 그래도 모자라면(시트가 거의 내내 보이는 영상) 남은 시트 프레임으로 채워
+    # 언제나 count 장을 돌려준다 (재구성은 3장 이상 필요)
+    for pool in ([i for i in range(len(grays)) if i not in sheet],
+                 [i for i in range(len(grays)) if i in sheet and i not in picked]):
+        m = min(len(pool), count - len(picked))
+        for k in range(m):
+            seg = pool[k * len(pool) // m:(k + 1) * len(pool) // m]
+            picked.append(max(seg, key=lambda i: sharpness(grays[i])))
+    return sorted(set(picked))
 
 
 def sensor_positions(hits: list[dict], basis: np.ndarray, d: float, scale: float, to_room: np.ndarray,
@@ -576,9 +635,27 @@ def analyze_video(views: list[View], tracks: list[Track], spec: DeskSpec, room: 
     marker_s = [h["scale"] for h in hits]
     good_tops = [h for h in tops.values() if h > 0]
     desk_s = spec.h / float(np.median(good_tops)) if len(good_tops) >= 3 else None
-    s0 = float(np.median(marker_s)) if marker_s else (desk_s or 1.0)
-    P = place(s0)
-    if marker_s:
+    sheet_s = float(np.median(marker_s)) if marker_s else None
+    if sheet_s and desk_s and abs(desk_s / sheet_s - 1) > MARKER_REJECT:
+        warnings.append(f"센서 시트로 잰 크기가 책상 높이로 잰 크기와 {abs(desk_s / sheet_s - 1) * 100:.0f}% 달라 책상 높이로 쟀어요. "
+                        "시트는 선 채로 주변 책상이 같이 보이게 찍어 주세요.")
+        sheet_s = None
+    # 고른 크기로 책상이 하나도 안 남으면(상판 높이가 범위 밖) 다음 후보로 다시 해 본다
+    tried = []
+    for s0 in dict.fromkeys(s for s in (sheet_s, desk_s, 1.0) if s):
+        try:
+            P = place(s0)
+            break
+        except ValueError:
+            tried.append(round(s0, 3))
+    else:
+        log.info("영상 책상 못 찾음: 책상 추적 %d개 → 묶음 %d개, 상판 높이(모델 단위) %s, 시도한 크기 %s (시트 %s, 책상 높이 %s)",
+                 len(obs), len(desk_pts), np.round(np.percentile(good_tops, [10, 50, 90]), 3).tolist() if good_tops else [],
+                 tried, None if not marker_s else round(float(np.median(marker_s)), 3), desk_s and round(desk_s, 3))
+        raise ValueError("영상에서 책상을 찾지 못했어요. 책상이 화면에 크게 들어오게 다시 찍어 주세요.")
+    if tried:
+        log.info("영상 크기 보정: %s 로는 책상이 없어 %.3f 로 계산했습니다.", tried, s0)
+    if sheet_s and s0 == sheet_s:
         scale, source = s0, "marker"
         if desk_s and abs(desk_s / scale - 1) > 0.15:
             warnings.append(f"센서 시트로 잰 크기와 책상 높이로 잰 크기가 {abs(desk_s / scale - 1) * 100:.0f}% 달라요. "
@@ -592,14 +669,19 @@ def analyze_video(views: list[View], tracks: list[Track], spec: DeskSpec, room: 
             if desk_s and abs(desk_s / scale - 1) > SCALE_MISMATCH:
                 warnings.append(f"교실 실측으로 잰 크기와 책상 높이로 잰 크기가 {abs(desk_s / scale - 1) * 100:.0f}% 달라요. "
                                 "책상 높이(규격)나 교실 크기를 확인해 주세요.")
-        elif desk_s:
+        elif desk_s and s0 == desk_s:
             scale, source = desk_s, "desk_height"
         else:
-            scale, source = 1.0, "model"
+            scale, source = s0, "model"
             warnings.append("크기 기준(센서 시트·책상·교실 크기)이 없어 모델이 추정한 크기를 그대로 썼어요. "
                             "교실 크기를 입력하면 정확해집니다.")
     if scale != s0:
-        P = place(scale)
+        try:
+            P = place(scale)
+        except ValueError:  # 교실 실측으로 맞춘 크기에서 책상이 다 걸러지면 처음 크기로 둔다
+            log.info("영상 크기 보정: 교실 실측 %.3f 로는 책상이 없어 %.3f 로 계산했습니다.", scale, s0)
+            scale, source = s0, "desk_height" if s0 == desk_s else "model"
+            warnings.append("교실 크기로 맞추면 책상이 모두 걸러져 영상에서 잰 크기를 그대로 썼어요. 교실 크기를 확인해 주세요.")
     if P["board"] is None:
         warnings.append("칠판을 찾지 못해 교실 앞쪽을 짐작했어요. 배치 편집에서 앞쪽을 확인해 주세요.")
     elif P["ambiguous"]:

@@ -429,7 +429,8 @@ export function VideoImportPage() {
                     <p className="muted" style={{ fontSize: 12, margin: 0 }}>
                       크기 기준 {SCALE_SOURCE[result.video.scale.source]}
                       {/* 결과를 보고 나서야 쓸모 있는 안내라 촬영 가이드에서 여기로 옮겼다 */}
-                      {result.video.scale.source !== 'marker' &&
+                      {/* 시트를 찾았지만 책상 높이와 너무 달라 버린 경우는 서버 경고(주변 책상이 보이게 찍기)만 보인다 */}
+                      {result.video.scale.source !== 'marker' && !result.video.markers &&
                         ' · 센서 시트를 깔고 찍었다면 시트를 못 찾은 거예요. 시트 가까이에서 더 오래 멈춰 다시 찍어 주세요.'}
                     </p>
                     {result.warnings.map((w) => (
