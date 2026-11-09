@@ -84,7 +84,7 @@ FK는 기본 NO ACTION이며 연쇄 삭제를 구성하지 않습니다. 기관�
 
 - 고사실·담당자·시험·센서가 같은 기관에 속하는지, 담당자가 해당 시험/교시/고사실에 배정되어 있는지.
 - corrects_action_id가 **동일 사건**의 조치인지. 실제 수행자와 기록자가 권한 범위에 있는지.
-- READY 이후 config_snapshot 불변, 진행 중 배치 변경 제한, 활성 세션 간 센서 사용 충돌.
+- READY 스냅샷은 불변입니다. 시작 전 기준선이 만료되어 재준비할 때는 기존 사본을 이력에 남기고 활성 스냅샷을 비웁니다. 진행 중 배치 변경 및 활성 세션 간 센서 사용 충돌은 서비스에서 막습니다.
 - baseline_json/config_snapshot/analysis_json의 JSON Schema와 schemaVersion. DB의 객체 타입 CHECK만으로는 필드 구조를 검증하지 않습니다.
 - 상태의 허용 전이. 상태 CHECK는 값의 오타만 막으며 READY→RUNNING 등 전이 순서를 보장하지 않습니다.
 - 동일 콜백 revision 재전송, 낮은 revision 무시, 현장 결과 보존. revision과 version의 원자적 증가.

@@ -38,7 +38,7 @@ REPLAY/SYNTHETIC도 데이터 출처를 명시하며 증거와 신선도·배치
 6. reportId는 전역 UUID이며 같은 세션/같은 JSON이면 최초 acceptedVersion을 재사용합니다. 다른 내용이면409입니다. 증거는 불변 이력으로 추가하고 이전 baseline 원문도 보관합니다.
 7. READY 이후 같은 configHash·동일한 기준선 phases에 한해 새 reportId로 heartbeat/checkedAt을 갱신할 수 있습니다. snapshot과 baseline 원문은 바꾸지 않습니다. 시작 직전 다시 신선도를 검사합니다. checkedAt은 직전 보고보다 늦어야 하며 이전 정상 보고가 새 장애 상태를 덮어쓰지 못합니다. 같은 reportId 재시도는 최초 응답을 재사용합니다.
    유효하게 바인딩된 최신 보고가 analysisReady=false 또는 노드 heartbeat 만료를 알리면200으로 부정 관측을 기록합니다. 현재 readiness.ready=false/analysisState=NOT_READY를 표시하고 START는 차단합니다. 준비 전이면 baseline 원문을 부정 보고로 교체하지 않습니다. 더 늦은 정상 보고를 받아야 회복합니다. 200을 준비 완료로 해석하지 않습니다. 형식/구성/측정 바인딩이 틀린 보고는 계속409/400으로 거부합니다.
-8. 기준선이 5분을 넘으면 새 측정이 필요하지만 READY를 자동 해제하지 않습니다. **READY 취소·재준비/새 측정 적용 API는 후속 작업**입니다. 그 전에는 시험 시작 직전에 준비하거나 새 세션/교시를 구성합니다. DB 수동 수정은 정상 운영 절차가 아닙니다.
+8. 기준선이 만료된 READY 세션은 교시 제어를 접수하기 전에 기관 또는 해당 시험 본부가 [재준비 API](session-preparation-api.md#기준선-만료-후-재준비)로 PREPARING 상태로 되돌릴 수 있습니다. 이전 준비 자료는 이력에 보존하고 새 두 단계 측정과 분석 증거를 받아 READY를 다시 요청합니다.
 9. baseline GET의 VERIFIED/valid는 접수 당시 인증된 증거가 있었다는 뜻입니다. 현재 READY 가능 여부나 최신 heartbeat를 보장하지 않습니다. 원문 valid=true만 있는 과거 baseline은 UNVERIFIED입니다.
 
 ## 4. 교시 명령

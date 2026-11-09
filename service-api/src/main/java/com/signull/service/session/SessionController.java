@@ -27,4 +27,10 @@ public class SessionController {
     ApiResponse<?> ready(@AuthenticationPrincipal SignullPrincipal principal,@PathVariable String sessionId,@Valid @RequestBody SessionModels.Ready input,HttpServletRequest request) {
         return ApiResponse.of(preparation.requestReady(principal,ListQuery.id(sessionId),input),request);
     }
+
+    @PostMapping("/sessions/{sessionId}/reprepare")
+    ApiResponse<SessionView> reprepare(@AuthenticationPrincipal SignullPrincipal principal, @PathVariable String sessionId,
+            @Valid @RequestBody SessionModels.Reprepare input, HttpServletRequest request) {
+        return ApiResponse.of(preparation.requestReprepare(principal, ListQuery.id(sessionId), input), request);
+    }
 }
