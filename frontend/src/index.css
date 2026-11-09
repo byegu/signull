@@ -604,3 +604,5 @@ a { color: inherit; }
  .proctor-home .room-tools .btn { min-height: 44px; padding: 0 12px; }
  .proctor-home .room-tools .seg button { min-height: 44px; padding: 0 14px; }
 }
+.video-workflow-link { display: flex; flex-direction: column; gap: 4px; padding: 10px 0; font-size: 13px; text-decoration: none; }
+.video-workflow-link small { color: var(--muted); font-size: 11px; }

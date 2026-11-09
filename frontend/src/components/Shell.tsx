@@ -11,6 +11,7 @@ import { Modal } from './ui';
 import { HQ_ROOMS, isOpen, resetHqState } from '../pages/hq/hqMock';
 import { useHq } from '../pages/hq/HqState';
 import { SERVICE_API, hasServiceToken } from '../api/service';
+import { useVideoWorkflow } from '../app/videoWorkflow';
 
 function HomeIcon() {
   return (
@@ -77,6 +78,7 @@ function shortExamName(name: string) {
 
 export function Shell() {
   const { user } = useAuth();
+  const { state: video } = useVideoWorkflow();
   const { pathname } = useLocation();
   if (!user) return null;
   const home = ROLE_HOME[user.role];
@@ -105,6 +107,12 @@ export function Shell() {
             );
           })}
         </nav>
+        {user.role === 'proctor' && (video.extracting || video.analyzing || video.result || video.error) && (
+          <Link className="video-workflow-link" to="/setup/room" aria-live="polite">
+            <span>{video.extracting ? '영상 준비 중' : video.analyzing ? '영상 배치 분석 중' : video.error ? '영상 등록 확인 필요' : '영상 분석 완료'}</span>
+            <small>{video.analyzing ? `${Math.round((video.job?.progress ?? 0) * 100)}% · 진행 확인` : '영상 등록으로 돌아가기'}</small>
+          </Link>
+        )}
         <hr className="side-sep" />
         {user.role === 'proctor' ? <ProctorSide /> : <HqSide />}
         <SideUser user={user} />
