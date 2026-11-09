@@ -38,7 +38,7 @@ class MigrationIntegrationTest {
         assertThat(number("SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_name<>'flyway_schema_history'"))
                 .isEqualTo(18);
         assertThat(number("SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name<>'flyway_schema_history'"))
-                .isEqualTo(160);
+                .isEqualTo(161);
         assertThat(number("SELECT count(*) FROM organization")).isZero();
         assertThat(flyway.migrate().migrationsExecuted).isZero();
         flyway.validate();
@@ -145,9 +145,21 @@ class MigrationIntegrationTest {
         execute("DROP SCHEMA public CASCADE; CREATE SCHEMA public");
         Flyway.configure().dataSource(POSTGRES.getJdbcUrl(),POSTGRES.getUsername(),POSTGRES.getPassword()).locations("classpath:db/migration").target("1").load().migrate();
         rerunDevelopmentSeed();execute("UPDATE exam_room_session SET control_json='{\"keep\":true}',baseline_json='{\"legacy\":true}' WHERE session_id=1");
-        assertThat(migration(false).migrate().migrationsExecuted).isEqualTo(2);
+        assertThat(migration(false).migrate().migrationsExecuted).isEqualTo(3);
         assertThat(number("SELECT count(*) FROM exam_room_session WHERE session_id=1 AND control_json='{\"keep\":true}' AND baseline_json='{\"legacy\":true}'")).isEqualTo(1);
         assertThat(number("SELECT count(*) FROM period_control_request")).isZero();migration(false).validate();
+    }
+
+    @Test void upgradesV3WithoutRewritingExistingOperatorAcknowledgement() throws SQLException {
+        execute("DROP SCHEMA public CASCADE; CREATE SCHEMA public");
+        Flyway.configure().dataSource(POSTGRES.getJdbcUrl(),POSTGRES.getUsername(),POSTGRES.getPassword()).locations("classpath:db/migration").target("3").load().migrate();
+        rerunDevelopmentSeed();
+        execute("INSERT INTO detection_event(session_id,source_event_id,revision,signal_key,severity,status,analysis_json,first_observed_at,last_observed_at) VALUES(1,'upgrade',1,'fixture','INFO','OPEN','{}',now(),now())");
+        execute("INSERT INTO event_action(detection_event_id,request_id,action_type,recorder_operator_id,actor_json,note,acted_at,recorded_at) VALUES(1,'d4c0d714-7852-4e9c-99d4-4db6bda1253c','HQ_ACK',1,'{\"schemaVersion\":1,\"keep\":true}','보존',now(),now())");
+        assertThat(migration(false).migrate().migrationsExecuted).isEqualTo(1);
+        assertThat(number("SELECT count(*) FROM event_action WHERE recorder_operator_id=1 AND recorder_organization_id IS NULL AND actor_json='{\"schemaVersion\":1,\"keep\":true}' AND note='보존'")).isEqualTo(1);
+        rejects("UPDATE event_action SET recorder_organization_id=1", "23514");
+        migration(false).validate();
     }
 
     private void rerunDevelopmentSeed() throws SQLException {

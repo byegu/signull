@@ -9,8 +9,8 @@ final class EventActionModels {
     private EventActionModels() { }
     record Create(@NotNull JsonNode requestId,@NotNull JsonNode actionType,@NotNull JsonNode actedAt,
                   @NotNull JsonNode actor,JsonNode recipient,JsonNode channel,JsonNode result,JsonNode note,JsonNode correctsActionId) { }
-    record Actor(String operatorId,String name,String role) { }
+    record Actor(String operatorId,String organizationId,String name,String role) { }
     record Receipt(String actionId,Instant recordedAt,String eventStatus) { }
-    record Action(String actionId,String eventId,String requestId,String actionType,String recorderOperatorId,
+    record Action(String actionId,String eventId,String requestId,String actionType,String recorderOperatorId,String recorderOrganizationId,
                   Actor actor,String result,String note,String correctsActionId,Instant actedAt,Instant recordedAt) { }
 }
