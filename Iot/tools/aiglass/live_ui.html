@@ -1,0 +1,405 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI 안경 실시간 관측</title>
+<style>
+:root{--bg:#0f1115;--panel:#171a21;--line:#2a2f3a;--text:#e6e8ec;--dim:#8b93a3;--accent:#4fa3ff;--warn:#ffb020;--bad:#ff5a5a;--ok:#3ccf91}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:13px/1.4 system-ui,-apple-system,"Segoe UI","Noto Sans KR",sans-serif}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--panel)}
+header h1{font-size:15px;margin:0 8px 0 0}
+.pill{padding:2px 8px;border-radius:10px;background:#222734;color:var(--dim);white-space:nowrap}
+.pill.ok{color:var(--ok)}.pill.bad{color:var(--bad)}.pill.rec{color:var(--bad);font-weight:600}
+#banner{display:none;background:var(--warn);color:#000;padding:6px 16px;font-weight:600}
+main{display:grid;grid-template-columns:minmax(0,1fr) 420px;gap:12px;padding:12px 16px}
+@media (max-width:1100px){main{grid-template-columns:minmax(0,1fr)}}
+section{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px;min-width:0}
+section h2{font-size:13px;margin:0 0 8px;color:var(--dim);font-weight:600;display:flex;justify-content:space-between;align-items:center;gap:8px}
+canvas{width:100%;display:block}
+.states{display:flex;flex-wrap:wrap;gap:6px}
+.states button,.ctl button,.ctl select{background:#222734;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px 10px;cursor:pointer;font:inherit}
+.states button.on{background:var(--accent);color:#000;border-color:var(--accent)}
+.states button kbd{color:var(--dim);font-size:11px;margin-left:4px}
+.states button.on kbd{color:#033}
+.ctl{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-weight:400}
+.ctl label{color:var(--dim)}
+table{width:100%;border-collapse:collapse;font:12px/1.35 ui-monospace,SFMono-Regular,Consolas,monospace}
+th,td{padding:3px 6px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+th{color:var(--dim);font-weight:500;position:sticky;top:0;background:var(--panel)}
+td.num{text-align:right}
+tr.pin td:first-child{box-shadow:inset 3px 0 0 var(--c)}
+tr.watch{background:#2a2412}
+tr.best td{color:var(--ok);font-weight:600}
+#scanTbl tr.cur td:first-child{box-shadow:inset 3px 0 0 var(--accent)}
+tbody tr{cursor:pointer}
+.scroll{overflow:auto;max-height:340px}
+#log{max-height:640px}
+.sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:middle}
+.note{color:var(--dim);font-size:12px;margin:6px 0 0}
+#recbtn{background:#222734;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px 12px;cursor:pointer;font:inherit;font-weight:600}
+#recbtn.on{background:var(--bad);border-color:var(--bad);color:#fff}
+#recbtn:disabled{opacity:.45;cursor:not-allowed}
+th[title]{cursor:help;text-decoration:underline dotted}
+details.help summary{cursor:pointer;color:var(--dim)}
+details.help dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 12px;margin:8px 0 0}
+details.help dt{font-weight:600}
+details.help dd{margin:0;color:var(--dim)}
+.st{padding:1px 6px;border-radius:8px;font-weight:600}
+.st.online{color:var(--ok)}.st.stale{color:var(--warn)}.st.offline{color:var(--bad)}
+#sensTbl tr.sel td{background:#1d2533}
+.chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.chip{background:#222734;border:1px solid var(--line);border-radius:10px;padding:1px 8px}
+.chip button{background:none;border:0;color:var(--dim);cursor:pointer;padding:0 0 0 4px;font:inherit}
+.ctl input[type=text]{background:#222734;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:5px 8px;font:inherit;width:170px}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:8px}
+.kv{font:12px/1.4 ui-monospace,SFMono-Regular,Consolas,monospace;color:var(--dim);white-space:pre-wrap;word-break:break-all;margin:0}
+</style>
+</head>
+<body>
+<div id="banner"></div>
+<header>
+  <h1>AI 안경 실시간 관측</h1>
+  <span id="src" class="pill">연결 중…</span>
+  <span id="fw" class="pill"></span>
+  <button id="recbtn" disabled>● 녹화 시작</button>
+  <span id="rec" class="pill">녹화 안 함</span>
+  <span id="hb" class="pill">하트비트 없음</span>
+  <span id="state" class="pill">상태: -</span>
+</header>
+<main>
+  <div style="display:grid;gap:12px;min-width:0">
+    <section id="senssec">
+      <h2>센서 (행 클릭 = 상세) <span class="ctl"><span id="healthcfg" class="pill">상태 기준 -</span></span></h2>
+      <div class="scroll" style="max-height:260px"><table id="sensTbl"><thead><tr>
+        <th>센서</th><th title="usb | tcp | udp">연결</th><th title="hello.fw">펌웨어</th><th title="hb net_proto">전송</th>
+        <th id="stTh" title="">상태</th><th title="마지막으로 무엇이든 받은 뒤 지난 시간">경과</th>
+        <th title="최근 5 s 동안 받은 관측 수 ÷ 5">obs/s</th><th title="seq 공백 ÷ (받은 수 + 공백), UDP 만. 화면 실행 이후 누적">dgram 유실</th>
+        <th title="boot_id 변경(UDP) 또는 기기 시각 되감김(USB·TCP) 수">재부팅</th><th title="online/stale → offline 바뀐 수">끊김</th>
+        <th title="hb n_drop 증가분(보드 큐 넘침)">Δdrop</th><th title="hb n_net_drop 증가분(전송 버퍼 넘침·송신 실패)">Δnet_drop</th>
+        <th title="hb n_retry 증가분(send ENOMEM 재시도)">Δretry</th><th title="hb n_early 증가분(묶음 주기 전 먼저 보냄)">Δearly</th>
+      </tr></thead><tbody></tbody></table></div>
+      <div id="sensDetail" style="display:none;margin-top:8px"></div>
+      <p class="note" id="sensnote">센서는 observer_id 로 구분합니다. 상태 기준은 config live.health (실측 전 시작값, G-17). 증가분은 화면 실행 이후 누적입니다.</p>
+    </section>
+    <section id="pinsec">
+      <h2>토큰 고정(pin) 요약 — 표시만, 거르지 않음 <span class="ctl">
+        <input type="text" id="pinIn" placeholder="토큰 16 hex 또는 cid:0xFFFF"><button id="pinAdd">고정</button>
+        <button id="pinFromGraph" title="아래 RSSI 그래프에 고정한 송신원을 pin 에 추가">그래프 고정 추가</button></span></h2>
+      <div id="pinChips" class="chips"></div>
+      <div id="pinBody"></div>
+      <p class="note" id="pinnote"></p>
+    </section>
+    <section>
+      <h2>상태 표시 (누른 시각부터 다음 표시까지 그 상태로 기록) <span class="ctl"><button id="ping">PING</button></span></h2>
+      <div id="states" class="states"></div>
+      <p class="note">녹화 중이 아닐 때 누른 상태는 화면에만 표시되고 저장되지 않습니다. 녹화를 시작하면 마지막으로 고른 상태가 시작 시각에 이어서 기록됩니다.</p>
+      <p class="note" id="recfiles"></p>
+    </section>
+    <section id="chsec" style="display:none">
+      <h2>Wi-Fi 채널 <span class="ctl">
+        <span id="chcur" class="pill">채널 -</span>
+        <select id="chsel"></select><button id="chgo">이동</button>
+        <label>탐색</label><select id="band"><option value="1611" selected>1·6·11</option><option value="2.4">2.4 GHz 전체</option><option value="5">5 GHz</option><option value="all">전체</option></select>
+        <select id="dwell"><option value="2">2 s</option><option value="3" selected>3 s</option><option value="5">5 s</option></select>
+        <button id="scanbtn">채널 훑기</button><button id="followbtn" title="안경 찾기 → 고정 → 고정한 송신원이 10 s 안 보이면 다시 찾기를 [중지]할 때까지 반복. 등록된 안경 토큰(config live.watch.wifi_tokens)은 세기와 상관없이 바로 잡음. 녹화 중에도 됨">안경 따라가기</button><button id="huntbtn" title="강신호 송신원(probe_req 제외)이 나타날 때까지 채널을 0.4 s 씩 계속 돌다가 그 채널에 고정. 누른 뒤 안경 전송을 시작하세요. 녹화 중에도 됨, 최대 180 s">안경 찾기</button></span>
+      </h2>
+      <div class="scroll" style="max-height:260px"><table id="scanTbl"><thead><tr><th>ch</th><th title="이 채널에서 들린 Wi-Fi 송신원 수(관리 프레임·데이터 프레임)">송신원</th><th id="strongTh" title="">강신호 송신원</th><th title="강신호 송신원들의 프레임 수 합(관리 프레임 + 데이터 프레임)">강신호 프레임</th><th>최대 RSSI</th><th title="강신호 프레임이 많은 송신원 3개: 토큰 앞 8자 · 프레임 수 · 최대 RSSI · 종류(mgmt=관리, data=데이터)">상위 송신원</th></tr></thead><tbody></tbody></table></div>
+      <p class="note" id="scannote">안경 Wi-Fi 는 전송할 때만 잠깐(수 초) 켜지고 채널이 전송마다 바뀔 수 있습니다. 녹화 전에 [안경 따라가기]를 한 번 켜 두면, 전송할 때마다 안경 채널을 찾아 고정하고 끝나면 다시 찾습니다. [안경 찾기]는 한 번만 찾아 고정합니다. 채널 범위 기본값 1·6·11 은 예비 시행에서 안경 채널이 모두 이 안이었기 때문(한 바퀴 약 1.2 s). 못 잡으면 2.4 GHz 전체로 바꾸세요. 등록 토큰이 아니면 비컨·데이터를 낸 강신호 송신원만 잡습니다. [채널 훑기]는 한 바퀴 돌며 채널별로 세고 가장 강한 채널로 갑니다(녹화 중 불가). probe_req(단말이 모든 채널에 보내는 탐색 프레임)는 채널 단서가 아니라서 셈에서 뺍니다. 행 클릭 = 그 채널로 이동. 채널을 정하면 config.json 의 observers[0].settings.channel 에 적으세요.</p>
+    </section>
+    <section>
+      <h2>RSSI 파형 — 패킷 1개 = 점 (dBm)
+        <span class="ctl">
+          <label>창</label><select id="win"><option>30</option><option selected>60</option><option>120</option><option>300</option></select><label>s</label>
+          <button id="pause">일시정지</button>
+        </span>
+      </h2>
+      <canvas id="rssi" height="300"></canvas>
+    </section>
+    <section>
+      <h2>초당 수신 패킷 수 (1 s 구간)</h2>
+      <canvas id="rate" height="160"></canvas>
+    </section>
+    <section>
+      <h2>송신원 (행 클릭 = 그래프 고정/해제)
+        <span class="ctl"><label><input type="checkbox" id="watchOnly"> watch 일치만</label>
+        <label><input type="checkbox" id="detailCols" checked> 상세 열</label>
+        <label>정렬 <select id="sortBy"><option value="last">최근 수신</option><option value="med">RSSI 강한 순(10s)</option><option value="first">새로 나타난 순</option></select></label></span>
+      </h2>
+      <div class="scroll"><table id="dev"><thead></thead><tbody></tbody></table></div>
+      <p class="note">열 이름에 마우스를 올리면 설명이 나옵니다.</p>
+    </section>
+    <section>
+      <details class="help"><summary>용어 설명</summary><dl id="glossary"></dl></details>
+    </section>
+  </div>
+  <section>
+    <h2>패킷 로그 (최신 위) <span class="ctl"><label><input type="checkbox" id="logPinned"> 고정한 송신원만</label></span></h2>
+    <div class="scroll" id="log"><table><thead><tr><th>시각</th><th>송신원</th><th>RSSI</th><th>PDU/프레임</th><th>CID</th><th>UUID</th><th>AD</th></tr></thead><tbody id="logb"></tbody></table></div>
+  </section>
+</main>
+<script>
+"use strict";
+const PALETTE=["#4fa3ff","#ff8a3d","#3ccf91","#e05cff","#ffd84d","#ff5a7a","#5ce1e6","#b0b8c8"];
+const S={devs:new Map(),pins:[],markers:[],log:[],paused:false,states:[],cur:null,info:null,lastHb:null};
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const short=t=>(t||"").slice(0,8);
+const fmtT=ms=>new Date(ms).toTimeString().slice(0,8)+"."+String(ms%1000).padStart(3,"0");
+const med=a=>{if(!a.length)return null;const s=[...a].sort((x,y)=>x-y),m=s.length>>1;return s.length%2?s[m]:(s[m-1]+s[m])/2};
+
+function colorOf(tok){const i=S.pins.indexOf(tok);return i<0?null:PALETTE[i%PALETTE.length]}
+
+function addObs(o){
+  let d=S.devs.get(o.device_token);
+  if(!d){d={tok:o.device_token,pts:[],tdev:[],n:0,first:o.t,fields:{}};S.devs.set(o.device_token,d);
+    if(o.watch&&S.pins.length<PALETTE.length)S.pins.push(o.device_token);}
+  d.n++;d.last=o.t;d.watch=d.watch||o.watch;d.mod=o.modality;
+  d.pts.push([o.t,o.rssi_dbm]);d.tdev.push(o.t_dev_ms);
+  if(d.pts.length>6000){d.pts.splice(0,1000);d.tdev.splice(0,1000)}
+  for(const k of ["ble_pdu_type","wifi_frame_subtype","ble_company_id","ble_service_uuids","ble_ad_types","ble_addr_kind","ble_name_pattern","ble_tx_power_dbm","ble_primary_phy","ble_secondary_phy","ble_data_len","channel"]){
+    const v=o[k];if(v===undefined||v===""||v===null)continue;(d.fields[k]=d.fields[k]||new Set()).add(String(v));}
+  S.log.unshift(o);if(S.log.length>400)S.log.length=400;
+}
+
+function autoPins(){
+  if(S.pins.length)return;
+  const top=[...S.devs.values()].sort((a,b)=>b.n-a.n).slice(0,4);
+  for(const d of top)S.pins.push(d.tok);
+}
+
+function handle(batch){
+  for(const ev of batch){
+    if(ev.k==="obs"){for(const k in ev)if(typeof ev[k]==="string")ev[k]=esc(ev[k]);addObs(ev)}
+    else if(ev.k==="marker"){S.markers.push(ev);S.cur=ev.state;renderStates()}
+    else if(ev.k==="hb"){S.lastHb=ev;S.lastHbAt=Date.now()}
+    else if(ev.k==="traffic"){if(S.prevTr&&S.prevTr.channel===ev.channel&&ev.t_dev_ms>S.prevTr.t_dev_ms&&ev.n_data>=S.prevTr.n_data){const dt=(ev.t_dev_ms-S.prevTr.t_dev_ms)/1000;S.trRate={data:(ev.n_data-S.prevTr.n_data)/dt,misc:(ev.n_misc-S.prevTr.n_misc)/dt,strong:((ev.n_data_rssi[0]+ev.n_data_rssi[1])-(S.prevTr.n_data_rssi[0]+S.prevTr.n_data_rssi[1]))/dt,ch:ev.channel}}S.prevTr=ev}
+    else if(ev.k==="hello"){$("fw").textContent=`${ev.fw||""} · ${ev.observer_id||""} · IDF ${ev.idf||""}`}
+    else if(ev.k==="selftest"){$("fw").textContent+=ev.ok?" · 토큰 자체검사 OK":" · 토큰 자체검사 실패"}
+    else if(ev.k==="status"){$("src").textContent=(ev.source||"")+(ev.connected?"":" (끊김)");$("src").className="pill "+(ev.connected?"ok":"bad")}
+    else if(ev.k==="err"){console.warn("node err",ev)}
+    else if(ev.k==="rec"){S.rec=ev;drawRec()}
+    else if(ev.k==="health"){S.health=ev;drawSensors()}
+    else if(ev.k==="pins"){S.hpins=ev.pins;drawPins()}
+    else if(ev.k==="channel"){S.ch=ev.ch;drawCh()}
+    else if(ev.k==="follow_lock"){S.locked=ev.ch;S.ch=ev.ch;S.scanBest=ev.ch;$("scannote").textContent=`따라가기: ch${ev.ch} 고정 (${ev.watch?"등록 안경 토큰":"강신호 송신원"} ${ev.tokens.join(", ")}). 이 송신원이 10 s 안 보이면 다시 찾습니다.`;drawCh()}
+    else if(ev.k==="follow_lost"){S.locked=null;$("scannote").textContent=`따라가기: ch${ev.ch} 의 송신원이 ${ev.after_s} s 동안 안 보여 다시 찾는 중… (다음 전송을 시작하세요)`;drawCh()}
+    else if(ev.k==="scan_start"){S.scanning=true;S.hunt=!!ev.hunt;S.follow=!!ev.follow;S.locked=null;S.scanRows=[];S.scanBest=null;$("scannote").textContent=ev.follow?`따라가기 켬: 안경을 찾는 중(${ev.channels.length}개 채널 × ${ev.dwell_s} s 반복, 끄기 전까지 계속). 전송을 시작하세요.`:ev.hunt?`안경 찾는 중: ${ev.channels.length}개 채널을 ${ev.dwell_s} s 씩 반복(최대 ${ev.timeout_s} s). 지금 안경 전송을 시작하세요. 강신호 = 최대 RSSI ≥ ${ev.strong_dbm} dBm, probe_req 제외`:`훑는 중: ${ev.channels.length}개 채널 × ${ev.dwell_s} s, 강신호 = 최대 RSSI ≥ ${ev.strong_dbm} dBm, probe_req 제외`;drawCh()}
+    else if(ev.k==="scan"){S.scanRows.push(ev);drawCh()}
+    else if(ev.k==="scan_done"&&ev.follow){S.scanning=false;S.follow=false;S.locked=null;S.ch=ev.channel;$("scannote").textContent=ev.error?"따라가기 실패: "+ev.error:`따라가기를 껐습니다. 현재 ch${ev.channel??"-"}.`;drawCh()}
+    else if(ev.k==="scan_done"&&ev.hunt){S.scanning=false;S.scanBest=ev.best;S.ch=ev.channel;$("scannote").textContent=ev.error?"찾기 실패: "+ev.error:ev.best?`ch${ev.best} 에서 강신호 송신원을 잡아 고정했습니다(${ev.laps+1}바퀴째). 상위 송신원이 전송할 때만 나타나는지 확인하세요.`:ev.stopped?"찾기를 중지했습니다.":`${ev.laps}바퀴 동안 강신호 송신원이 없었습니다. 전송이 실제로 Wi-Fi 로 갔는지(앱의 Wi-Fi 연결 표시) 확인하세요.`;drawCh()}
+    else if(ev.k==="scan_done"){S.scanning=false;S.scanBest=ev.best;S.ch=ev.channel;$("scannote").textContent=ev.error?"탐색 실패: "+ev.error:(ev.best?`탐색 끝${ev.stopped?"(중지)":""}: 강신호 프레임이 가장 많은 ch${ev.best} 로 이동했습니다. 상위 송신원이 안경인지 상태를 바꿔 가며 확인하세요.`:`탐색 끝${ev.stopped?"(중지)":""}: 강신호 송신원이 없어 원래 채널(ch${ev.channel??"-"})로 돌아왔습니다. 안경이 전송 중인지 확인하세요.`);drawCh()}
+  }
+}
+
+// ---- 다중 센서 모니터 (live_health) ----
+const f1=(v,d=1)=>v==null?"-":(+v).toFixed(d), pct=v=>v==null?"-":(v*100).toFixed(1)+"%";
+function drawSensors(){
+  const h=S.health;if(!h)return;
+  const c=h.cfg;$("healthcfg").textContent=c?`online ≤ ${c.stale_s} s < stale ≤ ${c.offline_s} s < offline · 창 ${c.window_s} s`:"상태 기준 미설정(config live.health)";
+  $("stTh").title=c?`마지막 수신 경과 ≤ ${c.stale_s} s online, ≤ ${c.offline_s} s stale, 그 이상 offline (시작값)`:"config live.health 가 없어 판정하지 않음";
+  $("sensTbl").tBodies[0].innerHTML=h.sensors.map(x=>{const d=x.hb_delta||{};
+    return `<tr data-id="${esc(x.id)}" class="${x.id===S.selSensor?"sel":""}"><td>${esc(x.id)}</td><td>${esc(x.conn||"")}</td><td>${esc(x.fw||"")}</td><td>${esc(x.net_proto||"")}</td>`+
+    `<td><span class="st ${x.state||""}">${x.state||"-"}</span></td><td class="num">${f1(x.age_s)}s</td><td class="num">${f1(x.obs_per_s)}</td>`+
+    `<td class="num">${x.dgram_loss==null?"-":pct(x.dgram_loss)+` (${x.dgram_lost}/${x.dgram_received+x.dgram_lost})`}</td><td class="num">${x.reboots}</td><td class="num">${x.disconnects}</td>`+
+    `<td class="num">${d.n_drop??"-"}</td><td class="num">${d.n_net_drop??"-"}</td><td class="num">${d.n_retry??"-"}</td><td class="num">${d.n_early??"-"}</td></tr>`}).join("");
+  drawPins();
+}
+$("sensTbl").tBodies[0].addEventListener("click",e=>{const tr=e.target.closest("tr");if(!tr)return;S.selSensor=S.selSensor===tr.dataset.id?null:tr.dataset.id;$("sensDetail").style.display=S.selSensor?"":"none";drawSensors();pollDetail()});
+function pollDetail(){
+  if(!S.selSensor)return;
+  fetch("/health/"+encodeURIComponent(S.selSensor)).then(r=>r.ok?r.json():null).then(d=>{if(!d||d.id!==S.selSensor)return;
+    const kv=o=>o?esc(Object.entries(o).map(([k,v])=>`${k}=${typeof v==="object"?JSON.stringify(v):v}`).join("  ")):"-";
+    $("sensDetail").innerHTML=`<h2>${esc(d.id)} 상세 <span class="ctl"><span class="pill">${esc(d.conn||"")} ${esc(d.port||"")}</span><span class="pill">boot ${d.boot_id??"-"}</span><span class="pill" title="ClockAligner: (수신 시각 − 기기 시각)의 최솟값">시각 오프셋 ${d.offset_ms??"-"} ms</span></span></h2>`+
+     `<div class="grid2"><div><b>최근 hb</b><p class="kv">${kv(d.hb)}</p><b>udp_stats</b><p class="kv">${kv(d.udp_stats)}</p>${d.net?`<b>NETINFO</b><p class="kv">${kv(d.net)}</p>`:""}`+
+     `<b>상태 변화</b><p class="kv">${d.history.map(x=>`${fmtT(x.t)} ${x.prev||"-"} → ${x.state}`).join("\n")||"-"}</p></div>`+
+     `<div class="scroll" style="max-height:260px"><table><thead><tr><th>시각(정렬)</th><th>송신원</th><th>RSSI</th><th>PDU/프레임</th><th>CID</th><th>watch</th></tr></thead><tbody>`+
+     d.recent.map(o=>`<tr class="${o.watch?"watch":""}"><td>${fmtT(o.t)}</td><td>${esc(o.tok)}</td><td class="num">${o.rssi??""}</td><td>${esc(o.pdu)}</td><td>${esc(o.cid)}</td><td>${esc(o.watch||"")}</td></tr>`).join("")+
+     `</tbody></table></div></div>`}).catch(()=>{});
+}
+function drawPins(){
+  const h=S.health;if(!h)return;
+  $("pinChips").innerHTML=(S.hpins||[]).map(p=>`<span class="chip">${esc(p.startsWith("cid:")?p:p.slice(0,8))}<button data-p="${esc(p)}" title="고정 해제">×</button></span>`).join("")||'<span class="note">고정 없음</span>';
+  if(!h.cfg){$("pinBody").innerHTML="";$("pinnote").textContent="config live.health 가 없어 pin 요약을 계산하지 않습니다.";return}
+  $("pinnote").textContent=`창 = 최근 ${h.cfg.window_s} s (센서별 정렬 시각). 수신율 = 수 ÷ ${h.cfg.window_s} s. 동시 관측 = 창 안에서 본 센서 수 / 지금 online·stale 센서 수, 모든 센서 칸 = ${h.cfg.coobs_window_s} s 칸 중 그 센서들이 모두 본 칸의 비율.`;
+  $("pinBody").innerHTML=h.pins.map(p=>`<h2 style="margin-top:8px">${esc(p.pin)} <span class="ctl"><span class="pill ${p.n_active&&p.n_seen>=p.n_active?"ok":""}">동시 관측 ${p.n_seen}/${p.n_active} 센서</span><span class="pill">모든 센서 칸 ${pct(p.all_bins_ratio)} (${p.n_bins}칸)</span></span></h2>`+
+    `<table><thead><tr><th>센서</th><th>수</th><th>건/s</th><th>RSSI 중앙</th><th>p10</th><th>p90</th><th>최대</th><th>마지막</th><th>간격 중앙</th><th>최대 공백</th></tr></thead><tbody>`+
+    p.sensors.map(r=>`<tr><td>${esc(r.id)}</td><td class="num">${r.n}</td><td class="num">${f1(r.rate,2)}</td><td class="num">${f1(r.rssi_med)}</td><td class="num">${f1(r.rssi_p10)}</td><td class="num">${f1(r.rssi_p90)}</td><td class="num">${r.rssi_max??"-"}</td><td class="num">${r.last_ago_s==null?"-":f1(r.last_ago_s)+"s"}</td><td class="num">${r.gap_med_s==null?"-":f1(r.gap_med_s,2)+"s"}</td><td class="num">${r.gap_max_s==null?"-":f1(r.gap_max_s,2)+"s"}</td></tr>`).join("")+"</tbody></table>").join("");
+}
+function setPins(pins){post("/pin",{pins}).then(j=>{if(j.pins){S.hpins=j.pins;drawPins()}})}
+$("pinChips").addEventListener("click",e=>{const b=e.target.closest("button");if(b)setPins((S.hpins||[]).filter(p=>p!==b.dataset.p))});
+$("pinAdd").onclick=()=>{const v=$("pinIn").value.trim();if(v){setPins([...(S.hpins||[]),v]);$("pinIn").value=""}};
+$("pinFromGraph").onclick=()=>setPins([...(S.hpins||[]),...S.pins.filter(t=>/^[0-9a-f]{16}$/.test(t))]);
+setInterval(pollDetail,1000);
+
+function renderStates(){
+  const box=$("states");
+  if(!box.childElementCount){
+    S.states.forEach((st,i)=>{const b=document.createElement("button");b.dataset.s=st;b.innerHTML=`${st}<kbd>${i<9?i+1:""}</kbd>`;b.onclick=()=>mark(st);box.appendChild(b)});
+  }
+  for(const b of box.children)b.classList.toggle("on",b.dataset.s===S.cur);
+  $("state").textContent="상태: "+(S.cur||"-");
+}
+function mark(st){fetch("/marker",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({state:st})})}
+document.addEventListener("keydown",e=>{if(e.target.tagName==="INPUT"||e.target.tagName==="SELECT")return;const i=parseInt(e.key,10);if(i>=1&&i<=S.states.length)mark(S.states[i-1])});
+
+function setupCanvas(c){const r=window.devicePixelRatio||1,w=c.clientWidth,h=parseInt(c.getAttribute("height"),10);if(c.width!==Math.round(w*r)){c.width=Math.round(w*r);c.height=Math.round(h*r);c.style.height=h+"px"}const g=c.getContext("2d");g.setTransform(r,0,0,r,0,0);return [g,w,h]}
+
+function axes(g,w,h,pad,t0,t1,ymin,ymax,ylab,yfmt){
+  const css=getComputedStyle(document.documentElement);
+  g.clearRect(0,0,w,h);g.strokeStyle=css.getPropertyValue("--line");g.fillStyle=css.getPropertyValue("--dim");g.font="11px system-ui";g.lineWidth=1;
+  const X=t=>pad.l+(t-t0)/(t1-t0)*(w-pad.l-pad.r),Y=v=>pad.t+(1-(v-ymin)/(ymax-ymin))*(h-pad.t-pad.b);
+  const ystep=(ymax-ymin)/5;
+  for(let i=0;i<=5;i++){const v=ymin+i*ystep,y=Y(v);g.beginPath();g.moveTo(pad.l,y);g.lineTo(w-pad.r,y);g.stroke();g.fillText(yfmt(v),4,y+4)}
+  const span=(t1-t0)/1000,step=span>120?30:span>60?10:5;
+  for(let s=Math.ceil(t0/1000/step)*step;s*1000<=t1;s+=step){const x=X(s*1000);g.beginPath();g.moveTo(x,pad.t);g.lineTo(x,h-pad.b);g.stroke();g.fillText(`-${Math.round((t1-s*1000)/1000)}s`,x-10,h-4)}
+  g.save();g.translate(10,pad.t-4);g.fillText(ylab,0,0);g.restore();
+  // 상태 표시선
+  g.strokeStyle=css.getPropertyValue("--warn");g.fillStyle=css.getPropertyValue("--warn");
+  for(const m of S.markers){if(m.t<t0||m.t>t1)continue;const x=X(m.t);g.setLineDash([4,3]);g.beginPath();g.moveTo(x,pad.t);g.lineTo(x,h-pad.b);g.stroke();g.setLineDash([]);g.fillText(m.state,x+3,pad.t+10)}
+  return [X,Y];
+}
+
+function drawRssi(t1){
+  const [g,w,h]=setupCanvas($("rssi")),win=+$("win").value*1000,t0=t1-win,pad={l:40,r:10,t:14,b:18};
+  const [X,Y]=axes(g,w,h,pad,t0,t1,-100,-20,"dBm",v=>v.toFixed(0));
+  for(const tok of S.pins){const d=S.devs.get(tok);if(!d)continue;g.fillStyle=colorOf(tok);
+    for(const [t,v] of d.pts){if(t<t0||v===undefined||v===null)continue;g.fillRect(X(t)-1.5,Y(Math.max(-100,Math.min(-20,v)))-1.5,3,3)}}
+}
+
+function drawRate(t1){
+  const [g,w,h]=setupCanvas($("rate")),win=+$("win").value*1000,t0=t1-win,pad={l:40,r:10,t:14,b:18};
+  const series=[];let ymax=5;
+  for(const tok of S.pins){const d=S.devs.get(tok);if(!d)continue;const bins=new Map();
+    for(const [t] of d.pts){if(t<t0)continue;const b=Math.floor(t/1000);bins.set(b,(bins.get(b)||0)+1)}
+    series.push([tok,bins]);for(const v of bins.values())ymax=Math.max(ymax,v)}
+  ymax=Math.ceil(ymax*1.1);
+  const [X,Y]=axes(g,w,h,pad,t0,t1,0,ymax,"pkt/s",v=>v.toFixed(0));
+  for(const [tok,bins] of series){g.strokeStyle=colorOf(tok);g.lineWidth=1.5;g.beginPath();let first=true;
+    for(let b=Math.ceil(t0/1000);b*1000<t1-1000;b++){const x=X(b*1000+500),y=Y(bins.get(b)||0);first?g.moveTo(x,y):g.lineTo(x,y);first=false}g.stroke()}
+}
+
+const HELP={
+ "송신원":"device_token. 기기 주소를 실험별 비밀 키로 바꾼 토큰(앞 8자 표시). 원래 주소는 저장하지 않음. 주소가 바뀌는 기기는 여러 토큰으로 보일 수 있음",
+ "방식":"modality. ble = 블루투스 저전력, wifi = Wi-Fi",
+ "watch":"실험 설정(live.watch)의 안경 후보 규칙과 맞음. token = 안경으로 확인해 등록한 Wi-Fi 송신원 토큰(live.watch.wifi_tokens), cid = 제조사 ID, uuid = 서비스 UUID, name = 이름 패턴. data_sum:nN = 데이터 프레임 창 집계(N 프레임, RSSI = 창 평균). 맞아도 안경이라는 확정은 아님",
+ "n":"이번 화면 실행 이후 받은 패킷 수",
+ "rate/s":"최근 5초 동안 받은 패킷 수 ÷ 5. 센서가 놓친 패킷은 빠지므로 실제 송신 빈도보다 작거나 같음",
+ "RSSI":"Received Signal Strength Indicator. 마지막 패킷의 수신 세기(dBm). 0에 가까울수록 강함: -40 매우 가까움, -70 보통, -90 아주 약함",
+ "중앙(10s)":"최근 10초 RSSI 중앙값. 패킷마다 흔들리는 값을 안정적으로 보기 위함",
+ "itvl ms":"연속으로 받은 패킷 사이 간격의 중앙값(보드 시계 기준). 광고 간격 추정치. 놓친 패킷이 있으면 실제보다 길게 나옴",
+ "PDU/프레임":"패킷 종류. ADV_IND = 연결 가능 광고, ADV_NONCONN_IND = 연결 불가 광고, ADV_SCAN_IND = 스캔 가능 광고, ADV_DIRECT_IND = 특정 기기 지정 광고, EXT_ADV_* = BLE 5 확장 광고. Wi-Fi: beacon = AP 알림(약 0.1 s 마다), probe_req/probe_resp = 망 찾기 요청/응답, auth·assoc_req = 접속 절차, action:… = 액션 프레임",
+ "CID":"Company ID. 제조사 데이터에 들어 있는 블루투스 SIG 등록 회사 번호. 예: 0x004C Apple, 0x0006 Microsoft, 0x0075 Samsung, 0x05D6 Zhuhai Jieli",
+ "UUID":"서비스 UUID. 기기가 제공한다고 알리는 기능 번호. 4자리 = 표준(SIG 등록), 긴 것 = 제조사 정의",
+ "최근":"마지막 패킷을 받은 뒤 지난 시간",
+ "처음":"이 송신원을 처음 받은 뒤 지난 시간. 상태를 바꾼 직후 새로 나타난 송신원을 찾을 때 '새로 나타난 순' 정렬과 함께 봄",
+ "AD 타입":"광고 데이터 구성 항목 번호(값은 저장 안 함). 01 Flags, 02/03 16비트 UUID, 06/07 128비트 UUID, 08/09 이름, 0A 송신 세기, 16 서비스 데이터, 19 외형, FF 제조사 데이터",
+ "주소":"주소 종류. public = 제조사 고정 주소, random_static = 전원 켤 때 정해지는 고정 랜덤 주소, rpa = 주기적으로 바뀌는 주소(짝지은 기기만 알아봄), nrpa = 주기적으로 바뀌는 익명 주소",
+ "이름패턴":"기기 이름이 설정의 패턴과 맞을 때 패턴 번호(P1…). 이름 원문은 저장하지 않음",
+ "TxPwr":"기기가 광고에 스스로 적은 송신 세기(dBm). 없는 기기가 많음",
+ "PHY":"전송 방식. 1M = 기본 1 Mbps, 2M = 고속, coded = 장거리. 앞은 1차, 뒤는 2차(확장 광고 본문)",
+ "len":"광고 데이터 길이(바이트). 일반 광고는 최대 31",
+ "ch":"채널. BLE 는 보드가 알려주지 않아 비어 있음, Wi-Fi 는 관측 채널"};
+const GLOSSARY=[
+ ["광고 패킷","BLE 기기가 채널 37·38·39에서 주변에 반복 방송하는 짧은 패킷. 이 화면에 나오는 BLE 데이터는 모두 광고임. 연결된 기기끼리의 통신 패킷은 보이지 않음"],
+ ["RSSI / dBm","받은 신호의 세기. dBm 은 1 mW 기준 로그 단위라 음수로 나옴. 3 dB 차이 = 전력 약 2배, 10 dB = 10배. 거리·방향·사람 몸·벽에 따라 크게 흔들림"],
+ ["광고 간격","같은 기기가 광고를 다시 보내기까지의 시간(20 ms~10.24 s + 무작위 0~10 ms). 센서는 한 번에 한 채널만 들어서 일부를 놓침"],
+ ["토큰","주소를 실험 키로 변환한 값. 같은 실험 안에서만 같은 기기를 묶는 용도이고, 원래 주소로 되돌릴 수 없음"],
+ ["상태 표시","버튼을 누른 순간부터 다음 버튼까지를 그 상태로 기록. 요약(live-summary)이 이 구간별로 통계를 냄"],
+ ["녹화","● 녹화 시작~■ 녹화 중지 사이만 파일로 저장. 시작할 때마다 새 파일"],
+ ["하트비트(hb)","보드가 5초마다 보내는 상태. 트래픽(node_wifi TRAFFIC=1) = 이 채널의 데이터 프레임 수/초, 송신원 구분 없음·주소/내용 없음. 수신 = 받은 광고 보고 수, 출력 = PC로 보낸 수, 버림 = 큐가 차서 버린 수(0이어야 정상), 잘림 = 줄이 너무 길어 버린 수, 큐여유 = 남은 대기열 칸"]];
+const COLS_BASE=[["송신원","tok"],["방식","mod"],["watch","watch"],["n","n"],["rate/s","rate"],["RSSI","last"],["중앙(10s)","med"],["itvl ms","itvl"],["PDU/프레임","pdu"],["CID","ble_company_id"],["UUID","ble_service_uuids"],["최근","ago"],["처음","age"]];
+const COLS_DETAIL=[["AD 타입","ble_ad_types"],["주소","ble_addr_kind"],["이름패턴","ble_name_pattern"],["TxPwr","ble_tx_power_dbm"],["PHY","phy"],["len","ble_data_len"],["ch","channel"]];
+function drawTable(now){
+  const cols=COLS_BASE.concat($("detailCols").checked?COLS_DETAIL:[]);
+  const head=$("dev").tHead;const hk=cols.map(c=>c[0]).join("|");
+  if(head.dataset.k!==hk){head.dataset.k=hk;head.innerHTML="<tr>"+cols.map(c=>`<th${HELP[c[0]]?` title="${esc(HELP[c[0]])}"`:""}>${c[0]}</th>`).join("")+"</tr>"}
+  const sk=$("sortBy").value,m10=d=>{const r=d.pts.filter(p=>p[0]>now-10000).map(p=>p[1]);return r.length?med(r):-999};
+  const key={last:d=>d.last,med:m10,first:d=>d.first}[sk];
+  const rows=[...S.devs.values()].filter(d=>!$("watchOnly").checked||d.watch).sort((a,b)=>(!!b.watch-!!a.watch)||(S.pins.includes(b.tok)-S.pins.includes(a.tok))||(key(b)-key(a))).slice(0,150);
+  const f=(d,k)=>d.fields[k]?[...d.fields[k]].join(" | "):"";
+  const html=rows.map(d=>{
+    const recent=d.pts.filter(p=>p[0]>now-5000).length,ten=d.pts.filter(p=>p[0]>now-10000).map(p=>p[1]);
+    const td=d.tdev.slice(-200),gaps=[];for(let i=1;i<td.length;i++)if(td[i]>td[i-1])gaps.push(td[i]-td[i-1]);
+    const c=colorOf(d.tok);
+    const v={tok:(c?`<span class="sw" style="background:${c}"></span>`:"")+short(d.tok),mod:d.mod,watch:d.watch||"",n:d.n,rate:(recent/5).toFixed(1),
+      last:d.pts.length?d.pts[d.pts.length-1][1]:"",med:ten.length?med(ten).toFixed(0):"",itvl:gaps.length?med(gaps).toFixed(0):"",
+      pdu:f(d,"ble_pdu_type")||f(d,"wifi_frame_subtype"),phy:[f(d,"ble_primary_phy"),f(d,"ble_secondary_phy")].filter(Boolean).join("/"),
+      ago:((now-d.last)/1000).toFixed(1)+"s",age:((now-d.first)/1000).toFixed(0)+"s"};
+    return `<tr data-t="${d.tok}" class="${c?"pin":""} ${d.watch?"watch":""}" style="--c:${c||"transparent"}">`+
+      cols.map(([,k])=>{const x=k in v?v[k]:f(d,k);return `<td class="${["n","rate","last","med","itvl"].includes(k)?"num":""}" title="${String(x).replace(/<[^>]+>/g,"")}">${x}</td>`}).join("")+"</tr>"}).join("");
+  $("dev").tBodies[0].innerHTML=html;
+}
+$("dev").tBodies[0].addEventListener("click",e=>{const tr=e.target.closest("tr");if(!tr)return;const t=tr.dataset.t,i=S.pins.indexOf(t);
+  if(i>=0)S.pins.splice(i,1);else if(S.pins.length<PALETTE.length)S.pins.push(t);S.userPinned=true;render()});
+
+function drawLog(){
+  const only=$("logPinned").checked;
+  $("logb").innerHTML=S.log.filter(o=>!only||S.pins.includes(o.device_token)).slice(0,150).map(o=>{const c=colorOf(o.device_token);
+    return `<tr class="${o.watch?"watch":""}"><td>${fmtT(o.t)}</td><td>${c?`<span class="sw" style="background:${c}"></span>`:""}${short(o.device_token)}</td><td class="num">${o.rssi_dbm??""}</td><td>${o.ble_pdu_type||o.wifi_frame_subtype||""}</td><td>${o.ble_company_id||""}</td><td title="${o.ble_service_uuids||""}">${(o.ble_service_uuids||"").slice(0,13)}</td><td>${o.ble_ad_types||""}</td></tr>`}).join("");
+}
+
+function drawHeader(){
+  const hb=S.lastHb;
+  if(hb){const age=(Date.now()-S.lastHbAt)/1000;$("hb").textContent=`hb ${age.toFixed(0)}s 전 · 수신 ${hb.n_rx??"-"}${hb.ble_n_rx!=null?` (BLE ${hb.ble_n_rx}, 슬롯 BLE ${hb.slot_ble_ms}/Wi-Fi ${hb.slot_wifi_ms} ms)`:""} · 출력 ${hb.n_out??"-"} · 버림 ${hb.n_drop??"-"} · 잘림 ${hb.n_trunc??"-"} · 큐여유 ${hb.q_free??"-"}`+(S.trRate?` · 트래픽 ch${S.trRate.ch} 데이터 ${S.trRate.data.toFixed(1)}/s (≥-55dBm ${S.trRate.strong.toFixed(1)}/s, MISC ${S.trRate.misc.toFixed(1)}/s)`:"");
+    $("hb").className="pill "+(age>12?"bad":(hb.n_drop>0?"":"ok"))}
+}
+
+function drawRec(){
+  const r=S.rec,b=$("recbtn");if(!r)return;
+  b.disabled=!r.allowed;b.title=r.allowed?"":r.reason;
+  b.classList.toggle("on",!!r.active);b.textContent=r.active?"■ 녹화 중지":"● 녹화 시작";
+  if(r.active){const sec=Math.floor((Date.now()-r.since)/1000);$("rec").textContent=`● 녹화 중 ${Math.floor(sec/60)}:${String(sec%60).padStart(2,"0")} · ${r.active}`;$("rec").className="pill rec"}
+  else{$("rec").textContent=r.allowed?"녹화 안 함":"녹화 불가: "+r.reason;$("rec").className="pill"}
+  $("recfiles").textContent=r.files&&r.files.length?"이번 실행의 녹화 파일: "+r.files.join(", "):"";
+}
+$("recbtn").onclick=()=>{const on=!(S.rec&&S.rec.active);
+  fetch("/record",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({on})})
+   .then(r=>r.json()).then(st=>{if(st.error)alert(st.error);else{S.rec=st;drawRec()}})};
+
+function drawCh(){
+  $("chcur").textContent="채널 "+(S.ch??"-")+(S.follow?(S.locked?" (따라가기: 고정)":" (따라가기: 찾는 중)"):S.scanning?" (탐색 중)":"");
+  $("chcur").className="pill "+(S.follow&&S.locked?"ok":"");
+  $("followbtn").textContent=S.follow?"따라가기 끄기":"안경 따라가기";$("followbtn").disabled=S.scanning&&!S.follow;
+  $("scanbtn").textContent=S.scanning&&!S.hunt?"훑기 중지":"채널 훑기";$("huntbtn").textContent=S.scanning&&S.hunt&&!S.follow?"찾기 중지":"안경 찾기";
+  $("scanbtn").disabled=S.scanning&&S.hunt;$("huntbtn").disabled=S.scanning&&(!S.hunt||S.follow);
+  $("chgo").disabled=S.scanning;
+  const rows=S.scanRows||[];
+  $("scanTbl").tBodies[0].innerHTML=rows.map(r=>`<tr data-ch="${r.ch}" class="${r.ch===S.scanBest?"best":""} ${r.ch===S.ch?"cur":""}"><td>${r.ch}</td><td class="num">${r.n_tx}</td><td class="num">${r.strong_tx}</td><td class="num">${r.strong_frames}</td><td class="num">${r.max_rssi??"-"}</td><td>${r.top.map(t=>`${esc(t.tok)}${t.watch?"★":""} ${t.frames}fr ${t.rssi_max}dBm ${esc(t.kinds)}`).join(" · ")}</td></tr>`).join("");
+}
+function post(path,body){return fetch(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}).then(r=>r.json()).then(j=>{if(j.error)alert(j.error);return j})}
+$("chgo").onclick=()=>post("/channel",{ch:parseInt($("chsel").value,10)});
+$("scanbtn").onclick=()=>post("/scan",S.scanning?{stop:true}:{band:$("band").value,dwell_s:parseFloat($("dwell").value)});
+$("followbtn").onclick=()=>post("/scan",S.scanning?{stop:true}:{band:$("band").value,dwell_s:0.3,follow:true});
+$("huntbtn").onclick=()=>post("/scan",S.scanning?{stop:true}:{band:$("band").value,dwell_s:0.3,hunt:true});
+$("scanTbl").tBodies[0].addEventListener("click",e=>{const tr=e.target.closest("tr");if(tr&&!S.scanning)post("/channel",{ch:parseInt(tr.dataset.ch,10)})});
+
+function render(){
+  if(S.paused)return;
+  if(!S.userPinned)autoPins();
+  const now=Date.now();drawRssi(now);drawRate(now);drawTable(now);drawLog();drawHeader();drawRec();
+}
+
+$("pause").onclick=()=>{S.paused=!S.paused;$("pause").textContent=S.paused?"재개":"일시정지";if(!S.paused)render()};
+$("ping").onclick=()=>fetch("/ping",{method:"POST",body:"{}"});
+for(const id of ["win","watchOnly","detailCols","logPinned","sortBy"])$(id).onchange=render;
+
+fetch("/info").then(r=>r.json()).then(info=>{
+  S.info=info;S.states=info.settings.states;renderStates();S.hpins=info.pins||[];
+  const st=info.status;$("src").textContent=st.source;$("src").className="pill "+(st.connected?"ok":"bad");
+  if(st.hello)handle([{k:"hello",...st.hello}]);
+  S.rec=info.rec;drawRec();
+  if(st.source&&st.source.startsWith("serial:")){$("chsec").style.display="";S.ch=info.channel;S.scanning=info.scanning;
+    $("chsel").innerHTML=[...info.channels["2.4"],...info.channels["5"]].map(c=>`<option ${c===info.channel?"selected":""}>${c}</option>`).join("");
+    $("strongTh").title=`최대 RSSI ≥ ${info.scan_strong_dbm} dBm 인 송신원 수`;drawCh()}
+  $("glossary").innerHTML=GLOSSARY.map(([t,d])=>`<dt>${t}</dt><dd>${d}</dd>`).join("")+Object.entries(HELP).map(([t,d])=>`<dt>${t}</dt><dd>${esc(d)}</dd>`).join("");
+  if(info.synthetic){$("banner").style.display="block";$("banner").textContent=info.banner}
+});
+const es=new EventSource("/events");
+es.onmessage=e=>handle(JSON.parse(e.data));
+es.onerror=()=>{$("src").className="pill bad"};
+setInterval(render,500);
+</script>
+</body>
+</html>

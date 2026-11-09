@@ -34,3 +34,9 @@
 @media (max-width: 1100px) {
   .photo-slots, .photo-previews { grid-template-columns: 1fr 1fr; }
 }
+/* 사진 등록 화면만: 입력칸·버튼을 손가락 크기로 (영상 등록도 이 파일을 쓰므로 화면 클래스로 묶는다) */
+@media (max-width: 760px) {
+  .photo-import-page .field input, .photo-import-page .field select, .photo-import-page .btn { min-height: 44px; }
+  /* 바닥 기준 창은 화면 폭의 96%로 사진 크기를 계산하므로, 바깥 여백(16px)을 빼야 오른쪽이 잘리지 않고 가운데에 놓인다 */
+  .photo-import-page .scrim:has(> .photo-picker) { padding-inline: 0; }
+}

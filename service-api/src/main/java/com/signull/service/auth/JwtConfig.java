@@ -8,6 +8,7 @@ import java.util.Base64;
 import java.util.List;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -64,12 +65,21 @@ public class JwtConfig {
     }
 
     @Bean
-    Converter<Jwt, AbstractAuthenticationToken> principalConverter(AuthStore store) {
+    Converter<Jwt, AbstractAuthenticationToken> principalConverter(AuthStore store, ObjectProvider<DevProctorAuth> devAuth) {
         return new Converter<Jwt,AbstractAuthenticationToken>() {
         @Override public AbstractAuthenticationToken convert(Jwt jwt) {
             try {
-                var type = SignullPrincipal.Type.valueOf(jwt.getClaimAsString("principalType"));
+                String tokenType = jwt.getClaimAsString("principalType");
+                boolean devProctor = DevProctorAuth.TOKEN_TYPE.equals(tokenType);
+                var type = devProctor ? SignullPrincipal.Type.OPERATOR : SignullPrincipal.Type.valueOf(tokenType);
                 var principal = store.resolve(type,Long.parseLong(jwt.getSubject()));
+                if (devProctor) {
+                    var dev = devAuth.getIfAvailable();
+                    if (dev == null || principal.role() != SignullPrincipal.Role.PROCTOR
+                            || !dev.validVersion(principal.subjectId(), jwt.getClaimAsString(DevProctorAuth.TOKEN_VERSION_CLAIM))) {
+                        throw new OAuth2AuthenticationException(new OAuth2Error("invalid_token"));
+                    }
+                }
                 return UsernamePasswordAuthenticationToken.authenticated(principal,null,
                         List.of(new SimpleGrantedAuthority("ROLE_" + principal.role())));
             } catch (IllegalArgumentException exception) {

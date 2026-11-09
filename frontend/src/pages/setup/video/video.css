@@ -20,9 +20,7 @@
 .video-guide-more summary { cursor: pointer; font-size: 13px; color: var(--muted); }
 .video-guide-more[open] summary { margin-bottom: 8px; }
 
-/* 영상 등록 화면 (피그마 시안). 사이드바 모양은 감독관 홈(proctor-home-shell)을 같이 쓰고 색만 덮는다 */
-.video-import-shell { --ink: #101d37; --muted: #687388; --line: #dfe4ec; background: #fff; }
-
+/* 영상 등록 화면 (피그마 시안) 전용. 공통 화면 틀·색·제목은 styles/shell.css와 감독관 홈(proctor-home-shell)을 따른다 */
 .video-import-page { padding-top: 44px; gap: 20px; }
 .video-import-page .card { padding: 20px 24px; border-radius: 10px; }
 .video-import-page h2 { margin: 0; font-size: 17px; }
@@ -31,10 +29,7 @@
 .video-column { gap: 20px; }
 .video-column + .video-column { gap: 16px; }
 
-/* 제목 · 단계 표시 */
-.video-heading h1 { margin: 0 0 14px; font-size: 27px; }
-.video-heading p { margin: 0; font-size: 14px; color: var(--muted); }
-.video-heading nav { margin-top: 26px; font-size: 12px; color: var(--muted); word-spacing: 5px; }
+/* 오류 안내 */
 .video-error { margin: 0; padding: 20px; border: 1px solid #f3cbbf; border-radius: 10px; background: #fff5f1; color: #b83d23; font-size: 13px; scroll-margin-top: 16px; }
 
 /* 촬영 전 확인 */
@@ -133,4 +128,11 @@
   .video-import-page .video-clip { grid-template-columns: 1fr; }
   .video-import-page .photo-size { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .video-import-page .actions .right { width: 100%; margin-left: 0; justify-content: flex-end; }
+  /* 휴대폰에서 누르기 쉽게: 버튼·입력칸·펼침 제목 44px, 아래 버튼은 줄을 채운다 */
+  .video-import-page .btn, .video-replace-modal .btn { min-height: 44px; }
+  .video-options input { height: 44px; }
+  .video-options summary { min-height: 44px; }
+  .video-guide-more summary { min-height: 44px; padding-block: 12px; }
+  .video-lidar-link { display: inline-flex; align-items: center; justify-content: flex-end; min-height: 44px; flex-basis: 100%; }
+  .video-import-page .actions .right .btn { flex: 1 1 140px; }
 }

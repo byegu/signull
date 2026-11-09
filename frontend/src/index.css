@@ -42,7 +42,8 @@ a { color: inherit; }
 
 /* ---------- 앱 골격 ---------- */
 .shell { display: grid; grid-template-columns: 240px 1fr; min-height: 100vh; }
-.sidebar { background: var(--side); display: flex; flex-direction: column; padding: 24px 20px; position: sticky; top: 0; height: 100vh; }
+/* 화면 높이가 낮아도 아래쪽 사용자·로그아웃까지 닿도록 사이드바 안에서 스크롤한다 */
+.sidebar { background: var(--side); display: flex; flex-direction: column; padding: 24px 20px; position: sticky; top: 0; height: 100vh; overflow-y: auto; }
 .sidebar .logo { margin-bottom: 40px; }
 .side-label { font-size: 12px; color: var(--muted); letter-spacing: .02em; margin: 0 0 10px; }
 .side-nav { display: flex; flex-direction: column; gap: 4px; }
@@ -258,6 +259,8 @@ a { color: inherit; }
 .state-box.error b { color: var(--red); }
 .scrim { position: fixed; inset: 0; background: var(--scrim); display: grid; place-items: center; padding: 16px; z-index: 50; }
 .modal { background: var(--card); border-radius: 16px; box-shadow: var(--shadow-pop); width: 100%; max-width: 520px; padding: 28px; display: flex; flex-direction: column; gap: 16px; }
+/* 세로가 낮은 화면(가로로 든 휴대폰 등)에서도 버튼까지 닿게 모달 안에서 스크롤한다 */
+.modal { max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px); overflow-y: auto; }
 .modal h2 { margin: 0; font-size: 26px; letter-spacing: -0.02em; }
 .modal-body { color: var(--muted); font-size: 14px; line-height: 1.6; }
 .modal-actions { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 10px; }
@@ -279,13 +282,26 @@ a { color: inherit; }
 }
 @media (max-width: 760px) {
   .shell { grid-template-columns: 1fr; }
-  .sidebar { position: static; height: auto; }
+  .sidebar { position: static; height: auto; overflow: visible; padding: 18px 16px; }
+  /* 위쪽 사이드바가 본문을 밀어내지 않게 메뉴와 사용자만 남긴다. 고사실·다가오는 시험은 본문에서 보인다 */
+  .sidebar .logo { margin-bottom: 16px; }
+  .side-label, .side-sep, .upcoming, .hq-side-room { display: none; }
+  .side-nav { flex-direction: row; flex-wrap: wrap; gap: 4px 8px; }
+  .side-user { margin-top: 12px; padding-top: 12px; }
+  /* 목업 배지는 화면에 고정하면 본문 버튼을 가리므로 본문 아래 흐름에 둔다 */
+  .mock-tag { position: static; justify-self: start; margin: 0 16px 24px; }
+  /* 사이드바 메뉴·사용자·로그아웃은 모든 화면에 보이므로 골격에서 손가락 크기(44px)를 준다 */
+  .sidebar > a:first-child, .side-nav a { min-height: 44px; }
+  .sidebar > a:first-child { display: flex; align-items: center; }
+  .side-user a { min-height: 44px; display: flex; flex-direction: column; justify-content: center; }
+  .side-logout { min-height: 44px; display: inline-flex; align-items: center; }
   .login { grid-template-columns: 1fr; }
   .page, .topbar { padding-left: 16px; padding-right: 16px; }
 }
 
 /* ---------- 스캔 확인 ---------- */
 .grid-scan { grid-template-columns: 1fr 340px; }
+@media (max-width: 760px) { .scan-import-page .btn { min-height: 44px; } }
 .dropzone { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; min-height: 260px; border: 1.5px dashed #c9ccd3; border-radius: 14px; background: #fafafa; cursor: pointer; text-align: center; padding: 24px; }
 .dropzone.over { border-color: var(--blue); background: var(--blue-soft); }
 .dropzone b { font-size: 17px; }
@@ -352,6 +368,8 @@ a { color: inherit; }
 .room-view { min-height: 380px; }
 /* 평면도·3D 는 칸을 꽉 채우고, 평면도는 비율을 지킨 채 칸 안에 들어오게(가로·세로 중 짧은 쪽에 맞춤) */
 .room-view > .floor, .room-view > .room3d { position: absolute; inset: 0; width: 100%; height: 100%; aspect-ratio: auto; }
+/* 상자 높이에 맞춰 평면도 전체를 보인다. .floor의 최소·최대 높이가 있으면 작은 미리보기(홈 180px)에서 아래가 잘린다 */
+.room-view > .floor { min-height: 0; max-height: none; }
 .room-facts { display: flex; flex-wrap: wrap; gap: 6px 0; margin: 0; font-size: 13px; color: var(--muted); }
 .room-facts span + span::before { content: '·'; margin: 0 12px; color: #c3c6cc; }
 .room-facts .room-edit-link { margin-left: auto; font-size: 13px; color: var(--ink); }
@@ -395,13 +413,6 @@ a { color: inherit; }
 .report-table th { text-align: left; font-size: 12px; font-weight: 400; color: var(--muted); padding: 10px 0; border-bottom: 1px solid var(--line); }
 .report-table td { padding: 16px 0; border-bottom: 1px dashed var(--line-dash); }
 .report-table .right { text-align: right; }
-.summary-title { font-size: 42px; line-height: 1.2; margin: 0 0 10px; letter-spacing: -0.02em; }
-.summary-stats { display: grid; grid-template-columns: repeat(4, 1fr); padding: 0; overflow: hidden; }
-.summary-stats > div { padding: 18px 20px; display: flex; flex-direction: column; gap: 6px; }
-.summary-stats > div + div { border-left: 1px solid var(--line); }
-.summary-stats span { font-size: 12px; color: var(--muted); }
-.summary-stats b { font-size: 40px; line-height: 1; letter-spacing: -0.02em; }
-.summary-stats b.pending { color: var(--orange); }
 .report-head { align-items: flex-start; }
 .report-head h1 { margin: 8px 0 6px; }
 .report-head-side { display: flex; flex-direction: column; align-items: flex-end; gap: 12px; }
@@ -455,7 +466,6 @@ a { color: inherit; }
   .report-head-side { align-items: flex-start; }
 }
 @media (max-width: 760px) {
-  .summary-stats { grid-template-columns: repeat(2, 1fr); }
   .timeline { grid-auto-flow: row; }
   .signal-grid { grid-template-columns: repeat(2, 1fr); }
   .report-stats { flex-wrap: wrap; }
@@ -484,9 +494,23 @@ a { color: inherit; }
 .login-form .error-text { color: var(--red); margin: 0 0 12px; font-size: 13px; }
 .login-demo { position: absolute; top: calc(100% + 24px); font-size: 12px; color: var(--muted); }
 .login-demo summary { cursor: pointer; margin-bottom: 8px; }
+/* 서버 기관 계정 접속. 목업 계정 상자(absolute)와 겹치지 않게 폼 안 흐름에 둔다 */
+.login-org { margin-top: 16px; font-size: 13px; color: var(--muted); }
+.login-org summary { cursor: pointer; }
+.dev-signup-result { display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; margin: 20px 0 24px; font-size: 14px; }
+.dev-signup-result dt { color: var(--muted); }
+.dev-signup-result dd { margin: 0; }
+.dev-signup-code { font-size: 22px; font-weight: 700; letter-spacing: 0.08em; }
+@media (max-width: 760px) {
+  .login-demo summary, .login-org summary { min-height: 44px; padding-block: 12px; margin-bottom: 0; }
+  .login-demo .link { display: inline-flex; align-items: center; min-height: 44px; }
+}
 .logout-modal { --ink: #0e1b34; --muted: #5a6275; --line: #e2e5eb; padding: 30px 32px 40px; min-height: 264px; gap: 0; box-shadow: 0 8px 32px rgba(13,20,38,.16); }
 .logout-modal h2 { font-size: 22px; line-height: 28px; margin-bottom: 20px; }
 .logout-modal .modal-body { font-size: 13px; line-height: 20px; }
+/* 안내 문장을 문단으로 나눠도 기존 창 높이를 유지하고, 미저장 경고만 한 줄 띄운다 */
+.logout-modal .modal-body p { margin: 0; }
+.logout-modal .modal-body p + p { margin-top: 8px; }
 .logout-modal .modal-actions { margin-top: auto; padding-top: 32px; gap: 16px; }
 .logout-modal .btn { height: 48px; border-radius: 9px; font-weight: 700; }
 @media (max-width: 760px) {
@@ -498,16 +522,12 @@ a { color: inherit; }
   .logout-modal { padding: 28px 24px; }
 }
 /* 감독관 홈 — 첫 진입 / 준비 중 / 점검 완료 */
-.proctor-home-shell { --ink: #0e1b34; --muted: #5a6275; --line: #e2e5eb; background: #fff; }
-.proctor-home-shell .sidebar { background: #faf9f5; border-right: 1px solid var(--line); padding: 22px 24px; }
-.proctor-home-shell .home-logo { display: block; width: 82px; height: auto; margin-bottom: 58px; }
+.proctor-home-shell .home-logo { margin-bottom: 58px; }
 .proctor-home-shell .side-label, .proctor-home-shell .side-sep, .proctor-home-shell .upcoming { display: none; }
 .proctor-home-shell .side-nav { gap: 12px; }
 .proctor-home-shell .side-nav a { padding: 8px 0; }
 .proctor-home-shell .side-nav a.active { background: transparent; }
-.proctor-home-shell .side-user { border-top: 1px solid #deded9; padding-top: 22px; gap: 10px; }
-.proctor-home-shell .side-user b { font-size: 13px; }
-.proctor-home-shell .side-logout { font-size: 13px; }
+.proctor-home-shell .side-user { padding-top: 22px; }
 .proctor-home-shell .topbar { background: #fff; padding: 0 30px; }
 .proctor-home-shell .crumbs, .proctor-home-shell .crumbs b { font-size: 14px; font-weight: 400; color: var(--muted); }
 .proctor-home-shell .topbar-date { display: none; }
@@ -533,6 +553,12 @@ a { color: inherit; }
 .proctor-home .steps-card { padding: 0 24px; }
 .proctor-home .home-steps-heading { font-size: 14px; margin: 18px 0 0; }
 .proctor-home .home-steps-heading span { color: var(--muted); }
+.proctor-home .home-steps-heading .badge-green { margin-right: 8px; font-size: 10px; color: var(--green); }
+/* 고사실 등록·시험 준비 카드: 머리(상태 안내·주요 버튼) 아래에 단계 목록 */
+.proctor-home .home-card .home-next { min-height: 0; padding: 12px 0 18px; border-bottom: 1px solid var(--line); }
+.proctor-home .home-card .home-step-note { margin: 0 0 16px; }
+.proctor-home .step-status { margin-left: auto; flex-shrink: 0; font-size: 12px; color: var(--muted); }
+.proctor-home .step-status.done { color: var(--green); font-weight: 600; }
 .proctor-home .step-row { min-height: 80px; padding: 16px 0; gap: 16px; border-color: var(--line); }
 .proctor-home .step-body { min-width: 0; }
 .proctor-home .step-body b { font-size: 14px; }
@@ -553,9 +579,6 @@ a { color: inherit; }
 .proctor-home .schedule-row span:last-child { font-size: 12px; }
 .proctor-home .schedule-row.base { background: #f8f6f1; border-radius: 8px; padding: 12px; margin-bottom: 8px; }
 .proctor-home .schedule-row.base span:first-child { color: var(--muted); }
-.proctor-home .welcome { background: #f5f5f4; border-color: transparent; min-height: 130px; padding: 24px; }
-.home-next.welcome h2 { font-size: 20px; }
-.home-next.welcome p { font-size: 13px; }
 .assigned-room h2 { font-size: 16px; margin: 0 0 24px; }
 .assigned-room > b { font-size: 20px; }
 .assigned-room p { font-size: 12px; color: var(--muted); margin: 24px 0 32px; }
@@ -572,4 +595,10 @@ a { color: inherit; }
  .proctor-home .step-row { flex-wrap: wrap; }
  .proctor-home .step-body b { display: flex; flex-wrap: wrap; }
  .proctor-home .schedule-row { font-size: 12px; }
+ /* 홈의 글자 링크·작은 버튼도 손가락으로 누를 수 있게 높이를 준다 */
+ .proctor-home .home-next-actions .link, .proctor-home .step-row .link, .proctor-home .room-edit-link, .assigned-room > .link { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 44px; }
+ .proctor-home .room-tools .btn { min-height: 44px; padding: 0 12px; }
+ .proctor-home .room-tools .seg button { min-height: 44px; padding: 0 14px; }
 }
+.video-workflow-link { display: flex; flex-direction: column; gap: 4px; padding: 10px 0; font-size: 13px; text-decoration: none; }
+.video-workflow-link small { color: var(--muted); font-size: 11px; }

@@ -89,6 +89,38 @@ public class RoomService {
                 .param("layout",input.layout().toString()).param("confirmed",input.confirmed()).param("id",roomId).update();
         return new Saved(Long.toString(roomId),version+1,input.confirmed());
     }
+    /** 영상 등록 점군을 고사실마다 하나만 두고 덮어씁니다. 세션 상태와 무관한 화면 배경이라 확정·진행 세션에서도 막지 않습니다. */
+    @Transactional
+    void saveCloud(SignullPrincipal subject,long roomId,Cloud input) {
+        access.requireRoom(subject,roomId,PREPARATION_WRITE);
+        boolean board=input.board()!=null;
+        if(input.positions().length!=input.count()*6 || input.colors().length!=input.count()*3 || board && !input.board().stream().allMatch(v->v!=null && Double.isFinite(v)))
+            throw new ApiProblem(HttpStatus.BAD_REQUEST,"INVALID_REQUEST","점군 크기가 점 수와 맞지 않습니다.",Map.of());
+        jdbc.sql("""
+                INSERT INTO exam_room_cloud(exam_room_id,point_count,positions,colors,board_json) VALUES (:room,:count,:positions,:colors,CAST(:board AS jsonb))
+                ON CONFLICT (exam_room_id) DO UPDATE SET point_count=EXCLUDED.point_count,positions=EXCLUDED.positions,colors=EXCLUDED.colors,board_json=EXCLUDED.board_json,updated_at=now()
+                """).param("room",roomId).param("count",input.count()).param("positions",input.positions()).param("colors",input.colors())
+                .param("board",board ? json.valueToTree(input.board()).toString() : null).update();
+    }
+
+    /** 저장한 점군이 없으면 null입니다 (LiDAR·사진 등록 또는 아직 등록 전). */
+    @Transactional(readOnly=true)
+    Cloud cloud(SignullPrincipal subject,long roomId) {
+        access.requireRoom(subject,roomId,ROOM_READ);
+        return jdbc.sql("SELECT point_count,positions,colors,board_json::text FROM exam_room_cloud WHERE exam_room_id=:room").param("room",roomId)
+                .query((rs,n)->{
+                    var board=rs.getString(4)==null ? null : read(rs.getString(4));
+                    return new Cloud(rs.getInt(1),rs.getBytes(2),rs.getBytes(3),board==null ? null : List.of(board.get(0).asDouble(),board.get(1).asDouble()));
+                }).optional().orElse(null);
+    }
+
+    /** 다른 방식으로 다시 등록하면 이전 영상 점군이 새 배치와 어긋나므로 지웁니다. 없어도 성공입니다. */
+    @Transactional
+    void deleteCloud(SignullPrincipal subject,long roomId) {
+        access.requireRoom(subject,roomId,PREPARATION_WRITE);
+        jdbc.sql("DELETE FROM exam_room_cloud WHERE exam_room_id=:room").param("room",roomId).update();
+    }
+
     private Instant instant(OffsetDateTime value) { return value==null ? null : value.toInstant(); }
     private JsonNode read(String value) {
         try { return json.readTree(value); } catch(JsonProcessingException error) { throw new IllegalStateException("Invalid stored layout",error); }

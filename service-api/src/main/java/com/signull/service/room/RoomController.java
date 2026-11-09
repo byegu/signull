@@ -32,4 +32,18 @@ public class RoomController {
     ApiResponse<?> save(@AuthenticationPrincipal SignullPrincipal principal,@PathVariable String roomId,@Valid @RequestBody RoomModels.Save input,HttpServletRequest request) {
         return ApiResponse.of(service.save(principal,ListQuery.id(roomId),input),request);
     }
+    @GetMapping("/{roomId}/cloud")
+    ApiResponse<?> cloud(@AuthenticationPrincipal SignullPrincipal principal,@PathVariable String roomId,HttpServletRequest request) {
+        return ApiResponse.of(service.cloud(principal,ListQuery.id(roomId)),request);
+    }
+    @PutMapping("/{roomId}/cloud")
+    ResponseEntity<Void> saveCloud(@AuthenticationPrincipal SignullPrincipal principal,@PathVariable String roomId,@Valid @RequestBody RoomModels.Cloud input) {
+        service.saveCloud(principal,ListQuery.id(roomId),input);
+        return ResponseEntity.noContent().build();
+    }
+    @DeleteMapping("/{roomId}/cloud")
+    ResponseEntity<Void> deleteCloud(@AuthenticationPrincipal SignullPrincipal principal,@PathVariable String roomId) {
+        service.deleteCloud(principal,ListQuery.id(roomId));
+        return ResponseEntity.noContent().build();
+    }
 }

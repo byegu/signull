@@ -1,0 +1,169 @@
+{
+  "experiment_id": "EXP-016-c5-ble-uplink",
+  "title": "C5 Wi-Fi 엿듣기 센서의 BLE 업링크가 엿듣기 수신을 얼마나 줄이는가 (연결 간격 50/100/400 ms, BT 끈 기준선)",
+  "date": "2026-11-05",
+  "data_status": "real",
+  "research_question": "ESP32-C5 가 Wi-Fi 를 엿들으면서(송신 없음) BLE 로 게이트웨이(node_gw)에 데이터를 보낼 때(공존표 Sniffer RX × BLE 연결 = C1), 엿듣기 수신율은 BT 를 끈 펌웨어 대비 얼마나 줄고, 연결 간격에 따라 어떻게 달라지며, 업링크는 손실 없이 전달되는가?",
+  "hypotheses": [
+    "H1: 연결 간격 400 ms 업링크 중 안정 비컨 수신율 ≥ 0.9 × BT 끈 기준선 (반복 3회 중앙값)",
+    "H2: 간격이 짧을수록 수신율이 낮다: 중앙값 C50 ≤ C100 ≤ C400",
+    "H3: 업링크 전달: 모든 연결 조건에서 데이터그램 유실 0, 연결 끊김 0, USB 대조 공통 관측 비율 ≥ 0.98 (창 경계 제외)",
+    "H4: 광고만(연결 없음) 수신율 ≥ 0.95 × 기준선"
+  ],
+  "inputs": {
+    "observations": "data/raw/EXP-016-c5-ble-uplink/observations.csv",
+    "trials": "data/raw/EXP-016-c5-ble-uplink/trials.csv",
+    "extra_columns_allowed": []
+  },
+  "targets": [
+    {
+      "label": "AMBIENT-WIFI",
+      "model": "주변 AP 비컨(제3자 포함, 토큰 저장 안 함, 창별 개수만)",
+      "firmware": "해당 없음",
+      "settings": {
+        "channel": 6
+      },
+      "device_ref": "devices/targets/AMBIENT-WIFI.md"
+    }
+  ],
+  "observers": [
+    {
+      "id": "OBS-C1-WIFI",
+      "modality": "wifi",
+      "model": "Espressif ESP32-C5-DevKitC-1 (rev v1.2, PCB 안테나)",
+      "settings": {
+        "firmware": "조건별: node_wifi 0.3.0 계열(BT 끔) / node_wifi 0.4.0-ble",
+        "channel": 6,
+        "filter": "ALL",
+        "dsum": false,
+        "traffic": false,
+        "output": "usb(수신율 측정) + ble(업링크)"
+      },
+      "device_ref": "devices/collectors/OBS-C1-WIFI.md"
+    },
+    {
+      "id": "OBS-GW-1",
+      "modality": "ble",
+      "model": "Espressif ESP32-C5-DevKitC-1 (rev v1.2)",
+      "settings": {
+        "firmware": "node_gw 0.1.1",
+        "role": "BLE 중앙 게이트웨이(관측 안 함)"
+      },
+      "device_ref": "devices/collectors/OBS-GW-1.md"
+    }
+  ],
+  "conditions": [
+    {
+      "condition_id": "B-btoff",
+      "sample_type": "control",
+      "target_label": "AMBIENT-WIFI",
+      "distance_m": "",
+      "orientation": "",
+      "obstruction": "none",
+      "rf_environment": "사무실(주변 AP 다수)",
+      "device_state": "bt_off",
+      "distractor": "",
+      "firmware": "node_wifi(BT 끔)",
+      "gw_itvl_ms": "",
+      "duration_s": 30,
+      "repetitions": 6,
+      "description": "BT 를 끈 펌웨어 기준선 — 앞 3회 + 뒤 3회(시간 변화 확인)"
+    },
+    {
+      "condition_id": "A-adv",
+      "sample_type": "positive",
+      "target_label": "AMBIENT-WIFI",
+      "distance_m": "",
+      "orientation": "",
+      "obstruction": "none",
+      "rf_environment": "사무실(주변 AP 다수)",
+      "device_state": "ble_adv",
+      "distractor": "",
+      "firmware": "node_wifi 0.4.0-ble",
+      "gw_itvl_ms": "",
+      "duration_s": 30,
+      "repetitions": 3,
+      "description": "BLE 광고만(게이트웨이 STOP, 연결 없음)"
+    },
+    {
+      "condition_id": "C400",
+      "sample_type": "positive",
+      "target_label": "AMBIENT-WIFI",
+      "distance_m": 0.5,
+      "orientation": "",
+      "obstruction": "none",
+      "rf_environment": "사무실(주변 AP 다수)",
+      "device_state": "ble_conn",
+      "distractor": "",
+      "firmware": "node_wifi 0.4.0-ble",
+      "gw_itvl_ms": 400,
+      "duration_s": 30,
+      "repetitions": 3,
+      "description": "게이트웨이 연결, 간격 400 ms, 1 s 묶음 전송"
+    },
+    {
+      "condition_id": "C100",
+      "sample_type": "positive",
+      "target_label": "AMBIENT-WIFI",
+      "distance_m": 0.5,
+      "orientation": "",
+      "obstruction": "none",
+      "rf_environment": "사무실(주변 AP 다수)",
+      "device_state": "ble_conn",
+      "distractor": "",
+      "firmware": "node_wifi 0.4.0-ble",
+      "gw_itvl_ms": 100,
+      "duration_s": 30,
+      "repetitions": 3,
+      "description": "간격 100 ms"
+    },
+    {
+      "condition_id": "C50",
+      "sample_type": "positive",
+      "target_label": "AMBIENT-WIFI",
+      "distance_m": 0.5,
+      "orientation": "",
+      "obstruction": "none",
+      "rf_environment": "사무실(주변 AP 다수)",
+      "device_state": "ble_conn",
+      "distractor": "",
+      "firmware": "node_wifi 0.4.0-ble",
+      "gw_itvl_ms": 50,
+      "duration_s": 30,
+      "repetitions": 3,
+      "description": "간격 50 ms"
+    }
+  ],
+  "detector": {
+    "type": "signature_rule",
+    "window_s": 30,
+    "min_rssi_dbm": -100,
+    "min_matching_observations": 1,
+    "signatures": {
+      "AMBIENT-WIFI": [
+        {
+          "modality": "wifi",
+          "wifi_frame_subtype": [
+            "beacon"
+          ]
+        }
+      ]
+    }
+  },
+  "evaluation": {
+    "modality_sets": [
+      [
+        "wifi"
+      ]
+    ],
+    "group_by": [
+      "condition_id"
+    ]
+  },
+  "measure": {
+    "stable_beacon_min_window_frac": 0.9,
+    "settle_s": 8,
+    "tail_wait_s": 2.5,
+    "order": "B-btoff×3 → [A-adv, C400, C100, C50] 3회 교대 → B-btoff×3"
+  }
+}

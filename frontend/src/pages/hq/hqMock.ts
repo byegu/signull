@@ -17,6 +17,15 @@ export const RESULT_LABEL: Record<IncidentResult, string> = {
   hold: '판단 보류',
 };
 
+/** 사건 처리 단계의 짧은 이름. 대시보드와 실시간 탐지 화면이 같은 문구를 쓴다 */
+export const STATUS_LABEL: Record<IncidentStatus, string> = {
+  new: '새 알림',
+  waiting: '현장 확인 대기',
+  deferred: '판단 보류',
+  revising: '결과 수정 중',
+  closed: '사건 종결',
+};
+
 export interface HqRoom {
   roomId: RoomId;
   label: string;
@@ -84,9 +93,9 @@ export interface HqState {
 }
 
 const CANDIDATES: CandidateSeat[] = [
-  { seatLabel: '4', pct: 70 },
-  { seatLabel: '3', pct: 35 },
-  { seatLabel: '6', pct: 18 },
+  { seatLabel: 'C3', pct: 70 },
+  { seatLabel: 'C2', pct: 35 },
+  { seatLabel: 'B3', pct: 18 },
 ];
 
 export const INITIAL_HQ_STATE: HqState = {
@@ -95,13 +104,13 @@ export const INITIAL_HQ_STATE: HqState = {
     incidentId: '001',
     roomId: 'B',
     kind: 'suspect',
-    title: '4번 좌석 주변에서 미등록 무선 기기',
+    title: 'C3번 좌석 주변에서 미등록 무선 기기',
     detectedAt: currentTime(),
     status: 'new',
-    seatLabel: '4',
+    seatLabel: 'C3',
     candidates: CANDIDATES,
     signal: { type: 'BLE', vendor: '미확인', rssi: -61, durationSec: 40 },
-    message: '2층 복도, 교육장 B 4번 좌석 주변(3·6번 포함) 미등록 무선 기기 의심. 감독관과 함께 확인 바랍니다.',
+    message: '2층 복도, 교육장 B C3번 좌석 주변(C2·B3번 포함) 미등록 무선 기기 의심. 감독관과 함께 확인 바랍니다.',
     steps: [],
   }],
 };
@@ -161,16 +170,16 @@ export function addHighAlert(state: HqState, now = Date.now()): HqState {
     incidentId: `ai-${now}`,
     roomId: 'B',
     kind: 'high',
-    title: '4번 좌석 주변에서 AI 글래스 추정 신호',
+    title: 'C3번 좌석 주변에서 AI 글래스 추정 신호',
     detectedAt: currentTimeAt(now),
     status: 'new',
-    seatLabel: '4',
+    seatLabel: 'C3',
     candidates: CANDIDATES,
     signal: { type: 'BLE', vendor: '미확인', rssi: -61, durationSec: 40 },
     alertLabel: 'AI 글래스 추정',
     note: '연결 기기 함께 감지',
     weakSensorNo: 4,
-    message: '2층 복도, 교육장 B 4번 좌석 주변 AI 글래스 추정 신호 감지. 감독관과 함께 확인 바랍니다.',
+    message: '2층 복도, 교육장 B C3번 좌석 주변 AI 글래스 추정 신호 감지. 감독관과 함께 확인 바랍니다.',
     steps: [],
   };
   return { ...state, incidents: [incident, ...state.incidents] };

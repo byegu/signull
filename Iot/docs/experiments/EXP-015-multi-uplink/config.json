@@ -1,0 +1,658 @@
+{
+  "experiment_id": "EXP-015-multi-uplink",
+  "title": "여러 Wi-Fi 센서 동시 업링크 수신 검증: 센서 1/2/4대가 같은 핫스팟·채널로 보낼 때 전달률·가용률·지연·동시 관측률",
+  "date": "2026-11-04",
+  "data_status": "real",
+  "research_question": "같은 핫스팟·같은 채널로 node_ble 0.5.6-net 센서 N대(1/2/4)가 동시에 UDP 이진 1 s 묶음으로 보낼 때 관측 전달률·데이터그램 유실·가용률·도착 지연·기준 비컨 동시 관측률이 1대일 때와 같은가? 어디서부터(센서 수·모서리 거리·주변 BLE 부하·링크 끊김) 떨어지는가?",
+  "hypotheses": [
+    "H1 (제안, 수집 전 확정) 전달률: link_event=none 인 모든 시행·모든 센서에서 관측 전달률(make net-check obs_delivery) ≥ 0.99",
+    "H2 (제안) 데이터그램: link_event=none 인 모든 시행·센서에서 dgram_loss ≤ 0.01",
+    "H3 (제안) 가용률: link_event=none 인 모든 시행·센서에서 availability ≥ 0.99, 재부팅 0",
+    "H4 (제안) 지연: link_event=none 인 모든 시행·센서에서 delay_p90_s ≤ 묶음 주기(hb net_batch_ms) + 0.5 s",
+    "H5 (제안) 동시 관측: 센서별 기준 비컨 칸 적중률(ref_window_hit_ratio) 의 조건 중앙값이 N=4 ≥ 0.9 × N=1 (같은 배치·부하). 모든 센서 동시 관측 칸 비율(coobs_all_ratio)은 기술 통계 + 독립 가정 기댓값(센서별 적중률의 곱)과 비교",
+    "H6 (제안) 링크 끊김: 핫스팟을 켠 뒤(ap_on 표시) 30 s 안에 모든 센서가 다시 수신되고(recovery_s ≤ 30) 재부팅 0. 끊긴 동안 잃은 관측 수는 보고만"
+  ],
+  "inputs": {
+    "observations": "data/raw/EXP-015-multi-uplink/observations.csv",
+    "trials": "data/raw/EXP-015-multi-uplink/trials.csv",
+    "extra_columns_allowed": []
+  },
+  "targets": [
+    {
+      "label": "REF-BEACON",
+      "model": "기준 BLE 비컨: XIAO ESP32-C3, node_ble MODE BEACON (CID 0xFFFF, 비연결 레거시 광고 100 ms, 37/38/39)",
+      "firmware": "node_ble (MODE BEACON) — 버전은 collection_log 에 기록",
+      "settings": {
+        "adv_interval_ms": 100,
+        "power": "보조배터리(저전류 꺼짐 주의) 또는 USB 전원",
+        "height_m": 1.2,
+        "position": "구역 중앙"
+      },
+      "device_ref": "devices/targets/REF-BEACON.md"
+    }
+  ],
+  "observers": [
+    {
+      "id": "OBS-B01",
+      "modality": "ble",
+      "model": "Seeed XIAO ESP32-C3 + 외장 U.FL 안테나 (보유 대수·개체는 사전 점검 0-1 에서 확인)",
+      "settings": {
+        "firmware": "node_ble 0.5.6-net (build_c3net) — make board-setup ROLE=c3",
+        "uplink": "UDP + NETFMT BIN + NETZ OFF + 묶음 1000 ms (G-27) → 노트북 Windows 모바일 핫스팟 2.4 GHz → make net-relay UDP=1 → make live PORT=udp:17777",
+        "scan": "passive 확장 스캔, FILTER ALL",
+        "antenna": "외장 U.FL, 수직, 모든 보드 같은 방향",
+        "height_m": 1.2,
+        "corner_xy_m": [
+          0,
+          0
+        ],
+        "uses_in": "N≥1 조건",
+        "position_basis": "계획 좌표. 실험실에서 실측해 고치고, 바꾸면 collection_log 에 시각·이유"
+      },
+      "device_ref": "devices/collectors/OBS-B01.md"
+    },
+    {
+      "id": "OBS-B02",
+      "modality": "ble",
+      "model": "Seeed XIAO ESP32-C3 + 외장 U.FL 안테나 (보유 대수·개체는 사전 점검 0-1 에서 확인)",
+      "settings": {
+        "firmware": "node_ble 0.5.6-net (build_c3net) — make board-setup ROLE=c3",
+        "uplink": "UDP + NETFMT BIN + NETZ OFF + 묶음 1000 ms (G-27) → 노트북 Windows 모바일 핫스팟 2.4 GHz → make net-relay UDP=1 → make live PORT=udp:17777",
+        "scan": "passive 확장 스캔, FILTER ALL",
+        "antenna": "외장 U.FL, 수직, 모든 보드 같은 방향",
+        "height_m": 1.2,
+        "corner_xy_m": [
+          4,
+          0
+        ],
+        "uses_in": "N≥2 조건",
+        "position_basis": "계획 좌표. 실험실에서 실측해 고치고, 바꾸면 collection_log 에 시각·이유"
+      },
+      "device_ref": "devices/collectors/OBS-B02.md"
+    },
+    {
+      "id": "OBS-B03",
+      "modality": "ble",
+      "model": "Seeed XIAO ESP32-C3 + 외장 U.FL 안테나 (보유 대수·개체는 사전 점검 0-1 에서 확인)",
+      "settings": {
+        "firmware": "node_ble 0.5.6-net (build_c3net) — make board-setup ROLE=c3",
+        "uplink": "UDP + NETFMT BIN + NETZ OFF + 묶음 1000 ms (G-27) → 노트북 Windows 모바일 핫스팟 2.4 GHz → make net-relay UDP=1 → make live PORT=udp:17777",
+        "scan": "passive 확장 스캔, FILTER ALL",
+        "antenna": "외장 U.FL, 수직, 모든 보드 같은 방향",
+        "height_m": 1.2,
+        "corner_xy_m": [
+          4,
+          4
+        ],
+        "uses_in": "N≥4 조건",
+        "position_basis": "계획 좌표. 실험실에서 실측해 고치고, 바꾸면 collection_log 에 시각·이유"
+      },
+      "device_ref": "devices/collectors/OBS-B03.md"
+    },
+    {
+      "id": "OBS-B04",
+      "modality": "ble",
+      "model": "Seeed XIAO ESP32-C3 + 외장 U.FL 안테나 (보유 대수·개체는 사전 점검 0-1 에서 확인)",
+      "settings": {
+        "firmware": "node_ble 0.5.6-net (build_c3net) — make board-setup ROLE=c3",
+        "uplink": "UDP + NETFMT BIN + NETZ OFF + 묶음 1000 ms (G-27) → 노트북 Windows 모바일 핫스팟 2.4 GHz → make net-relay UDP=1 → make live PORT=udp:17777",
+        "scan": "passive 확장 스캔, FILTER ALL",
+        "antenna": "외장 U.FL, 수직, 모든 보드 같은 방향",
+        "height_m": 1.2,
+        "corner_xy_m": [
+          0,
+          4
+        ],
+        "uses_in": "N≥4 조건",
+        "position_basis": "계획 좌표. 실험실에서 실측해 고치고, 바꾸면 collection_log 에 시각·이유"
+      },
+      "device_ref": "devices/collectors/OBS-B04.md"
+    }
+  ],
+  "conditions": [
+    {
+      "condition_id": "N1-near-amb",
+      "sample_type": "positive",
+      "target_label": "REF-BEACON",
+      "distance_m": 1,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "device_state": "trial",
+      "distractor": "",
+      "n_sensors": 1,
+      "placement": "near",
+      "ble_load": "ambient",
+      "link_event": "none",
+      "duration_s": 120,
+      "repetitions": 3,
+      "description": "센서 1대 동시 업링크, 모든 센서와 REF-BEACON 을 노트북(핫스팟)에서 1 m 안에, 센서끼리 약 0.3 m. 주변 BLE 그대로"
+    },
+    {
+      "condition_id": "N1-near-load",
+      "sample_type": "positive",
+      "target_label": "REF-BEACON",
+      "distance_m": 1,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "device_state": "trial",
+      "distractor": "BLE-LOAD",
+      "n_sensors": 1,
+      "placement": "near",
+      "ble_load": "added",
+      "link_event": "none",
+      "duration_s": 120,
+      "repetitions": 3,
+      "description": "센서 1대 동시 업링크, 모든 센서와 REF-BEACON 을 노트북(핫스팟)에서 1 m 안에, 센서끼리 약 0.3 m. 주변 BLE + 대조 기기(BLE-LOAD) 추가"
+    },
+    {
+      "condition_id": "N1-corner-amb",
+      "sample_type": "positive",
+      "target_label": "REF-BEACON",
+      "distance_m": 2.83,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "device_state": "trial",
+      "distractor": "",
+      "n_sensors": 1,
+      "placement": "corner",
+      "ble_load": "ambient",
+      "link_event": "none",
+      "duration_s": 120,
+      "repetitions": 3,
+      "description": "센서 1대 동시 업링크, 4 m × 4 m 구역 모서리(OBS-B01~B04 좌표 (0,0)(4,0)(4,4)(0,4)), REF-BEACON 은 중앙 (2,2) — 비컨까지 2.83 m. 노트북은 구역 가장자리 (2,0) 근처(위치는 collection_log 에 기록). 주변 BLE 그대로"
+    },
+    {
+      "condition_id": "N1-corner-load",
+      "sample_type": "positive",
+      "target_label": "REF-BEACON",
+      "distance_m": 2.83,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "device_state": "trial",
+      "distractor": "BLE-LOAD",
+      "n_sensors": 1,
+      "placement": "corner",
+      "ble_load": "added",
+      "link_event": "none",
+      "duration_s": 120,
+      "repetitions": 3,
+      "description": "센서 1대 동시 업링크, 4 m × 4 m 구역 모서리(OBS-B01~B04 좌표 (0,0)(4,0)(4,4)(0,4)), REF-BEACON 은 중앙 (2,2) — 비컨까지 2.83 m. 노트북은 구역 가장자리 (2,0) 근처(위치는 collection_log 에 기록). 주변 BLE + 대조 기기(BLE-LOAD) 추가"
+    },
+    {
+      "condition_id": "N2-near-amb",
+      "sample_type": "positive",
+      "target_label": "REF-BEACON",
+      "distance_m": 1,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "device_state": "trial",
+      "distractor": "",
+      "n_sensors": 2,
+      "placement": "near",
+      "ble_load": "ambient",
+      "link_event": "none",
+      "duration_s": 120,
+      "repetitions": 3,
+      "description": "센서 2대 동시 업링크, 모든 센서와 REF-BEACON 을 노트북(핫스팟)에서 1 m 안에, 센서끼리 약 0.3 m. 주변 BLE 그대로"
+    },
+    {
+      "condition_id": "N2-near-load",
+      "sample_type": "positive",
+      "target_label": "REF-BEACON",
+      "distance_m": 1,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "device_state": "trial",
+      "distractor": "BLE-LOAD",
+      "n_sensors": 2,
+      "placement": "near",
+      "ble_load": "added",
+      "link_event": "none",
+      "duration_s": 120,
+      "repetitions": 3,
+      "description": "센서 2대 동시 업링크, 모든 센서와 REF-BEACON 을 노트북(핫스팟)에서 1 m 안에, 센서끼리 약 0.3 m. 주변 BLE + 대조 기기(BLE-LOAD) 추가"
+    },
+    {
+      "condition_id": "N2-corner-amb",
+      "sample_type": "positive",
+      "target_label": "REF-BEACON",
+      "distance_m": 2.83,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "device_state": "trial",
+      "distractor": "",
+      "n_sensors": 2,
+      "placement": "corner",
+      "ble_load": "ambient",
+      "link_event": "none",
+      "duration_s": 120,
+      "repetitions": 3,
+      "description": "센서 2대 동시 업링크, 4 m × 4 m 구역 모서리(OBS-B01~B04 좌표 (0,0)(4,0)(4,4)(0,4)), REF-BEACON 은 중앙 (2,2) — 비컨까지 2.83 m. 노트북은 구역 가장자리 (2,0) 근처(위치는 collection_log 에 기록). 주변 BLE 그대로"
+    },
+    {
+      "condition_id": "N2-corner-load",
+      "sample_type": "positive",
+      "target_label": "REF-BEACON",
+      "distance_m": 2.83,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "device_state": "trial",
+      "distractor": "BLE-LOAD",
+      "n_sensors": 2,
+      "placement": "corner",
+      "ble_load": "added",
+      "link_event": "none",
+      "duration_s": 120,
+      "repetitions": 3,
+      "description": "센서 2대 동시 업링크, 4 m × 4 m 구역 모서리(OBS-B01~B04 좌표 (0,0)(4,0)(4,4)(0,4)), REF-BEACON 은 중앙 (2,2) — 비컨까지 2.83 m. 노트북은 구역 가장자리 (2,0) 근처(위치는 collection_log 에 기록). 주변 BLE + 대조 기기(BLE-LOAD) 추가"
+    },
+    {
+      "condition_id": "N4-near-amb",
+      "sample_type": "positive",
+      "target_label": "REF-BEACON",
+      "distance_m": 1,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "device_state": "trial",
+      "distractor": "",
+      "n_sensors": 4,
+      "placement": "near",
+      "ble_load": "ambient",
+      "link_event": "none",
+      "duration_s": 120,
+      "repetitions": 3,
+      "description": "센서 4대 동시 업링크, 모든 센서와 REF-BEACON 을 노트북(핫스팟)에서 1 m 안에, 센서끼리 약 0.3 m. 주변 BLE 그대로"
+    },
+    {
+      "condition_id": "N4-near-load",
+      "sample_type": "positive",
+      "target_label": "REF-BEACON",
+      "distance_m": 1,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "device_state": "trial",
+      "distractor": "BLE-LOAD",
+      "n_sensors": 4,
+      "placement": "near",
+      "ble_load": "added",
+      "link_event": "none",
+      "duration_s": 120,
+      "repetitions": 3,
+      "description": "센서 4대 동시 업링크, 모든 센서와 REF-BEACON 을 노트북(핫스팟)에서 1 m 안에, 센서끼리 약 0.3 m. 주변 BLE + 대조 기기(BLE-LOAD) 추가"
+    },
+    {
+      "condition_id": "N4-corner-amb",
+      "sample_type": "positive",
+      "target_label": "REF-BEACON",
+      "distance_m": 2.83,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "device_state": "trial",
+      "distractor": "",
+      "n_sensors": 4,
+      "placement": "corner",
+      "ble_load": "ambient",
+      "link_event": "none",
+      "duration_s": 120,
+      "repetitions": 3,
+      "description": "센서 4대 동시 업링크, 4 m × 4 m 구역 모서리(OBS-B01~B04 좌표 (0,0)(4,0)(4,4)(0,4)), REF-BEACON 은 중앙 (2,2) — 비컨까지 2.83 m. 노트북은 구역 가장자리 (2,0) 근처(위치는 collection_log 에 기록). 주변 BLE 그대로"
+    },
+    {
+      "condition_id": "N4-corner-load",
+      "sample_type": "positive",
+      "target_label": "REF-BEACON",
+      "distance_m": 2.83,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "device_state": "trial",
+      "distractor": "BLE-LOAD",
+      "n_sensors": 4,
+      "placement": "corner",
+      "ble_load": "added",
+      "link_event": "none",
+      "duration_s": 120,
+      "repetitions": 3,
+      "description": "센서 4대 동시 업링크, 4 m × 4 m 구역 모서리(OBS-B01~B04 좌표 (0,0)(4,0)(4,4)(0,4)), REF-BEACON 은 중앙 (2,2) — 비컨까지 2.83 m. 노트북은 구역 가장자리 (2,0) 근처(위치는 collection_log 에 기록). 주변 BLE + 대조 기기(BLE-LOAD) 추가"
+    },
+    {
+      "condition_id": "N1-corner-amb-linkdrop",
+      "sample_type": "positive",
+      "target_label": "REF-BEACON",
+      "distance_m": 2.83,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "device_state": "trial",
+      "distractor": "",
+      "n_sensors": 1,
+      "placement": "corner",
+      "ble_load": "ambient",
+      "link_event": "hotspot_off_30s",
+      "duration_s": 150,
+      "repetitions": 3,
+      "description": "센서 1대, 모서리 배치. 시행 40 s 에 핫스팟 끔(상태 ap_off), 70 s 에 켬(상태 ap_on) → 재접속·손실·가용률"
+    },
+    {
+      "condition_id": "N4-corner-amb-linkdrop",
+      "sample_type": "positive",
+      "target_label": "REF-BEACON",
+      "distance_m": 2.83,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "device_state": "trial",
+      "distractor": "",
+      "n_sensors": 4,
+      "placement": "corner",
+      "ble_load": "ambient",
+      "link_event": "hotspot_off_30s",
+      "duration_s": 150,
+      "repetitions": 3,
+      "description": "센서 4대, 모서리 배치. 시행 40 s 에 핫스팟 끔(상태 ap_off), 70 s 에 켬(상태 ap_on) → 재접속·손실·가용률"
+    }
+  ],
+  "schedule": {
+    "note": "블록 = (배치, 센서 수). 블록 순서와 블록 안 시행 순서를 seed 로 섞었다(블록 안 링크 끊김 시행은 맨 뒤). 다시 만들 때는 같은 seed 로. 섞은 순서를 바꾸면 collection_log 에 이유를 적는다. 센서 수·위치는 결과를 보며 조정할 수 있다: 블록 수집 전에 config(observers 좌표, conditions n_sensors)를 고치고 collection_log 에 바꾼 시각·이유·이전 값을 남긴다. 이미 수집한 시행의 조건은 바꾸지 않는다",
+    "seed": 20261104,
+    "warmup_s": 30,
+    "order": [
+      {
+        "block": "near-N1",
+        "trials": [
+          "N1-near-amb#r3",
+          "N1-near-load#r3",
+          "N1-near-load#r1",
+          "N1-near-amb#r2",
+          "N1-near-amb#r1",
+          "N1-near-load#r2"
+        ]
+      },
+      {
+        "block": "corner-N2",
+        "trials": [
+          "N2-corner-load#r1",
+          "N2-corner-amb#r3",
+          "N2-corner-amb#r2",
+          "N2-corner-amb#r1",
+          "N2-corner-load#r2",
+          "N2-corner-load#r3"
+        ]
+      },
+      {
+        "block": "near-N4",
+        "trials": [
+          "N4-near-load#r3",
+          "N4-near-load#r2",
+          "N4-near-amb#r3",
+          "N4-near-amb#r2",
+          "N4-near-load#r1",
+          "N4-near-amb#r1"
+        ]
+      },
+      {
+        "block": "near-N2",
+        "trials": [
+          "N2-near-load#r1",
+          "N2-near-amb#r3",
+          "N2-near-load#r2",
+          "N2-near-amb#r1",
+          "N2-near-amb#r2",
+          "N2-near-load#r3"
+        ]
+      },
+      {
+        "block": "corner-N1",
+        "trials": [
+          "N1-corner-load#r2",
+          "N1-corner-load#r3",
+          "N1-corner-load#r1",
+          "N1-corner-amb#r3",
+          "N1-corner-amb#r1",
+          "N1-corner-amb#r2",
+          "N1-corner-amb-linkdrop#r1",
+          "N1-corner-amb-linkdrop#r2",
+          "N1-corner-amb-linkdrop#r3"
+        ]
+      },
+      {
+        "block": "corner-N4",
+        "trials": [
+          "N4-corner-amb#r3",
+          "N4-corner-amb#r1",
+          "N4-corner-amb#r2",
+          "N4-corner-load#r3",
+          "N4-corner-load#r2",
+          "N4-corner-load#r1",
+          "N4-corner-amb-linkdrop#r1",
+          "N4-corner-amb-linkdrop#r2",
+          "N4-corner-amb-linkdrop#r3"
+        ]
+      }
+    ]
+  },
+  "detector": {
+    "type": "signature_rule",
+    "window_s": 120,
+    "min_rssi_dbm": -100,
+    "min_matching_observations": 1,
+    "signatures": {
+      "REF-BEACON": [
+        {
+          "modality": "ble",
+          "ble_company_id": [
+            "0xFFFF"
+          ]
+        }
+      ]
+    }
+  },
+  "evaluation": {
+    "modality_sets": [
+      [
+        "ble"
+      ]
+    ],
+    "group_by": [
+      "n_sensors",
+      "placement",
+      "ble_load"
+    ]
+  },
+  "live": {
+    "states": [
+      "trial",
+      "ap_off",
+      "ap_on",
+      "C",
+      "P11",
+      "P12",
+      "P13",
+      "P14",
+      "P21",
+      "P22",
+      "P23",
+      "P24",
+      "P31",
+      "P32",
+      "P33",
+      "P34",
+      "P41",
+      "P42",
+      "P43",
+      "P44"
+    ],
+    "watch": {
+      "company_ids": [
+        "0xFFFF"
+      ],
+      "wifi_tokens": []
+    },
+    "health": {
+      "basis": "시작값 — 실측 전(G-17). stale·offline 기준은 미결정(docs/decisions.md G-28)",
+      "stale_s": 3,
+      "offline_s": 10,
+      "window_s": 10,
+      "coobs_window_s": 1
+    },
+    "sync_s": 5
+  },
+  "net_check": {
+    "basis": "시작값 — 실측 전(G-17)",
+    "reference": {
+      "company_ids": [
+        "0xFFFF"
+      ],
+      "tokens": []
+    },
+    "end_margin_extra_s": 0.5,
+    "batch_ms_default": 1000,
+    "restore_state": "ap_on"
+  },
+  "localization": {
+    "basis": "틀 — 계획 좌표(4 m × 4 m, 모서리 센서). 실험실에서 구역·센서 위치를 실측해 고친다. 점 이름은 live.states 의 표시 버튼과 같다(C = 기준 비컨 자리)",
+    "area_m": {
+      "x": [
+        0,
+        4
+      ],
+      "y": [
+        0,
+        4
+      ]
+    },
+    "quadrant_split_m": {
+      "x": 2.0,
+      "y": 2.0
+    },
+    "anchors": {
+      "OBS-B01": {
+        "x": 0,
+        "y": 0,
+        "z": 1.2
+      },
+      "OBS-B02": {
+        "x": 4,
+        "y": 0,
+        "z": 1.2
+      },
+      "OBS-B03": {
+        "x": 4,
+        "y": 4,
+        "z": 1.2
+      },
+      "OBS-B04": {
+        "x": 0,
+        "y": 4,
+        "z": 1.2
+      }
+    },
+    "points": {
+      "C": {
+        "x": 2.0,
+        "y": 2.0
+      },
+      "P11": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "P12": {
+        "x": 0.5,
+        "y": 1.5
+      },
+      "P13": {
+        "x": 0.5,
+        "y": 2.5
+      },
+      "P14": {
+        "x": 0.5,
+        "y": 3.5
+      },
+      "P21": {
+        "x": 1.5,
+        "y": 0.5
+      },
+      "P22": {
+        "x": 1.5,
+        "y": 1.5
+      },
+      "P23": {
+        "x": 1.5,
+        "y": 2.5
+      },
+      "P24": {
+        "x": 1.5,
+        "y": 3.5
+      },
+      "P31": {
+        "x": 2.5,
+        "y": 0.5
+      },
+      "P32": {
+        "x": 2.5,
+        "y": 1.5
+      },
+      "P33": {
+        "x": 2.5,
+        "y": 2.5
+      },
+      "P34": {
+        "x": 2.5,
+        "y": 3.5
+      },
+      "P41": {
+        "x": 3.5,
+        "y": 0.5
+      },
+      "P42": {
+        "x": 3.5,
+        "y": 1.5
+      },
+      "P43": {
+        "x": 3.5,
+        "y": 2.5
+      },
+      "P44": {
+        "x": 3.5,
+        "y": 3.5
+      }
+    },
+    "target": {
+      "company_ids": [
+        "0xFFFF"
+      ]
+    },
+    "target_z_m": 1.2,
+    "window_s": 1.0,
+    "settle_s": 3.0,
+    "min_anchors": 3,
+    "min_obs_per_anchor": 3,
+    "methods": [
+      "wcentroid",
+      "pathloss",
+      "knn"
+    ],
+    "knn_k": 3,
+    "grid_step_m": 0.05,
+    "bootstrap": 2000,
+    "seed": 12,
+    "channel_field_verified": false,
+    "phases": {
+      "W-wireless": {
+        "firmware": "node_ble 0.5.6-net, Wi-Fi UDP 업링크(G-27), SYNC 5 s",
+        "channel_info": false
+      }
+    }
+  }
+}

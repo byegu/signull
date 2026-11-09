@@ -1,0 +1,7 @@
+modality_set,device_state,latency_median,unit,ci95_low,ci95_high,n
+ble,active,1.648,s,,,21
+ble,idle,7.526,s,,,17
+wifi,active,6.3095,s,,,12
+wifi,idle,,s,,,0
+ble+wifi,active,1.103,s,,,21
+ble+wifi,idle,7.526,s,,,17

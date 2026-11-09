@@ -1,0 +1,36 @@
+# Iot/ — make export-iot 가 생성. 실험실 저장소의 공유 규칙과 같다.
+# ── 원본 데이터: 실측 원본은 올리지 않는다 (출처·해시는 PROVENANCE.md) ──
+/data/raw/*/*
+!/data/raw/*/PROVENANCE.md
+!/data/raw/EXP-0000-example/*
+
+# 가공 데이터는 make preprocess 로 재생성
+/data/processed/*
+!/data/processed/.gitkeep
+
+# 결과: 실행 이력(runs/)은 각자 로컬, latest/ 와 보고서만 공유
+/results/*/runs/
+
+# ── 개인정보·통신 내용이 포함될 수 있는 원시 캡처 ──
+*.pcap
+*.pcapng
+*.cap
+*.btsnoop
+btsnoop_hci*
+*.hci
+*_with_addr*.csv
+*_raw_addr*.csv
+
+# ── 비밀 키 (실험 키는 ~/.config/aiglass/keys 에 둔다) ──
+*.key
+*.pem
+
+# ── 펌웨어 빌드 (sdkconfig.* 는 역할별 설정이라 올린다) ──
+/firmware/*/build*/
+/firmware/*/sdkconfig.old
+/firmware/*/managed_components/
+/firmware/*/dependencies.lock
+
+# ── 파이썬 ──
+__pycache__/
+*.py[cod]

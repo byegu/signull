@@ -90,7 +90,7 @@ export function SensorConnectPage() {
 
   return (
     <Page crumbs={['감독관', '센서 연결']} className="sensor-connect-page">
-      <header className="sensor-heading">
+      <header className="setup-heading sensor-heading">
         <h1>센서 연결</h1>
         <p>{heading}</p>
         <nav aria-label="준비 단계">01 영상 · 02 배치 · 03 센서 · 04 구역 · 05 기준선</nav>

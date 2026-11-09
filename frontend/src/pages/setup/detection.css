@@ -1,0 +1,71 @@
+/* 탐지 시험 전용. 공통 화면 틀·제목·접근성 영역은 styles/shell.css에서 관리한다. */
+.page.detection-page { padding-top: 44px; gap: 24px; }
+.detection-heading nav b { color: var(--ink); }
+.detection-grid { display: grid; grid-template-columns: minmax(0, 720fr) minmax(330px, 380fr); gap: 20px; align-items: start; }
+.detection-page .card { min-width: 0; padding: 24px; border-radius: 10px; }
+.detection-page .btn { min-height: 46px; border-radius: 8px; font-size: 13px; }
+.detection-card-title { margin: 0; font-size: 16px; line-height: 1.6; }
+.detection-main { min-height: 510px; display: flex; flex-direction: column; align-items: stretch; gap: 20px; }
+.detection-main.is-running, .detection-main.needs-check { padding: 32px; border-radius: 12px; }
+.detection-main > p { margin: 0; }
+.detection-status { display: flex; align-items: baseline; gap: 10px; margin: 0; font-size: 20px; line-height: 1.6; word-break: keep-all; overflow-wrap: anywhere; }
+.detection-status::before { content: ''; display: inline-block; width: 14px; height: 14px; background: currentColor; border-radius: 50%; flex-shrink: 0; }
+.detection-main.needs-check .detection-status { color: #b74336; }
+.detection-main.is-ok .detection-status { color: #26724c; }
+.detection-description { font-size: 15px; line-height: 1.8; color: var(--muted); word-break: keep-all; }
+.detection-hint { font-size: 12px; line-height: 1.8; color: var(--muted); margin: 0; overflow-wrap: anywhere; }
+
+/* 시작 전 안내 */
+.detection-intro { padding: 18px 0 20px; border-bottom: 1px solid var(--line); }
+.detection-intro b { font-size: 15px; font-weight: 500; }
+.detection-intro p { margin: 16px 0 0; font-size: 13px; line-height: 1.8; color: var(--muted); }
+.detection-instructions { margin: 4px 0; padding-left: 20px; font-size: 13px; line-height: 1.8; display: flex; flex-direction: column; gap: 14px; }
+.detection-instructions li + li { color: var(--muted); }
+.detection-instructions span { display: block; margin-top: 4px; font-size: 12px; }
+.detection-recover { color: #a05d18; font-size: 14px; line-height: 1.8; word-break: keep-all; }
+
+/* 진행 중 · 실패 확인 */
+.detection-notice { display: flex; flex-direction: column; gap: 18px; padding: 20px; border-radius: 9px; background: #f8f6f1; margin-top: 4px; }
+.detection-notice > span { font-size: 13px; color: var(--muted); }
+.detection-notice > b { font-size: 17px; line-height: 1.6; }
+.detection-notice p { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.8; }
+.detection-notice ol { margin: 0; padding-left: 20px; font-size: 14px; line-height: 1.8; display: flex; flex-direction: column; gap: 14px; }
+.detection-progress { margin: 14px 0; font-size: 15px; }
+.detection-progress b { font-weight: 500; }
+.detection-progress p { margin: 14px 0; font-size: 14px; line-height: 1.8; color: var(--muted); }
+.detection-progress [role='timer'] { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.detection-card-actions { display: flex; gap: 12px; flex-wrap: wrap; margin-top: auto; padding-top: 12px; }
+.detection-card-actions > .btn { min-width: 140px; }
+.detection-main:not(.is-running):not(.needs-check):not(.is-ok) .detection-card-actions > .btn-primary { min-width: 220px; border-radius: 24px; }
+.detection-help p { font-size: 14px; color: var(--muted); line-height: 2; margin: 24px 0 0; word-break: keep-all; overflow-wrap: anywhere; }
+
+/* 기존 결과 확인과 2D·3D 기능을 유지한다. 배치도는 실제 등록된 고사실 데이터로 그린다. */
+.detection-facts { margin: 4px 0; }
+.detection-facts > div { display: flex; justify-content: space-between; gap: 16px; padding: 18px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.detection-facts dt { flex-shrink: 0; font-size: 12px; color: var(--muted); }
+.detection-facts dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
+.detection-question { font-size: 15px; font-weight: 600; }
+.detection-aside { min-width: 0; }
+.detection-preview-head { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; justify-content: space-between; }
+.detection-preview-head .seg button { padding: 6px 10px; font-size: 12px; }
+.detection-room-name { margin: 12px 0 16px; }
+.detection-preview .floor { min-height: 0; width: 100%; height: 240px; max-height: none; border-radius: 8px; background: #eef0f4; }
+.detection-preview .room3d { aspect-ratio: 4 / 3; }
+.detection-plan-note { margin-top: 16px; }
+.detection-page .detection-actions, .detection-actions .right { flex-wrap: wrap; gap: 16px; }
+.detection-actions .btn-primary { border-radius: 24px; min-width: 180px; }
+
+@media (max-width: 1100px) {
+  .detection-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 760px) {
+  .page.detection-page { padding: 24px 16px; }
+  .detection-page .card { padding: 20px; }
+  .detection-main { min-height: 0; }
+  .detection-status { font-size: 18px; }
+  .detection-status::before { width: 10px; height: 10px; }
+  .detection-card-actions > .btn { flex: 1 1 140px; min-width: 0; }
+  .detection-actions .right { width: 100%; margin-left: 0; justify-content: flex-end; }
+  .detection-page .btn, .detection-page .seg button { min-height: 44px; }
+  .detection-page .seg button { padding: 0 14px; }
+}

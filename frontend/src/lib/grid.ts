@@ -1,4 +1,4 @@
-import type { MarkerSensor, Seat, SensorPlacement, Zone, ZoneType } from '../api/types';
+import type { MarkerSensor, RoomLayout, ScanLayoutInput, Seat, SensorPlacement, Zone, ZoneType } from '../api/types';
 
 /** 표준 학생 책상 상판 크기 (m). 스캔에서 책상 크기를 못 잡았을 때 쓴다 */
 export const DESK_W = 0.65;
@@ -82,6 +82,25 @@ export function defaultSensorPlacements(widthM: number, depthM: number, nodeIds:
     posYM: round2(corners[i][1]),
     heightM: 2.0,
   }));
+}
+
+/**
+ * 스캔·영상 등록 입력 → 고사실 배치. 수거함·감독관 구역은 기본 자리, 센서는 마커로 찾은 위치(없으면 네 모서리)
+ */
+export function scanLayout(input: ScanLayoutInput, sensorNodeIds: number[], versionNo: number): RoomLayout {
+  return {
+    roomLayoutId: 1,
+    versionNo,
+    source: 'scan',
+    deskWM: input.deskWM,
+    deskDM: input.deskDM,
+    deskHM: input.deskHM,
+    heightM: input.heightM,
+    walls: input.walls,
+    seats: input.seats,
+    zones: [...input.zones, ...defaultZones(input.widthM, input.depthM, input.seats, input.zones, input.deskWM, input.deskDM)],
+    sensors: withMarkerSensors(defaultSensorPlacements(input.widthM, input.depthM, sensorNodeIds), input.sensors),
+  };
 }
 
 /** 기본 배치 위에 스캔 마커로 찾은 센서 위치를 덮어쓴다. 번호(anchorNo)는 기본 배치 것을 둔다 */

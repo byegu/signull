@@ -64,6 +64,6 @@ class BootstrapIntegrationTest {
     void defaultProfileOnlyRunsVersionedMigrations() {
         assertThat(environment.getActiveProfiles()).doesNotContain("dev");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM organization", Long.class)).isZero();
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history WHERE type='SQL'", Long.class)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history WHERE type='SQL'", Long.class)).isEqualTo(4);
     }
 }

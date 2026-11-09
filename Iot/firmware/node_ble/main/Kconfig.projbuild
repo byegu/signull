@@ -1,0 +1,60 @@
+menu "AI glasses lab: node_ble"
+
+    config AIGLASS_FW_NAME
+        string "Firmware name"
+        default "node_ble-0.2.0"
+
+    config AIGLASS_OBSERVER_ID
+        string "Default observer_id (config.json observers[].id)"
+        default "OBS-C1-BLE"
+        help
+            Can be overridden at runtime with the ID command.
+
+    config AIGLASS_SCAN_ITVL_MS
+        int "Scan interval = window (ms)"
+        default 60
+
+    config AIGLASS_SCAN_CODED
+        bool "Also scan LE Coded PHY (extended scanning only)"
+        default n
+        depends on BT_NIMBLE_EXT_ADV
+
+    config AIGLASS_BEACON_ITVL_MS
+        int "Beacon advertising interval (ms)"
+        default 100
+
+    config AIGLASS_QUEUE_LEN
+        int "Advertising report queue length"
+        default 64
+
+    config AIGLASS_CHAN_PROBE
+        bool "EXPERIMENTAL: tag reports with controller RX header (channel probe)"
+        default n
+        depends on IDF_TARGET_ESP32C5 && BT_NIMBLE_EXT_ADV
+        help
+            Wraps two functions of the closed BLE controller library (linker --wrap) to copy
+            the first 8 bytes of the internal RX header (hypothesis: byte 0 = RX channel).
+            Only for the libble_app.a version analysed in knowledge/esp32c5_ble_controller_re.md
+            (SHA-256 checked at build time). Adds DETAIL fields ble_rx_chan / ble_rx_hdr and
+            cp_* counters to hb. Unofficial; not for data collection until verified.
+
+    config AIGLASS_NET_UPLINK
+        bool "Send lines over Wi-Fi (STA + TCP client) in addition to USB"
+        default n
+        help
+            Standalone use (docs/decisions.md G-21): the board joins a Wi-Fi network and connects to
+            `make live PORT=tcp:<port>`. Configure over USB with NETSSID / NETPASS / NETHOST / NET ON,
+            store the experiment key with KEY + KEYSAVE. The board TRANSMITS on Wi-Fi in this mode.
+
+    config AIGLASS_NET_BATCH_MS
+        int "Uplink batching period (ms): lines are buffered and sent together"
+        default 1000
+        range 20 5000
+        depends on AIGLASS_NET_UPLINK
+
+    config AIGLASS_NET_COUNTRY_CODE
+        string "Wi-Fi country code (uplink)"
+        default "KR"
+        depends on AIGLASS_NET_UPLINK
+
+endmenu
