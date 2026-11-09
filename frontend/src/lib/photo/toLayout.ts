@@ -51,7 +51,7 @@ export function photoSeats(result: LayoutResult): Seat[] {
 
 /**
  * 확정할 때 기존 고사실 등록 API(importScanLayout)에 그대로 넘길 값. 벽은 교실 사각형, 구역은 다음 단계에서 잡는다.
- * sensors: 센서 시트로 찾은 센서 위치 (영상 등록). 없으면 센서는 기본 위치(네 모서리)
+ * sensors: 센서 시트로 찾은 센서 위치 (영상 등록). 없으면 센서는 기본 위치(네 모서리, 5·6번은 좌우 벽 가운데)
  */
 export function toScanLayoutInput(result: LayoutResult, name: string, sensors?: MarkerSensor[]): ScanLayoutInput {
   return {

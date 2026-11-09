@@ -108,6 +108,10 @@ export function db(): MockDb {
   for (const u of seedUsers()) {
     if (!cache.users.some((x) => x.userId === u.userId)) cache.users.push(u);
   }
+  // 센서 4개일 때 저장된 목업 데이터에도 늘어난 센서(S5·S6)를 채운다 (기준 6개)
+  for (const s of seed().sensors) {
+    if (!cache.sensors.some((x) => x.sensorNodeId === s.sensorNodeId)) cache.sensors.push(s);
+  }
   // 오프라인 센서의 last seen 은 "4분 전"처럼 보이게 시작 시각을 맞춘다
   const now = Date.now();
   for (const s of cache.sensors) {

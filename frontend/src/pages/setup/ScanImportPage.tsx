@@ -346,7 +346,7 @@ export function ScanImportPage() {
               센서 위치 (마커){' '}
               {draft.scan.markers && (
                 <span className={`badge ${twin.sensors.length ? 'badge-green' : 'badge-orange'}`}>
-                  {twin.sensors.length} / {sensorNodes.length || 4} 찾음
+                  {twin.sensors.length} / {sensorNodes.length || 6} 찾음
                 </span>
               )}
             </p>

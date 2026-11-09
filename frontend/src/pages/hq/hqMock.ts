@@ -35,8 +35,8 @@ export interface HqRoom {
 }
 
 export const HQ_ROOMS: HqRoom[] = [
-  { roomId: 'A', label: '교육장 A', extension: '201', proctorName: '홍길동', sensorCount: 4 },
-  { roomId: 'B', label: '교육장 B', extension: '202', proctorName: '김감독', sensorCount: 4 },
+  { roomId: 'A', label: '교육장 A', extension: '201', proctorName: '홍길동', sensorCount: 6 },
+  { roomId: 'B', label: '교육장 B', extension: '202', proctorName: '김감독', sensorCount: 6 },
 ];
 
 export function roomOf(roomId: RoomId) {

@@ -421,7 +421,7 @@ export function VideoImportPage() {
                               <div key={n.sensorNodeId} className="kv" style={{ padding: '2px 0' }}>
                                 <b>{n.name}</b>
                                 <span className="muted" style={{ fontSize: 12 }}>
-                                  {s ? '찾음 · 평면도에 표시했어요' : '못 찾음 · 기본 위치(모서리)로 두고 배치 편집에서 옮겨요'}
+                                  {s ? '찾음 · 평면도에 표시했어요' : '못 찾음 · 기본 위치(모서리·벽 가운데)로 두고 배치 편집에서 옮겨요'}
                                 </span>
                               </div>
                             );
