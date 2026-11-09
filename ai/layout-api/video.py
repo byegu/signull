@@ -58,6 +58,10 @@ SPLIT_RATIO = 1.6
 # 다시 보여 새 번호를 받은 같은 책상: 책상 방향 기준 폭 방향은 폭의 절반, 깊이 방향은 깊이만큼 안이면 합친다.
 # 붙은 짝꿍 책상은 폭 방향으로 폭만큼 떨어져 있어 합쳐지지 않는다
 MERGE_W, MERGE_D = 0.5, 1.0
+# 한 번도 같은 장면에 함께 나온 적 없는 두 책상은 이 범위(폭·깊이 배수)까지 같은 책상으로 본다.
+# 장면마다 재구성이 0.4~0.5 m 어긋나 같은 책상이 두 자리로 잡힌다 (103_test_6-4: 앞뒤 0.42~0.51 m, IMG_9562: 0.45 m).
+# 붙은 짝꿍·마주 보는 책상은 거의 항상 한 장면에 같이 보이므로 MERGE_W·MERGE_D 로만 합친다.
+UNSEEN_W, UNSEEN_D = 0.8, 1.4
 # 마커 한 변이 이보다 작게 보이면 크기 기준으로 쓰지 않는다 (px)
 MARKER_MIN_PX = 20.0
 # 센서 자리가 교실 밖으로 이만큼(m) 넘으면 다른 물건에 붙은 마커로 보고 뺀다 (스캔 등록 MARKER_MARGIN 과 같은 뜻)
@@ -264,11 +268,16 @@ def split_rect(center, long, short, axis, spec: DeskSpec) -> list[np.ndarray]:
 
 def merge_close(items: list[dict], spec: DeskSpec) -> list[dict]:
     """같은 책상끼리 점 수로 가중 평균. 점이 많은(잘 보인) 것부터.
-    책상 방향 기준 폭 방향 MERGE_W × 폭, 깊이 방향 MERGE_D × 깊이 안이면 같은 책상 (붙은 짝꿍은 폭만큼 떨어져 있어 따로)."""
+    책상 방향 기준 폭 방향 MERGE_W × 폭, 깊이 방향 MERGE_D × 깊이 안이면 같은 책상 (붙은 짝꿍은 폭만큼 떨어져 있어 따로).
+    두 책상이 한 번도 같은 장면에 나온 적 없으면(item["frames"]) UNSEEN_W·UNSEEN_D 까지 넓혀 같은 책상으로 본다."""
     def same(o, it):
         dv = o["c"] - it["c"]
         ax = o["axis"]
-        return abs(dv @ ax) < MERGE_W * spec.w and abs(dv @ np.array([-ax[1], ax[0]])) < MERGE_D * spec.d
+        along, across = abs(dv @ ax), abs(dv @ np.array([-ax[1], ax[0]]))
+        if along < MERGE_W * spec.w and across < MERGE_D * spec.d:
+            return True
+        apart = o.get("frames") is not None and it.get("frames") is not None and not (o["frames"] & it["frames"])
+        return apart and along < UNSEEN_W * spec.w and across < UNSEEN_D * spec.d
 
     out: list[dict] = []
     for it in sorted(items, key=lambda q: -q["n"]):
@@ -279,6 +288,8 @@ def merge_close(items: list[dict], spec: DeskSpec) -> list[dict]:
             o["c"] = (o["c"] * o["n"] + it["c"] * it["n"]) / w
             o["score"] = max(o["score"], it["score"])
             o["n"], o["tracks"] = w, o["tracks"] | it["tracks"]
+            if o.get("frames") is not None and it.get("frames") is not None:
+                o["frames"] = o["frames"] | it["frames"]
         else:
             out.append({**it, "tracks": set(it["tracks"])})
     return out
@@ -659,7 +670,8 @@ def analyze_video(views: list[View], tracks: list[Track], spec: DeskSpec, room: 
     # 같은 책상 묶기 (추적 번호가 같으면 이미 한 검출, 다시 보여 새 번호를 받은 책상은 상판 자리로 묶는다)
     groups = group_detections(desk_pts, {k: meta[k]["frames"] for k in desk_pts}, spec)
     for g, members in groups.items():
-        meta[("desk", g)] = {"label": "desk", "scores": [x for m in members for x in meta[m]["scores"]]}
+        meta[("desk", g)] = {"label": "desk", "scores": [x for m in members for x in meta[m]["scores"]],
+                             "frames": set().union(*[meta[m]["frames"] for m in members])}
     desk_pts = {("desk", g): np.concatenate([desk_pts[m] for m in members]) for g, members in groups.items()}
     board_pts = [np.concatenate(v)[:, :2] for k, v in pts.items() if meta[k]["label"] == "board"]
     tops = {k: float(np.percentile(p[:, 2], 90)) for k, p in desk_pts.items()}
@@ -681,7 +693,7 @@ def analyze_video(views: list[View], tracks: list[Track], spec: DeskSpec, room: 
             parts = split_rect(c, long, short, axis, spec)
             for c2 in parts:
                 out.append({"c": c2, "axis": axis, "n": int(sel.sum()) / len(parts),
-                            "score": float(np.mean(meta[k]["scores"])), "tracks": {k}})
+                            "score": float(np.mean(meta[k]["scores"])), "tracks": {k}, "frames": meta[k]["frames"]})
         return merge_close(out, spec)
 
     def place(s: float) -> dict:
