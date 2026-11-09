@@ -59,6 +59,8 @@ interface ServerMe {
   name: string;
   role: string;
   organizationId: string;
+  /** 서버의 현재 소속기관명. 배포 전 구버전 응답에서는 없을 수 있다. */
+  organizationName?: string;
   /** 감독관의 배정 고사실. 기관 계정은 빈 배열 */
   roomIds: string[];
 }
@@ -67,7 +69,7 @@ const toUser = (me: ServerMe): User => ({
   userId: Number(me.organizationId),
   name: me.name,
   email: '',
-  organizationName: me.role === 'PROCTOR' ? '' : me.name,
+  organizationName: me.organizationName ?? '',
   role: me.role === 'PROCTOR' ? 'proctor' : 'hq_admin',
   createdAt: '',
 });

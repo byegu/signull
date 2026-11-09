@@ -24,7 +24,7 @@ public class AuthController {
     record LoginInput(@NotBlank @Size(max=100) String loginId, @NotBlank @Size(max=72) String password) {
         @Override public String toString() { return "LoginInput[REDACTED]"; }
     }
-    record Me(String name, SignullPrincipal.Role role, String organizationId, String examId,
+    record Me(String name, SignullPrincipal.Role role, String organizationId, String organizationName, String examId,
               List<String> roomIds, List<String> periodIds, List<String> permissions) { }
 
     @PostMapping("/auth/organization/login")
@@ -37,7 +37,8 @@ public class AuthController {
         var current = store.resolve(principal.type(),principal.subjectId());
         var scope = store.scope(current);
         var data = new Me(current.displayName(),current.role(),Long.toString(current.organizationId()),
-                current.examId()==null ? null : current.examId().toString(),scope.roomIds(),scope.periodIds(),policy.permissionsFor(current));
+                store.organizationName(current.organizationId()), current.examId()==null ? null : current.examId().toString(),
+                scope.roomIds(),scope.periodIds(),policy.permissionsFor(current));
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ApiResponse.of(data,request));
     }
 }
