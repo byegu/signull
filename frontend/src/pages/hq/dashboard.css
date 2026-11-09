@@ -1,15 +1,13 @@
 /* C-01 대시보드에만 적용한다. 실시간 탐지·리포트 화면은 기존 화면 틀을 유지한다. */
-.hq-dashboard-shell { --ink: #0e1b34; --muted: #5a6275; --line: #e2e5eb; background: #fff; }
-.hq-dashboard-shell .sidebar { background: #faf9f5; border-right: 1px solid var(--line); padding: 22px 20px; }
-.hq-dashboard-shell .home-logo { display: block; width: 82px; height: auto; margin: 0 4px 40px; }
+.hq-dashboard-shell .sidebar { padding: 22px 20px; }
+.hq-dashboard-shell .home-logo { margin: 0 4px 40px; }
 .hq-dashboard-shell .side-label { font-size: 12px; margin-left: 4px; }
 .hq-dashboard-shell .side-nav { gap: 4px; }
 .hq-dashboard-shell .side-nav a { min-height: 40px; }
 .hq-dashboard-shell .side-nav a.active { background: #ffede3; }
 .hq-dashboard-shell .side-sep { border-color: var(--line); }
 .hq-dashboard-shell .hq-side-room { font-size: 12px; }
-.hq-dashboard-shell .side-user { border-top: 1px solid #deded9; padding: 20px 4px 0; gap: 10px; }
-.hq-dashboard-shell .side-user b, .hq-dashboard-shell .side-logout { font-size: 13px; }
+.hq-dashboard-shell .side-user { padding: 20px 4px 0; }
 .hq-dashboard-shell .hq-top { padding: 12px 28px; }
 .hq-dashboard-crumb { font-size: 13px; color: var(--muted); }
 .hq-dashboard-shell .hq-top .hq-pill { font-size: 11px; }

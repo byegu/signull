@@ -1,7 +1,10 @@
+// 공통 화면 틀. 화면별 CSS·index.css보다 먼저 로드되어야 화면별 예외가 우선하므로 첫 import로 유지한다.
+import './styles/shell.css';
 import type { ReactNode } from 'react';
 import { createBrowserRouter, createRoutesFromElements, Navigate, Outlet, Route, RouterProvider, useLocation } from 'react-router-dom';
 import { USE_MOCK, type Role } from './api';
 import { AuthProvider } from './app/auth';
+import { VideoWorkflowProvider } from './app/videoWorkflow';
 import { EditProtectionProvider } from './app/editProtection';
 import { useAuth } from './app/authContext';
 import { ROLE_HOME } from './app/roles';
@@ -46,7 +49,7 @@ function RequireAuth({ children }: { children: ReactNode }) {
   const location = useLocation();
   if (loading) return <div className="center-msg">불러오는 중…</div>;
   if (!user) return <Navigate to="/login" replace state={{ from: location.pathname }} />;
-  return children;
+  return <VideoWorkflowProvider key={`${user.role}:${user.userId}`}>{children}</VideoWorkflowProvider>;
 }
 
 /** 다른 역할의 화면으로 들어오면 내 시작 화면으로 돌려보낸다 */

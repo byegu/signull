@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canVisit, homeAfterLogin, shellClassFor } from './roles';
+import { canVisit, homeAfterLogin, shellClassesFor, shellClassFor } from './roles';
 
 describe('shellClassFor', () => {
   it('두 역할의 내 정보·수정 경로에만 계정 화면 틀을 적용한다', () => {
@@ -70,6 +70,39 @@ describe('shellClassFor', () => {
       expect(shellClassFor('hq_admin', path)).toBeUndefined();
     }
     expect(shellClassFor('proctor', '/hq/summary/2')).toBeUndefined();
+  });
+});
+
+describe('shellClassesFor', () => {
+  it('내 정보·종료 요약·리포트 목록/상세에 compact 화면 틀을 함께 붙인다', () => {
+    for (const role of ['proctor', 'hq_admin'] as const) {
+      expect(shellClassesFor(role, '/account')).toBe('design-shell design-shell--compact account-shell');
+      expect(shellClassesFor(role, '/account/edit/')).toBe('design-shell design-shell--compact account-shell');
+    }
+    expect(shellClassesFor('hq_admin', '/hq/summary/2')).toBe('design-shell design-shell--compact hq-summary-shell');
+    expect(shellClassesFor('hq_admin', '/hq/reports')).toBe('design-shell design-shell--compact hq-report-list-shell');
+    expect(shellClassesFor('hq_admin', '/hq/reports/r-2-B')).toBe('design-shell design-shell--compact hq-report-detail-shell');
+  });
+
+  it('감독관 홈·준비 화면과 본부 대시보드·실시간에는 공통 틀만 붙이고 compact는 제외한다', () => {
+    expect(shellClassesFor('proctor', '/')).toBe('design-shell proctor-home-shell');
+    expect(shellClassesFor('proctor', '/setup/layout/')).toBe('design-shell proctor-home-shell layout-editor-shell');
+    expect(shellClassesFor('proctor', '/setup/detect-test')).toBe('design-shell proctor-home-shell detection-shell');
+    expect(shellClassesFor('hq_admin', '/hq')).toBe('design-shell hq-dashboard-shell');
+    expect(shellClassesFor('hq_admin', '/hq/live')).toBe('design-shell hq-live-shell');
+  });
+
+  it('시안 미적용 경로에는 화면 틀 클래스를 붙이지 않는다', () => {
+    for (const [role, path] of [
+      ['proctor', '/setup/room/lidar'],
+      ['proctor', '/setup/room/photo'],
+      ['proctor', '/account/unknown'],
+      ['proctor', '/hq/reports'],
+      ['hq_admin', '/hq/summary/0'],
+      ['hq_admin', '/hq/reports/r-2-B/extra'],
+    ] as const) {
+      expect(shellClassesFor(role, path)).toBeUndefined();
+    }
   });
 });
 

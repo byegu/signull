@@ -1,9 +1,54 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { toScanLayoutInput } from '../lib/photo/toLayout';
 import { videoSensors } from '../lib/video/sensors';
 import type { LayoutResult, VideoLayoutResult } from './layout';
 import result from './mock/fixtures/room103.json';
-import { fromRoom04, toRoom04 } from './service';
+import { fromRoom04, toRoom04, saveServerRoom } from './service';
+
+afterEach(() => vi.unstubAllGlobals());
+
+it('배정 조회 중 로그인 토큰이 바뀌면 새 로그인으로 저장 요청을 이어 가지 않는다', async () => {
+  let session = 'test-session-A';
+  vi.stubGlobal('localStorage', { getItem: () => session });
+  const methods: string[] = [];
+  vi.stubGlobal('fetch', async (_url: string, options: RequestInit) => {
+    methods.push(options.method!);
+    session = 'test-session-B';
+    return new Response(JSON.stringify({ data: { role: 'PROCTOR', roomIds: ['A'], roomId: 'A', layoutVersion: 1 } }));
+  });
+  const input = toScanLayoutInput(result as unknown as LayoutResult, 'A교실');
+  await expect(saveServerRoom(input, 'A')).rejects.toThrow();
+  expect(methods).toEqual(['GET']);
+});
+
+it('점군 삭제 응답을 기다리는 동안 취소되면 이후 배치 PUT을 보내지 않는다', async () => {
+  const ctrl = new AbortController();
+  const methods: string[] = [];
+  vi.stubGlobal('fetch', async (url: string, options: RequestInit) => {
+    methods.push(options.method!);
+    if (options.method === 'DELETE') {
+      ctrl.abort();
+      return new Response(null, { status: 204 });
+    }
+    const data = url.endsWith('/me') ? { role: 'PROCTOR', roomIds: ['A'] } : { roomId: 'A', layoutVersion: 1 };
+    return new Response(JSON.stringify({ data }));
+  });
+  const input = toScanLayoutInput(result as unknown as LayoutResult, 'A교실');
+  await expect(saveServerRoom(input, 'A', ctrl.signal)).rejects.toMatchObject({ name: 'AbortError' });
+  expect(methods).toEqual(['GET', 'GET', 'DELETE']);
+});
+
+it.each([{ roomIds: ['B'] }, { roomIds: [] }])('영상 결과의 배정 고사실 A가 현재 $roomIds이면 저장하지 않는다', async ({ roomIds }) => {
+  const requests: string[] = [];
+  vi.stubGlobal('fetch', async (url: string, options: RequestInit) => {
+    requests.push(`${options.method} ${url}`);
+    const data = url.endsWith('/me') ? { role: 'PROCTOR', roomIds } : { roomId: 'B', layoutVersion: 1, items: [{ roomId: 'B' }] };
+    return new Response(JSON.stringify({ data }));
+  });
+  const input = toScanLayoutInput(result as unknown as LayoutResult, 'A교실');
+  await expect(saveServerRoom(input, 'A')).rejects.toThrow();
+  expect(requests.every((request) => request.startsWith('GET '))).toBe(true);
+});
 
 describe('ROOM-04 변환 (103호 영상 결과)', () => {
   const r = result as unknown as LayoutResult & Pick<VideoLayoutResult, 'sensors'>;

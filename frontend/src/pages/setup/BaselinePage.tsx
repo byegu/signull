@@ -169,7 +169,7 @@ export function BaselinePage() {
 
   return (
     <Page crumbs={['감독관', '기준선 측정']} className="baseline-page">
-      <header className="baseline-heading">
+      <header className="setup-heading baseline-heading">
         <h1>기준선 측정</h1>
         <p>{measuring ? '시험 전 교실의 신호를 측정하고 있어요.' : '시험 전 교실에 원래 있던 신호를 확인해요'}</p>
         <nav aria-label="준비 단계">01 영상 · 02 배치 · 03 센서 · 04 구역 · <b aria-current="step">05 기준선</b></nav>

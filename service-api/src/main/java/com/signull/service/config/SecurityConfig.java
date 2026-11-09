@@ -73,6 +73,10 @@ public class SecurityConfig {
                         .requestMatchers(org.springframework.http.HttpMethod.DELETE,"/api/v1/sessions/{sessionId}/allowed-devices/{id}").authenticated()
                         .requestMatchers(org.springframework.http.HttpMethod.POST,"/api/v1/events/{eventId}/actions").authenticated()
                         .requestMatchers(org.springframework.http.HttpMethod.GET,"/api/v1/events/{eventId}/actions").authenticated()
+                        .requestMatchers(HttpMethod.POST,"/api/v1/sensors/{nodeId}/identify",
+                                "/api/v1/sessions/{sessionId}/sensor-replacements","/api/v1/sessions/{sessionId}/sensor-exclusions",
+                                "/api/v1/sessions/{sessionId}/test/start","/api/v1/sessions/{sessionId}/test/stop").authenticated()
+                        .requestMatchers(HttpMethod.GET,"/api/v1/sessions/{sessionId}/events","/api/v1/events/{eventId}").authenticated()
                         .anyRequest().denyAll();
                 })
                 .oauth2ResourceServer(oauth -> oauth.jwt(jwt -> jwt.jwtAuthenticationConverter(principalConverter))

@@ -159,7 +159,9 @@ class SensorApiIntegrationTest {
         assertThat(result.getBody().path("data").path("placement").path("enabled").asBoolean()).isFalse();
         assertThat(jdbc.queryForObject("SELECT baseline_json->>'valid' FROM exam_room_session WHERE session_id=1",String.class)).isEqualTo("true");
         assertThat(jdbc.queryForObject("SELECT version FROM exam_room_session WHERE session_id=1",Integer.class)).isZero();
-        code(call(HttpMethod.POST,"/api/v1/sessions/1/sensor-exclusions",Map.of("nodeId","1"),org),403,"ACCESS_DENIED");
+        // 제외 경로는 입력·권한 경계까지만 열렸으며 설치 초안 저장과 여전히 독립적입니다.
+        code(call(HttpMethod.POST,"/api/v1/sessions/1/sensor-exclusions",Map.of("nodeId","1"),org),400,"INVALID_REQUEST");
+        code(call(HttpMethod.POST,"/api/v1/sessions/1/sensor-exclusions",Map.of("nodeId","1","reason","점검","expectedVersion",0),org),501,"FEATURE_NOT_IMPLEMENTED");
     }
     @Test void currentJwtLosesScopeAfterAssignmentChangeAndUnknownPolicyFailsClosed() {
         var bearer=token("OPERATOR",3);ok(call(HttpMethod.GET,"/api/v1/sensors?roomId=1",null,bearer));

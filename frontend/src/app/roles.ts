@@ -44,7 +44,8 @@ export function homeAfterLogin(role: Role, from: string | undefined) {
 }
 
 /**
- * 감독관 화면별 사이드바 모양. 감독관 홈 모양(proctor-home-shell)을 같이 쓰고, 화면마다 색 등 다른 부분만 덮는다.
+ * 감독관 화면별 사이드바 모양. 감독관 홈 모양(proctor-home-shell)을 같이 쓴다.
+ * 화면별 클래스(video-import-shell 등)는 현재 전용 규칙이 없지만 화면별 예외를 붙일 자리로 남긴다.
  * 여기에 없는 경로(하위 화면 포함)는 기존 사이드바·로고 그대로. Map 이라 'constructor' 같은 상속 키에 걸리지 않는다
  */
 const PROCTOR_SHELL = new Map<string, string>([
@@ -71,6 +72,19 @@ export function shellClassFor(role: Role, pathname: string) {
   }
   if (role !== 'proctor') return undefined;
   return PROCTOR_SHELL.get(path);
+}
+
+/** 내 정보·종료 요약·리포트 목록/상세처럼 같은 간결한 화면 틀(design-shell--compact)을 쓰는 클래스 */
+const COMPACT_SHELLS = new Set(['account-shell', 'hq-summary-shell', 'hq-report-list-shell', 'hq-report-detail-shell']);
+
+/**
+ * 셸에 붙일 화면 틀 클래스 전체. 시안 화면이면 공통 design-shell(필요하면 compact)과 화면 클래스를 함께 반환한다.
+ * 시안 미적용 경로는 undefined로, 기존 사이드바·로고를 그대로 쓴다.
+ */
+export function shellClassesFor(role: Role, pathname: string) {
+  const shellClass = shellClassFor(role, pathname);
+  if (!shellClass) return undefined;
+  return COMPACT_SHELLS.has(shellClass) ? `design-shell design-shell--compact ${shellClass}` : `design-shell ${shellClass}`;
 }
 
 /** 경로가 이 역할의 화면인지. 마이페이지는 두 역할 공통 */
