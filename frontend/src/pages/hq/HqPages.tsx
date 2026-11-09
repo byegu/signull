@@ -3,7 +3,6 @@ import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../../api';
 import { db } from '../../api/mock/db';
 import { room103, room103Cloud } from '../../api/mock/room103';
-import { SERVICE_API, hasServiceToken, serverRoom } from '../../api/service';
 import { FloorPlan } from '../../components/FloorPlan';
 import { EmptyState, LevelBadge, Modal, StatusDot } from '../../components/ui';
 import type { RoomCloud, RoomLayout } from '../../api';
@@ -19,23 +18,17 @@ const Room3D = lazy(() => import('../../components/Room3D').then((m) => ({ defau
 type PlanRoom = { widthM: number; depthM: number; layout: RoomLayout; cloud: () => Promise<RoomCloud | null> };
 
 /**
- * 기관 계정(서버)으로 접속했으면 BE 에 저장된 고사실. 아니면 목업에 등록한 고사실(영상 등록이면 점군까지), 그것도 없으면 103호 예시.
- * ponytail: 본부 고사실 목록(HQ_ROOMS)·사건이 아직 목업이라 목록 순서(A→첫 고사실, B→둘째)로 BE 고사실과 짝짓는다. 본부 API 가 생기면 roomId 로
+ * 목업 전용 미리보기. 실제 서버 계정은 HqServerPage에서 ID로 조회한다.
  */
-async function loadPlanRoom(roomId?: RoomId): Promise<PlanRoom> {
-  if (SERVICE_API && hasServiceToken()) {
-    const room = await serverRoom(Math.max(0, HQ_ROOMS.findIndex((r) => r.roomId === roomId)));
-    if (!room) throw new Error('서버에 등록된 고사실이 없어요');
-    return room;
-  }
+async function loadPlanRoom(): Promise<PlanRoom> {
   const home = await api.getHome().catch(() => null);
   if (home?.room && home.layout) return { widthM: home.room.widthM, depthM: home.room.depthM, layout: home.layout, cloud: () => api.getRoomCloud() };
   return { ...room103(), cloud: room103Cloud };
 }
 
 /** 사건의 후보 좌석(번호)을 경고 표시한다. view3d 면 같은 표시를 3D 교실에 */
-export function Plan({ roomId, incidents = [], compact = false, view3d = false }: { roomId?: RoomId; incidents?: HqIncident[]; compact?: boolean; view3d?: boolean }) {
-  const { data: room, error } = useAsync(() => loadPlanRoom(roomId));
+export function Plan({ incidents = [], compact = false, view3d = false }: { roomId?: RoomId; incidents?: HqIncident[]; compact?: boolean; view3d?: boolean }) {
+  const { data: room, error } = useAsync(loadPlanRoom);
   if (error) return <div className="hq-plan-canvas center-msg">고사실을 불러오지 못했어요 · {error}</div>;
   if (!room) return <div className="hq-plan-canvas center-msg">고사실 불러오는 중…</div>;
   const labels = new Set(incidents.flatMap((incident) => incident.candidates.map((candidate) => candidate.seatLabel)));

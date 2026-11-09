@@ -28,6 +28,18 @@ import { ReportListPage } from './pages/hq/report/ReportListPage';
 import { HqProvider } from './pages/hq/HqState';
 import { HqDashboardPage } from './pages/hq/HqPages';
 import { HqLivePage } from './pages/hq/HqLivePage';
+import { SERVICE_API, hasServiceToken } from './api/service';
+import { HqServerPage, HqServerUnavailable } from './pages/hq/HqServerPage';
+
+function HqRoute({ detail = false }: { detail?: boolean }) {
+  const { user } = useAuth();
+  if (user && SERVICE_API && hasServiceToken()) return <HqServerPage detail={detail} />;
+  return USE_MOCK ? detail ? <HqLivePage /> : <HqDashboardPage /> : <HqPlaceholderPage title={detail ? '실시간 탐지' : '대시보드'} figma={detail ? 'C-02' : 'C-01'} />;
+}
+function ReportRoute({ children }: { children: ReactNode }) {
+  const { user } = useAuth();
+  return user && SERVICE_API && hasServiceToken() ? <HqServerUnavailable /> : children;
+}
 
 function RequireAuth({ children }: { children: ReactNode }) {
   const { user, loading } = useAuth();
@@ -79,11 +91,11 @@ const router = createBrowserRouter(createRoutesFromElements(
 
       {/* 시험장 본부 · 시험 진행과 리포트 */}
       <Route path="hq" element={<RequireRole role="hq_admin" />}>
-        <Route index element={USE_MOCK ? <HqDashboardPage /> : <HqPlaceholderPage title="대시보드" figma="C-01" />} />
-        <Route path="live" element={USE_MOCK ? <HqLivePage /> : <HqPlaceholderPage title="실시간 탐지" figma="C-02" />} />
-        <Route path="summary/:periodNo" element={<PeriodSummaryPage />} />
-        <Route path="reports" element={<ReportListPage />} />
-        <Route path="reports/:reportId" element={<ReportDetailPage />} />
+        <Route index element={<HqRoute />} />
+        <Route path="live" element={<HqRoute detail />} />
+        <Route path="summary/:periodNo" element={<ReportRoute><PeriodSummaryPage /></ReportRoute>} />
+        <Route path="reports" element={<ReportRoute><ReportListPage /></ReportRoute>} />
+        <Route path="reports/:reportId" element={<ReportRoute><ReportDetailPage /></ReportRoute>} />
       </Route>
     </Route>
     <Route path="*" element={<Navigate to="/" replace />} />
