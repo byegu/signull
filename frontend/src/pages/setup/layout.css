@@ -1,8 +1,4 @@
-.layout-editor-shell { --ink: #101d37; --muted: #687388; --line: #dfe4ec; background: #fff; }
 .layout-editor-page { padding-top: 44px; gap: 20px; }
-.layout-heading h1 { margin: 0 0 14px; font-size: 27px; }
-.layout-heading p { margin: 0; color: var(--muted); font-size: 14px; }
-.layout-heading nav { margin-top: 26px; color: var(--muted); font-size: 12px; word-spacing: 5px; }
 .layout-editor-page .grid-editor { display: grid; grid-template-columns: minmax(0,720fr) minmax(300px,380fr); gap: 20px; align-items: start; }
 .layout-editor-page .card { border-radius: 10px; padding: 20px; }
 .layout-editor-page .layout-toolbar { grid-column: 1 / -1; display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
@@ -36,5 +32,5 @@
  .layout-canvas .floor { min-height: 240px; }
  .layout-editor-page .actions .right { flex-wrap: wrap; }
  /* 도구·버튼만 손가락 크기로. 좌석 끌기 방식은 그대로 둔다 */
- .layout-toolbar .tool, .layout-editor-page .btn { min-height: 44px; }
+ .layout-toolbar .tool, .layout-editor-page .btn, .layout-confirm .btn { min-height: 44px; }
 }

@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { Link, useNavigate } from 'react-router-dom';
-import { api, type SensorPlacement, type Zone } from '../../api';
+import { api, type RoomLayout, type SensorPlacement, type Zone } from '../../api';
 import { FloorPlan, layoutPlanProps } from '../../components/FloorPlan';
 import { Page } from '../../components/Shell';
 import { SetupHead } from '../../components/Stepper';
 import { Modal } from '../../components/ui';
+import { useUnsavedChangesGuard } from '../../components/UnsavedChangesGuard';
 import { defaultSensorPlacements, defaultZones, round2, withMarkerSensors } from '../../lib/grid';
 import { buildTwin } from '../../lib/scan';
 import { loadDraft } from '../../lib/scan/draftStore';
@@ -32,12 +34,13 @@ export function PlacementPage() {
   const [checkHeights, setCheckHeights] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [leaveOpen, setLeaveOpen] = useState(false);
+  const [baseline, setBaseline] = useState<Pick<RoomLayout, 'sensors' | 'zones'> | null>(null);
   const [resetOpen, setResetOpen] = useState(false);
 
   useEffect(() => {
     const l = home.data?.layout;
     if (!l) return;
+    setBaseline(l);
     setSensors(l.sensors);
     setZones(l.zones);
   }, [home.data]);
@@ -56,6 +59,9 @@ export function PlacementPage() {
     markerSensors.some((m) => m.sensorNodeId === s.sensorNodeId && Math.abs(m.posXM - s.posXM) < 0.02 && Math.abs(m.posYM - s.posYM) < 0.02);
 
   const badSensors = badHeightSensors(sensors);
+  // 저장된 값과 같으면 초기화·복원 뒤에도 이탈 경고를 띄우지 않는다.
+  const dirty = !!baseline && isPlacementChanged(baseline, { sensors, zones });
+  const guard = useUnsavedChangesGuard(dirty, busy, 'placement-modal');
 
   if (home.data && (!room || !layout))
     return (
@@ -82,8 +88,6 @@ export function PlacementPage() {
   const proctor = zones.find((z) => z.zoneType === 'proctor');
   const placedCount = sensors.length + (collection ? 1 : 0) + (proctor ? 1 : 0);
   const total = nodes.length + 2;
-  // 저장된 배치와 값이 다를 때만 변경으로 본다 (같은 값을 다시 넣은 것은 변경이 아니다)
-  const dirty = isPlacementChanged(layout, { sensors, zones });
   const sensorName = (s: SensorPlacement) => nodes.find((n) => n.sensorNodeId === s.sensorNodeId)?.name ?? `S${s.anchorNo}`;
   const heightError = checkHeights ? heightErrorText(badSensors.map(sensorName)) : null;
 
@@ -103,6 +107,11 @@ export function PlacementPage() {
     setSaveError(null);
     try {
       await api.savePlacement(sensors, zones);
+      // 다음 화면으로 이동하기 전에 차단 조건을 해제한다.
+      flushSync(() => {
+        setBaseline({ sensors, zones });
+        setBusy(false);
+      });
       navigate('/setup/baseline');
     } catch (err) {
       setSaveError(errorMessage(err));
@@ -113,8 +122,7 @@ export function PlacementPage() {
 
   const goBack = () => {
     if (busy) return;
-    if (dirty) setLeaveOpen(true);
-    else navigate('/setup/sensors');
+    navigate('/setup/sensors');
   };
 
   /** 센서는 기본 위치(마커로 찾은 센서는 그 자리)로, 스캔에서 온 문·고정 구역 등은 두고 수거함·감독관만 기본 위치로 */
@@ -132,7 +140,7 @@ export function PlacementPage() {
 
   return (
     <Page crumbs={['감독관', TITLE]} className="placement-page">
-      <header className="placement-heading">
+      <header className="setup-heading placement-heading">
         <h1>{TITLE}</h1>
         <p>평면도에서 센서와 구역을 실제 설치 위치에 맞춰 주세요.</p>
         <nav aria-label="준비 단계">01 영상 · 02 배치 · 03 센서 · 04 구역 · 05 기준선</nav>
@@ -267,26 +275,9 @@ export function PlacementPage() {
         </div>
       </div>
 
+      {guard.dialog}
       <Modal
-        open={leaveOpen}
-        title="저장하지 않은 변경이 있어요"
-        className="placement-modal"
-        onClose={() => setLeaveOpen(false)}
-        actions={
-          <>
-            <button type="button" className="btn" onClick={() => setLeaveOpen(false)}>
-              계속 편집
-            </button>
-            <button type="button" className="btn btn-primary" onClick={() => navigate('/setup/sensors')}>
-              변경 취소하고 이동
-            </button>
-          </>
-        }
-      >
-        <p>이동하면 옮긴 센서·구역과 바꾼 설치 높이는 저장되지 않아요.</p>
-      </Modal>
-      <Modal
-        open={resetOpen}
+        open={resetOpen && !guard.blocked}
         title="센서와 구역을 기본 위치로 되돌릴까요?"
         className="placement-modal"
         onClose={() => setResetOpen(false)}

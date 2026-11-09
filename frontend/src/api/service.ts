@@ -1,6 +1,6 @@
 import { DESK_FORWARD } from '../lib/grid';
 import { setToken } from './token';
-import { ApiError, type RoomCloud, type RoomLayout, type ScanLayoutInput, type SensorPlacement, type User, type Zone, type ZoneType } from './types';
+import { ApiError, type RoomLayout, type ScanLayoutInput, type SensorPlacement, type User, type Zone, type ZoneType } from './types';
 
 /**
  * service-api(/api/v1) 직접 연결. 앱 전체 공통 adapter(S15P31B104-109) 전까지 로그인·고사실 배치·점군만 여기로 주고받는다.
@@ -29,12 +29,16 @@ const storage = {
 };
 export const hasServiceToken = () => storage.get() !== null;
 
-async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+export async function serviceRequest<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+  signal?.throwIfAborted();
   const token = storage.get();
   const res = await fetch(`/api/v1${path}`, {
     method,
     headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     body: body === undefined ? undefined : JSON.stringify(body),
+    // 폴링 조회만 제한한다. 기존 배치/대용량 점군 업로드의 시간 제한은 변경하지 않는다.
+    signal: method === 'GET' ? signal ? AbortSignal.any([signal, AbortSignal.timeout(15_000)]) : AbortSignal.timeout(15_000) : signal,
+    cache: 'no-store',
   });
   if (!res.ok) {
     const err = await res.json().catch(() => null);
@@ -49,6 +53,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   }
   return res.status === 204 ? (undefined as T) : ((await res.json()).data as T);
 }
+const call = serviceRequest;
 
 interface ServerMe {
   name: string;
@@ -94,7 +99,7 @@ export const serviceMe = async () => toUser(await call<ServerMe>('GET', '/me'));
 export const serviceLogout = () => storage.set(null);
 
 /** ROOM-04 schemaVersion 1 배치 (docs/exam-room-api.md). x/y m, 원점 앞-왼쪽, 책상 x/y 는 회전 전 좌상단, rotation 시계 방향 + */
-interface Room04 {
+export interface Room04 {
   schemaVersion: 1;
   unit: 'm';
   origin: 'FRONT_LEFT';
@@ -112,10 +117,6 @@ interface RoomDetail {
   name: string;
   layoutVersion: number;
   layout: Room04;
-}
-interface SensorView {
-  nodeId: string;
-  placement: { x?: number; y?: number; z?: number } | null;
 }
 
 const ZONE_TYPES: ZoneType[] = ['collection', 'proctor', 'lectern', 'door', 'window', 'fixed', 'obstacle'];
@@ -214,35 +215,34 @@ async function myRoom(): Promise<RoomDetail | null> {
   return id ? call<RoomDetail>('GET', `/rooms/${id}`) : roomAt(0);
 }
 
-/** 모니터링 화면용: BE 에서 index 번째 고사실의 배치·센서 설치 위치와 점군(3D 를 열 때 받음) */
-export async function serverRoom(index: number) {
-  const room = await roomAt(index);
-  if (!room) return null;
-  const nodes = (await call<{ items: SensorView[] }>('GET', `/sensors?roomId=${room.roomId}`)).items;
-  const sensors = nodes.flatMap((n, i) =>
-    typeof n.placement?.x === 'number' && typeof n.placement.y === 'number'
-      ? [{ sensorNodeId: Number(n.nodeId), anchorNo: i + 1, posXM: n.placement.x, posYM: n.placement.y, heightM: n.placement.z ?? 1.2 }]
-      : [],
-  );
-  return {
-    name: room.name,
-    widthM: room.layout.width,
-    depthM: room.layout.depth,
-    layout: fromRoom04(room.layout, room.layoutVersion, sensors),
-    cloud: () => call<RoomCloud | null>('GET', `/rooms/${room.roomId}/cloud`),
-  };
+
+/** 영상 작업을 시작/복원할 배정 고사실. 현재 화면 계약에 따라 첫 배정을 사용한다. */
+export async function getServerVideoRoomId(signal?: AbortSignal): Promise<string> {
+  const me = await call<ServerMe>('GET', '/me', undefined, signal);
+  if (me.role !== 'PROCTOR' || !me.roomIds[0]) throw new ApiError(403, '영상 등록을 진행할 배정 고사실이 없어요');
+  return me.roomIds[0];
 }
 
 /**
  * 영상 등록 확정: 배치와 점군을 BE 고사실에 저장한다. 점군이 없으면(사진 등록 등) 점군 없이 둔다.
- * 이전 점군을 먼저 지워서, 중간에 실패해도 새 배치에 이전 점군이 겹쳐 보이지 않게 한다 (최악은 점군 없는 배치).
- * ponytail: 감독관이 고사실 여럿에 배정되면 첫 번째에 저장한다. 고를 화면이 생기면 roomId 를 받는다
+ * 이전 점군을 먼저 지워서, 중간에 실패해도 새 배치에 이전 점군이 겹쳐 보이지 않게 한다.
+ * 영상 작업은 시작 시 고사실을 전달해 배정 변경을 확인한다. 다른 등록 흐름은 기존 첫 고사실 계약을 유지한다.
  */
-export async function saveServerRoom(input: ScanLayoutInput) {
-  const room = await myRoom();
+export async function saveServerRoom(input: ScanLayoutInput, expectedRoomId?: string, signal?: AbortSignal) {
+  signal?.throwIfAborted();
+  const sessionToken = storage.get();
+  const saveCall = <T>(method: string, path: string, body?: unknown) => {
+    signal?.throwIfAborted();
+    if (storage.get() !== sessionToken) throw new ApiError(401, '로그인이 변경됐어요. 영상 등록을 다시 시작해 주세요');
+    return call<T>(method, path, body, signal);
+  };
+  if (expectedRoomId !== undefined && await getServerVideoRoomId(signal) !== expectedRoomId) {
+    throw new ApiError(409, '배정 고사실이 바뀌었어요. 영상 등록 화면을 다시 열어 주세요');
+  }
+  const room = expectedRoomId !== undefined ? await saveCall<RoomDetail>('GET', `/rooms/${expectedRoomId}`) : await myRoom();
   if (!room) throw new ApiError(404, '서버에 저장할 고사실이 없어요');
-  await call('DELETE', `/rooms/${room.roomId}/cloud`);
-  await call('PUT', `/rooms/${room.roomId}/layout`, { expectedVersion: room.layoutVersion, layout: toRoom04(input), confirmed: false });
+  await saveCall('DELETE', `/rooms/${room.roomId}/cloud`);
+  await saveCall('PUT', `/rooms/${room.roomId}/layout`, { expectedVersion: room.layoutVersion, layout: toRoom04(input), confirmed: false });
   const c = input.cloud;
-  if (c) await call('PUT', `/rooms/${room.roomId}/cloud`, { count: c.count, positions: c.positions, colors: c.colors, board: c.board });
+  if (c) await saveCall('PUT', `/rooms/${room.roomId}/cloud`, { count: c.count, positions: c.positions, colors: c.colors, board: c.board });
 }

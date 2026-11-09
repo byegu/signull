@@ -87,7 +87,7 @@ class LifecycleApiIntegrationTest {
     }
     @Test void unpreparedOrCrossScopeRequestsNeverCreateCommands() {
         code(call(HttpMethod.POST,"/api/v1/periods/1/start",Map.of("commandId",UUID.randomUUID().toString()),hq),409,"PREPARATION_INCOMPLETE");
-        for(String bearer:List.of(org,hall,token("OPERATOR",3)))code(call(HttpMethod.POST,"/api/v1/periods/1/start",Map.of("commandId",UUID.randomUUID().toString()),bearer),403,"ACCESS_DENIED");
+        for(String bearer:List.of(token("ORG",2),hall,token("OPERATOR",3)))code(call(HttpMethod.POST,"/api/v1/periods/1/start",Map.of("commandId",UUID.randomUUID().toString()),bearer),403,"ACCESS_DENIED");
     }
     @Test void staleEvidenceBlocksStartUntilSameFrozenBaselineIsRefreshed() throws Exception {
         prepare(1);prepare(2);clock.advance(31);
@@ -139,8 +139,27 @@ class LifecycleApiIntegrationTest {
             var aa=a.get(10,java.util.concurrent.TimeUnit.SECONDS);var bb=b.get(10,java.util.concurrent.TimeUnit.SECONDS);code(aa,202,null);code(bb,202,null);assertThat(aa.getBody().path("data")).isEqualTo(bb.getBody().path("data"));
         }
         assertThat(db.queryForObject("SELECT count(*) FROM period_control_request",Integer.class)).isEqualTo(1);
-        for(String key:List.of(org,hall,token("OPERATOR",3))){code(call(HttpMethod.GET,"/api/v1/periods/1/commands/"+id,null,key),403,"ACCESS_DENIED");code(call(HttpMethod.POST,"/api/v1/periods/1/commands/"+id+"/retry",null,key),403,"ACCESS_DENIED");}
+        for(String key:List.of(hall,token("OPERATOR",3),token("ORG",2))){code(call(HttpMethod.GET,"/api/v1/periods/1/commands/"+id,null,key),403,"ACCESS_DENIED");code(call(HttpMethod.POST,"/api/v1/periods/1/commands/"+id+"/retry",null,key),403,"ACCESS_DENIED");}
         var status=call(HttpMethod.GET,"/api/v1/periods/1/commands/"+id,null,hq);code(status,200,null);assertThat(status.getBody().toString()).doesNotContain("actor_json","payload_json",SERVICE);
+    }
+    @Test void organizationControlsOwnedPeriodAndRecordsActualIdentityWithoutBypassingAcks() throws Exception {
+        String id=UUID.randomUUID().toString();
+        code(call(HttpMethod.POST,"/api/v1/periods/1/start",Map.of("commandId",id),org),409,"PREPARATION_INCOMPLETE");
+        prepare(1);prepare(2);
+        var response=call(HttpMethod.POST,"/api/v1/periods/1/start",Map.of("commandId",id),org);code(response,202,null);
+        state(1,"STARTING");
+        var actor=json.readTree(db.queryForObject("SELECT actor_json::text FROM period_control_request",String.class));
+        assertThat(actor.path("type").asText()).isEqualTo("ORG");
+        assertThat(actor.path("id").asText()).isEqualTo("1");
+        assertThat(actor.path("role").asText()).isEqualTo("ORG");
+        code(call(HttpMethod.GET,"/api/v1/periods/1/commands/"+id,null,org),200,null);
+        code(call(HttpMethod.POST,"/api/v1/periods/1/commands/"+id+"/retry",null,org),202,null);
+        for(String action:List.of("start","stop"))
+            code(call(HttpMethod.POST,"/api/v1/periods/2/"+action,Map.of("commandId",UUID.randomUUID().toString()),org),403,"ACCESS_DENIED");
+        response.getBody().at("/data/sessions").forEach(c->ack(c,"APPLIED"));state(1,"RUNNING");
+        var stop=call(HttpMethod.POST,"/api/v1/periods/1/stop",Map.of("commandId",UUID.randomUUID().toString()),org);code(stop,202,null);state(1,"STOPPING");
+        stop.getBody().at("/data/sessions").forEach(c->ack(c,"APPLIED"));state(1,"ENDED");
+        assertThat(db.queryForList("SELECT actor_json->>'role' FROM period_control_request",String.class)).containsOnly("ORG");
     }
     @Test void staleLeaseIsRecoveredAndAckTimeoutFailureCanBeExplicitlyRequeued() throws Exception {
         prepare(1);prepare(2);var start=start();

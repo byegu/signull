@@ -43,7 +43,7 @@ REPLAY/SYNTHETIC도 데이터 출처를 명시하며 증거와 신선도·배치
 
 ## 4. 교시 명령
 
-- HQ만 START/STOP/상태 조회/수동 재시도를 요청합니다. 기관 계정이나 다른 시험의 담당자는 불가합니다. UUID는 `(periodId, commandId)` 범위이며 START/STOP 또는 종료 사유가 다르면409 COMMAND_PAYLOAD_CONFLICT입니다. 최초 접수 영수증은 이후에도 그대로 반환합니다.
+- 기관 계정(ORG=본부)은 자기 기관 시험의 START/STOP/상태 조회/수동 재시도를 요청합니다. 기존 해당 시험 HQ도 호환합니다. 타기관·현장 감독관·복도 담당자·담당 외 시험은 불가합니다. UUID는 `(periodId, commandId)` 범위이며 START/STOP 또는 종료 사유가 다르면409 COMMAND_PAYLOAD_CONFLICT입니다. 최초 접수 영수증과 실제 최초 기록자는 이후에도 그대로 유지합니다.
 - START는 모든 방이 READY이고 고정 구성과 현재 구성, 최신 증거가 일치해야 합니다. 한 방이라도 부족하면 전체 접수를 거절하며 부분 접수하지 않습니다. 같은 방의 다른 교시가 STARTING/RUNNING/STOPPING이면409 ROOM_IN_USE입니다.
 - 한 트랜잭션에서 부모 요청·고정 세션별 명령·STARTING을 저장하고202를 반환합니다. 세션 명령 UUID는 부모 UUID/교시/세션/동작으로 안정적으로 파생합니다. generation은 교시별 증가 정수입니다.
 - HTTP200/202 수신은 WAITING_ACK일 뿐입니다. 분석 서버의 인증된 APPLIED 콜백만 RUNNING으로 바꾸며 started_at은 서비스 서버의 콜백 접수 시각입니다. 세션별 시작 시각은 다를 수 있습니다. 전 방 적용 전 교시는 STARTING입니다.

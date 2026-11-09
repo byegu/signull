@@ -508,6 +508,9 @@ a { color: inherit; }
 .logout-modal { --ink: #0e1b34; --muted: #5a6275; --line: #e2e5eb; padding: 30px 32px 40px; min-height: 264px; gap: 0; box-shadow: 0 8px 32px rgba(13,20,38,.16); }
 .logout-modal h2 { font-size: 22px; line-height: 28px; margin-bottom: 20px; }
 .logout-modal .modal-body { font-size: 13px; line-height: 20px; }
+/* 안내 문장을 문단으로 나눠도 기존 창 높이를 유지하고, 미저장 경고만 한 줄 띄운다 */
+.logout-modal .modal-body p { margin: 0; }
+.logout-modal .modal-body p + p { margin-top: 8px; }
 .logout-modal .modal-actions { margin-top: auto; padding-top: 32px; gap: 16px; }
 .logout-modal .btn { height: 48px; border-radius: 9px; font-weight: 700; }
 @media (max-width: 760px) {
@@ -519,16 +522,12 @@ a { color: inherit; }
   .logout-modal { padding: 28px 24px; }
 }
 /* 감독관 홈 — 첫 진입 / 준비 중 / 점검 완료 */
-.proctor-home-shell { --ink: #0e1b34; --muted: #5a6275; --line: #e2e5eb; background: #fff; }
-.proctor-home-shell .sidebar { background: #faf9f5; border-right: 1px solid var(--line); padding: 22px 24px; }
-.proctor-home-shell .home-logo { display: block; width: 82px; height: auto; margin-bottom: 58px; }
+.proctor-home-shell .home-logo { margin-bottom: 58px; }
 .proctor-home-shell .side-label, .proctor-home-shell .side-sep, .proctor-home-shell .upcoming { display: none; }
 .proctor-home-shell .side-nav { gap: 12px; }
 .proctor-home-shell .side-nav a { padding: 8px 0; }
 .proctor-home-shell .side-nav a.active { background: transparent; }
-.proctor-home-shell .side-user { border-top: 1px solid #deded9; padding-top: 22px; gap: 10px; }
-.proctor-home-shell .side-user b { font-size: 13px; }
-.proctor-home-shell .side-logout { font-size: 13px; }
+.proctor-home-shell .side-user { padding-top: 22px; }
 .proctor-home-shell .topbar { background: #fff; padding: 0 30px; }
 .proctor-home-shell .crumbs, .proctor-home-shell .crumbs b { font-size: 14px; font-weight: 400; color: var(--muted); }
 .proctor-home-shell .topbar-date { display: none; }
@@ -601,3 +600,5 @@ a { color: inherit; }
  .proctor-home .room-tools .btn { min-height: 44px; padding: 0 12px; }
  .proctor-home .room-tools .seg button { min-height: 44px; padding: 0 14px; }
 }
+.video-workflow-link { display: flex; flex-direction: column; gap: 4px; padding: 10px 0; font-size: 13px; text-decoration: none; }
+.video-workflow-link small { color: var(--muted); font-size: 11px; }

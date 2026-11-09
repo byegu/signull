@@ -12,9 +12,9 @@ S15P31B104-28 · ACTION-01 중 확인 기록 범위. 기존 상세 명세 v0.1�
 
 ## 권한
 
-두 경로 모두 Bearer 인증, 현재 DB 역할과 기관·시험·고사실 배정을 확인합니다. 기관 계정과 `PROCTOR`는 사용할 수 없습니다. `HQ_ACK`는 HQ, `HALLWAY_ACK`는 해당 고사실에 현재 배정된 HALLWAY만 기록합니다.
+두 경로 모두 Bearer 인증, 현재 DB 역할과 기관·시험·고사실 배정을 확인합니다. **기관 계정이 본부**이며 자기 기관의 사건에 `HQ_ACK`를 기록합니다. 기존 해당 시험 HQ도 호환합니다. `HALLWAY_ACK`는 해당 고사실에 현재 배정된 HALLWAY만 기록합니다. PROCTOR는 본부 확인·조치 조회 기능을 사용할 수 없습니다.
 
-ACK의 실제 수행자는 로그인한 본인으로 제한합니다. `actor.operatorId`는 인증 주체와 같아야 하며, `actor.name/role`을 전송했다면 최초 저장 시 현재 DB 값과 같아야 합니다. 저장 스냅샷과 `recorder_operator_id`는 서버가 만듭니다. 요청의 `recorderOperatorId` 같은 추가 필드로 기록자를 지정할 수 없습니다. 알 수 없는 접근/배정 정책은 기존 권한 경계대로 거부합니다. 담당자 로그인/자격 발급 방식을 새로 만들지 않았으므로 해당 기능은 방식 결정 후 별도 구현해야 합니다.
+ACK의 실제 수행자는 로그인한 본인으로 제한합니다. 기관은 `actor.organizationId`, 담당자는 `actor.operatorId`를 사용하며 둘 중 하나만 non-null로 전송합니다. ID와 유형이 인증 주체와 같아야 합니다. `actor.name/role`을 전송했다면 최초 저장 시 현재 DB 값과 같아야 하며 기관의 role은 ORG입니다. 저장 스냅샷과 recorder FK는 서버가 만듭니다. 요청의 `recorderOperatorId/recorderOrganizationId` 같은 추가 필드로 기록자를 지정할 수 없습니다. 알 수 없는 접근/배정 정책은 기존 권한 경계대로 거부합니다. 별도 본부 로그인은 만들지 않습니다.
 
 ## POST /api/v1/events/{eventId}/actions
 
@@ -23,18 +23,18 @@ ACK의 실제 수행자는 로그인한 본인으로 제한합니다. `actor.ope
   "requestId": "8a6a6264-1fe7-4c5c-9ab2-f81d3cef14a8",
   "actionType": "HQ_ACK",
   "actedAt": "2026-10-29T01:00:00.123456Z",
-  "actor": { "operatorId": "11" },
+  "actor": { "organizationId": "1" },
   "note": "본부에서 확인했습니다. 현장 전달 전입니다."
 }
 ```
 
 | 필드 | 계약 |
 |---|---|
-| eventId, actor.operatorId | 양의 BIGINT를 십진 문자열로 전송. 숫자 JSON, 0, 부호, 앞자리 0 거부 |
+| eventId, actor.operatorId, actor.organizationId | 양의 BIGINT를 십진 문자열로 전송. 숫자 JSON, 0, 부호, 앞자리 0 거부 |
 | requestId | 표준 하이픈 형식 UUID. 같은 사건의 같은 요청 재시도에는 같은 값을 유지 |
 | actionType | 현재 저장 가능한 값은 HQ_ACK / HALLWAY_ACK |
 | actedAt | 실제 행위 시각. 0001~9999년의 ISO 8601 UTC `Z` 문자열, 소수 초 1~9자리 허용. 기록 시각과 별도로 저장하며 시계 오차/허용 과거·미래 구간 정책은 추가하지 않음 |
-| actor | 객체, operatorId 필수. name(최대100자)/role(최대30자)은 선택 검증용 값. 서버 DB 값으로 스냅샷 생성 |
+| actor | 객체, 기관은 organizationId/담당자는 operatorId 중 정확히 하나가 non-null. name(최대100자)/role(최대30자)은 선택 검증용 값. 서버 DB 값으로 스냅샷 생성 |
 | note | 생략/null 가능. 전송하면 비어 있지 않은 문자열, 최대4000 UTF-16 코드 단위. NUL 거부. 문자열 내용을 임의 trim/변경하지 않음 |
 | recipient/channel/result/correctsActionId | ACK에는 생략/null만 허용. 무관한 값을 조용히 버리고 성공하지 않음 |
 
@@ -65,11 +65,11 @@ ACK의 실제 수행자는 로그인한 본인으로 제한합니다. `actor.ope
 
 정규화 비교는 UUID의 대소문자와 UTC 시각의 동등한 표기를 정규화하고, actor의 문자열 ID·선택 name/role·메모·조치별 추가 필드를 비교합니다. 선택값 생략/null은 동등합니다. 표시명이 바뀌어도 같은 원 요청의 재시도는 기존 이름 스냅샷과 영수증을 유지합니다. 다른 기록자의 재시도나 권한을 잃은 주체의 재시도는 허용하지 않습니다.
 
-새 조치의 `actor_json` 내부 계약은 `schemaVersion:1`, 서버 `actor`, `canonicalRequest`, `receipt`입니다. 원 응답과 요청을 DB에 함께 저장하므로 애플리케이션 메모리 캐시에 의존하지 않습니다. 다른 조치 구현에서 이 형식을 임의로 덮어쓰지 않아야 합니다. 기존 알 수 없는 형식은 수정하지 않고 재시도 시 `409 POLICY_UNRESOLVED`로 확인을 요청합니다. 이 내부 JSON 전체를 API에 노출하지 않습니다. 기존 Flyway V1/개발 seed는 변경하지 않았습니다.
+담당자 조치의 `actor_json`은 기존 `schemaVersion:1`, 기관 조치는 `schemaVersion:2`입니다. 서버 `actor`, `canonicalRequest`, `receipt`를 저장하며 기관 actor에는 organizationId, 담당자 actor에는 operatorId가 들어갑니다. 같은 숫자 ID여도 기관과 담당자는 다른 기록자이므로 requestId를 공유한 재시도는409입니다. V4는 기관 FK를 추가하고 두 recorder FK 중 정확히 하나만 허용합니다. 기존 담당자 이력·canonicalRequest는 재작성하지 않습니다. 원 응답은 DB에 보존하며 알려지지 않은 형식은 재시도 시 `409 POLICY_UNRESOLVED`, 조회 시 actor:null입니다. 내부 JSON 전체는 API에 노출하지 않습니다.
 
 ## GET /api/v1/events/{eventId}/actions
 
-재조회용 추가 계약입니다. `cursor` 선택, `limit` 기본20/최대100. actionId 오름차순이며 커서는 사건에 귀속됩니다. 다른 사건/자원 커서는400입니다. 본부는 해당 시험 사건, 복도 담당자는 현재 배정 고사실 사건만 조회합니다.
+재조회용 추가 계약입니다. `cursor` 선택, `limit` 기본20/최대100. actionId 오름차순이며 커서는 사건에 귀속됩니다. 다른 사건/자원 커서는400입니다. 기관 본부는 자기 기관 사건, 기존 HQ는 담당 시험 사건, 복도 담당자는 현재 배정 고사실 사건만 조회합니다.
 
 ```json
 {
@@ -79,8 +79,9 @@ ACK의 실제 수행자는 로그인한 본인으로 제한합니다. `actor.ope
       "eventId": "301",
       "requestId": "8a6a6264-1fe7-4c5c-9ab2-f81d3cef14a8",
       "actionType": "HQ_ACK",
-      "recorderOperatorId": "11",
-      "actor": { "operatorId": "11", "name": "본부 담당자", "role": "HQ" },
+      "recorderOperatorId": null,
+      "recorderOrganizationId": "1",
+      "actor": { "operatorId": null, "organizationId": "1", "name": "기관명", "role": "ORG" },
       "result": null,
       "note": "본부에서 확인했습니다. 현장 전달 전입니다.",
       "correctsActionId": null,
