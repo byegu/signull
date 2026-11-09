@@ -101,11 +101,15 @@ export async function analyzeRoomVideo(
   { signal, onProgress }: { signal?: AbortSignal; onProgress?: (job: VideoJob) => void } = {},
 ): Promise<VideoLayoutResult> {
   const job = await startVideoAnalysis(req, signal);
-  // 화면을 떠나거나 다시 분석하면 서버 작업도 그만두게 한다 (안 그러면 몇 분 동안 GPU 를 쥐고 다음 분석이 기다린다)
+  // 명시 취소·로그아웃이면 서버 작업도 그만둔다. 앱 내 화면 이동은 signal을 취소하지 않는다.
   // 새로고침·탭 닫기·주소 이동은 화면 정리(abort)가 돌지 않으므로 pagehide 에서도 보낸다 (keepalive: 페이지가 닫혀도 전송)
   const cancel = () => {
     void fetch(`${LAYOUT_API}/video/${encodeURIComponent(job)}/cancel`, { method: 'POST', keepalive: true }).catch(() => undefined);
   };
+  if (signal?.aborted) {
+    cancel();
+    throw new DOMException('aborted', 'AbortError');
+  }
   signal?.addEventListener('abort', cancel, { once: true });
   globalThis.addEventListener?.('pagehide', cancel);
   try {
