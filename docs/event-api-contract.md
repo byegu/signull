@@ -1,6 +1,6 @@
 # 사건 조회·실시간 전달·확인 API 계약
 
-기준 2026-11-09 develop `5089768` · [S15P31B104-20](https://ssafy.atlassian.net/browse/S15P31B104-20)
+기준 2026-11-09 develop `c6310a7` · 합의용 초안 · [S15P31B104-20](https://ssafy.atlassian.net/browse/S15P31B104-20)
 
 기존 [API 명세 v0.2](https://app.notion.com/p/API-829c59cf09c8832d8feb01b520de3eec)의 §7·§9.2·§10과 현재 Spring 라우팅, Flyway V1~V4, FE 호출 경로를 대조했습니다. 기관이 본부라는 결정은 [기관 본부 권한](organization-headquarters.md), 현재 ACK의 상세 요청과 응답은 [조치 API](event-action-api.md)를 따릅니다.
 
@@ -53,7 +53,11 @@
 | 실시간 전달 | `/ws` STOMP, 교시·세션 구독과 EVENT_CREATED / EVENT_UPDATED / ACTION_RECORDED 제안 | 실제 프로토콜·프록시 경로·토픽, 메시지 유형과 DTO, 구독/재접속/배정 변경 시 권한, 전송 실패 및 재동기화 |
 | 운영 정책 | ACK와 전달·현장 결과·정정을 분리 | 조회/버튼 중 어느 시점에 ACK 요청을 보낼지, 전달 채널, 직접 확인 예외, 결과·정정·종결 전이 |
 
-현재 SecurityConfig는 조치 POST/GET만 사건 경로로 허용합니다. 분석 콜백과 사건 목록·상세·구독은 구현을 확인할 수 없습니다. FE의 목업 WebSocket 경로 `/api/ws`와 명세 제안 `/ws`는 서로 다릅니다. 본부 고사실의 5초 REST 폴링은 배치 조회에 사용합니다.
+현재 사건 목록·상세는 라우팅·입력·권한 검사까지 구현되어 있습니다. 유효한 요청도 조회 로직에 도달하면 `501 FEATURE_NOT_IMPLEMENTED`를 반환합니다. 확인·메모와 조치 이력은 기존대로 동작합니다.
+
+분석 콜백은 아직 없습니다. 추가할 때 `ControlConfiguration`의 내부 전용 필터 체인에 정확한 메서드와 경로를 등록하고 `ANALYSIS_SERVICE` 인증을 검토합니다. 저장소의 nginx 설정에는 `/internal/` 프록시가 없으므로 분석 서버의 접속 경로와 담당자를 합의해야 합니다.
+
+FE 목업의 `/api/ws`와 명세 제안 `/ws` 모두 현재 nginx 설정에서 WebSocket 프록시가 구성되지 않았습니다. #27에서 경로·Upgrade 헤더·타임아웃·서버 반영 담당자를 정합니다. 본부 고사실의 5초 REST 폴링은 배치 조회에 사용합니다.
 
 ## 구현 전에 맞출 기준
 
