@@ -140,7 +140,7 @@ export function PlacementPage() {
 
   return (
     <Page crumbs={['감독관', TITLE]} className="placement-page">
-      <header className="placement-heading">
+      <header className="setup-heading placement-heading">
         <h1>{TITLE}</h1>
         <p>평면도에서 센서와 구역을 실제 설치 위치에 맞춰 주세요.</p>
         <nav aria-label="준비 단계">01 영상 · 02 배치 · 03 센서 · 04 구역 · 05 기준선</nav>

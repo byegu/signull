@@ -217,7 +217,7 @@ export function LayoutEditPage() {
 
   return (
     <Page crumbs={['감독관', '배치 편집']} className="layout-editor-page">
-      <header className="layout-heading">
+      <header className="setup-heading layout-heading">
         <h1>배치 확인 · 편집</h1>
         <p>교실 배치를 확인하고 잘못 인식된 좌석을 수정해 주세요.</p>
         <nav aria-label="준비 단계">01 영상 · 02 배치 · 03 센서 · 04 구역 · 05 기준선</nav>

@@ -226,7 +226,7 @@ export function VideoImportPage() {
 
   return (
     <Page crumbs={['감독관', '영상으로 등록']} className={`video-import-page ${result ? 'has-result' : ''}`}>
-      <header className="video-heading">
+      <header className="setup-heading video-heading">
         <h1>영상으로 고사실 등록</h1>
         <p>교실 영상을 분석해 좌석 배치를 준비해요.</p>
         <p>분석 중 홈이나 다른 메뉴로 이동해도 계속 진행돼요. 이 화면으로 돌아오면 진행 상황과 결과를 볼 수 있어요. 새로고침하거나 브라우저 탭을 닫으면 작업이 종료돼요.</p>

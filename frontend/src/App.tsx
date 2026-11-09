@@ -1,3 +1,5 @@
+// 공통 화면 틀. 화면별 CSS·index.css보다 먼저 로드되어야 화면별 예외가 우선하므로 첫 import로 유지한다.
+import './styles/shell.css';
 import type { ReactNode } from 'react';
 import { createBrowserRouter, createRoutesFromElements, Navigate, Outlet, Route, RouterProvider, useLocation } from 'react-router-dom';
 import { USE_MOCK, type Role } from './api';
