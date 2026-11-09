@@ -33,6 +33,8 @@
 
 예시의 빈 layout/capabilities는 축약 표시이며 실제 검증 가능한 데이터는 아닙니다. measurementRequests는 기존 영속 접수에서 각 단계의 최신 receipt이며 없으면 해당 키가 없습니다. 분석은 이 measurementId/구성으로 실제 관측을 수행해야 합니다. configHash는 서비스가 만든 문맥 바인딩이며 직접 다른 기준으로 재해석하지 않습니다. 구성/허용 목록이 변경됐으면 문맥을 다시 읽고 다시 측정합니다.
 
+재준비 이후에는 `measurementRequests`에 새 준비의 접수만 표시합니다. 구성 해시가 같아도 이전 측정 ID는 현재 증거에서 거절되므로 문맥을 다시 읽고 두 단계의 새 ID로 측정합니다.
+
 ## 2. 준비 증거 제출 (분석→서비스)
 
 `PUT /internal/v1/sessions/{sessionId}/preparation-evidence`

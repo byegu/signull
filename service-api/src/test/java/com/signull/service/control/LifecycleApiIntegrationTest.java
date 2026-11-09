@@ -272,8 +272,192 @@ class LifecycleApiIntegrationTest {
     JsonNode start(){var r=call(HttpMethod.POST,"/api/v1/periods/1/start",Map.of("commandId",UUID.randomUUID().toString()),hq);code(r,202,null);return r.getBody().path("data");}
     String ackPath(JsonNode c){return "/internal/v1/sessions/"+c.path("sessionId").asText()+"/commands/"+c.path("commandId").asText()+"/result";}
     ObjectNode ackBody(JsonNode c,String state){return json.createObjectNode().put("state",state).put("generation",c.path("generation").asLong()).put("configHash",c.path("configHash").asText()).put("acknowledgedAt",clock.instant().toString());}
+    @Test
+    void expiredReadyCanBeRepreparedWithNewMeasurementsAndStarted() throws Exception {
+        var originalContext = prepare(1);
+        prepare(2);
+        var original = session(1);
+        var other = session(2);
+        var oldReport = storedReport(1);
+        int version = original.path("version").asInt();
+        clock.advance(301);
+
+        var reset = reprepare(1, version, hq);
+        code(reset, 200, null);
+        var resetSession = reset.getBody().path("data");
+        assertThat(resetSession.path("state").asText()).isEqualTo("PREPARING");
+        assertThat(resetSession.path("version").asInt()).isEqualTo(version + 1);
+        for (String field : List.of("configSnapshot", "baseline", "readiness", "analysisState")) {
+            assertThat(resetSession.hasNonNull(field)).as(field).isFalse();
+        }
+        state(1, "PREPARING");
+        assertThat(db.queryForObject("SELECT status FROM exam WHERE exam_id=1", String.class)).isEqualTo("PREPARING");
+        assertThat(session(2)).isEqualTo(other);
+
+        var control = json.readTree(db.queryForObject(
+                "SELECT control_json::text FROM exam_room_session WHERE session_id=1", String.class));
+        var history = control.at("/preparationResets/history/0");
+        assertThat(history.path("configSnapshot")).isEqualTo(original.path("configSnapshot"));
+        assertThat(history.path("baseline")).isEqualTo(original.path("baseline"));
+        assertThat(history.at("/actor/role").asText()).isEqualTo("HQ");
+        assertThat(history.path("reason").asText()).isEqualTo("기준선 재측정");
+        assertThat(control.path("preserve").asBoolean()).isTrue();
+
+        var context = call(HttpMethod.GET, "/internal/v1/sessions/1/preparation-context", null, SERVICE);
+        code(context, 200, null);
+        assertThat(context.getBody().at("/data/measurementRequests").isEmpty()).isTrue();
+        var baseline = call(HttpMethod.GET, "/api/v1/sessions/1/baseline", null, org);
+        code(baseline, 200, null);
+        assertThat(baseline.getBody().at("/data/resultStatus").asText()).isEqualTo("NOT_AVAILABLE");
+        baseline.getBody().at("/data/phases").forEach(phase ->
+                assertThat(phase.hasNonNull("latestRequest")).isFalse());
+
+        var oldReceipt = originalContext.at("/measurementRequests/EMPTY_ROOM");
+        var replay = call(HttpMethod.POST, "/api/v1/sessions/1/baseline-measurements", Map.of(
+                "phase", "EMPTY_ROOM", "commandId", oldReceipt.path("commandId").asText(),
+                "expectedVersion", oldReceipt.path("version").asInt() - 1), org);
+        code(replay, 202, null);
+        assertThat(replay.getBody().at("/data/measurementId")).isEqualTo(oldReceipt.path("measurementId"));
+        code(call(HttpMethod.PUT, "/internal/v1/sessions/1/preparation-evidence", oldReport, SERVICE), 200, null);
+
+        var staleMeasurementsReport = oldReport.deepCopy();
+        staleMeasurementsReport.put("reportId", UUID.randomUUID().toString());
+        staleMeasurementsReport.put("checkedAt", clock.instant().toString());
+        staleMeasurementsReport.path("nodes").forEach(node -> ((ObjectNode) node).put("heartbeatAt", clock.instant().toString()));
+        for (int i = 0; i < 2; i++) {
+            var phase = (ObjectNode) staleMeasurementsReport.path("phases").get(i);
+            phase.put("startedAt", clock.instant().minusSeconds(i == 0 ? 20 : 10).toString());
+            phase.put("completedAt", clock.instant().minusSeconds(i == 0 ? 10 : 0).toString());
+        }
+        var rejected = call(HttpMethod.PUT, "/internal/v1/sessions/1/preparation-evidence", staleMeasurementsReport, SERVICE);
+        code(rejected, 409, "PREPARATION_INCOMPLETE");
+        assertThat(rejected.getBody().at("/error/details/blockers").toString()).contains("BASELINE_MEASUREMENT_MISMATCH");
+        code(call(HttpMethod.POST, "/api/v1/sessions/1/ready",
+                Map.of("expectedVersion", version + 1), org), 409, "PREPARATION_INCOMPLETE");
+        assertThat(session(1)).isEqualTo(resetSession);
+
+        int otherVersion = other.path("version").asInt();
+        code(reprepare(2, otherVersion, org), 200, null);
+        var newContext = prepare(1, version + 1);
+        assertThat(newContext.at("/measurementRequests/EMPTY_ROOM/measurementId")).isNotEqualTo(oldReceipt.path("measurementId"));
+        var freshSession = session(1);
+        var freshBaseline = call(HttpMethod.GET, "/api/v1/sessions/1/baseline", null, org);
+        code(freshBaseline, 200, null);
+        assertThat(freshBaseline.getBody().at("/data/resultStatus").asText()).isEqualTo("VERIFIED");
+        var oldReportReplay = call(HttpMethod.PUT, "/internal/v1/sessions/1/preparation-evidence", oldReport, SERVICE);
+        code(oldReportReplay, 200, null);
+        assertThat(oldReportReplay.getBody().at("/data/reportId")).isEqualTo(oldReport.path("reportId"));
+        assertThat(oldReportReplay.getBody().at("/data/version").asInt()).isLessThan(freshSession.path("version").asInt());
+        assertThat(session(1)).isEqualTo(freshSession);
+        var afterReplay = call(HttpMethod.GET, "/api/v1/sessions/1/baseline", null, org);
+        code(afterReplay, 200, null);
+        assertThat(afterReplay.getBody().path("data")).isEqualTo(freshBaseline.getBody().path("data"));
+        prepare(2, otherVersion + 1);
+        start();
+        state(1, "STARTING");
+    }
+
+    @Test
+    void reprepareRejectsFreshSessionsUnauthorizedCallersAndAcceptedStarts() {
+        prepare(1);
+        prepare(2);
+        int version = session(1).path("version").asInt();
+        var fresh = reprepare(1, version, org);
+        code(fresh, 409, "SESSION_STATE_CONFLICT");
+        assertThat(fresh.getBody().at("/error/details/reason").asText()).isEqualTo("BASELINE_NOT_EXPIRED");
+        db.execute("INSERT INTO exam_operator(operator_id,exam_id,name,role) VALUES(4,1,'감독관','PROCTOR')");
+        db.execute("INSERT INTO operator_room(operator_id,exam_room_id,assigned_by) VALUES(4,1,1)");
+        for (String bearer : List.of(hall, token("OPERATOR", 3), token("ORG", 2), token("OPERATOR", 4))) {
+            code(reprepare(1, version, bearer), 403, "ACCESS_DENIED");
+        }
+        var stale = reprepare(1, version - 1, org);
+        code(stale, 409, "SESSION_STATE_CONFLICT");
+        assertThat(stale.getBody().at("/error/details/reason").asText()).isEqualTo("VERSION_MISMATCH");
+        start();
+        clock.advance(301);
+        code(reprepare(1, session(1).path("version").asInt(), hq), 409, "SESSION_STATE_CONFLICT");
+        state(1, "STARTING");
+        assertThat(session(1).hasNonNull("configSnapshot")).isTrue();
+
+        // 상태 표시만 복구된 데이터에서도 접수 이력은 별도로 검사합니다.
+        db.execute("UPDATE exam SET status='READY' WHERE exam_id=1");
+        db.execute("UPDATE exam_period SET status='READY' WHERE period_id=1");
+        db.execute("UPDATE exam_room_session SET state='READY' WHERE period_id=1");
+        var accepted = reprepare(1, session(1).path("version").asInt(), hq);
+        code(accepted, 409, "SESSION_STATE_CONFLICT");
+        assertThat(accepted.getBody().at("/error/details/reason").asText()).isEqualTo("REPREPARE_NOT_ALLOWED");
+        assertThat(session(1).hasNonNull("configSnapshot")).isTrue();
+    }
+
+    @Test
+    void reprepareRejectsLegacyReadySnapshotWithoutChangingPersistedSession() {
+        prepare(1);
+        db.update("""
+                UPDATE exam_room_session
+                SET config_snapshot = jsonb_set(config_snapshot, '{schemaVersion}', '1'::jsonb)
+                WHERE session_id = 1
+                """);
+        var before = db.queryForMap("""
+                SELECT state, version, config_snapshot::text, baseline_json::text, control_json::text
+                FROM exam_room_session WHERE session_id = 1
+                """);
+        clock.advance(301);
+
+        var response = reprepare(1, ((Number) before.get("version")).intValue(), hq);
+
+        code(response, 409, "SESSION_STATE_CONFLICT");
+        assertThat(response.getBody().at("/error/details/reason").asText())
+                .isEqualTo("PREPARATION_SNAPSHOT_UNSUPPORTED");
+        assertThat(db.queryForMap("""
+                SELECT state, version, config_snapshot::text, baseline_json::text, control_json::text
+                FROM exam_room_session WHERE session_id = 1
+                """)).isEqualTo(before);
+    }
+
+    @Test
+    void concurrentReprepareRequestsOnlyResetOnceAndRejectStart() throws Exception {
+        prepare(1);
+        prepare(2);
+        clock.advance(301);
+        int version = session(1).path("version").asInt();
+        var gate = new java.util.concurrent.CountDownLatch(1);
+        try (var pool = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+            var first = pool.submit(() -> { gate.await(); return reprepare(1, version, hq); });
+            var second = pool.submit(() -> { gate.await(); return reprepare(1, version, org); });
+            var start = pool.submit(() -> {
+                gate.await();
+                return call(HttpMethod.POST, "/api/v1/periods/1/start",
+                        Map.of("commandId", UUID.randomUUID().toString()), hq);
+            });
+            gate.countDown();
+            assertThat(List.of(first.get(10, java.util.concurrent.TimeUnit.SECONDS).getStatusCode().value(),
+                    second.get(10, java.util.concurrent.TimeUnit.SECONDS).getStatusCode().value()))
+                    .containsExactlyInAnyOrder(200, 409);
+            code(start.get(10, java.util.concurrent.TimeUnit.SECONDS), 409, "PREPARATION_INCOMPLETE");
+        }
+        assertThat(session(1).path("version").asInt()).isEqualTo(version + 1);
+        assertThat(db.queryForObject("SELECT jsonb_array_length(control_json #> '{preparationResets,history}') "
+                + "FROM exam_room_session WHERE session_id=1", Integer.class)).isEqualTo(1);
+        assertThat(db.queryForObject("SELECT count(*) FROM period_control_request", Integer.class)).isZero();
+    }
+
+    private ResponseEntity<JsonNode> reprepare(long id, int version, String bearer) {
+        return call(HttpMethod.POST, "/api/v1/sessions/" + id + "/reprepare",
+                Map.of("expectedVersion", version, "reason", "기준선 재측정"), bearer);
+    }
+
+    private JsonNode session(long id) {
+        var response = call(HttpMethod.GET, "/api/v1/sessions/" + id, null, org);
+        code(response, 200, null);
+        return response.getBody().path("data");
+    }
+
     JsonNode prepare(long id) {
-        var receipts=new LinkedHashMap<String,JsonNode>();int version=0;
+        return prepare(id, 0);
+    }
+
+    private JsonNode prepare(long id, int version) {
+        var receipts=new LinkedHashMap<String,JsonNode>();
         for(String phase:List.of("EMPTY_ROOM","AFTER_COLLECTION")) {
             var r=call(HttpMethod.POST,"/api/v1/sessions/"+id+"/baseline-measurements",Map.of("phase",phase,"commandId",UUID.randomUUID().toString(),"expectedVersion",version),org);code(r,202,null);var data=r.getBody().path("data");receipts.put(phase,data);version=data.path("version").asInt();
         }

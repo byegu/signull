@@ -7,10 +7,12 @@ import com.signull.service.access.AccessPolicy;
 import com.signull.service.auth.*;
 import com.signull.service.common.*;
 import com.signull.service.room.LayoutValidator;
+import com.signull.service.session.SessionView;
 import java.time.*;
 import java.util.*;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -45,7 +47,7 @@ public class PreparationEvidenceService {
         // 정상 형식의 최신 부정 관측은 기록해야 오래된 정상 관측으로 시작할 수 없습니다.
         var transientBlockers=Set.of("ANALYSIS_READINESS_STALE","SENSOR_HEARTBEAT_STALE");
         if(!fresh(json.instant(input,"checkedAt"),policy.evidenceMaxAge(),clock.instant())||blockers.stream().anyMatch(b->!transientBlockers.contains(b)))throw ControlJson.preparation(blockers,session.version());
-        var latest=latestEvidence(id);if(latest.isPresent()&&!json.instant(input,"checkedAt").isAfter(json.instant(latest.get().report(),"checkedAt")))throw ControlJson.conflict("EVIDENCE_OUT_OF_ORDER");
+        var latest=latestEvidence(session);if(latest.isPresent()&&!json.instant(input,"checkedAt").isAfter(json.instant(latest.get().report(),"checkedAt")))throw ControlJson.conflict("EVIDENCE_OUT_OF_ORDER");
         if(session.version()==Integer.MAX_VALUE)throw ControlJson.conflict("VERSION_EXHAUSTED");
         int inserted=jdbc.sql("""
             INSERT INTO session_preparation_evidence(session_id,report_id,payload_hash,config_hash,report_json,accepted_version,prior_baseline_json,accepted_at)
@@ -70,13 +72,13 @@ public class PreparationEvidenceService {
      * @return 확정된 세션 조회 결과
      */
     @Transactional
-    public com.signull.service.session.SessionView ready(SignullPrincipal subject,long id,JsonNode expectedVersion){
+    public SessionView ready(SignullPrincipal subject,long id,JsonNode expectedVersion){
         if(expectedVersion==null||!expectedVersion.isIntegralNumber()||!expectedVersion.canConvertToInt()||expectedVersion.intValue()<0)throw ApiProblem.invalid();
         require(subject,id);var lock=store.lock(store.periodFor(id));require(subject,id);var s=lock.session(id);
         if(s.version()!=expectedVersion.intValue())throw version(s.version(),"VERSION_MISMATCH");
         if(!Set.of("PREPARING","READY").contains(lock.examState())||!lock.periodState().equals("PREPARING")||!s.state().equals("PREPARING"))throw version(s.version(),"NOT_PREPARING");
         if(s.snapshot()!=null)throw version(s.version(),"SNAPSHOT_ALREADY_EXISTS");
-        var config=configuration(s,lock.rooms().get(s.roomId()));var evidence=latestEvidence(id);
+        var config=configuration(s,lock.rooms().get(s.roomId()));var evidence=latestEvidence(s);
         var blockers=inspect(s,lock.rooms().get(s.roomId()),config,evidence.map(Evidence::report).orElse(null));
         if(evidence.isPresent()&&!evidence.get().hash().equals(json.hash(config)))blockers.add("CONFIGURATION_CHANGED");
         if(!blockers.isEmpty())throw ControlJson.preparation(blockers,s.version());
@@ -86,7 +88,105 @@ public class PreparationEvidenceService {
         var control=(ObjectNode)s.control().deepCopy();var life=json.lifecycle(control);life.put("analysisState","READY");life.set("readiness",json.object().put("ready",true).put("policyVersion","control-mvp-v1").put("reportId",evidence.get().report().path("reportId").asText()));control.set("lifecycle",life);
         jdbc.sql("UPDATE exam_room_session SET state='READY',config_snapshot=CAST(:snapshot AS jsonb),control_json=CAST(:control AS jsonb),version=version+1 WHERE session_id=:id")
             .param("snapshot",snapshot.toString()).param("control",control.toString()).param("id",id).update();store.aggregate(lock.periodId(),lock.examId());
-        return jdbc.sql("SELECT * FROM exam_room_session WHERE session_id=:id").param("id",id).query((r,n)->com.signull.service.session.SessionView.fromRow(r,json.mapper())).single();
+        return sessionView(id);
+    }
+
+    /** 시작 전에 만료된 READY를 취소하고 이전 준비 자료를 이력으로 옮깁니다.
+     * @param subject 현재 기관 또는 해당 시험 본부
+     * @param id 대상 고사실 세션
+     * @param expectedVersion 클라이언트가 읽은 정수 버전
+     * @param reason 재준비 사유
+     * @return 새 준비를 시작할 수 있는 PREPARING 세션
+     */
+    @Transactional
+    public SessionView reprepare(SignullPrincipal subject, long id, JsonNode expectedVersion, JsonNode reason) {
+        if (expectedVersion == null || !expectedVersion.isIntegralNumber()
+                || !expectedVersion.canConvertToInt() || expectedVersion.intValue() < 0) throw ApiProblem.invalid();
+        if (reason == null || !reason.isTextual() || reason.textValue().isBlank()
+                || reason.textValue().length() > 500 || reason.textValue().indexOf(0) >= 0) throw ApiProblem.invalid();
+
+        requireReprepare(subject, id);
+        var locked = store.lock(store.periodFor(id));
+        var actor = requireReprepare(subject, id);
+        var session = locked.session(id);
+        int currentVersion = session.version();
+        if (currentVersion != expectedVersion.intValue()) throw version(currentVersion, "VERSION_MISMATCH");
+        if (!session.state().equals("READY") || !Set.of("PREPARING", "READY").contains(locked.periodState())
+                || !Set.of("PREPARING", "READY").contains(locked.examState())
+                || session.started() != null || session.ended() != null) {
+            throw version(currentVersion, "REPREPARE_NOT_ALLOWED");
+        }
+        boolean controlAccepted = jdbc.sql("SELECT EXISTS(SELECT 1 FROM period_control_request WHERE period_id=:id)")
+                .param("id", locked.periodId()).query(Boolean.class).single();
+        if (controlAccepted) throw version(currentVersion, "REPREPARE_NOT_ALLOWED");
+
+        var now = clock.instant();
+        if (!baselineExpired(session, now)) throw version(currentVersion, "BASELINE_NOT_EXPIRED");
+        if (currentVersion == Integer.MAX_VALUE) throw version(currentVersion, "VERSION_EXHAUSTED");
+
+        var control = (ObjectNode) session.control().deepCopy();
+        var lifecycle = json.lifecycle(control);
+        var entry = json.object().put("version", currentVersion + 1)
+                .put("resetAt", now.toString()).put("reason", reason.textValue());
+        entry.putObject("actor").put("type", actor.type().name()).put("id", Long.toString(actor.subjectId()))
+                .put("role", actor.role().name());
+        entry.set("configSnapshot", session.snapshot());
+        entry.set("baseline", session.baseline());
+        entry.set("readiness", lifecycle.get("readiness"));
+        PreparationResetHistory.append(control, entry);
+        lifecycle.remove(List.of("readiness", "analysisState"));
+        control.set("lifecycle", lifecycle);
+
+        jdbc.sql("""
+                UPDATE exam_room_session
+                SET state='PREPARING', config_snapshot=NULL, baseline_json=NULL,
+                    control_json=CAST(:control AS jsonb), version=version+1
+                WHERE session_id=:id
+                """).param("control", control.toString()).param("id", id).update();
+        store.aggregate(locked.periodId(), locked.examId());
+        return sessionView(id);
+    }
+
+    private SignullPrincipal requireReprepare(SignullPrincipal subject, long id) {
+        access.requireSession(subject, id, PREPARATION_WRITE);
+        var actor = access.requireCapability(subject, PREPARATION_WRITE);
+        if (actor.role() != SignullPrincipal.Role.ORG && actor.role() != SignullPrincipal.Role.HQ) {
+            throw new AccessDeniedException("Reprepare access denied");
+        }
+        auth.scope(actor);
+        return actor;
+    }
+
+    private boolean baselineExpired(LifecycleStore.Session session, Instant now) {
+        var snapshot = session.snapshot();
+        if (snapshot == null || !snapshot.path("schemaVersion").isInt()
+                || snapshot.path("schemaVersion").intValue() != 2) {
+            throw version(session.version(), "PREPARATION_SNAPSHOT_UNSUPPORTED");
+        }
+        var phases = snapshot.path("baselineEvidence").path("phases");
+        if (!phases.isArray() || phases.size() != 2) {
+            throw version(session.version(), "PREPARATION_SNAPSHOT_UNSUPPORTED");
+        }
+        var names = new HashSet<String>();
+        boolean expired = false;
+        var cutoff = now.minus(policy.baselineMaxAge());
+        for (var phase : phases) {
+            var name = phase.path("phase").asText();
+            if (!Set.of("EMPTY_ROOM", "AFTER_COLLECTION").contains(name) || !names.add(name)) {
+                throw version(session.version(), "PREPARATION_SNAPSHOT_UNSUPPORTED");
+            }
+            try {
+                expired |= json.instant(phase, "completedAt").isBefore(cutoff);
+            } catch (ApiProblem ex) {
+                throw version(session.version(), "PREPARATION_SNAPSHOT_UNSUPPORTED");
+            }
+        }
+        return expired;
+    }
+
+    private SessionView sessionView(long id) {
+        return jdbc.sql("SELECT * FROM exam_room_session WHERE session_id=:id").param("id", id)
+                .query((row, index) -> SessionView.fromRow(row, json.mapper())).single();
     }
     ObjectNode configuration(LifecycleStore.Session session,LifecycleStore.Room room){
         var config=json.object().put("dataKind",session.dataKind()).put("layoutVersion",room.layoutVersion());config.set("layout",room.layout());var nodes=config.putArray("sensors");
@@ -98,12 +198,20 @@ public class PreparationEvidenceService {
         var allowed=config.putArray("allowedSignals");jdbc.sql("SELECT signal_key,signal_type FROM allowed_device WHERE session_id=:id AND revoked_at IS NULL ORDER BY signal_type,signal_key").param("id",session.id()).query((r,n)->{allowed.addObject().put("signalKey",r.getString(1)).put("signalType",r.getString(2));return 0;}).list();return config;
     }
     List<String> startBlockers(LifecycleStore.Session session,LifecycleStore.Room room){
-        var config=configuration(session,room);var evidence=latestEvidence(session.id());var blockers=inspect(session,room,config,evidence.map(Evidence::report).orElse(null));
+        var config=configuration(session,room);var evidence=latestEvidence(session);var blockers=inspect(session,room,config,evidence.map(Evidence::report).orElse(null));
         if(session.snapshot()==null||session.snapshot().path("schemaVersion").asInt()!=2||!session.snapshot().path("configHash").asText().equals(json.hash(config)))blockers.add("SNAPSHOT_CONFIGURATION_MISMATCH");
         if(evidence.isPresent()&&!evidence.get().hash().equals(json.hash(config)))blockers.add("CONFIGURATION_CHANGED");
         if(session.snapshot()!=null&&evidence.isPresent()&&!json.hash(session.snapshot().path("baselineEvidence").path("phases")).equals(json.hash(evidence.get().report().path("phases"))))blockers.add("BASELINE_SNAPSHOT_MISMATCH");return blockers;
     }
-    private Optional<Evidence> latestEvidence(long id){return jdbc.sql("SELECT config_hash,report_json::text FROM session_preparation_evidence WHERE session_id=:id ORDER BY accepted_version DESC LIMIT 1").param("id",id).query((r,n)->new Evidence(r.getString(1),json.read(r.getString(2)))).optional();}
+    private Optional<Evidence> latestEvidence(LifecycleStore.Session session) {
+        return jdbc.sql("""
+                SELECT config_hash, report_json::text
+                FROM session_preparation_evidence
+                WHERE session_id=:id AND accepted_version>:resetVersion
+                ORDER BY accepted_version DESC LIMIT 1
+                """).param("id", session.id()).param("resetVersion", PreparationResetHistory.lastVersion(session.control()))
+                .query((row, index) -> new Evidence(row.getString(1), json.read(row.getString(2)))).optional();
+    }
     private List<String> inspect(LifecycleStore.Session session,LifecycleStore.Room room,JsonNode config,JsonNode report){
         var blockers=new ArrayList<String>();if(!room.confirmed())blockers.add("LAYOUT_NOT_CONFIRMED");try{validator.validate(room.layout());}catch(ApiProblem e){blockers.add("LAYOUT_INVALID");}
         if(session.baseline()==null&&report==null)blockers.add("BASELINE_REQUIRED");if(config.path("sensors").size()<policy.minimumSensors())blockers.add("MINIMUM_SENSOR_COUNT");
@@ -131,9 +239,42 @@ public class PreparationEvidenceService {
     }
     private boolean isTrue(JsonNode value){return value.isBoolean()&&value.booleanValue();}
     private boolean fresh(Instant time,Duration age,Instant now){return !time.isAfter(now.plus(policy.clockSkew()))&&!time.isBefore(now.minus(age));}
-    private ObjectNode latest(JsonNode control){var result=json.object();var ns=control.get("baselineMeasurementRequests");if(ns==null)return result;if(!ns.isObject()||!ns.path("schemaVersion").isIntegralNumber()||!ns.path("schemaVersion").canConvertToInt()||ns.path("schemaVersion").asInt()!=1||!ns.path("requests").isObject())throw ControlJson.conflict("BASELINE_STORAGE_UNSUPPORTED");
-        ns.path("requests").properties().forEach(item->{var entry=item.getValue();var receipt=entry.path("receipt");
-        try{if(!receipt.isObject()||!json.uuid(receipt.get("commandId")).equals(item.getKey())||json.integer(receipt,"version")!=json.integer(entry,"expectedVersion")+1||!receipt.path("status").asText().equals("QUEUED")||!receipt.path("dispatchStatus").asText().equals("NOT_DISPATCHED"))throw ApiProblem.invalid();json.uuid(receipt.get("measurementId"));json.instant(receipt,"requestedAt");json.integer(receipt,"requestedLayoutVersion");}catch(ApiProblem e){throw ControlJson.conflict("BASELINE_STORAGE_UNSUPPORTED");}String phase=receipt.path("phase").asText();if(!Set.of("EMPTY_ROOM","AFTER_COLLECTION").contains(phase))throw ControlJson.conflict("BASELINE_STORAGE_UNSUPPORTED");if(!result.has(phase)||result.path(phase).path("version").asInt()<receipt.path("version").asInt())result.set(phase,receipt.deepCopy());});return result;}
+    private ObjectNode latest(JsonNode control) {
+        var result = json.object();
+        int resetVersion = PreparationResetHistory.lastVersion(control);
+        var namespace = control.get("baselineMeasurementRequests");
+        if (namespace == null) return result;
+        var schema = namespace.path("schemaVersion");
+        if (!namespace.isObject() || !schema.isIntegralNumber() || !schema.canConvertToInt()
+                || schema.intValue() != 1 || !namespace.path("requests").isObject()) {
+            throw ControlJson.conflict("BASELINE_STORAGE_UNSUPPORTED");
+        }
+        for (var item : namespace.path("requests").properties()) {
+            var entry = item.getValue();
+            var receipt = entry.path("receipt");
+            long receiptVersion;
+            try {
+                receiptVersion = json.integer(receipt, "version");
+                if (!receipt.isObject() || !json.uuid(receipt.get("commandId")).equals(item.getKey())
+                        || receiptVersion != json.integer(entry, "expectedVersion") + 1
+                        || !receipt.path("status").asText().equals("QUEUED")
+                        || !receipt.path("dispatchStatus").asText().equals("NOT_DISPATCHED")) throw ApiProblem.invalid();
+                json.uuid(receipt.get("measurementId"));
+                json.instant(receipt, "requestedAt");
+                json.integer(receipt, "requestedLayoutVersion");
+            } catch (ApiProblem ex) {
+                throw ControlJson.conflict("BASELINE_STORAGE_UNSUPPORTED");
+            }
+            var phase = receipt.path("phase").asText();
+            if (!Set.of("EMPTY_ROOM", "AFTER_COLLECTION").contains(phase)) {
+                throw ControlJson.conflict("BASELINE_STORAGE_UNSUPPORTED");
+            }
+            if (receiptVersion > resetVersion && receiptVersion > result.path(phase).path("version").asLong()) {
+                result.set(phase, receipt.deepCopy());
+            }
+        }
+        return result;
+    }
     private LifecycleStore.Session read(long id){var period=store.periodFor(id);return jdbc.sql("SELECT s.*,ep.exam_id FROM exam_room_session s JOIN exam_period ep ON ep.period_id=s.period_id WHERE s.session_id=:id").param("id",id).query((r,n)->new LifecycleStore.Session(id,period,r.getLong("exam_room_id"),r.getString("state"),r.getInt("version"),r.getString("data_kind"),json.read(r.getString("config_snapshot")),json.read(r.getString("baseline_json")),json.read(r.getString("control_json")),null,null)).single();}
     private LifecycleStore.Room room(long id){return jdbc.sql("SELECT * FROM exam_room WHERE exam_room_id=:id").param("id",id).query((r,n)->new LifecycleStore.Room(id,r.getLong("organization_id"),json.read(r.getString("layout_json")),r.getInt("layout_version"),r.getBoolean("layout_confirmed"))).single();}
     private void require(SignullPrincipal p,long id){access.requireSession(p,id,PREPARATION_WRITE);auth.scope(access.requireCapability(p,PREPARATION_WRITE));}

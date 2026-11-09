@@ -9,6 +9,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.signull.service.access.AccessPolicy;
 import com.signull.service.auth.*;
 import com.signull.service.common.ApiProblem;
+import com.signull.service.common.PreparationResetHistory;
 import java.time.*;
 import java.util.*;
 import org.springframework.http.HttpStatus;
@@ -81,9 +82,12 @@ public class BaselineService {
         var row=jdbc.sql("SELECT version,baseline_json::text,control_json::text FROM exam_room_session WHERE session_id=:id")
                 .param("id",sessionId).query((r,n)->new ReadRow(r.getInt(1),r.getString(2),r.getString(3))).single();
         var latest=new HashMap<String,Accepted>();
-        var entries=requests(object(read(row.control())));
+        var control = object(read(row.control()));
+        int resetVersion = PreparationResetHistory.lastVersion(control);
+        var entries=requests(control);
         entries.properties().forEach(entry->{
             var receipt=stored(entry.getKey(),entry.getValue()).receipt();
+            if (receipt.version() <= resetVersion) return;
             var old=latest.get(receipt.phase());if(old==null || old.version()<receipt.version()) latest.put(receipt.phase(),receipt);
         });
         var phases=PHASES.stream().map(phase->new Phase(phase,latest.get(phase))).toList();

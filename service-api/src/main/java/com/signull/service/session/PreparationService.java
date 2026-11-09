@@ -8,4 +8,7 @@ public class PreparationService {
  private final PreparationEvidenceService preparation;
  PreparationService(PreparationEvidenceService preparation){this.preparation=preparation;}
  SessionView requestReady(SignullPrincipal subject,long id,SessionModels.Ready input){return preparation.ready(subject,id,input.expectedVersion());}
+ SessionView requestReprepare(SignullPrincipal subject, long id, SessionModels.Reprepare input) {
+     return preparation.reprepare(subject, id, input.expectedVersion(), input.reason());
+ }
 }
