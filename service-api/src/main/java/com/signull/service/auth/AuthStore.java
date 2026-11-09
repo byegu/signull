@@ -21,6 +21,15 @@ public class AuthStore {
                 .param("loginId", loginId).query((rs,n) -> new Credentials(rs.getLong(1),rs.getString(2))).optional();
     }
 
+    /** 검증된 인증 주체의 소속기관 표시명을 조회합니다. 요청 파라미터로 기관을 선택하지 않습니다.
+     * @param organizationId 현재 DB에서 확인한 소속기관 ID
+     * @return 소속기관의 현재 이름
+     */
+    String organizationName(long organizationId) {
+        return jdbc.sql("SELECT name FROM organization WHERE organization_id=:id").param("id", organizationId)
+                .query(String.class).optional().orElseThrow(AuthStore::invalidIdentity);
+    }
+
     /** DB의 최신 역할·소속으로 주체를 다시 구성합니다.
      * @param type 서명 검증을 마친 주체 구분
      * @param id 주체 ID

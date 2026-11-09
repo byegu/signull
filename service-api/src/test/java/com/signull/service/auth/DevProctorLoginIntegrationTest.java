@@ -62,6 +62,7 @@ class DevProctorLoginIntegrationTest {
             assertThat(me.getStatusCode().value()).isEqualTo(200);
             var data = me.getBody().path("data");
             assertThat(data.path("role").asText()).isEqualTo("PROCTOR");
+            assertThat(data.path("organizationName").asText()).isEqualTo("감독관 연동 테스트 기관");
             assertThat(data.path("roomIds").size()).isEqualTo(1);
             assertThat(data.path("roomIds").get(0).asText()).isEqualTo(row[2]);
         }

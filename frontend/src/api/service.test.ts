@@ -3,9 +3,22 @@ import { toScanLayoutInput } from '../lib/photo/toLayout';
 import { videoSensors } from '../lib/video/sensors';
 import type { LayoutResult, VideoLayoutResult } from './layout';
 import result from './mock/fixtures/room103.json';
-import { fromRoom04, toRoom04, saveServerRoom } from './service';
+import { fromRoom04, toRoom04, saveServerRoom, serviceMe } from './service';
 
 afterEach(() => vi.unstubAllGlobals());
+
+it.each(['ORG', 'PROCTOR'])('%s 계정의 실제 소속기관명을 현재 사용자에 보존한다', async (role) => {
+  vi.stubGlobal('localStorage', { getItem: () => 'server-token' });
+  const fetch = vi.fn(async () => new Response(JSON.stringify({ data: {
+    name: role === 'ORG' ? '기관 계정' : '감독관A', role, organizationId: '7',
+    organizationName: '실제 소속 기관', roomIds: ['12'],
+  } })));
+  vi.stubGlobal('fetch', fetch);
+  expect(await serviceMe()).toMatchObject({ organizationName: '실제 소속 기관', email: '' });
+  expect(fetch).toHaveBeenCalledWith('/api/v1/me', expect.objectContaining({
+    headers: expect.objectContaining({ Authorization: 'Bearer server-token' }),
+  }));
+});
 
 it('배정 조회 중 로그인 토큰이 바뀌면 새 로그인으로 저장 요청을 이어 가지 않는다', async () => {
   let session = 'test-session-A';

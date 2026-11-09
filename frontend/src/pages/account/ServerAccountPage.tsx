@@ -1,0 +1,46 @@
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { serviceMe } from '../../api/service';
+import { ROLE_LABEL } from '../../app/roles';
+import { LogoutDialog, Page } from '../../components/Shell';
+import { ErrorState } from '../../components/ui';
+import { useAsync } from '../../lib/useAsync';
+import './account.css';
+
+/** 서버 로그인 계정은 실제 /me만 조회한다. 미지원 수정·이력·코드 기능을 목업으로 대신하지 않는다. */
+export function ServerAccountPage({ editing = false }: { editing?: boolean }) {
+  const profile = useAsync(serviceMe);
+  const [confirmLogout, setConfirmLogout] = useState(false);
+  const user = profile.data;
+  return (
+    <Page crumbs={['공통', '내 정보']} className="account-page">
+      <header className="account-heading">
+        <h1>내 정보</h1>
+        <p>로그인한 계정의 소속기관과 역할을 확인해 주세요.</p>
+      </header>
+      <div className="account-grid">
+        <section className="card account-card">
+          <h2>기본 정보</h2>
+          {profile.error ? <ErrorState message={profile.error} onRetry={profile.reload} /> : profile.loading || !user ? (
+            <p className="account-help" role="status">계정 정보를 불러오는 중…</p>
+          ) : (
+            <dl className="account-profile">
+              <div><dt>이름</dt><dd>{user.name}</dd></div>
+              <div><dt>소속기관</dt><dd>{user.organizationName || '기관명 정보가 제공되지 않았어요'}</dd></div>
+              <div><dt>역할</dt><dd>{ROLE_LABEL[user.role]}</dd></div>
+            </dl>
+          )}
+          <p className="account-help">이름·이메일 수정은 현재 지원하지 않아요. 정보 변경이 필요하면 운영팀에 문의해 주세요.</p>
+          {editing && <Link to="/account" className="btn">내 정보로 돌아가기</Link>}
+        </section>
+        <section className="card account-card">
+          <h2>계정 이용 안내</h2>
+          <p className="account-code-help">로그인 이력 조회와 접속 코드 조회·재발급은 현재 지원하지 않아요.</p>
+          <p className="account-help">공용 기기에서는 사용 후 로그아웃해 주세요.</p>
+          <button type="button" className="btn" onClick={() => setConfirmLogout(true)}>로그아웃</button>
+          <LogoutDialog open={confirmLogout} onClose={() => setConfirmLogout(false)} />
+        </section>
+      </div>
+    </Page>
+  );
+}

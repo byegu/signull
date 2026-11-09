@@ -120,7 +120,7 @@ export function Shell() {
       <div className="main">
         <Outlet />
       </div>
-      {USE_MOCK && !(user.role === 'hq_admin' && SERVICE_API && hasServiceToken()) && (
+      {USE_MOCK && !hasServiceToken() && (
         <button
           className="mock-tag"
           title="목업 데이터를 처음 상태로 되돌립니다"
