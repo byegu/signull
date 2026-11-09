@@ -508,6 +508,9 @@ a { color: inherit; }
 .logout-modal { --ink: #0e1b34; --muted: #5a6275; --line: #e2e5eb; padding: 30px 32px 40px; min-height: 264px; gap: 0; box-shadow: 0 8px 32px rgba(13,20,38,.16); }
 .logout-modal h2 { font-size: 22px; line-height: 28px; margin-bottom: 20px; }
 .logout-modal .modal-body { font-size: 13px; line-height: 20px; }
+/* 안내 문장을 문단으로 나눠도 기존 창 높이를 유지하고, 미저장 경고만 한 줄 띄운다 */
+.logout-modal .modal-body p { margin: 0; }
+.logout-modal .modal-body p + p { margin-top: 8px; }
 .logout-modal .modal-actions { margin-top: auto; padding-top: 32px; gap: 16px; }
 .logout-modal .btn { height: 48px; border-radius: 9px; font-weight: 700; }
 @media (max-width: 760px) {

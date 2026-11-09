@@ -1,10 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { Link, useNavigate } from 'react-router-dom';
 import { api, type RoomLayout, type Seat } from '../../api';
 import { FloorPlan, layoutPlanProps } from '../../components/FloorPlan';
 import { Page } from '../../components/Shell';
 import { SetupHead } from '../../components/Stepper';
 import { Modal } from '../../components/ui';
+import { useUnsavedChangesGuard } from '../../components/UnsavedChangesGuard';
+import { areSeatsChanged } from '../../lib/layoutChanges';
 import { renumberSeats, round2, seatConflicts } from '../../lib/grid';
 import { afterLayoutSave, type AfterLayoutSave } from '../../lib/setupProgress';
 import { errorMessage, useAsync } from '../../lib/useAsync';
@@ -37,7 +40,8 @@ export function LayoutEditPage() {
   const [deleteIds, setDeleteIds] = useState<Set<string>>(new Set());
   const [history, setHistory] = useState<RoomLayout[]>([]);
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const [leaveTo, setLeaveTo] = useState<string | null>(null);
+  const [baseline, setBaseline] = useState<RoomLayout | null>(null);
+  const [coordinateDraftChanged, setCoordinateDraftChanged] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -49,7 +53,11 @@ export function LayoutEditPage() {
     const l = home.data?.layout;
     if (!l) return;
     setLayout(l);
+    setBaseline(l);
   }, [home.data]);
+
+  const dirty = !!layout && !!baseline && areSeatsChanged(baseline.seats, layout.seats);
+  const guard = useUnsavedChangesGuard(dirty || coordinateDraftChanged, busy, 'layout-confirm');
 
   const room = home.data?.room;
   const selected = layout?.seats.find((s) => s.seatId === selectedId) ?? null;
@@ -84,8 +92,7 @@ export function LayoutEditPage() {
   };
   const requestLeave = (path: string) => {
     if (busy) return;
-    if (layout !== home.data?.layout) setLeaveTo(path);
-    else navigate(path);
+    navigate(path);
   };
   const deleteSelected = () => {
     const count = deleteIds.size;
@@ -107,7 +114,7 @@ export function LayoutEditPage() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // 모달이 열려 있으면 배경 편집을 막는다 (모달의 Esc·Tab 은 Modal 이 처리)
-      if (busy || deleteOpen || leaveTo || saved) return;
+      if (busy || deleteOpen || guard.blocked || saved) return;
       // 글자를 넣는 칸에서는 지우기·되돌리기를 그 칸이 쓰게 둔다. 도구 버튼에 포커스가 남아 있어도 단축키는 동작한다
       const t = e.target;
       if (t instanceof HTMLElement && (t.isContentEditable || t.closest('input, textarea, select'))) return;
@@ -141,6 +148,8 @@ export function LayoutEditPage() {
     setError(null);
     try {
       await api.saveLayout(layout);
+      // 저장 성공 뒤에는 완료 안내에서 이동해도 미저장으로 보지 않는다.
+      flushSync(() => setBaseline(layout));
       // 이어갈 준비 단계는 저장 뒤 최신 단계 상태로 정한다. 다시 못 읽으면 저장 전 값으로 짐작하지 않는다
       const steps = await api.getHome().then((h) => h.steps, () => null);
       setSaved({ firstRegistration, next: afterLayoutSave(steps) });
@@ -330,11 +339,31 @@ export function LayoutEditPage() {
               <div className="row-fields">
                 <label className="field">
                   가로 위치 (m)
-                  <input disabled={busy} key={`x-${selected.seatId}-${selected.posXM}`} defaultValue={selected.posXM.toFixed(2)} onBlur={(e) => setSeatField('posXM', e.target.value)} inputMode="decimal" />
+                  <input
+                    disabled={busy}
+                    key={`x-${selected.seatId}-${selected.posXM}`}
+                    defaultValue={selected.posXM.toFixed(2)}
+                    onChange={(e) => setCoordinateDraftChanged(Number(e.target.value) !== selected.posXM)}
+                    onBlur={(e) => {
+                      setSeatField('posXM', e.target.value);
+                      setCoordinateDraftChanged(false);
+                    }}
+                    inputMode="decimal"
+                  />
                 </label>
                 <label className="field">
                   칠판에서 (m)
-                  <input disabled={busy} key={`y-${selected.seatId}-${selected.posYM}`} defaultValue={selected.posYM.toFixed(2)} onBlur={(e) => setSeatField('posYM', e.target.value)} inputMode="decimal" />
+                  <input
+                    disabled={busy}
+                    key={`y-${selected.seatId}-${selected.posYM}`}
+                    defaultValue={selected.posYM.toFixed(2)}
+                    onChange={(e) => setCoordinateDraftChanged(Number(e.target.value) !== selected.posYM)}
+                    onBlur={(e) => {
+                      setSeatField('posYM', e.target.value);
+                      setCoordinateDraftChanged(false);
+                    }}
+                    inputMode="decimal"
+                  />
                 </label>
               </div>
             </>
@@ -408,7 +437,7 @@ export function LayoutEditPage() {
       </div>
       {/* 취소 버튼·Esc·배경 클릭 모두 closeDeleteModal 로 닫는다 */}
       <Modal
-        open={deleteOpen}
+        open={deleteOpen && !guard.blocked}
         title={`선택한 자리 ${deleteIds.size}개를 삭제할까요?`}
         className="layout-confirm"
         onClose={closeDeleteModal}
@@ -427,27 +456,10 @@ export function LayoutEditPage() {
         <p>남은 자리의 번호는 바뀌지 않아요.</p>
         <p>삭제 후에는 실행 취소로 되돌릴 수 있어요.</p>
       </Modal>
-      <Modal
-        open={leaveTo !== null}
-        title="저장하지 않은 변경이 있어요"
-        className="layout-confirm"
-        onClose={() => setLeaveTo(null)}
-        actions={
-          <>
-            <button type="button" className="btn" onClick={() => setLeaveTo(null)}>
-              계속 편집
-            </button>
-            <button type="button" className="btn btn-primary" onClick={() => leaveTo && navigate(leaveTo)}>
-              변경 취소하고 이동
-            </button>
-          </>
-        }
-      >
-        <p>이동하면 현재 편집한 내용은 저장되지 않아요.</p>
-      </Modal>
+      {guard.dialog}
       {/* 저장은 끝났으므로 Esc·배경 클릭으로 닫으면 홈으로 간다 */}
       <Modal
-        open={saved !== null}
+        open={saved !== null && !guard.blocked}
         title={saved?.firstRegistration ? '고사실 등록을 마쳤어요' : '배치를 저장했어요'}
         className="layout-confirm"
         onClose={() => navigate('/')}

@@ -36,5 +36,5 @@
  .layout-canvas .floor { min-height: 240px; }
  .layout-editor-page .actions .right { flex-wrap: wrap; }
  /* 도구·버튼만 손가락 크기로. 좌석 끌기 방식은 그대로 둔다 */
- .layout-toolbar .tool, .layout-editor-page .btn { min-height: 44px; }
+ .layout-toolbar .tool, .layout-editor-page .btn, .layout-confirm .btn { min-height: 44px; }
 }
