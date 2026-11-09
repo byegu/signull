@@ -1041,3 +1041,44 @@ def test_free_models_can_be_turned_off(monkeypatch):
 def test_mem_note_is_safe():
     import server
     assert isinstance(server.mem_note(), str) and server.mem_note()
+
+
+def test_track_memory_frames_modes(monkeypatch):
+    from video_models import track_memory_frames
+    monkeypatch.delenv("LAYOUT_TRACK_MEMORY", raising=False)
+    assert track_memory_frames(7) == 7
+    monkeypatch.setenv("LAYOUT_TRACK_MEMORY", "0")
+    assert track_memory_frames(7) == 0
+    monkeypatch.setenv("LAYOUT_TRACK_MEMORY", "3")
+    assert track_memory_frames(7) == 7  # 추적기가 읽는 수보다 작게는 줄이지 않는다
+    monkeypatch.setenv("LAYOUT_TRACK_MEMORY", "20")
+    assert track_memory_frames(7) == 20
+
+
+def test_prune_tracker_memory_keeps_recent_and_conditioning_frames():
+    from types import SimpleNamespace
+
+    from video_models import prune_tracker_memory
+    outs = {k: {"cond_frame_outputs": {0: "c"}, "non_cond_frame_outputs": {f: f for f in range(1, 11)}} for k in (1, 2)}
+    session = SimpleNamespace(output_dict_per_obj=outs)
+    assert prune_tracker_memory(session, frame_idx=10, keep=3) == 2 * 6
+    for per in outs.values():
+        assert sorted(per["non_cond_frame_outputs"]) == [7, 8, 9, 10]
+        assert per["cond_frame_outputs"] == {0: "c"}
+
+
+def test_release_cached_gpu_only_when_slack_is_large():
+    from types import SimpleNamespace
+
+    from video_models import CACHE_SLACK, release_cached_gpu
+    calls = []
+
+    def fake(reserved, allocated, ok=True):
+        cuda = SimpleNamespace(is_available=lambda: ok, memory_reserved=lambda: reserved,
+                               memory_allocated=lambda: allocated, empty_cache=lambda: calls.append(1))
+        return SimpleNamespace(cuda=cuda)
+
+    assert not release_cached_gpu(fake(0, 0, ok=False))
+    assert not release_cached_gpu(fake(CACHE_SLACK + 10, 20))
+    assert release_cached_gpu(fake(3 * CACHE_SLACK, CACHE_SLACK))
+    assert calls == [1]
