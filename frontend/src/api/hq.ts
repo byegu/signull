@@ -55,4 +55,7 @@ function id(value: string) {
   return value;
 }
 export const roomView = (roomId: string, signal?: AbortSignal) => serviceRequest<HqRoomDetail>('GET', `/rooms/${id(roomId)}`, undefined, signal);
+/** 세션 사건 목록(EVENT-01). 사건 ID 오름차순이다 */
+export interface HqEvent { eventId: string; sessionId: string; eventVersion: string; revision: number; severity: 'INFO' | 'SUSPICIOUS' | 'HIGH'; status: string; firstObservedAt: string; lastObservedAt: string }
+export const sessionEvents = (sessionId: string, signal?: AbortSignal) => allPages<HqEvent>(`/sessions/${id(sessionId)}/events`, signal);
 export const roomCloud = (roomId: string, signal?: AbortSignal) => serviceRequest<RoomCloud | null>('GET', `/rooms/${id(roomId)}/cloud`, undefined, signal);

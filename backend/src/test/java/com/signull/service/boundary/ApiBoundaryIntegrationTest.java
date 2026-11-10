@@ -55,6 +55,7 @@ class ApiBoundaryIntegrationTest {
     @Test void validBoundariesAreExplicitlyUnimplementedAndNeverMutateDatabase() {
         var before=snapshot();
         for(var e:endpoints()) {
+            if(e.feature().equals("EVENT-01")) continue;
             var r=call(e.method(),e.path(),e.body(),org);code(r,501,"FEATURE_NOT_IMPLEMENTED");
             assertThat(r.getBody().path("error").path("details").path("feature").asText()).isEqualTo(e.feature());
             assertThat(r.getBody().has("data")).isFalse();
@@ -71,8 +72,9 @@ class ApiBoundaryIntegrationTest {
     @Test void operatorRolesRetainPreparationAndEventSeparation() {
         for(var e:endpoints()) {
             boolean event=e.feature().startsWith("EVENT");
-            code(call(e.method(),e.path(),e.body(),token("OPERATOR",1)),501,"FEATURE_NOT_IMPLEMENTED");
-            code(call(e.method(),e.path(),e.body(),token("OPERATOR",2)),event?501:403,event?"FEATURE_NOT_IMPLEMENTED":"ACCESS_DENIED");
+            reached(call(e.method(),e.path(),e.body(),token("OPERATOR",1)),e);
+            if(event) reached(call(e.method(),e.path(),e.body(),token("OPERATOR",2)),e);
+            else code(call(e.method(),e.path(),e.body(),token("OPERATOR",2)),403,"ACCESS_DENIED");
             code(call(e.method(),e.path(),e.body(),token("OPERATOR",3)),event?403:501,event?"ACCESS_DENIED":"FEATURE_NOT_IMPLEMENTED");
         }
     }
@@ -125,7 +127,10 @@ class ApiBoundaryIntegrationTest {
     }
     @Test void listQueryValidationDoesNotInventSeverityVocabularyOrExposeData() {
         for(String q:List.of("limit=0","limit=101","limit=abc","severity=","status=UNKNOWN","cursor=")) code(call(HttpMethod.GET,"/api/v1/sessions/1/events?"+q,null,org),400,"INVALID_REQUEST");
-        for(String severity:List.of("HIGH","SUSPICIOUS")) code(call(HttpMethod.GET,"/api/v1/sessions/1/events?severity="+severity+"&status=OPEN&limit=20",null,org),501,"FEATURE_NOT_IMPLEMENTED");
+        var high=call(HttpMethod.GET,"/api/v1/sessions/1/events?severity=HIGH&status=OPEN&limit=20",null,org);code(high,200,null);
+        assertThat(high.getBody().path("data").path("items").findValuesAsText("eventId")).containsExactly("1");
+        var none=call(HttpMethod.GET,"/api/v1/sessions/1/events?severity=SUSPICIOUS&status=OPEN&limit=20",null,org);code(none,200,null);
+        assertThat(none.getBody().path("data").path("items")).isEmpty();
     }
     @Test void explicitNullAndOverflowInputsAreRejected() {
         for(var e:endpoints().subList(0,5)) {
@@ -178,5 +183,7 @@ class ApiBoundaryIntegrationTest {
 
     ResponseEntity<JsonNode> call(HttpMethod method,String path,Object body,String bearer) {var headers=new HttpHeaders();if(bearer!=null) headers.setBearerAuth(bearer);headers.setContentType(MediaType.APPLICATION_JSON);return client.exchange(URI.create(client.getRootUri()+path),method,new HttpEntity<>(body,headers),JsonNode.class);}
     String token(String type,long id) {var now=Instant.now();var claims=JwtClaimsSet.builder().issuer("signull-service-api").audience(List.of("signull-web")).subject(Long.toString(id)).issuedAt(now).notBefore(now).expiresAt(now.plusSeconds(300)).claim("principalType",type).build();return encoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(),claims)).getTokenValue();}
+    /** 구현된 EVENT-01은 200, 나머지 경계는 501이다. */
+    void reached(ResponseEntity<JsonNode> response,Endpoint e) {if(e.feature().equals("EVENT-01")) code(response,200,null);else code(response,501,"FEATURE_NOT_IMPLEMENTED");}
     void code(ResponseEntity<JsonNode> response,int status,String error) {assertThat(response.getStatusCode().value()).describedAs(String.valueOf(response.getBody())).isEqualTo(status);if(error!=null) assertThat(response.getBody().path("error").path("code").asText()).isEqualTo(error);}
 }
