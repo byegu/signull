@@ -87,7 +87,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST,"/api/v1/sensors/{nodeId}/identify",
                                 "/api/v1/sessions/{sessionId}/sensor-replacements","/api/v1/sessions/{sessionId}/sensor-exclusions",
                                 "/api/v1/sessions/{sessionId}/test/start","/api/v1/sessions/{sessionId}/test/stop").authenticated()
-                        .requestMatchers(HttpMethod.GET,"/api/v1/sessions/{sessionId}/events","/api/v1/events/{eventId}").authenticated()
+                        .requestMatchers(HttpMethod.GET,"/api/v1/sessions/{sessionId}/events","/api/v1/rooms/{roomId}/events","/api/v1/events/{eventId}").authenticated()
                         .requestMatchers(HttpMethod.POST,"/api/v1/sessions/{sessionId}/reports").authenticated()
                         .requestMatchers(HttpMethod.GET,"/api/v1/reports","/api/v1/reports/{reportId}").authenticated()
                         .requestMatchers(HttpMethod.GET,"/api/v1/events/stream").authenticated()

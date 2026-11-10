@@ -89,6 +89,16 @@ class EventStreamIntegrationTest {
         assertThat(list.getBody().path("data").path("items").findValuesAsText("eventId")).containsExactly(eventId);
         assertThat(list.getBody().path("data").path("items").get(0).path("revision").asInt()).isEqualTo(2);
 
+        // 시험을 고르지 않은 대시보드는 고사실 단위로 읽는다. 좌석 후보도 함께 온다
+        var room=client.exchange(URI.create(client.getRootUri()+"/api/v1/rooms/1/events"),HttpMethod.GET,new HttpEntity<>(auth(token("ORG",1))),JsonNode.class);
+        code(room,200);
+        var item=room.getBody().path("data").path("items").get(0);
+        assertThat(item.path("eventId").asText()).isEqualTo(eventId);
+        assertThat(item.path("roomId").asText()).isEqualTo("1");
+        assertThat(item.path("seatCandidates").get(0).path("seatLabel").asText()).isEqualTo("C3");
+        code(client.exchange(URI.create(client.getRootUri()+"/api/v1/rooms/3/events"),HttpMethod.GET,new HttpEntity<>(auth(token("ORG",1))),JsonNode.class),403);
+        code(client.exchange(URI.create(client.getRootUri()+"/api/v1/rooms/1/events"),HttpMethod.GET,new HttpEntity<>(auth(token("OPERATOR",3))),JsonNode.class),403);
+
         var noSession=publish(token("ORG",1),"4");
         code(noSession,409);
         assertThat(noSession.getBody().path("error").path("code").asText()).isEqualTo("SESSION_REQUIRED");
