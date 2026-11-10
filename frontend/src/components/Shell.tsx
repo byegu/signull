@@ -89,7 +89,7 @@ export function Shell() {
 
   return (
     <div className={`shell ${shellClassesFor(user.role, pathname) ?? ''}`}>
-      {(user.role === 'proctor' || (user.role === 'hq_admin' && SERVICE_API && hasServiceToken())) && <ProctorAlertListener user={user} />}
+      {liveAlerts(user) && <ProctorAlertListener user={user} />}
       <aside className="sidebar">
         <Link to={home} aria-label="홈">
           {shellClass ? <img className="home-logo" src="/images/signull-logo.png" width="82" height="48" alt="Signull" /> : <Logo />}
@@ -188,6 +188,9 @@ function HqSide() {
   );
 }
 
+/** 실시간 알림을 받는 계정: 감독관(목업 포함)과 서버 계정 본부·기관. 알림을 받으면 알림음 끄기도 보여 준다 */
+const liveAlerts = (user: User) => user.role === 'proctor' || (SERVICE_API && hasServiceToken());
+
 function SideUser({ user }: { user: User }) {
   const [confirmLogout, setConfirmLogout] = useState(false);
   return (
@@ -198,7 +201,7 @@ function SideUser({ user }: { user: User }) {
           {[ROLE_LABEL[user.role], user.organizationName].filter(Boolean).join(' · ')}
         </span>
       </Link>
-      {user.role === 'proctor' && <AlertSoundToggle />}
+      {liveAlerts(user) && <AlertSoundToggle />}
       <button
         type="button"
         className="link side-logout"
