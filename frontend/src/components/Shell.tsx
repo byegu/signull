@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { api, USE_MOCK, type Exam, type User } from '../api';
 import { resetMockDb } from '../api/mock/db';
+import { setToken } from '../api/token';
 import { saveDraft } from '../lib/scan/draftStore';
 import { useAuth } from '../app/authContext';
 import { useEditProtection } from '../app/editProtection';
@@ -129,7 +130,7 @@ export function Shell() {
               resetMockDb();
               resetHqState();
               saveDraft(null);
-              localStorage.removeItem('signull.token');
+              setToken(null);
               location.href = '/login';
             }
           }}

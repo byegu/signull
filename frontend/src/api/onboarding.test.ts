@@ -6,7 +6,7 @@ afterEach(() => vi.unstubAllGlobals());
 const personal = 'P-' + 'a'.repeat(32);
 it('개인 코드를 서버 코드로 분류하고 새 공개 로그인에 보낸다', async () => {
   const sent: { url: string; body: unknown }[] = [];
-  vi.stubGlobal('localStorage', { getItem: () => null, setItem: vi.fn() });
+  vi.stubGlobal('sessionStorage', { getItem: () => null, setItem: vi.fn() });
   vi.stubGlobal('fetch', async (url: string, options: RequestInit) => {
     sent.push({ url, body: options.body && JSON.parse(String(options.body)) });
     return new Response(JSON.stringify({ data: url.endsWith('/me') ? { subjectId: '21', name: '김감독', role: 'PENDING_PROCTOR', organizationId: '7', roomIds: [], enrollmentStatus: 'PENDING' } : { accessToken: 'token' } }));
@@ -33,7 +33,7 @@ it('공개 등록은 이름을 정리하고 초대 코드를 요청 본문에만
 it('로그인 상태에서 초대가 거부돼도 현재 세션을 유지한다', async () => {
   const removeItem = vi.fn();
   const reload = vi.fn();
-  vi.stubGlobal('localStorage', { getItem: () => 'existing-session', removeItem });
+  vi.stubGlobal('sessionStorage', { getItem: () => 'existing-session', removeItem });
   vi.stubGlobal('window', { location: { reload } });
   const fetch = vi.fn(async (_url: string, _options: RequestInit) =>
     new Response(JSON.stringify({ error: { message: '유효하지 않은 초대 코드예요' } }), { status: 401 }));
