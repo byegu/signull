@@ -170,7 +170,9 @@ def fit_floor(views: list[View], seed: int = 0, iters: int = 400) -> tuple[np.nd
     n, a = best
     inl = cand[np.abs((cand - a) @ n) < tol]
     c = inl.mean(axis=0)
-    n = np.linalg.svd(inl - c)[2][2]
+    # 3×3 공분산의 최소 고유벡터 = 법선. 전체 SVD는 N×N 행렬을 만들어 점이 많으면 매우 느리다.
+    x = (inl - c).astype(np.float64)
+    n = np.linalg.eigh(x.T @ x)[1][:, 0]
     if n @ up < 0:
         n = -n
     return n, float(-n @ c)
