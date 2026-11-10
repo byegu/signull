@@ -247,7 +247,6 @@ function VideoImport({ selectedRoomId }: { selectedRoomId?: string }) {
         <h1>영상으로 고사실 등록</h1>
         {managed && <p>저장 대상: {home.data?.room?.name}</p>}
         <p>교실 영상을 분석해 좌석 배치를 준비해요.</p>
-        <p>분석 중 홈이나 다른 메뉴로 이동해도 계속 진행돼요. 이 화면으로 돌아오면 진행 상황과 결과를 볼 수 있어요. 새로고침하거나 브라우저 탭을 닫으면 작업이 종료돼요.</p>
         <nav aria-label="준비 단계">01 영상 · 02 배치 · 03 센서 · 04 구역 · 05 기준선</nav>
       </header>
       {/* 위에는 오류만, 지금 할 일은 아래 버튼 줄에 적는다. 확정 버튼에서 난 오류도 보이게 위로 올린다 */}
@@ -259,18 +258,9 @@ function VideoImport({ selectedRoomId }: { selectedRoomId?: string }) {
       <div className="grid-main grid-scan video-import-grid">
         <div className="fields video-column">
           <section className="card video-upload-card">
-            {result ? (
-              <h2>교실 영상</h2>
-            ) : (
-              <>
-                <div className="video-guide-head">
-                  <h2>촬영 전 확인</h2>
-                  <span>권장 촬영 시간 30초 ~ 1분</span>
-                </div>
-                <p className="video-example-label">촬영 예시</p>
-                {guide}
-              </>
-            )}
+            {/* 제목은 주제, 소개는 필요한 영상, 버튼은 행동, 보조 설명은 다른 방법만 말해 같은 안내를 반복하지 않는다 */}
+            <h2>교실 영상</h2>
+            {!clip && <p className="video-upload-intro">빈 교실을 30초~1분 동안 걸으며 촬영한 영상이 필요해요.</p>}
             {clip ? (
               <div className="video-clip">
                 <video className="video-player" src={clip.url} controls muted playsInline />
@@ -343,21 +333,24 @@ function VideoImport({ selectedRoomId }: { selectedRoomId?: string }) {
                     e.target.value = '';
                   }}
                 />
-                <b>교실 영상 선택</b>
-                <span className="video-drop-desc">촬영한 영상을 선택하거나 여기에 끌어다 놓으세요.</span>
                 <span className="btn video-select-button">영상 선택</span>
+                <span className="video-drop-desc">또는 영상 파일을 이곳에 끌어다 놓아도 돼요.</span>
                 <span className="video-drop-spec">
                   MP4 · MOV / {MIN_SECONDS}초~{MAX_SECONDS / 60}분 / {MAX_VIDEO_MB / 1024}GB 이하 · 원본 영상 대신 필요한 장면만 골라 보내요
                 </span>
               </label>
             )}
-            {!clip && <p className="video-transfer-note">휴대폰으로 촬영했다면 이 컴퓨터에 저장한 뒤 선택해 주세요.</p>}
-            {result && (
-              <details className="video-guide-more">
-                <summary>촬영 가이드 다시 보기</summary>
-                {guide}
-              </details>
-            )}
+            {!clip && <p className="video-transfer-note">휴대폰으로 찍었다면 휴대폰에서 바로 올리거나, 컴퓨터로 옮긴 뒤 올려 주세요.</p>}
+            <details className="video-guide-more">
+              <summary>{clip ? '촬영 가이드 다시 보기' : '아직 촬영하지 않았나요? 촬영 가이드 보기'}</summary>
+              <div className="video-guide-head">
+                <h3>촬영 전 확인</h3>
+                <span>권장 촬영 시간 30초 ~ 1분</span>
+              </div>
+              <p className="video-example-label">촬영 예시</p>
+              {guide}
+            </details>
+            <p className="video-session-note">분석 중 다른 메뉴로 이동해도 계속 진행돼요. 돌아오면 진행 상황과 결과를 볼 수 있어요. 단, 새로고침하거나 탭을 닫으면 작업이 종료돼요.</p>
           </section>
 
           {(analyzing || result) && (

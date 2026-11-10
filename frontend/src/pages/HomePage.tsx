@@ -29,18 +29,18 @@ function daysUntil(date: string) {
 /** 홈의 고사실 등록·시험 준비 카드. 머리에 지금 상태와 그 카드의 주요 버튼, 아래에 단계 목록 */
 function SetupCard({ name, count, card, note, children }: { name: string; count: string; card: HomeCard; note?: string | null; children: ReactNode }) {
   return (
-    <section className="card steps-card home-card" aria-label={name}>
-      <p className="card-label home-steps-heading">
-        {name}{' '}
-        <span>
+    <section className={`card steps-card home-card${card.tone ? ` home-card--${card.tone}` : ''}`} aria-label={name}>
+      <header className="home-steps-heading">
+        <h2>{name}</h2>
+        <div className="home-card-progress">
           {card.tone === 'done' && card.label && <span className="badge badge-green">{card.label}</span>}
-          {count}
-        </span>
-      </p>
+          {card.tone === 'warn' && card.label && <span className="badge badge-orange">{card.label}</span>}
+          <span className="home-count">{count}</span>
+        </div>
+      </header>
       <div className="home-next">
         <div>
-          {card.tone === 'warn' && card.label && <p className="home-next-label">{card.label}</p>}
-          <h2>{card.title}</h2>
+          <h3>{card.title}</h3>
           <p>{card.description}</p>
         </div>
         {(card.primary || card.secondary) && (
@@ -89,9 +89,6 @@ export function HomePage() {
   // 01·02 를 마치면 고사실 등록 완료. 03~05 시험 준비는 이어서 하거나 나중에 진행한다
   const progress = setupProgress(steps);
   const { registered } = progress;
-  const progressText = registered
-    ? `고사실 등록 완료 · 시험 준비 ${progress.preparationDone} / ${progress.preparationTotal}`
-    : `고사실 등록 ${progress.registrationDone} / ${progress.registrationTotal}`;
   const offline = sensors.filter((s) => s.status !== 'online');
   const firstVisit = !room;
   // 카드별 상태 안내·주요 버튼. 분기 우선순위는 lib/setupProgress 테스트로 확인한다
@@ -111,15 +108,18 @@ export function HomePage() {
     const meta = STEP_META[s.key];
     const locked = mode === 'locked';
     const warn = s.state === 'warn' && !locked;
+    // 완료된 고사실 등록 단계는 요약을 제목 옆 한 줄로 붙여 높이를 아끼고 내용은 그대로 보인다
+    const inlineSummary = mode === 'status' && s.state === 'done' && !firstVisit;
     return (
       <div className={`step-row ${locked ? 'locked' : s.state}`} key={s.key}>
         <div className="step-body">
           <b>
-            {meta.no} {meta.title}
+            <span className="home-step-number">{meta.no}</span> {meta.title}
             {warn && <span className="badge badge-red">확인 필요</span>}
             {s.key === 'baseline' && s.state !== 'done' && <span className="badge badge-gray">시험 당일</span>}
+            {inlineSummary && s.summary && <span className="home-step-inline">{s.summary}</span>}
           </b>
-          <span className={warn ? 'warn' : ''}>{firstVisit || locked ? meta.intro : s.summary}</span>
+          {!inlineSummary && <span className={warn ? 'warn' : ''}>{firstVisit || locked ? meta.intro : s.summary}</span>}
         </div>
         {locked ? (
           <span className="step-status">고사실 등록 후 진행</span>
@@ -146,15 +146,14 @@ export function HomePage() {
       <div className="home-head">
         <div>
           <h1>{room?.name ?? '담당 고사실'}</h1>
-          <p className="home-subtitle">{shortExamName(exam.name)} · {progressText}</p>
-          <p className="muted home-exam-detail" style={{ margin: 0 }}>
-            {exam.name} · {exam.examDate.slice(5).replace('-', '.')} ({weekday(exam.examDate)}) {firstPeriod?.periodNo}~{lastPeriod?.periodNo}교시 · 감독관 {home.proctorName}
-            {room ? ` · ${room.building}` : ''}
+          <p className="home-exam-detail">
+            <span>{shortExamName(exam.name)}</span>
+            <span>{exam.examDate.slice(5).replace('-', '.')} ({weekday(exam.examDate)}) · {firstPeriod?.periodNo}~{lastPeriod?.periodNo}교시</span>
+            <span>감독관 {home.proctorName}{room ? ` · ${room.building}` : ''}</span>
           </p>
         </div>
         <div className="dday">
           <b>{dday > 0 ? `D-${dday}` : dday === 0 ? 'D-DAY' : `D+${-dday}`}</b>
-          <span>{progressText}</span>
         </div>
       </div>
       <div className="home-grid">
@@ -164,7 +163,7 @@ export function HomePage() {
           </SetupCard>
           <SetupCard
             name="시험 준비"
-            count={`${progress.preparationDone} / ${progress.preparationTotal}${preparationLater ? ' · 나중에 진행할 수 있어요' : ''}`}
+            count={`${progress.preparationDone} / ${progress.preparationTotal}`}
             card={preparation}
             note={preparationLater ? '나중에 진행하더라도 시험을 시작하려면 시험 준비를 모두 마쳐야 해요.' : null}
           >
@@ -191,7 +190,7 @@ export function HomePage() {
                   <div className="room-tools">
                     <span className="seg seg-sm" role="group" aria-label="평면도 보기">
                       {(['2d', '3d'] as const).map((v) => (
-                        <button key={v} type="button" className={roomView === v ? 'on' : ''} onClick={() => setRoomView(v)}>
+                        <button key={v} type="button" aria-pressed={roomView === v} className={roomView === v ? 'on' : ''} onClick={() => setRoomView(v)}>
                           {v.toUpperCase()}
                         </button>
                       ))}
@@ -240,16 +239,21 @@ export function HomePage() {
             </section>
           )}
           <section className="card home-schedule" id="home-schedule">
-            <p className="card-label">
-              교시 일정
-            </p>
-            {periods.map((p) => (
-              <div key={p.periodId} className={`schedule-row ${p.periodNo === 0 ? 'base' : ''}`}>
-                <span>{p.periodNo === 0 ? '시험 전' : `${p.periodNo}교시`}</span>
-                <span>{p.subject}</span>
-                <span>{p.endAt ? `${p.startAt} – ${p.endAt}` : p.startAt}</span>
-              </div>
-            ))}
+            <table className="home-schedule-table">
+              <caption>교시 일정</caption>
+              <thead>
+                <tr><th scope="col">구분</th><th scope="col">과목·준비</th><th scope="col">시간</th></tr>
+              </thead>
+              <tbody>
+                {periods.map((p) => (
+                  <tr key={p.periodId} className={p.periodNo === 0 ? 'base' : undefined}>
+                    <th scope="row">{p.periodNo === 0 ? '시험 전' : `${p.periodNo}교시`}</th>
+                    <td>{p.subject}</td>
+                    <td>{p.endAt ? `${p.startAt} – ${p.endAt}` : p.startAt}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </section>
         </div>
       </div>

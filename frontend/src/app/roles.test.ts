@@ -85,11 +85,28 @@ describe('shellClassesFor', () => {
   });
 
   it('감독관 홈·준비 화면과 본부 대시보드·실시간에는 공통 틀만 붙이고 compact는 제외한다', () => {
-    expect(shellClassesFor('proctor', '/')).toBe('design-shell proctor-home-shell');
-    expect(shellClassesFor('proctor', '/setup/layout/')).toBe('design-shell proctor-home-shell layout-editor-shell');
     expect(shellClassesFor('proctor', '/setup/detect-test')).toBe('design-shell proctor-home-shell detection-shell');
     expect(shellClassesFor('hq_admin', '/hq')).toBe('design-shell hq-dashboard-shell');
     expect(shellClassesFor('hq_admin', '/hq/live')).toBe('design-shell hq-live-shell');
+  });
+
+  it('감독관 홈과 01~05 준비 화면에만 공통 사이드바를 붙인다', () => {
+    expect(shellClassesFor('proctor', '/')).toBe('design-shell proctor-home-shell proctor-flow-shell');
+    expect(shellClassesFor('proctor', '/setup/room')).toBe('design-shell proctor-home-shell video-import-shell proctor-flow-shell');
+    expect(shellClassesFor('proctor', '/setup/layout/')).toBe('design-shell proctor-home-shell layout-editor-shell proctor-flow-shell');
+    expect(shellClassesFor('proctor', '/setup/sensors')).toBe('design-shell proctor-home-shell sensor-connect-shell proctor-flow-shell');
+    expect(shellClassesFor('proctor', '/setup/placement')).toBe('design-shell proctor-home-shell placement-shell proctor-flow-shell');
+    expect(shellClassesFor('proctor', '/setup/baseline')).toBe('design-shell proctor-home-shell baseline-shell proctor-flow-shell');
+    for (const [role, path] of [
+      ['proctor', '/setup/detect-test'],
+      ['proctor', '/account'],
+      ['hq_admin', '/hq'],
+      ['hq_admin', '/hq/live'],
+      ['hq_admin', '/hq/reports'],
+      ['hq_admin', '/account'],
+    ] as const) {
+      expect(shellClassesFor(role, path)).not.toContain('proctor-flow-shell');
+    }
   });
 
   it('시안 미적용 경로에는 화면 틀 클래스를 붙이지 않는다', () => {
