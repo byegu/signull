@@ -1,9 +1,10 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { Link, Navigate } from 'react-router-dom';
-import { isInvitationCode, registerProctor, type ProctorRegistered } from '../api/service';
+import { hasServiceToken, isInvitationCode, registerProctor, type ProctorRegistered } from '../api/service';
 import { useAuth } from '../app/authContext';
 import { ROLE_HOME } from '../app/roles';
 import { errorMessage } from '../lib/useAsync';
+import { LogoutDialog } from '../components/Shell';
 import './onboarding.css';
 
 /** 비밀 코드는 이 컴포넌트의 메모리에만 유지한다. 복사 실패 시 원문을 지우지 않는다. */
@@ -21,11 +22,16 @@ export function IssuedCode({ code, expiresAt, label = '개인 접속 코드', on
   </section>;
 }
 export function JoinPage() {
-  const { user } = useAuth();
-  const [name, setName] = useState(''); const [code, setCode] = useState('');
+  const { user, loading } = useAuth();
+  const [enteredName, setName] = useState<string | null>(null);
+  const [code, setCode] = useState('');
   const [issued, setIssued] = useState<ProctorRegistered | null>(null);
+  const [confirmLogout, setConfirmLogout] = useState(false);
   const [error, setError] = useState(''); const [busy, setBusy] = useState(false); const submitting = useRef(false);
-  if (user) return <Navigate to={user.enrollmentStatus === 'PENDING' ? '/waiting' : ROLE_HOME[user.role]} replace />;
+  if (loading) return <div className="center-msg">불러오는 중…</div>;
+  const signedInProctor = user?.role === 'proctor' && hasServiceToken() && user.enrollmentStatus !== 'PENDING';
+  if (user && !signedInProctor) return <Navigate to={user.enrollmentStatus === 'PENDING' ? '/waiting' : ROLE_HOME[user.role]} replace />;
+  const name = enteredName ?? (signedInProctor ? user.name : '');
   const submit = async (event: FormEvent) => {
     event.preventDefault(); if (submitting.current) return;
     if (!name.trim() || name.trim().length > 60) return setError('이름을 1~60자로 입력해 주세요.');
@@ -35,11 +41,41 @@ export function JoinPage() {
     catch (e) { setError(errorMessage(e)); }
     finally { submitting.current = false; setBusy(false); }
   };
-  return <main className="onboarding-public"><Link to="/login" className="onboarding-brand">Signull</Link><section className="card onboarding-panel">
-    <h1>{issued ? '감독관 등록 완료' : '시험 감독관 등록'}</h1>
-    {issued ? <><p>{issued.organizationName} · {issued.examName}</p><p>{issued.name} 님, 본부 승인 후 배정된 고사실을 이용할 수 있어요.</p><IssuedCode code={issued.personalCode} expiresAt={issued.expiresAt} /><Link className="btn btn-primary" to="/login">코드 보관 완료 · 로그인</Link></>
-      : <form onSubmit={submit}><p>본부에서 받은 시험 초대 코드와 이름을 입력해 주세요.</p><label className="field">이름<input value={name} onChange={e => setName(e.target.value)} autoComplete="name" maxLength={60} disabled={busy} /></label><label className="field">시험 초대 코드<input value={code} onChange={e => setCode(e.target.value)} autoComplete="off" spellCheck={false} placeholder="I-로 시작하는 코드" disabled={busy} /></label>{error && <p role="alert" className="error-text">{error}</p>}<button className="btn btn-primary btn-block" disabled={busy}>{busy ? '등록 중…' : '감독관으로 등록'}</button><p>이미 등록했나요? <Link to="/login">개인 코드로 로그인</Link></p></form>}
-  </section></main>;
+  return (
+    <main className="onboarding-public">
+      <Link to={signedInProctor ? '/account' : '/login'} className="onboarding-brand">Signull</Link>
+      <section className="card onboarding-panel">
+        <h1>{issued ? '감독관 등록 완료' : '시험 감독관 등록'}</h1>
+        {issued ? (
+          <>
+            <p>{issued.organizationName} · {issued.examName}</p>
+            <p>{issued.name} 님, 본부 승인 후 배정된 고사실을 이용할 수 있어요.</p>
+            <IssuedCode code={issued.personalCode} expiresAt={issued.expiresAt} />
+            {signedInProctor ? (
+              <>
+                <p>코드를 보관해 주세요. 새 시험은 이 개인 코드로 로그인할 수 있어요.</p>
+                <div className="onboarding-actions">
+                  <Link className="btn" to="/account">내 정보로 돌아가기</Link>
+                  <button type="button" className="btn btn-primary" onClick={() => setConfirmLogout(true)}>로그아웃하고 새 코드로 로그인</button>
+                </div>
+                <LogoutDialog open={confirmLogout} onClose={() => setConfirmLogout(false)} />
+              </>
+            ) : <Link className="btn btn-primary" to="/login">코드 보관 완료 · 로그인</Link>}
+          </>
+        ) : (
+          <form onSubmit={submit}>
+            <p>본부에서 받은 시험 초대 코드와 이름을 입력해 주세요.</p>
+            {signedInProctor && <p>등록하면 새 시험의 개인 접속 코드가 발급돼요.</p>}
+            <label className="field">이름<input value={name} onChange={e => setName(e.target.value)} autoComplete="name" maxLength={60} disabled={busy} /></label>
+            <label className="field">시험 초대 코드<input value={code} onChange={e => setCode(e.target.value)} autoComplete="off" spellCheck={false} placeholder="I-로 시작하는 코드" disabled={busy} /></label>
+            {error && <p role="alert" className="error-text">{error}</p>}
+            <button className="btn btn-primary btn-block" disabled={busy}>{busy ? '등록 중…' : '감독관으로 등록'}</button>
+            <p>{signedInProctor ? <Link to="/account">내 정보로 돌아가기</Link> : <>이미 등록했나요? <Link to="/login">개인 코드로 로그인</Link></>}</p>
+          </form>
+        )}
+      </section>
+    </main>
+  );
 }
 export function WaitingPage() {
   const { user, loading, refreshUser, logout } = useAuth(); const [busy, setBusy] = useState(false); const [error, setError] = useState('');

@@ -29,9 +29,9 @@ const storage = {
 };
 export const hasServiceToken = () => storage.get() !== null;
 
-export async function serviceRequest<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+export async function serviceRequest<T>(method: string, path: string, body?: unknown, signal?: AbortSignal, useSession = true): Promise<T> {
   signal?.throwIfAborted();
-  const token = storage.get();
+  const token = useSession ? storage.get() : null;
   const res = await fetch(`/api/v1${path}`, {
     method,
     headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
@@ -271,7 +271,9 @@ export interface ProctorRegistered extends PersonalCodeIssued { name: string; ex
 export interface InvitationStatus { available: boolean; issuedAt: string | null; expiresAt: string | null; revokedAt: string | null; maxRegistrations: number; registrationCount: number }
 export interface InvitationIssued { invitationCode: string; issuedAt: string; expiresAt: string; maxRegistrations: number; registrationCount: number }
 export interface ProctorRegistration { operatorId: string; name: string; status: 'PENDING' | 'APPROVED' | 'REVOKED'; roomIds: string[]; createdAt: string; expiresAt: string; version: number }
-export const registerProctor = (name: string, invitationCode: string) => call<ProctorRegistered>('POST', '/auth/proctor/register', { name: name.trim(), invitationCode: invitationCode.trim() });
+/** 시험 등록은 공개 요청이라 초대 인증 실패가 기존 로그인에 영향을 주지 않는다. */
+export const registerProctor = (name: string, invitationCode: string) =>
+  call<ProctorRegistered>('POST', '/auth/proctor/register', { name: name.trim(), invitationCode: invitationCode.trim() }, undefined, false);
 export const invitationStatus = (examId: string, signal?: AbortSignal) => call<InvitationStatus>('GET', `/exams/${encodeURIComponent(examId)}/invitations`, undefined, signal);
 export const issueInvitation = (examId: string) => call<InvitationIssued>('POST', `/exams/${encodeURIComponent(examId)}/invitations`);
 export const revokeInvitation = (examId: string) => call<void>('DELETE', `/exams/${encodeURIComponent(examId)}/invitations`);

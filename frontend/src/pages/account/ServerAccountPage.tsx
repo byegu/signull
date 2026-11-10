@@ -38,6 +38,12 @@ export function ServerAccountPage({ editing = false }: { editing?: boolean }) {
         </section>
         <section className="card account-card">
           <h2>계정 이용 안내</h2>
+          {user?.role === 'proctor' && (
+            <>
+              <p className="account-help">본부에서 새 시험의 초대 코드를 받았다면 등록해 주세요. 개인 접속 코드는 시험마다 발급돼요.</p>
+              <Link to="/join" className="btn btn-primary">시험 초대 코드 등록</Link>
+            </>
+          )}
           <p className="account-code-help">로그인 이력과 기존 코드 조회는 현재 지원하지 않아요. 개인 코드를 분실하면 본부에 재발급을 요청해 주세요.</p>
           <p className="account-help">공용 기기에서는 사용 후 로그아웃해 주세요.</p>
           <button type="button" className="btn" onClick={() => setConfirmLogout(true)}>로그아웃</button>

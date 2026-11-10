@@ -30,6 +30,21 @@ it('공개 등록은 이름을 정리하고 초대 코드를 요청 본문에만
   await service.registerProctor(' 김감독 ', 'I-' + 'b'.repeat(24));
   expect(requests).toEqual([{ url: '/api/v1/auth/proctor/register', body: { name: '김감독', invitationCode: 'I-' + 'b'.repeat(24) } }]);
 });
+it('로그인 상태에서 초대가 거부돼도 현재 세션을 유지한다', async () => {
+  const removeItem = vi.fn();
+  const reload = vi.fn();
+  vi.stubGlobal('localStorage', { getItem: () => 'existing-session', removeItem });
+  vi.stubGlobal('window', { location: { reload } });
+  const fetch = vi.fn(async (_url: string, _options: RequestInit) =>
+    new Response(JSON.stringify({ error: { message: '유효하지 않은 초대 코드예요' } }), { status: 401 }));
+  vi.stubGlobal('fetch', fetch);
+
+  await expect(service.registerProctor('감독관', 'I-' + 'b'.repeat(24)))
+    .rejects.toMatchObject({ status: 401, message: '유효하지 않은 초대 코드예요' });
+  expect(new Headers(fetch.mock.calls[0][1].headers).has('Authorization')).toBe(false);
+  expect(removeItem).not.toHaveBeenCalled();
+  expect(reload).not.toHaveBeenCalled();
+});
 it('승인 요청에 선택된 고사실과 현재 버전을 함께 보낸다', async () => {
   const requests: { url: string; body: unknown }[] = [];
   vi.stubGlobal('fetch', async (url: string, options: RequestInit) => {
