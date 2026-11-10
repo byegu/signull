@@ -13,15 +13,15 @@ const KEY = 'signull.serviceToken';
 const storage = {
   get: () => {
     try {
-      return localStorage.getItem(KEY);
+      return sessionStorage.getItem(KEY);
     } catch {
       return null;
     }
   },
   set: (token: string | null) => {
     try {
-      if (token) localStorage.setItem(KEY, token);
-      else localStorage.removeItem(KEY);
+      if (token) sessionStorage.setItem(KEY, token);
+      else sessionStorage.removeItem(KEY);
     } catch {
       // 저장이 막힌 환경에서는 새로고침 시 다시 로그인
     }

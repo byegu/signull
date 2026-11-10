@@ -19,6 +19,7 @@ export interface MockDb {
 
 /** v2: 배치가 스캔 전용(책상 크기·벽 윤곽)으로 바뀜 */
 const KEY = 'signull.mock.v2';
+const SESSION_KEY = 'signull.mock.sessions';
 
 /** 데모용 접속 코드. 로그인 화면 안내에도 같은 값을 쓴다 */
 export const DEMO_LOGINS = {
@@ -104,6 +105,14 @@ export function db(): MockDb {
     cache = null;
   }
   if (!cache) cache = seed();
+  // 공유 목업 데이터와 인증은 별개다. 다른 탭이 목업을 저장해도 이 탭의 로그인을 유지한다.
+  cache.sessions = {};
+  try {
+    const raw = sessionStorage.getItem(SESSION_KEY);
+    if (raw) cache.sessions = JSON.parse(raw) as MockDb['sessions'];
+  } catch {
+    // 복원할 세션이 없으면 다시 로그인한다.
+  }
   // 본부 계정이 생기기 전에 저장된 목업 데이터에도 데모 계정을 채운다
   for (const u of seedUsers()) {
     if (!cache.users.some((x) => x.userId === u.userId)) cache.users.push(u);
@@ -127,8 +136,14 @@ export function db(): MockDb {
 }
 
 export function save() {
+  if (!cache) return;
   try {
-    localStorage.setItem(KEY, JSON.stringify(cache));
+    sessionStorage.setItem(SESSION_KEY, JSON.stringify(cache.sessions));
+  } catch {
+    // 현재 탭 메모리의 세션은 유지한다.
+  }
+  try {
+    localStorage.setItem(KEY, JSON.stringify({ ...cache, sessions: {} }));
   } catch {
     // 시크릿 창 등에서 저장이 막혀도 메모리 상태로 계속 동작
   }

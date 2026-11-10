@@ -3,12 +3,43 @@ import { toScanLayoutInput } from '../lib/photo/toLayout';
 import { videoSensors } from '../lib/video/sensors';
 import type { LayoutResult, VideoLayoutResult } from './layout';
 import result from './mock/fixtures/room103.json';
-import { fromRoom04, toRoom04, saveServerRoom, serviceMe } from './service';
+import { fromRoom04, toRoom04, saveServerRoom, serviceLogin, serviceLogout, serviceMe, serviceProctorLogin } from './service';
 
 afterEach(() => vi.unstubAllGlobals());
 
+it('같은 브라우저에서 본부와 감독관 탭의 로그인 및 로그아웃을 분리한다', async () => {
+  const hqTab = new Map<string, string>();
+  const proctorTab = new Map<string, string>();
+  let tab = hqTab;
+  const browserStore = (getMap: () => Map<string, string>) => ({
+    getItem: (key: string) => getMap().get(key) ?? null,
+    setItem: (key: string, value: string) => { getMap().set(key, value); },
+    removeItem: (key: string) => { getMap().delete(key); },
+  });
+  const shared = new Map<string, string>([['signull.serviceToken', 'legacy-token']]);
+  vi.stubGlobal('sessionStorage', browserStore(() => tab));
+  vi.stubGlobal('localStorage', browserStore(() => shared));
+  vi.stubGlobal('fetch', async (url: string, options: RequestInit) => {
+    if (url.endsWith('/auth/organization/login')) return Response.json({ data: { accessToken: 'hq-token' } });
+    if (url.endsWith('/auth/proctor/login')) return Response.json({ data: { accessToken: 'proctor-token' } });
+    const token = new Headers(options.headers).get('Authorization');
+    return Response.json({ data: { role: token === 'Bearer hq-token' ? 'ORG' : 'PROCTOR', organizationId: '1', roomIds: [] } });
+  });
+
+  await serviceLogin('hq', 'fixture-password');
+  tab = proctorTab;
+  await serviceProctorLogin('감독관', 'P-' + 'a'.repeat(32));
+  tab = hqTab;
+  expect((await serviceMe()).role).toBe('hq_admin');
+  serviceLogout();
+  expect(hqTab.size).toBe(0);
+  tab = proctorTab;
+  expect((await serviceMe()).role).toBe('proctor');
+  expect(shared.get('signull.serviceToken')).toBe('legacy-token');
+});
+
 it.each(['ORG', 'PROCTOR'])('%s 계정의 실제 소속기관명을 현재 사용자에 보존한다', async (role) => {
-  vi.stubGlobal('localStorage', { getItem: () => 'server-token' });
+  vi.stubGlobal('sessionStorage', { getItem: () => 'server-token' });
   const fetch = vi.fn(async () => new Response(JSON.stringify({ data: {
     name: role === 'ORG' ? '기관 계정' : '감독관A', role, organizationId: '7',
     organizationName: '실제 소속 기관', roomIds: ['12'],
@@ -22,7 +53,7 @@ it.each(['ORG', 'PROCTOR'])('%s 계정의 실제 소속기관명을 현재 사�
 
 it('배정 조회 중 로그인 토큰이 바뀌면 새 로그인으로 저장 요청을 이어 가지 않는다', async () => {
   let session = 'test-session-A';
-  vi.stubGlobal('localStorage', { getItem: () => session });
+  vi.stubGlobal('sessionStorage', { getItem: () => session });
   const methods: string[] = [];
   vi.stubGlobal('fetch', async (_url: string, options: RequestInit) => {
     methods.push(options.method!);
