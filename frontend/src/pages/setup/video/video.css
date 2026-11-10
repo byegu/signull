@@ -118,8 +118,6 @@
 .video-replace-modal { padding: 30px; }
 .video-replace-modal h2 { font-size: 20px; }
 .video-replace-modal .btn { border-radius: 8px; min-height: 42px; }
-.video-replace-keep { font-size: 13px; }
-.video-replace-keep .link { background: none; border: 0; padding: 0; font: inherit; cursor: pointer; }
 
 @media (max-width: 1200px) {
   .video-guide-layout { grid-template-columns: 1fr; gap: 16px; }

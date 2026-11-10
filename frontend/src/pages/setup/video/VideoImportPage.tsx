@@ -181,13 +181,6 @@ function VideoImport({ selectedRoomId }: { selectedRoomId?: string }) {
       if (saved) navigate(managed && scope?.startsWith('server:') ? `/setup/layout?room=${encodeURIComponent(scope.slice('server:'.length))}` : '/setup/layout');
     }
   };
-  // 바꾸기 창에서 "지금 배치 그대로 편집": 새 결과는 저장하지 않고 배치 확인으로 간다
-  const editCurrentLayout = () => {
-    const scope = state.roomScope;
-    setReplaceOpen(false);
-    navigate(managed && scope?.startsWith('server:') ? `/setup/layout?room=${encodeURIComponent(scope.slice('server:'.length))}` : '/setup/layout');
-  };
-  const currentSeats = home.data?.layout?.seats.length ?? 0;
 
   // 칸 하나에 대한 오류는 그 칸 아래에 띄우고, 여기에는 지금 할 일만 적는다
   const status = !clip
@@ -596,7 +589,7 @@ function VideoImport({ selectedRoomId }: { selectedRoomId?: string }) {
       </div>
       <Modal
         open={replaceOpen}
-        title="새 분석 결과로 바꿀까요?"
+        title="기존 배치를 바꿀까요?"
         className="video-replace-modal"
         onClose={() => !busy && setReplaceOpen(false)}
         actions={
@@ -605,24 +598,16 @@ function VideoImport({ selectedRoomId }: { selectedRoomId?: string }) {
               취소
             </button>
             <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void confirmLayout(true)}>
-              {busy ? '저장 중…' : '새 결과로 바꾸기'}
+              {busy ? '저장 중…' : '배치 바꾸기'}
             </button>
           </>
         }
       >
+        <p>현재 배치가 영상 분석 결과로 바뀌어요.</p>
         <p>
-          지금 배치({currentSeats}석)가 새 분석 결과({seats.length}석)로 바뀌고 배치 확인으로 넘어가요.
-        </p>
-        <p>
-          저장해 둔 좌석 수정과 센서·구역 위치(뺀 센서 포함)는
+          수정한 좌석과 센서·구역 위치는
           <br />
-          새 배치에서 다시 설정해야 해요.
-        </p>
-        <p className="video-replace-keep">
-          새 결과가 필요 없나요?{' '}
-          <button type="button" className="link" disabled={busy} onClick={editCurrentLayout}>
-            지금 배치 그대로 편집
-          </button>
+          새 배치에서 다시 확인하고 설정해 주세요.
         </p>
       </Modal>
     </Page>
