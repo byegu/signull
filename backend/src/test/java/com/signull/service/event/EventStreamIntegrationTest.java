@@ -45,7 +45,9 @@ class EventStreamIntegrationTest {
         jdbc.execute("TRUNCATE organization RESTART IDENTITY CASCADE");
         jdbc.execute("INSERT INTO organization(organization_id,name,login_id,password_hash) VALUES (1,'기관1','one','unused'),(2,'기관2','two','unused')");
         jdbc.execute("INSERT INTO exam(exam_id,organization_id,name,exam_date,status) VALUES (1,1,'시험','2026-11-10','RUNNING')");
-        jdbc.execute("INSERT INTO exam_room(exam_room_id,organization_id,name,layout_json) VALUES (1,1,'101호','{}'),(2,1,'102호','{}'),(3,2,'외부','{}')");
+        jdbc.execute("INSERT INTO exam_room(exam_room_id,organization_id,name,layout_json) VALUES (1,1,'101호','{}'),(2,1,'102호','{}'),(3,2,'외부','{}'),(4,1,'세션 없음','{}')");
+        jdbc.execute("INSERT INTO exam_period(period_id,exam_id,period_no,name,scheduled_start,scheduled_end,status) VALUES (1,1,1,'1교시',now(),now()+interval '1 hour','RUNNING')");
+        jdbc.execute("INSERT INTO exam_room_session(session_id,period_id,exam_room_id,state,data_kind,config_snapshot) VALUES (11,1,1,'RUNNING','SYNTHETIC','{}'),(12,1,2,'RUNNING','SYNTHETIC','{}')");
         jdbc.execute("INSERT INTO exam_operator(operator_id,exam_id,name,role) VALUES (3,1,'감독관','PROCTOR')");
         jdbc.execute("INSERT INTO operator_room(operator_id,exam_room_id,assigned_by) VALUES (3,1,1)");
     }
@@ -65,6 +67,31 @@ class EventStreamIntegrationTest {
         String got=proctor.poll(5,TimeUnit.SECONDS);
         assertThat(got).startsWith("data:").contains("\"roomId\":\"1\"").contains("\"type\":\"EVENT_CREATED\"").contains("\"messageId\"");
         assertThat(proctor.poll(300,TimeUnit.MILLISECONDS)).as("102호 메시지는 감독관에게 가지 않는다").isNull();
+    }
+
+    @Test void storesEventInRoomSessionAndUpdatesSameSourceEvent() {
+        var first=publish(token("ORG",1),"1");
+        code(first,200);
+        var data=first.getBody().path("data");
+        assertThat(data.path("type").asText()).isEqualTo("EVENT_CREATED");
+        assertThat(data.path("sessionId").asText()).isEqualTo("11");
+        String eventId=data.path("eventId").asText();
+        assertThat(jdbc.queryForObject("SELECT source_event_id||':'||severity||':'||version||':'||(analysis_json->'seatCandidates'->0->>'seatLabel') FROM detection_event WHERE detection_event_id="+eventId,String.class))
+                .isEqualTo("301:HIGH:0:C3");
+
+        var again=publish(token("ORG",1),"1");
+        assertThat(again.getBody().path("data").path("type").asText()).isEqualTo("EVENT_UPDATED");
+        assertThat(again.getBody().path("data").path("eventId").asText()).isEqualTo(eventId);
+        assertThat(again.getBody().path("data").path("eventVersion").asText()).isEqualTo("1");
+
+        var list=client.exchange(URI.create(client.getRootUri()+"/api/v1/sessions/11/events"),HttpMethod.GET,new HttpEntity<>(auth(token("ORG",1))),JsonNode.class);
+        code(list,200);
+        assertThat(list.getBody().path("data").path("items").findValuesAsText("eventId")).containsExactly(eventId);
+        assertThat(list.getBody().path("data").path("items").get(0).path("revision").asInt()).isEqualTo(2);
+
+        var noSession=publish(token("ORG",1),"4");
+        code(noSession,409);
+        assertThat(noSession.getBody().path("error").path("code").asText()).isEqualTo("SESSION_REQUIRED");
     }
 
     @Test void rejectsAnonymousOtherOrganizationRoomAndBadBody() throws Exception {
@@ -89,10 +116,11 @@ class EventStreamIntegrationTest {
         return lines;
     }
     ResponseEntity<JsonNode> publish(String bearer,String roomId) {
-        var headers=new HttpHeaders();if(bearer!=null) headers.setBearerAuth(bearer);headers.setContentType(MediaType.APPLICATION_JSON);
-        String body="{\"event\":{\"eventId\":\"301\",\"eventVersion\":\"1\",\"roomId\":\""+roomId+"\",\"severity\":\"HIGH\",\"status\":\"OPEN\",\"lastObservedAt\":\"2026-11-10T01:55:10Z\"}}";
+        var headers=auth(bearer);headers.setContentType(MediaType.APPLICATION_JSON);
+        String body="{\"event\":{\"eventId\":\"301\",\"roomId\":\""+roomId+"\",\"severity\":\"HIGH\",\"status\":\"OPEN\",\"lastObservedAt\":\"2026-11-10T01:55:10Z\",\"seatCandidates\":[{\"seatLabel\":\"C3\",\"score\":0.7}]}}";
         return client.exchange(URI.create(client.getRootUri()+DevEventPublishController.PATH),HttpMethod.POST,new HttpEntity<>(body,headers),JsonNode.class);
     }
+    HttpHeaders auth(String bearer) {var headers=new HttpHeaders();if(bearer!=null) headers.setBearerAuth(bearer);return headers;}
     String token(String type,long id) {var now=Instant.now();var claims=JwtClaimsSet.builder().issuer("signull-service-api").audience(List.of("signull-web")).subject(Long.toString(id)).issuedAt(now).notBefore(now).expiresAt(now.plusSeconds(300)).claim("principalType",type).build();return encoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(),claims)).getTokenValue();}
     void code(ResponseEntity<JsonNode> response,int status) {assertThat(response.getStatusCode().value()).describedAs(String.valueOf(response.getBody())).isEqualTo(status);}
 }
