@@ -13,6 +13,7 @@ import { HQ_ROOMS, isOpen, resetHqState } from '../pages/hq/hqMock';
 import { useHq } from '../pages/hq/HqState';
 import { SERVICE_API, hasServiceToken } from '../api/service';
 import { useVideoWorkflow } from '../app/videoWorkflow';
+import { ProctorAlertListener } from '../app/proctorAlerts';
 
 function HomeIcon() {
   return (
@@ -88,6 +89,7 @@ export function Shell() {
 
   return (
     <div className={`shell ${shellClassesFor(user.role, pathname) ?? ''}`}>
+      {user.role === 'proctor' && <ProctorAlertListener user={user} />}
       <aside className="sidebar">
         <Link to={home} aria-label="홈">
           {shellClass ? <img className="home-logo" src="/images/signull-logo.png" width="82" height="48" alt="Signull" /> : <Logo />}
