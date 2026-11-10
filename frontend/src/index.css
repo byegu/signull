@@ -132,7 +132,6 @@ a { color: inherit; }
 .home-head h1 { margin: 0 0 8px; font-size: 42px; }
 .dday { text-align: right; }
 .dday b { display: block; font-size: 52px; line-height: 1; letter-spacing: -0.02em; }
-.dday span { color: var(--orange); font-size: 13px; }
 .progress { display: grid; gap: 8px; }
 .progress div { height: 6px; border-radius: 3px; background: #e2e2df; }
 .progress .ok { background: var(--green); }
@@ -148,9 +147,6 @@ a { color: inherit; }
 .step-body b { font-size: 16px; display: flex; gap: 8px; align-items: center; }
 .step-body span { font-size: 13px; color: var(--muted); }
 .step-body span.warn { color: var(--red); }
-.schedule-row { display: grid; grid-template-columns: 54px 1fr auto; padding: 6px 0; font-size: 14px; }
-.schedule-row span:last-child { color: var(--muted); font-size: 13px; }
-.schedule-row.base span:first-child { color: var(--red); }
 
 /* ---------- 평면도 ---------- */
 .floor { background: #f7f8fa; border: 1px solid var(--line); border-radius: 12px; width: 100%; display: block; user-select: none; touch-action: none; }
@@ -531,57 +527,81 @@ a { color: inherit; }
 .proctor-home-shell .topbar { background: #fff; padding: 0 30px; }
 .proctor-home-shell .crumbs, .proctor-home-shell .crumbs b { font-size: 14px; font-weight: 400; color: var(--muted); }
 .proctor-home-shell .topbar-date { display: none; }
-.proctor-home { padding-top: 44px; gap: 16px; }
+/* 홈과 영상 등록의 메뉴·본문 비율을 함께 맞춘다. 다른 준비/본부 화면은 유지한다. */
+/* 감독관 홈과 01~05 준비 화면 공통 사이드바 (roles.ts의 PROCTOR_FLOW_PATHS). 탐지 시험·본부·계정은 제외 */
+.shell.proctor-flow-shell { grid-template-columns: 200px minmax(0, 1fr); }
+.proctor-flow-shell .sidebar { padding: 24px 18px; }
+.proctor-flow-shell .home-logo { width: 104px; margin: 0 8px 28px; }
+.proctor-flow-shell .side-nav { gap: 8px; }
+.proctor-flow-shell .side-nav a { padding: 11px 12px; font-size: 15px; min-height: 44px; border-left: 2px solid transparent; border-radius: 0; }
+.proctor-flow-shell .side-nav a.active { background: transparent; border-left-color: var(--ink); }
+.proctor-flow-shell .topbar { height: 48px; flex-shrink: 0; padding: 0 24px; }
+.proctor-flow-shell .side-user { padding-top: 16px; gap: 8px; }
+.proctor-flow-shell .side-user b { font-size: 14px; }
+.proctor-home { padding: 18px 24px 8px; gap: 16px; }
 .proctor-home .home-head { align-items: flex-start; gap: 16px; }
 .proctor-home .home-head > div:first-child { min-width: 0; }
-.proctor-home .home-head h1 { font-size: 28px; line-height: 36px; margin: 0 0 10px; }
-.proctor-home .home-subtitle { margin: 0 0 7px; font-size: 14px; color: var(--muted); }
-.proctor-home .home-exam-detail { font-size: 12px; }
+.proctor-home .home-head h1 { font-size: 28px; line-height: 34px; margin: 0 0 6px; }
+.proctor-home .home-exam-detail { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0; font-size: 13px; line-height: 1.6; color: var(--muted); word-break: keep-all; }
 .proctor-home .dday { flex-shrink: 0; white-space: nowrap; }
 .proctor-home .dday b { font-size: 26px; }
-.proctor-home .dday > span { display: none; }
-.proctor-home .home-grid { grid-template-columns: minmax(0, 720fr) minmax(300px, 380fr); align-items: start; gap: 20px; }
-.home-primary, .home-secondary { min-width: 0; display: flex; flex-direction: column; gap: 20px; }
-.proctor-home .card { border-radius: 10px; padding: 20px; }
+.proctor-home .home-grid { grid-template-columns: minmax(0, 720fr) minmax(300px, 380fr); align-items: start; gap: 16px; }
+.home-primary, .home-secondary { min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+.proctor-home .card { border-radius: 4px; padding: 16px; border-color: #dfe3e8; box-shadow: none; }
+.proctor-home .btn, .proctor-home .seg { border-radius: 4px; }
 .proctor-home .home-next { display: flex; justify-content: space-between; align-items: center; gap: 24px; min-height: 102px; padding: 16px 20px; }
-.home-next h2 { margin: 0 0 8px; font-size: 16px; }
-.home-next p { font-size: 11px; color: var(--muted); margin: 0; line-height: 1.6; }
-.home-next .home-next-label { color: #c7472d; font-size: 12px; font-weight: 700; margin-bottom: 10px; }
-.home-next .btn { min-width: 170px; min-height: 46px; }
-.home-next-actions { display: flex; flex-direction: column; align-items: center; gap: 12px; flex-shrink: 0; }
+.home-next h3 { margin: 0 0 6px; font-size: 18px; line-height: 1.45; word-break: keep-all; }
+.home-next p { font-size: 13px; color: var(--muted); margin: 0; line-height: 1.6; }
+.home-next .btn { min-width: 156px; min-height: 44px; }
+.home-next-actions { display: flex; flex-direction: column; align-items: center; gap: 8px; flex-shrink: 0; }
 .home-next-actions > .link { font-size: 13px; }
-.proctor-home .steps-card { padding: 0 24px; }
-.proctor-home .home-steps-heading { font-size: 14px; margin: 18px 0 0; }
-.proctor-home .home-steps-heading span { color: var(--muted); }
-.proctor-home .home-steps-heading .badge-green { margin-right: 8px; font-size: 10px; color: var(--green); }
+.proctor-home .steps-card { padding: 0 18px; overflow: hidden; }
+.proctor-home .home-steps-heading { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin: 0 -18px; padding: 10px 18px; background: transparent; border-bottom: 1px solid var(--line); }
+.home-steps-heading h2 { margin: 0; font-size: 17px; line-height: 1.4; letter-spacing: -.3px; }
+.home-card-progress { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.home-card-progress .badge { font-size: 12px; padding: 4px 0; border-radius: 0; background: transparent; font-weight: 500; }
+.home-card-progress .badge-green { color: var(--muted); }
+.home-count { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--muted); }
+.proctor-home .home-card--done .home-next .btn-primary { background: #fff; color: var(--ink); border: 1px solid #cdd4df; }
+.proctor-home .home-card--done .home-next .btn-primary:hover { background: #f4f6f9; }
 /* 고사실 등록·시험 준비 카드: 머리(상태 안내·주요 버튼) 아래에 단계 목록 */
-.proctor-home .home-card .home-next { min-height: 0; padding: 12px 0 18px; border-bottom: 1px solid var(--line); }
-.proctor-home .home-card .home-step-note { margin: 0 0 16px; }
+.proctor-home .home-card .home-next { min-height: 0; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.proctor-home .home-card .home-step-note { margin: 0 -18px; padding: 10px 18px; background: transparent; border-top: 1px solid var(--line); }
 .proctor-home .step-status { margin-left: auto; flex-shrink: 0; font-size: 12px; color: var(--muted); }
-.proctor-home .step-status.done { color: var(--green); font-weight: 600; }
-.proctor-home .step-row { min-height: 80px; padding: 16px 0; gap: 16px; border-color: var(--line); }
+.proctor-home .step-status.done { color: var(--muted); font-weight: 500; }
+.proctor-home .step-row { min-height: 48px; padding: 6px 0; gap: 12px; border-color: var(--line); }
 .proctor-home .step-body { min-width: 0; }
-.proctor-home .step-body b { font-size: 14px; }
-.proctor-home .step-body > span { font-size: 12px; line-height: 1.6; }
+.proctor-home .step-body b { display: flex; align-items: center; gap: 8px; font-size: 15px; line-height: 1.6; }
+.home-step-number { display: inline-flex; align-items: center; flex-shrink: 0; width: 24px; height: 24px; color: var(--muted); font-size: 13px; font-weight: 400; font-variant-numeric: tabular-nums; }
+.proctor-home .step-body > span { display: block; margin: 2px 0 0 32px; font-size: 13px; line-height: 1.5; word-break: keep-all; overflow-wrap: anywhere; }
 .proctor-home .step-row.warn .step-body { color: #c7472d; }
-.proctor-home .step-row > .link { margin-left: auto; flex-shrink: 0; font-size: 12px; }
-.proctor-home .step-body .badge { margin-left: 8px; font-size: 10px; }
-.home-step-note { margin: -4px 0 0; font-size: 11px; color: var(--muted); }
-.proctor-home .room-card { gap: 12px; min-height: 0; }
+.proctor-home .step-body b { flex-wrap: wrap; column-gap: 8px; row-gap: 0; }
+.proctor-home .step-body .home-step-inline { font-size: 13px; font-weight: 400; color: var(--muted); word-break: keep-all; overflow-wrap: anywhere; }
+.proctor-home .step-body .home-step-inline::before { content: '·'; margin-right: 8px; }
+.proctor-home .step-row > .link { margin-left: auto; flex-shrink: 0; font-size: 14px; }
+.proctor-home .step-body .badge { margin-left: 0; padding: 2px 0; border-radius: 0; background: transparent; font-size: 11px; font-weight: 500; }
+.home-step-note { margin: -4px 0 0; font-size: 13px; line-height: 1.7; color: var(--muted); }
+.proctor-home .room-card { gap: 8px; min-height: 0; }
 .proctor-home .room-card-head { align-items: flex-start; gap: 8px; flex-wrap: wrap; }
 .proctor-home .card-label { font-size: 14px; color: var(--ink); }
 .proctor-home .room-tools { flex-wrap: wrap; gap: 6px; }
 .proctor-home .room-tools .btn { font-size: 11px; padding: 5px 8px; }
-.proctor-home .room-card .room-view { min-height: 180px; flex: none; border-radius: 8px; overflow: hidden; background: #eef0f4; }
-.proctor-home .room-facts { flex-wrap: wrap; font-size: 11px; gap: 6px 12px; }
-.proctor-home .home-schedule .card-label { font-size: 16px; margin: 0 0 16px; }
-.proctor-home .schedule-row { grid-template-columns: 56px minmax(0, 1fr) auto; gap: 8px; font-size: 13px; padding: 8px 0; }
-.proctor-home .schedule-row span:last-child { font-size: 12px; }
-.proctor-home .schedule-row.base { background: #f8f6f1; border-radius: 8px; padding: 12px; margin-bottom: 8px; }
-.proctor-home .schedule-row.base span:first-child { color: var(--muted); }
+.proctor-home .room-card .room-view { min-height: 144px; flex: none; border-radius: 3px; overflow: hidden; background: #eef0f4; }
+.proctor-home .room-facts { flex-wrap: wrap; font-size: 13px; line-height: 1.6; gap: 6px 12px; }
+/* 교시 일정: 시험 전 행도 같은 열에 정렬하고, 시간은 고정폭 숫자로 비교한다. */
+.home-schedule-table { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: 14px; }
+.home-schedule-table caption { text-align: left; font-size: 18px; font-weight: 700; margin-bottom: 12px; }
+.home-schedule-table th, .home-schedule-table td { padding: 7px 8px; border-bottom: 1px solid #edf0f4; text-align: left; line-height: 1.5; word-break: keep-all; overflow-wrap: anywhere; }
+.home-schedule-table thead th { padding-top: 0; font-size: 12px; font-weight: 500; color: var(--muted); }
+.home-schedule-table th:first-child { width: 62px; }
+.home-schedule-table th:last-child, .home-schedule-table td:last-child { width: 124px; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.home-schedule-table tbody th { font-weight: 600; }
+.home-schedule-table td:last-child { color: var(--muted); }
+.home-schedule-table .base > * { border-bottom-color: #cbd1d9; }
+.home-schedule-table tbody tr:last-child > * { border-bottom: 0; }
 .assigned-room h2 { font-size: 16px; margin: 0 0 24px; }
 .assigned-room > b { font-size: 20px; }
-.assigned-room p { font-size: 12px; color: var(--muted); margin: 24px 0 32px; }
+.assigned-room p { font-size: 14px; color: var(--muted); margin: 24px 0 32px; }
 .assigned-room .link { font-size: 13px; }
 @media (max-width: 1100px) { .proctor-home .home-grid { grid-template-columns: 1fr; } .home-secondary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 760px) {
@@ -589,16 +609,32 @@ a { color: inherit; }
  .proctor-home-shell .home-logo { margin-bottom: 0; width: 70px; }
  .proctor-home-shell .side-nav { flex-direction: row; }
  .proctor-home-shell .side-user { padding-top: 12px; }
+ /* 홈·영상 등록 전용 값은 위 공통 감독관 규칙보다 뒤에 두어야 적용된다 */
+ .shell.proctor-flow-shell { grid-template-columns: minmax(0, 1fr); }
+ .proctor-flow-shell .sidebar { display: grid; grid-template-columns: auto 1fr; gap: 10px 16px; height: auto; position: static; padding: 12px 16px; }
+ .proctor-flow-shell .sidebar > a { display: flex; align-items: center; min-height: 44px; }
+ .proctor-flow-shell .home-logo { width: 80px; margin: 0; }
+ .proctor-flow-shell .side-nav { flex-direction: row; justify-content: flex-end; gap: 4px; }
+ /* 가로 메뉴에서는 왼쪽 세로선이 구분선처럼 보여 활성 표시를 아래쪽 선으로 바꾼다 */
+ .proctor-flow-shell .side-nav a { padding: 8px; font-size: 14px; border-left: 0; border-bottom: 2px solid transparent; }
+ .proctor-flow-shell .side-nav a.active { border-bottom-color: var(--ink); }
+ .proctor-flow-shell .video-workflow-link { grid-column: 1 / -1; }
+ .proctor-flow-shell .side-user { grid-column: 1 / -1; display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; margin: 0; padding-top: 8px; }
+ .proctor-flow-shell .side-user > a { min-height: 44px; }
+ .proctor-flow-shell .side-logout { min-height: 44px; }
+ .proctor-flow-shell .topbar { height: 40px; padding: 0 16px; }
  .proctor-home { padding: 24px 16px; }
  .home-secondary { display: flex; }
- .proctor-home .home-next { flex-direction: column; align-items: stretch; }
+ .proctor-home .home-next { flex-direction: column; align-items: stretch; gap: 18px; }
+ .proctor-home .home-next-actions > .link { align-self: center; }
  .proctor-home .step-row { flex-wrap: wrap; }
  .proctor-home .step-body b { display: flex; flex-wrap: wrap; }
- .proctor-home .schedule-row { font-size: 12px; }
+ .proctor-home .home-next-actions { align-items: stretch; }
+ .proctor-home .home-next-actions .btn { width: 100%; }
  /* 홈의 글자 링크·작은 버튼도 손가락으로 누를 수 있게 높이를 준다 */
  .proctor-home .home-next-actions .link, .proctor-home .step-row .link, .proctor-home .room-edit-link, .assigned-room > .link { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 44px; }
  .proctor-home .room-tools .btn { min-height: 44px; padding: 0 12px; }
- .proctor-home .room-tools .seg button { min-height: 44px; padding: 0 14px; }
+ .proctor-home .room-tools .seg button { min-height: 44px; min-width: 44px; padding: 0 14px; }
 }
 .video-workflow-link { display: flex; flex-direction: column; gap: 4px; padding: 10px 0; font-size: 13px; text-decoration: none; }
 .video-workflow-link small { color: var(--muted); font-size: 11px; }

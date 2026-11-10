@@ -14,17 +14,18 @@
   .video-clip { grid-template-columns: 1fr; }
 }
 
-/* 촬영 가이드: 결과가 나오기 전에는 영상 칸 위에 펼치고, 결과가 나오면 접어 둔다 */
+/* 촬영 가이드는 영상 선택 아래에서 필요할 때 펼친다. */
 .video-guide { background: var(--side); border-radius: 10px; padding: 14px 16px; margin-bottom: 12px; }
-.video-guide-more { margin-top: 12px; }
-.video-guide-more summary { cursor: pointer; font-size: 13px; color: var(--muted); }
+.video-guide-more { margin-top: 12px; border-top: 1px solid var(--line); }
+.video-guide-more summary { cursor: pointer; padding: 12px 0; font-size: 14px; font-weight: 600; color: var(--ink); }
 .video-guide-more[open] summary { margin-bottom: 8px; }
 
 /* 영상 등록 화면 (피그마 시안) 전용. 공통 화면 틀·색·제목은 styles/shell.css와 감독관 홈(proctor-home-shell)을 따른다 */
-.video-import-page { padding-top: 44px; gap: 20px; }
-.video-import-page .card { padding: 20px 24px; border-radius: 10px; }
+.video-import-page { padding: 24px; gap: 16px; }
+.video-heading nav { margin-top: 16px; }
+.video-import-page .card { padding: 16px 20px; border-radius: 4px; }
 .video-import-page h2 { margin: 0; font-size: 17px; }
-.video-import-page .btn { border-radius: 8px; font-size: 13px; min-height: 42px; }
+.video-import-page .btn { border-radius: 4px; font-size: 13px; min-height: 42px; }
 .video-import-page .video-import-grid { grid-template-columns: minmax(0, 720fr) minmax(300px, 380fr); align-items: start; gap: 20px; }
 .video-column { gap: 20px; }
 .video-column + .video-column { gap: 16px; }
@@ -34,6 +35,7 @@
 
 /* 촬영 전 확인 */
 .video-guide-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.video-guide-head h3 { margin: 0; font-size: 16px; }
 .video-guide-head > span { font-size: 12px; font-weight: 600; }
 .video-example-label { font-size: 12px; color: var(--muted); margin: 8px 0 12px; }
 .video-guide-layout { display: grid; grid-template-columns: 270px minmax(0, 1fr); gap: 26px; align-items: start; }
@@ -49,30 +51,33 @@
 .video-route-room .bl { bottom: 8px; left: 20px; }
 .video-route-room .br { bottom: 8px; right: 8px; }
 .video-route figcaption { margin-top: 3px; text-align: center; font-size: 11px; color: #92563f; }
-.video-guide-content .guide { margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.8; }
+.video-guide-content .guide { margin: 0; padding-left: 20px; font-size: 14px; line-height: 1.8; word-break: keep-all; overflow-wrap: anywhere; }
 .video-guide-content .guide li { color: var(--ink); }
 .video-guide-content .guide li:last-child { color: #a45e2c; }
-.video-guide-note, .video-transfer-note { margin: 22px 0; font-size: 12px; line-height: 1.7; color: var(--muted); }
+.video-guide-note, .video-transfer-note { margin: 16px 0; font-size: 13px; line-height: 1.7; color: var(--muted); }
 .video-transfer-note { margin-bottom: 0; }
+.video-upload-intro { margin: 8px 0 12px; font-size: 14px; line-height: 1.7; color: var(--muted); word-break: keep-all; }
+.video-session-note { margin: 0; padding: 10px 12px; border-left: 2px solid #d6dbe2; color: var(--muted); font-size: 13px; line-height: 1.7; }
 
 /* 영상 선택 칸 */
 .video-import-page .video-drop {
   display: grid;
-  grid-template-columns: 135px minmax(0, 1fr);
-  align-items: flex-start;
-  gap: 12px;
-  min-height: 158px;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  justify-items: center;
+  text-align: center;
+  gap: 14px;
+  min-height: 200px;
   padding: 20px;
-  border: 0;
-  border-radius: 9px;
-  background: #f8f6f1;
+  border: 1px dashed #aab4c4;
+  border-radius: 3px;
+  background: #fafafa;
 }
 .video-drop.over { outline: 2px solid var(--ink); }
 .video-drop:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
-.video-drop > b { grid-column: 1 / -1; font-size: 15px; }
-.video-drop-desc { grid-column: 1 / -1; font-size: 13px; color: var(--muted); }
-.video-drop .video-select-button { grid-column: 1; min-width: 135px; background: #fff; color: var(--ink); }
-.video-drop-spec { grid-column: 2; align-self: center; font-size: 12px; color: var(--muted); }
+.video-drop-desc { grid-column: 1 / -1; font-size: 14px; line-height: 1.6; color: var(--muted); word-break: keep-all; }
+.video-drop .video-select-button { grid-column: 1; min-width: 160px; background: var(--ink); color: #fff; border-color: var(--ink); }
+.video-drop-spec { grid-column: 1; align-self: center; font-size: 12px; color: var(--muted); }
 .video-import-page .video-clip { grid-template-columns: 168px minmax(0, 1fr); padding: 16px; border-radius: 9px; background: #f8f6f1; }
 .video-import-page .video-player { max-height: 150px; }
 .video-import-page .video-thumbs { display: none; }
@@ -85,7 +90,7 @@
 /* 배치 정보 · 선택 (결과 화면에서도 접어서 남겨 둔다) */
 .video-import-page .video-options { padding: 20px; }
 .video-options > p { margin: 20px 0; font-size: 13px; color: var(--muted); }
-.video-options summary { list-style: none; cursor: pointer; padding: 12px; border: 1px solid var(--line); border-radius: 8px; font-size: 13px; }
+.video-options summary { list-style: none; cursor: pointer; padding: 12px; border: 1px solid var(--line); border-radius: 4px; font-size: 13px; }
 .video-options summary::after { content: '+'; float: right; }
 .video-options details[open] summary::after { content: '−'; }
 .video-options fieldset { display: flex; flex-direction: column; gap: 20px; min-width: 0; margin: 0; padding: 20px 0 0; border: 0; }
@@ -124,7 +129,7 @@
 @media (max-width: 760px) {
   .video-import-page { padding: 24px 16px; }
   .video-guide-head { flex-direction: column; align-items: flex-start; }
-  .video-import-page .video-drop { display: flex; }
+  .video-import-page .video-drop { display: grid; min-height: 200px; }
   .video-import-page .video-clip { grid-template-columns: 1fr; }
   .video-import-page .photo-size { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .video-import-page .actions .right { width: 100%; margin-left: 0; justify-content: flex-end; }
