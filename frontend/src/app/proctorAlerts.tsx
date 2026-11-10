@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { USE_MOCK, type User } from '../api';
 import type { AlertLevel } from '../components/ui';
 import { InMemorySignalSource, ProctorAlertCenter, alertText, isNewOrEscalated } from '../lib/signalAlerts';
@@ -20,12 +20,47 @@ if (typeof window !== 'undefined' && (import.meta.env.DEV || USE_MOCK)) window.s
 
 let audio: AudioContext | null = null;
 
+const SOUND_KEY = 'signull.alertSound';
+/** 알림음 켜짐 여부. 이 브라우저에만 저장하고 기본은 켜짐 (저장소를 못 쓰면 이번 접속 동안만 기억) */
+let soundOn = (() => {
+  try {
+    return localStorage.getItem(SOUND_KEY) !== 'off';
+  } catch {
+    return true;
+  }
+})();
+
+/** 감독관 사이드바의 알림음 켜기/끄기. 켤 때 한 번 울려 소리를 확인시키고 브라우저 소리 차단도 풀어 둔다 */
+export function AlertSoundToggle() {
+  const [on, setOn] = useState(soundOn);
+  return (
+    <button
+      type="button"
+      className="link side-logout"
+      aria-pressed={on}
+      onClick={() => {
+        soundOn = !on;
+        try {
+          localStorage.setItem(SOUND_KEY, soundOn ? 'on' : 'off');
+        } catch {
+          // 저장 못 해도 이번 접속 동안은 적용된다
+        }
+        setOn(soundOn);
+        if (soundOn) playAlertSound('info');
+      }}
+    >
+      {on ? '알림음 켜짐' : '알림음 꺼짐'}
+    </button>
+  );
+}
+
 /**
  * 알림음. 소리 파일 없이 Web Audio 로 짧게 울린다 (참고 1번 · 의심 2번 · 높음 3번 높은 음).
  * 브라우저는 사용자가 화면을 한 번도 누르지 않은 탭의 소리를 막는다. 로그인 클릭이 있어 보통 울리지만,
  * 새로고침 직후 아무것도 누르지 않았다면 첫 클릭 전까지 소리가 나지 않을 수 있다.
  */
 export function playAlertSound(level: AlertLevel) {
+  if (!soundOn) return;
   try {
     audio ??= new AudioContext();
     void audio.resume();

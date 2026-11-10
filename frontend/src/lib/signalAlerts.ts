@@ -121,7 +121,11 @@ export class ProctorAlertCenter {
   /** 원본 한 건을 처리한다. 알림으로 넘겼으면 그 알림, 걸렀으면 null */
   receive(raw: unknown): SignalAlert | null {
     const alert = this.parser.parse(raw);
-    if (!alert) return null;
+    if (!alert) {
+      // 형식이 안 맞으면 알림이 안 뜨는 것으로만 보이므로 원인을 콘솔에 남긴다
+      console.warn('[signal] 읽을 수 없는 신호라 알림을 띄우지 않았습니다', raw);
+      return null;
+    }
     if (this.roomIds && !this.roomIds.includes(alert.roomId)) return null;
     const previous = this.latest.get(alert.alertId) ?? null;
     if (previous && alert.version <= previous.version) return null;

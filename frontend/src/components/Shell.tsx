@@ -13,7 +13,7 @@ import { HQ_ROOMS, isOpen, resetHqState } from '../pages/hq/hqMock';
 import { useHq } from '../pages/hq/HqState';
 import { SERVICE_API, hasServiceToken } from '../api/service';
 import { useVideoWorkflow } from '../app/videoWorkflow';
-import { ProctorAlertListener } from '../app/proctorAlerts';
+import { AlertSoundToggle, ProctorAlertListener } from '../app/proctorAlerts';
 
 function HomeIcon() {
   return (
@@ -198,6 +198,7 @@ function SideUser({ user }: { user: User }) {
           {[ROLE_LABEL[user.role], user.organizationName].filter(Boolean).join(' · ')}
         </span>
       </Link>
+      {user.role === 'proctor' && <AlertSoundToggle />}
       <button
         type="button"
         className="link side-logout"
