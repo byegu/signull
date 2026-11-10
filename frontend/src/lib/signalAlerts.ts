@@ -24,10 +24,13 @@ export interface SignalInput {
   candidates?: SignalCandidate[];
   /** 감독관에게 그대로 보여 줄 문구. 없으면 좌석으로 만든다 */
   message?: string | null;
+  /** 이미 종결된 사건이면 true. 처음 받아도 알림을 띄우지 않는다 */
+  closed?: boolean;
 }
 
 export interface SignalCandidate {
   seatLabel: string;
+  /** 0~100. 서버 사건은 상대 점수×100 이라 확률이 아니다 */
   pct: number;
 }
 
@@ -41,6 +44,7 @@ export interface SignalAlert {
   seatLabel: string | null;
   candidates: SignalCandidate[];
   message: string | null;
+  closed: boolean;
 }
 
 /** 신호를 받는 길. connect 가 돌려준 함수를 부르면 끊는다 */
@@ -71,7 +75,113 @@ export class DefaultSignalParser implements SignalParser {
     const candidates = Array.isArray(r.candidates)
       ? r.candidates.flatMap((c) => (text(c?.seatLabel) && typeof c?.pct === 'number' ? [{ seatLabel: c.seatLabel as string, pct: c.pct as number }] : []))
       : [];
-    return { alertId, version: r.version, roomId, level: r.level as AlertLevel, detectedAt, seatLabel: text(r.seatLabel), candidates, message: text(r.message) };
+    return { alertId, version: r.version, roomId, level: r.level as AlertLevel, detectedAt, seatLabel: text(r.seatLabel), candidates, message: text(r.message), closed: r.closed === true };
+  }
+}
+
+const SEVERITY: Record<string, AlertLevel> = { INFO: 'info', SUSPICIOUS: 'suspect', HIGH: 'high' };
+
+/** 서버 사건 스트림 메시지({ type, event: {...} })를 읽는다. 형식은 docs/event-stream-sse.md */
+export class ServerEventParser implements SignalParser {
+  private readonly base = new DefaultSignalParser();
+  parse(raw: unknown): SignalAlert | null {
+    const e = raw && typeof raw === 'object' ? (raw as { event?: unknown }).event : null;
+    if (!e || typeof e !== 'object') return null;
+    const r = e as Record<string, unknown>;
+    // 사건 버전은 십진 문자열. 한 사건의 버전은 조치 수만큼만 올라 2^53 을 넘지 않는다고 보고 숫자로 비교한다
+    const version = typeof r.eventVersion === 'string' && /^\d+$/.test(r.eventVersion) ? Number(r.eventVersion) : NaN;
+    if (!Number.isSafeInteger(version)) return null;
+    const seats: Record<string, unknown>[] = Array.isArray(r.seatCandidates) ? r.seatCandidates.filter((c) => c && typeof c === 'object') : [];
+    return this.base.parse({
+      alertId: r.eventId,
+      version,
+      roomId: r.roomId,
+      level: SEVERITY[r.severity as string],
+      detectedAt: r.lastObservedAt,
+      seatLabel: seats[0]?.seatLabel,
+      candidates: seats.map((c) => ({ seatLabel: c.seatLabel, pct: typeof c.score === 'number' ? Math.round(c.score * 100) : null })),
+      message: r.message,
+      closed: r.status === 'CLOSED',
+    });
+  }
+}
+
+/** text/event-stream 조각을 이어 붙인 문자열에서 완성된 이벤트의 data 만 꺼낸다. 덜 온 끝부분은 rest 로 돌려준다 */
+export function readSseFrames(buffer: string): { data: string[]; rest: string } {
+  const frames = buffer.replace(/\r\n/g, '\n').split('\n\n');
+  const rest = frames.pop() ?? '';
+  const data = frames.flatMap((frame) => {
+    // ': ping' 같은 주석·event·id·retry 줄은 쓰지 않는다 (메시지 type 은 data 안에 있다)
+    const lines = frame.split('\n').filter((line) => line.startsWith('data:')).map((line) => line.slice(5).replace(/^ /, ''));
+    return lines.length ? [lines.join('\n')] : [];
+  });
+  return { data, rest };
+}
+
+/**
+ * 서버 사건 스트림(SSE)을 fetch 로 읽는 길. EventSource 는 Authorization 헤더를 못 붙이고 토큰을 URL 에 넣지 않기로 해서 직접 읽는다.
+ * 끊기면 다시 연결하고, 4xx(로그인 만료·권한 없음·스트림 없음)는 다시 붙어도 같아서 멈춘다.
+ * ponytail: 재연결 때 놓친 사건을 다시 읽지 않는다 — 사건 목록 API(EVENT-01)가 열리면 재연결 직후 목록으로 맞춘다
+ */
+export class SseSignalSource implements SignalSource {
+  constructor(
+    private readonly url: string,
+    private readonly token: () => string | null,
+    private readonly retryMs = 3_000,
+    /** 서버가 20초마다 ': ping' 을 보낸다. 이만큼 아무것도 안 오면 끊긴 것으로 보고 다시 연결한다 */
+    private readonly idleMs = 60_000,
+  ) {}
+
+  connect(onRaw: (raw: unknown) => void) {
+    const stop = new AbortController();
+    void (async () => {
+      let delay = this.retryMs;
+      while (!stop.signal.aborted) {
+        const conn = new AbortController();
+        const abort = () => conn.abort();
+        stop.signal.addEventListener('abort', abort);
+        let idle = setTimeout(abort, this.idleMs);
+        try {
+          const token = this.token();
+          const res = await fetch(this.url, { headers: { Accept: 'text/event-stream', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, signal: conn.signal, cache: 'no-store' });
+          if (res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429) {
+            console.warn(`[signal] 사건 스트림 ${res.status}: 다시 연결하지 않습니다`);
+            return;
+          }
+          if (!res.ok || !res.body) throw new Error(`사건 스트림 ${res.status}`);
+          delay = this.retryMs;
+          const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+          let buffer = '';
+          for (;;) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            clearTimeout(idle);
+            idle = setTimeout(abort, this.idleMs);
+            const { data, rest } = readSseFrames(buffer + value);
+            buffer = rest;
+            for (const d of data) {
+              let raw: unknown = d;
+              try {
+                raw = JSON.parse(d);
+              } catch {
+                // JSON 이 아니면 그대로 넘겨 파서가 경고를 남기게 한다
+              }
+              onRaw(raw);
+            }
+          }
+        } catch {
+          // 끊김·네트워크 오류·서버 5xx 는 아래에서 다시 연결한다
+        } finally {
+          clearTimeout(idle);
+          stop.signal.removeEventListener('abort', abort);
+        }
+        if (stop.signal.aborted) return;
+        await new Promise((resolve) => setTimeout(resolve, delay));
+        // 서버가 계속 실패하면 요청을 몰아 보내지 않게 1분까지 늘린다
+        delay = Math.min(delay * 2, 60_000);
+      }
+    })();
+    return () => stop.abort();
   }
 }
 
@@ -135,8 +245,9 @@ export class ProctorAlertCenter {
   }
 }
 
-/** 갱신 알림도 띄울지: 처음 받은 사건이거나 등급이 올라갔을 때만 */
+/** 갱신 알림도 띄울지: 종결되지 않았고, 처음 받은 사건이거나 등급이 올라갔을 때만 */
 export function isNewOrEscalated(alert: SignalAlert, previous: SignalAlert | null) {
+  if (alert.closed) return false;
   return !previous || LEVELS.indexOf(alert.level) > LEVELS.indexOf(previous.level);
 }
 
