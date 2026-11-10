@@ -103,7 +103,7 @@ READY/STARTING/RUNNING/STOPPING 세션 또는 확정/진행 교시, RUNNING 시�
 
 개발 seed의 제1·제2고사실은 실제 103호 영상(103_test_4.MOV, 2026-11-06, GPU 222초) 분석 결과입니다. 교실 7.41×9.04 m(실측 없이 추정), 좌석 16개(전부 검출), 점군 8만 점입니다. 기존 합성 격자(`origin: TOP_LEFT`, `fixtureOnly`)가 남은 개발 DB만 seed 재실행 때 옮기고 사용자가 저장한 배치는 덮지 않습니다. 교실 밖으로 나가는 개발용 센서 위치(x 7.5·y 9.5)도 새 교실 안쪽 0.5 m로 옮깁니다. FE mock의 본부·리포트 예시 고사실도 같은 결과(`frontend/src/api/mock/fixtures/room103*.json`)를 영상 등록과 같은 변환으로 씁니다.
 
-FE 연결(`frontend/src/api/service.ts`, 공통 adapter S15P31B104-109 전 임시): `frontend/.env.local`에 `VITE_SERVICE_API=true`를 넣으면 로그인 화면에 "기관 계정으로 접속 (서버)"이 생깁니다. BE 로그인은 기관 계정뿐이라 이 계정은 본부 화면을 쓰며, 토큰은 `signull.serviceToken`에 두고 새로고침 시 `GET /me`로 복원합니다. 요청이 401이면 FE가 토큰을 지우고 페이지를 다시 불러 로그인 화면으로 보냅니다(목업 고사실로 넘어가지 않게). 본부 평면도·3D는 목업 고사실 목록 순서(A→첫 고사실, B→둘째)로 BE 고사실 상세·센서 설치 위치·점군을 읽습니다. 사건·고사실 목록은 아직 목업입니다.
+FE 연결(`frontend/src/api/service.ts`, 공통 adapter S15P31B104-109 전 임시): `frontend/.env.local`에 `VITE_SERVICE_API=true`를 넣으면 로그인 화면에 "기관 계정으로 접속"이 생깁니다. BE 로그인은 기관 계정뿐이라 이 계정은 본부 화면을 쓰며, 토큰은 `signull.serviceToken`에 두고 새로고침 시 `GET /me`로 복원합니다. 요청이 401이면 FE가 토큰을 지우고 페이지를 다시 불러 로그인 화면으로 보냅니다(목업 고사실로 넘어가지 않게). 본부 평면도·3D는 목업 고사실 목록 순서(A→첫 고사실, B→둘째)로 BE 고사실 상세·센서 설치 위치·점군을 읽습니다. 사건·고사실 목록은 아직 목업입니다.
 
 배치 변환(S15P31B104-113 범위와 겹침): 좌석은 위 책상 중심 역변환에 책상이 벽을 넘지 않게 안쪽으로 붙입니다. 구역은 화면 사각형을 네 꼭짓점 polygon으로 보내고 type은 `DOOR`·`WINDOW`·`LECTERN` 등 대문자, label이 없으면 한글 기본 이름, 원래 zoneType·zM·heightM은 확장 필드로 둡니다. 두께 0인 문·창문은 방 안쪽으로 0.05 m 두께를 줍니다. 경계는 교실 사각형이며 벽 선분→다각형 변환은 하지 않았습니다. 영상 등록 확정은 서버로 로그인한 감독관이면 배정 고사실(`/me`의 `roomIds` 첫 번째)에 `PUT /layout`(`confirmed:false`)·`/cloud`를 보냅니다.
 

@@ -30,7 +30,7 @@ export function LoginPage() {
     if (busy) return;
     setError(null);
     if (!name.trim()) return setError('이름을 입력해 주세요');
-    if (!isPersonalCode(code) && code.replace(/[^0-9a-z]/gi, '').length !== 8) return setError('개인 접속 코드(P-로 시작) 또는 개발용 8자리 코드를 입력해 주세요');
+    if (!isPersonalCode(code) && code.replace(/[^0-9a-z]/gi, '').length !== 8) return setError('접속 코드를 다시 확인해 주세요');
     setBusy(true);
     try {
       const loggedIn = await login(name, code);
@@ -79,10 +79,10 @@ export function LoginPage() {
             <input
               value={code}
               onChange={(e) => setCode(formatCode(e.target.value))}
-              placeholder="P-로 시작하는 개인 접속 코드"
+              placeholder="접속 코드 입력"
               autoComplete="one-time-code"
             />
-            <span className="help">등록할 때 받은 개인 코드 또는 개발용 8자리 코드를 입력해 주세요.</span>
+            <span className="help">감독관 등록 후 받은 개인 접속 코드를 입력해 주세요.</span>
           </label>
           {error && (
             <p className="error-text" role="alert">
@@ -128,7 +128,7 @@ function OrgLogin({ busy, onSubmit }: { busy: boolean; onSubmit: (loginId: strin
   const [password, setPassword] = useState('');
   return (
     <details className="login-org">
-      <summary>기관 계정으로 접속 (서버)</summary>
+      <summary>기관 계정으로 접속</summary>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 8 }}>
         <label className="field">
           기관 아이디

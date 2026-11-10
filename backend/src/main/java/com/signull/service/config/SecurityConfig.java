@@ -83,6 +83,8 @@ public class SecurityConfig {
                                 "/api/v1/sessions/{sessionId}/sensor-replacements","/api/v1/sessions/{sessionId}/sensor-exclusions",
                                 "/api/v1/sessions/{sessionId}/test/start","/api/v1/sessions/{sessionId}/test/stop").authenticated()
                         .requestMatchers(HttpMethod.GET,"/api/v1/sessions/{sessionId}/events","/api/v1/events/{eventId}").authenticated()
+                        .requestMatchers(HttpMethod.POST,"/api/v1/sessions/{sessionId}/reports").authenticated()
+                        .requestMatchers(HttpMethod.GET,"/api/v1/reports","/api/v1/reports/{reportId}").authenticated()
                         .anyRequest().denyAll();
                 })
                 .oauth2ResourceServer(oauth -> oauth.jwt(jwt -> jwt.jwtAuthenticationConverter(principalConverter))
