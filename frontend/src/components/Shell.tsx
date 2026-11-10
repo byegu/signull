@@ -89,7 +89,7 @@ export function Shell() {
 
   return (
     <div className={`shell ${shellClassesFor(user.role, pathname) ?? ''}`}>
-      {user.role === 'proctor' && <ProctorAlertListener user={user} />}
+      {(user.role === 'proctor' || (user.role === 'hq_admin' && SERVICE_API && hasServiceToken())) && <ProctorAlertListener user={user} />}
       <aside className="sidebar">
         <Link to={home} aria-label="홈">
           {shellClass ? <img className="home-logo" src="/images/signull-logo.png" width="82" height="48" alt="Signull" /> : <Logo />}
