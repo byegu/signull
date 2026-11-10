@@ -19,13 +19,14 @@ Accept: text/event-stream
 
 | 주체 | 받는 사건 |
 | --- | --- |
-| PROCTOR | 배정 고사실 |
+| PROCTOR | 배정 고사실 (시험 중에도 받음) |
+| HALLWAY | 배정 고사실 |
+| HQ | 담당 시험 고사실 |
 | ORG | 기관 전체 고사실 |
-| HALLWAY | 배정 범위 |
 
-- 선택 필터 `?roomId=1&roomId=2`. 권한 밖 고사실이면 403입니다.
-- 연결 전 오류는 일반 REST와 같은 JSON(401 `AUTH_REQUIRED`, 403 `ACCESS_DENIED`)입니다. FE는 4xx(408·429 제외)면 다시 연결하지 않습니다.
-- 권한이 회수되면 서버가 스트림을 닫습니다. 다시 연결하면 401/403이 나와 FE가 멈춥니다.
+- 승인 대기 감독관은 403, 토큰이 없으면 401입니다. FE는 4xx(408·429 제외)면 다시 연결하지 않습니다.
+- 고사실 범위는 연결할 때 계산합니다. 서버가 30분마다 연결을 닫고 FE가 다시 연결하므로 배정 변경·권한 회수는 그때 반영됩니다.
+- 응답에 `X-Accel-Buffering: no`를 붙여 nginx 설정을 바꾸기 전에도 버퍼링 없이 전달됩니다.
 
 ## 프레임
 
@@ -93,6 +94,21 @@ data: {"messageId":"2f1c0a9e-...","type":"EVENT_CREATED",...}
 - 처음 받은 사건이거나 severity가 올라간 갱신만 토스트·알림음을 냅니다. 처음 받았는데 `CLOSED`면 띄우지 않습니다.
 - 끊기면 3초 뒤 다시 연결하고, 계속 실패하면 1분까지 간격을 늘립니다.
 
+## 개발 서버에서 직접 보내 보기
+
+`POST /api/v1/dev/events/publish`는 받은 메시지를 DB에 저장하지 않고 연결된 화면에 그대로 보냅니다. `signull.dev-proctor.enabled=true`(개발 Compose)에서만 열리고, 로그인한 주체와 같은 기관의 고사실에만 보낼 수 있습니다.
+
+1. 화면: 개발 서버 감독관 계정으로 로그인해 둡니다. 감독관 화면이 스트림에 연결됩니다.
+2. 토큰: `POST /api/v1/auth/organization/login`(기관) 또는 `POST /api/v1/auth/dev/proctor/login`(감독관)의 `data.accessToken`을 Bearer로 씁니다.
+3. 보내기: body는 위 메시지 형식입니다. `messageId`·`type`·`occurredAt`은 빼면 서버가 채웁니다. `event.roomId`는 화면 감독관의 배정 고사실이어야 합니다.
+
+```json
+{"event":{"eventId":"301","eventVersion":"1","roomId":"1","severity":"HIGH","status":"OPEN",
+ "lastObservedAt":"2026-11-10T09:00:00Z","seatCandidates":[{"seatLabel":"C3","score":0.7}],"message":null}}
+```
+
+응답 `data.delivered`는 받은 연결 수입니다. 0이면 그 고사실을 보는 화면이 없습니다. 같은 `eventId`를 다시 띄우려면 `eventVersion`을 올리고 `severity`를 높이거나 `eventId`를 바꿉니다(FE 표시 규칙). 400은 `event.roomId` 형식, 403은 다른 기관 고사실입니다.
+
 ## nginx
 
-`infra/nginx/signull.conf`의 `/api/v1/events/stream` 위치가 버퍼링을 끄고 읽기 제한을 1시간으로 둡니다. 설정은 CD가 반영하지 않으므로 서버에 직접 적용합니다([infra-setup](infra-setup.md)).
+`infra/nginx/signull.conf`의 `/api/v1/events/stream` 위치가 버퍼링을 끄고 읽기 제한을 1시간으로 둡니다. 설정은 CD가 반영하지 않으므로 서버에 직접 적용합니다([infra-setup](infra-setup.md)). 적용 전에도 응답 헤더로 버퍼링이 꺼지고, 20초 ping이 기본 읽기 제한(60초)보다 짧아 연결이 유지됩니다.

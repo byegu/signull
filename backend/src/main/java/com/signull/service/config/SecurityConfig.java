@@ -18,6 +18,8 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import com.signull.service.auth.AuthProperties;
 import com.signull.service.auth.DevProctorLoginController;
 import com.signull.service.auth.LoginRateLimitFilter;
+import com.signull.service.event.DevEventPublishController;
+import jakarta.servlet.DispatcherType;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpMethod;
 import java.time.Clock;
@@ -32,7 +34,7 @@ public class SecurityConfig {
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, ObjectMapper objectMapper,
             Converter<Jwt,AbstractAuthenticationToken> principalConverter, AuthProperties properties,Clock clock,
-            ObjectProvider<DevProctorLoginController> devProctorLogin) throws Exception {
+            ObjectProvider<DevProctorLoginController> devProctorLogin,ObjectProvider<DevEventPublishController> devEventPublish) throws Exception {
         boolean devProctorEnabled = devProctorLogin.getIfAvailable() != null;
         return http
                 .csrf(AbstractHttpConfigurer::disable)
@@ -43,6 +45,9 @@ public class SecurityConfig {
                 .requestCache(cache -> cache.requestCache(new NullRequestCache()))
                 .addFilterBefore(new LoginRateLimitFilter(properties,clock,objectMapper,devProctorEnabled),UsernamePasswordAuthenticationFilter.class)
                 .authorizeHttpRequests(auth -> {
+                    // SSE(SseEmitter)가 끝날 때의 비동기 재진입. 처음 요청에서 이미 권한을 검사했다
+                    auth.dispatcherTypeMatchers(DispatcherType.ASYNC).permitAll();
+                    if (devEventPublish.getIfAvailable() != null) auth.requestMatchers(HttpMethod.POST, DevEventPublishController.PATH).authenticated();
                     if (devProctorEnabled) {
                         auth.requestMatchers(HttpMethod.POST, DevProctorLoginController.LOGIN_PATH, DevProctorLoginController.SIGNUP_PATH).permitAll();
                     }
@@ -85,6 +90,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET,"/api/v1/sessions/{sessionId}/events","/api/v1/events/{eventId}").authenticated()
                         .requestMatchers(HttpMethod.POST,"/api/v1/sessions/{sessionId}/reports").authenticated()
                         .requestMatchers(HttpMethod.GET,"/api/v1/reports","/api/v1/reports/{reportId}").authenticated()
+                        .requestMatchers(HttpMethod.GET,"/api/v1/events/stream").authenticated()
                         .anyRequest().denyAll();
                 })
                 .oauth2ResourceServer(oauth -> oauth.jwt(jwt -> jwt.jwtAuthenticationConverter(principalConverter))
