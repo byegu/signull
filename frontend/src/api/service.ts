@@ -28,6 +28,8 @@ const storage = {
   },
 };
 export const hasServiceToken = () => storage.get() !== null;
+/** fetch 로 직접 읽어야 하는 스트림(사건 SSE)용. 일반 요청은 serviceRequest 를 쓴다 */
+export const serviceToken = () => storage.get();
 
 export async function serviceRequest<T>(method: string, path: string, body?: unknown, signal?: AbortSignal, useSession = true): Promise<T> {
   signal?.throwIfAborted();

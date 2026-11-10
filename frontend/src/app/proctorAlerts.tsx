@@ -1,15 +1,16 @@
 import { useEffect, useState } from 'react';
 import { USE_MOCK, type User } from '../api';
 import type { AlertLevel } from '../components/ui';
-import { InMemorySignalSource, ProctorAlertCenter, alertText, isNewOrEscalated } from '../lib/signalAlerts';
+import { SERVICE_API, hasServiceToken, serviceToken } from '../api/service';
+import { InMemorySignalSource, ProctorAlertCenter, ServerEventParser, SseSignalSource, alertText, isNewOrEscalated } from '../lib/signalAlerts';
 import { useToast } from './toastContext';
 
 /**
- * 감독관 화면이 신호를 받는 길. 실제 경로(27 실시간 전달)가 정해지면 이 한 줄만 그 SignalSource 로 바꾼다.
- * 지금은 코드에서 밀어 넣는 InMemorySignalSource 이고, 개발·목업에서는 브라우저 콘솔에서
- * window.signullSignal({...SignalInput}) 으로 알림을 띄워 볼 수 있다.
+ * 목업 감독관이 신호를 받는 길. 서버 계정 감독관은 아래 ProctorAlertListener 에서 서버 사건 스트림(SSE)을 쓴다.
+ * 개발·목업에서는 브라우저 콘솔에서 window.signullSignal({...SignalInput}) 으로 알림을 띄워 볼 수 있다.
  */
 export const proctorSignalSource = new InMemorySignalSource();
+export const EVENT_STREAM_URL = '/api/v1/events/stream';
 
 declare global {
   interface Window {
@@ -88,7 +89,11 @@ export function ProctorAlertListener({ user }: { user: User }) {
   // 배정 고사실은 로그인 응답에 있다. 목업 감독관은 배정 정보가 없어 모든 고사실을 받는다
   const rooms = user.roomIds?.join(',') ?? null;
   useEffect(() => {
-    const center = new ProctorAlertCenter(proctorSignalSource, undefined, rooms === null ? null : rooms.split(',').filter(Boolean));
+    const roomIds = rooms === null ? null : rooms.split(',').filter(Boolean);
+    // 서버 계정으로 로그인했으면 서버 사건 스트림, 아니면 목업용 콘솔 입력을 받는다
+    const center = SERVICE_API && hasServiceToken()
+      ? new ProctorAlertCenter(new SseSignalSource(EVENT_STREAM_URL, serviceToken), new ServerEventParser(), roomIds)
+      : new ProctorAlertCenter(proctorSignalSource, undefined, roomIds);
     const unsubscribe = center.subscribe((alert, previous) => {
       if (!isNewOrEscalated(alert, previous)) return;
       // 높음은 감독관이 놓치지 않게 더 오래 둔다 (누르면 바로 닫힌다)
