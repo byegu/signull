@@ -35,7 +35,7 @@ export function JoinPage() {
   const submit = async (event: FormEvent) => {
     event.preventDefault(); if (submitting.current) return;
     if (!name.trim() || name.trim().length > 60) return setError('이름을 1~60자로 입력해 주세요.');
-    if (!isInvitationCode(code)) return setError('본부에서 받은 I-로 시작하는 24자리 초대 코드를 입력해 주세요.');
+    if (!isInvitationCode(code)) return setError('본부에서 받은 초대 코드를 다시 확인해 주세요.');
     submitting.current = true; setBusy(true); setError('');
     try { setIssued(await registerProctor(name, code)); setCode(''); }
     catch (e) { setError(errorMessage(e)); }
@@ -67,7 +67,7 @@ export function JoinPage() {
             <p>본부에서 받은 시험 초대 코드와 이름을 입력해 주세요.</p>
             {signedInProctor && <p>등록하면 새 시험의 개인 접속 코드가 발급돼요.</p>}
             <label className="field">이름<input value={name} onChange={e => setName(e.target.value)} autoComplete="name" maxLength={60} disabled={busy} /></label>
-            <label className="field">시험 초대 코드<input value={code} onChange={e => setCode(e.target.value)} autoComplete="off" spellCheck={false} placeholder="I-로 시작하는 코드" disabled={busy} /></label>
+            <label className="field">시험 초대 코드<input value={code} onChange={e => setCode(e.target.value)} autoComplete="off" spellCheck={false} placeholder="초대 코드 입력" disabled={busy} /></label>
             {error && <p role="alert" className="error-text">{error}</p>}
             <button className="btn btn-primary btn-block" disabled={busy}>{busy ? '등록 중…' : '감독관으로 등록'}</button>
             <p>{signedInProctor ? <Link to="/account">내 정보로 돌아가기</Link> : <>이미 등록했나요? <Link to="/login">개인 코드로 로그인</Link></>}</p>
