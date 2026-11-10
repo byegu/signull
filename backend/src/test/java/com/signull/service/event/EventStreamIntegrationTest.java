@@ -48,6 +48,10 @@ class EventStreamIntegrationTest {
         jdbc.execute("INSERT INTO exam_room(exam_room_id,organization_id,name,layout_json) VALUES (1,1,'101호','{}'),(2,1,'102호','{}'),(3,2,'외부','{}'),(4,1,'세션 없음','{}')");
         jdbc.execute("INSERT INTO exam_period(period_id,exam_id,period_no,name,scheduled_start,scheduled_end,status) VALUES (1,1,1,'1교시',now(),now()+interval '1 hour','RUNNING')");
         jdbc.execute("INSERT INTO exam_room_session(session_id,period_id,exam_room_id,state,data_kind,config_snapshot) VALUES (11,1,1,'RUNNING','SYNTHETIC','{}'),(12,1,2,'RUNNING','SYNTHETIC','{}')");
+        // 같은 고사실의 지난 교시 세션에 닫히지 않은 사건이 남아 있다
+        jdbc.execute("INSERT INTO exam_period(period_id,exam_id,period_no,name,scheduled_start,scheduled_end,status) VALUES (2,1,2,'지난 교시',now()-interval '3 hour',now()-interval '2 hour','ENDED')");
+        jdbc.execute("INSERT INTO exam_room_session(session_id,period_id,exam_room_id,state,data_kind,config_snapshot) VALUES (9,2,1,'ENDED','SYNTHETIC','{}')");
+        jdbc.execute("INSERT INTO detection_event(session_id,source_event_id,revision,signal_key,severity,status,analysis_json,first_observed_at,last_observed_at) VALUES (9,'old',1,'dev','HIGH','OPEN','{}',now()-interval '3 hour',now()-interval '3 hour')");
         jdbc.execute("INSERT INTO exam_operator(operator_id,exam_id,name,role) VALUES (3,1,'감독관','PROCTOR')");
         jdbc.execute("INSERT INTO operator_room(operator_id,exam_room_id,assigned_by) VALUES (3,1,1)");
     }
@@ -92,6 +96,7 @@ class EventStreamIntegrationTest {
         // 시험을 고르지 않은 대시보드는 고사실 단위로 읽는다. 좌석 후보도 함께 온다
         var room=client.exchange(URI.create(client.getRootUri()+"/api/v1/rooms/1/events"),HttpMethod.GET,new HttpEntity<>(auth(token("ORG",1))),JsonNode.class);
         code(room,200);
+        assertThat(room.getBody().path("data").path("items").findValuesAsText("eventId")).as("지난 세션 사건은 빠진다").containsExactly(eventId);
         var item=room.getBody().path("data").path("items").get(0);
         assertThat(item.path("eventId").asText()).isEqualTo(eventId);
         assertThat(item.path("roomId").asText()).isEqualTo("1");

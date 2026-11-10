@@ -31,11 +31,12 @@ public class EventQueryService {
         if(status!=null && !Set.of("OPEN","REVIEWING","RELAYED","CLOSED").contains(status)) throw ApiProblem.invalid();
         return fetchList(principal,sessionId,new Query(severity,status,cursor,size));
     }
-    /** 고사실의 모든 세션 사건입니다. 시험·교시를 고르지 않은 대시보드가 고사실 하나의 사건을 바로 읽을 때 씁니다. */
+    /** 고사실의 현재 세션(진행 중, 없으면 가장 최근) 사건입니다. 시험·교시를 고르지 않은 화면이 고사실 하나를 바로 읽을 때 씁니다.
+     * 지난 시험·테스트 세션의 끝나지 않은 사건은 여기 나오지 않습니다. 지난 세션은 세션 목록(EVENT-01)으로 읽습니다. */
     @Transactional(readOnly=true)
     CursorPage<Summary> listRoom(SignullPrincipal subject,long roomId,String cursor,Integer limit) {
         var principal=current(subject);access.requireRoom(principal,roomId,EVENT_READ);
-        return page("s.exam_room_id=:scope",roomId,ListQuery.parse(cursor,limit,"event"),null,null);
+        return page("d.session_id=(SELECT s.session_id FROM exam_room_session s WHERE s.exam_room_id=:scope "+EventStore.CURRENT_SESSION_ORDER+" LIMIT 1)",roomId,ListQuery.parse(cursor,limit,"event"),null,null);
     }
     @Transactional(readOnly=true)
     Detail detail(SignullPrincipal subject,long eventId) {
