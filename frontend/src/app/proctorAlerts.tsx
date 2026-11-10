@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { USE_MOCK, type User } from '../api';
+import type { AlertLevel } from '../components/ui';
 import { InMemorySignalSource, ProctorAlertCenter, alertText, isNewOrEscalated } from '../lib/signalAlerts';
 import { useToast } from './toastContext';
 
@@ -17,6 +18,35 @@ declare global {
 }
 if (typeof window !== 'undefined' && (import.meta.env.DEV || USE_MOCK)) window.signullSignal = (raw) => proctorSignalSource.emit(raw);
 
+let audio: AudioContext | null = null;
+
+/**
+ * 알림음. 소리 파일 없이 Web Audio 로 짧게 울린다 (참고 1번 · 의심 2번 · 높음 3번 높은 음).
+ * 브라우저는 사용자가 화면을 한 번도 누르지 않은 탭의 소리를 막는다. 로그인 클릭이 있어 보통 울리지만,
+ * 새로고침 직후 아무것도 누르지 않았다면 첫 클릭 전까지 소리가 나지 않을 수 있다.
+ */
+export function playAlertSound(level: AlertLevel) {
+  try {
+    audio ??= new AudioContext();
+    void audio.resume();
+    const beeps = level === 'high' ? 3 : level === 'suspect' ? 2 : 1;
+    for (let i = 0; i < beeps; i++) {
+      const at = audio.currentTime + i * 0.25;
+      const osc = audio.createOscillator();
+      const gain = audio.createGain();
+      osc.frequency.value = level === 'high' ? 1046 : 880;
+      gain.gain.setValueAtTime(0.0001, at);
+      gain.gain.exponentialRampToValueAtTime(0.3, at + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.18);
+      osc.connect(gain).connect(audio.destination);
+      osc.start(at);
+      osc.stop(at + 0.2);
+    }
+  } catch {
+    // 소리를 못 내도 화면 알림은 그대로 뜬다
+  }
+}
+
 /** 감독관으로 로그인해 있는 동안 신호를 받아 오른쪽 위 알림으로 띄운다. 화면에는 아무것도 그리지 않는다 */
 export function ProctorAlertListener({ user }: { user: User }) {
   const toast = useToast();
@@ -28,6 +58,7 @@ export function ProctorAlertListener({ user }: { user: User }) {
       if (!isNewOrEscalated(alert, previous)) return;
       // 높음은 감독관이 놓치지 않게 더 오래 둔다 (누르면 바로 닫힌다)
       toast.show({ ...alertText(alert), level: alert.level, durationMs: alert.level === 'high' ? 20000 : undefined });
+      playAlertSound(alert.level);
     });
     center.start();
     return () => {
