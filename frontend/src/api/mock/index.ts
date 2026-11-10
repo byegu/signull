@@ -11,6 +11,7 @@ import {
   type SetupStep,
 } from '../types';
 import { scanLayout } from '../../lib/grid';
+import { MIN_USED_SENSORS, usedSensors } from '../../lib/sensorUse';
 import { db, emptyBaseline, loadCloud, save, saveCloud } from './db';
 import { getToken } from '../token';
 
@@ -45,8 +46,10 @@ function sensorsStep(sensors: SensorNode[], online: number, offline: string[], l
 
 function computeSteps(): SetupStep[] {
   const d = db();
-  const online = d.sensors.filter((s) => s.status === 'online').length;
-  const offline = d.sensors.filter((s) => s.status !== 'online').map((s) => s.name);
+  // 배치에 등록한 센서만 본다 (센서·구역 지정에서 뺀 센서는 끊겨 있어도 막지 않는다)
+  const sensors = usedSensors(d.sensors, d.layout);
+  const online = sensors.filter((s) => s.status === 'online').length;
+  const offline = sensors.filter((s) => s.status !== 'online').map((s) => s.name);
   const seats = d.layout?.seats.length ?? 0;
   return [
     {
@@ -60,7 +63,7 @@ function computeSteps(): SetupStep[] {
       summary: d.layoutConfirmed && d.layout ? `${seats}석 · ${new Set(d.layout.seats.map((x) => x.rowNo)).size}행` : '좌석 위치·번호 확인',
     },
     // B-07a 로 뺀 센서는 끊겨 있어도 이 단계를 막지 않는다
-    sensorsStep(d.sensors, online, offline, d.layoutConfirmed),
+    sensorsStep(sensors, online, offline, d.layoutConfirmed),
     {
       key: 'placement',
       state: d.placementSaved ? 'done' : 'todo',
@@ -92,7 +95,7 @@ function tick() {
     }
   }
   save();
-  listeners.forEach((l) => l(structuredClone(d.sensors)));
+  listeners.forEach((l) => l(structuredClone(usedSensors(d.sensors, d.layout))));
 }
 
 // ---------- 기준선 측정 시뮬레이터 ----------
@@ -272,7 +275,7 @@ export const mockApi: Api = {
     // 구독 시작 시점에 온라인 노드는 방금 heartbeat 를 보낸 것으로 본다
     const now = new Date().toISOString();
     for (const s of db().sensors) if (s.status === 'online') s.lastSeenAt = now;
-    onChange(structuredClone(db().sensors));
+    onChange(structuredClone(usedSensors(db().sensors, db().layout)));
     if (!ticker) ticker = setInterval(tick, 1000);
     return () => {
       listeners.delete(onChange);
@@ -289,6 +292,8 @@ export const mockApi: Api = {
     const outside = sensors.find((s) => s.posXM < 0 || s.posYM < 0 || s.posXM > room.widthM || s.posYM > room.depthM);
     if (outside) throw new ApiError(400, '센서는 교실 안에 있어야 해요');
     const d = db();
+    if (sensors.length < MIN_USED_SENSORS) throw new ApiError(400, `센서는 ${MIN_USED_SENSORS}개 이상 있어야 해요`);
+    if (sensors.some((s) => !d.sensors.some((n) => n.sensorNodeId === s.sensorNodeId))) throw new ApiError(400, '등록되지 않은 센서가 있어요');
     d.layout = { ...layout, sensors, zones, versionNo: layout.versionNo + 1 };
     d.placementSaved = true;
     save();
@@ -384,7 +389,7 @@ export const mockApi: Api = {
     const { layout } = requireRoom();
     // 목업: 4초 뒤 아무 좌석 하나를 "찾았다"고 알린다. 실서버는 위치 추정 결과를 보낸다
     const seat = layout.seats[Math.floor(Math.random() * layout.seats.length)] ?? null;
-    const sensorNames = d.sensors.filter((s) => s.status === 'online').map((s) => s.name);
+    const sensorNames = usedSensors(d.sensors, layout).filter((s) => s.status === 'online').map((s) => s.name);
     let elapsed = 0;
     const emit = (e: DetectionTestEvent) => onEvent(structuredClone(e));
     const timer = setInterval(() => {

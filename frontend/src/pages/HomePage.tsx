@@ -5,6 +5,7 @@ import { FloorPlan, layoutPlanProps } from '../components/FloorPlan';
 import { Page } from '../components/Shell';
 import { shortExamName } from '../lib/reports';
 import { PREPARATION_STEPS, REGISTRATION_STEPS, preparationCard, registrationCard, setupProgress, type HomeCard } from '../lib/setupProgress';
+import { usedSensors } from '../lib/sensorUse';
 import { useAsync } from '../lib/useAsync';
 
 // Three.js 는 3D 를 처음 열 때만 불러온다
@@ -89,7 +90,9 @@ export function HomePage() {
   // 01·02 를 마치면 고사실 등록 완료. 03~05 시험 준비는 이어서 하거나 나중에 진행한다
   const progress = setupProgress(steps);
   const { registered } = progress;
-  const offline = sensors.filter((s) => s.status !== 'online');
+  // 센서·구역 지정에서 등록한 센서만 센다
+  const used = usedSensors(sensors, layout);
+  const offline = used.filter((s) => s.status !== 'online');
   const firstVisit = !room;
   // 카드별 상태 안내·주요 버튼. 분기 우선순위는 lib/setupProgress 테스트로 확인한다
   const registration = registrationCard(steps);
@@ -217,7 +220,7 @@ export function HomePage() {
                     <span>좌석 {layout.seats.length}석</span>
                     {/* B-07a 로 뺀 센서는 미연결 경고 대신 "제외"로 보여 준다 */}
                     <span style={{ color: offline.some((s) => !s.excluded) ? 'var(--red)' : undefined }}>
-                      센서 {sensors.length - offline.length} / {sensors.length}
+                      센서 {used.length - offline.length} / {used.length}
                       {offline.some((s) => !s.excluded) ? ` (${offline.filter((s) => !s.excluded).map((s) => s.name).join('·')} 미연결)` : ''}
                       {offline.some((s) => s.excluded) ? ` (${offline.filter((s) => s.excluded).map((s) => s.name).join('·')} 제외)` : ''}
                     </span>
