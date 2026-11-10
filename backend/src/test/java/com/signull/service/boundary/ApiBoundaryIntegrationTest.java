@@ -75,7 +75,7 @@ class ApiBoundaryIntegrationTest {
             reached(call(e.method(),e.path(),e.body(),token("OPERATOR",1)),e);
             if(event) reached(call(e.method(),e.path(),e.body(),token("OPERATOR",2)),e);
             else code(call(e.method(),e.path(),e.body(),token("OPERATOR",2)),403,"ACCESS_DENIED");
-            code(call(e.method(),e.path(),e.body(),token("OPERATOR",3)),event?403:501,event?"ACCESS_DENIED":"FEATURE_NOT_IMPLEMENTED");
+            reached(call(e.method(),e.path(),e.body(),token("OPERATOR",3)),e);
         }
     }
     @Test void missingResourcesDoNotRevealExistence() {

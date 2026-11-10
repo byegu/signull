@@ -5,6 +5,7 @@ import com.signull.service.auth.SignullPrincipal;
 import com.signull.service.auth.SignullPrincipal.Role;
 import com.signull.service.auth.SignullPrincipal.Type;
 import java.util.List;
+import java.util.Set;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
@@ -16,6 +17,8 @@ import org.springframework.stereotype.Service;
  */
 @Service
 public class AccessPolicy {
+    /** 감독관이 시험 중에도 배정 고사실을 모니터링하려고 쓰는 조회 기능. 준비 쓰기는 시험 중에 계속 막힙니다. */
+    static final Set<Permission> PROCTOR_LIVE=Set.of(Permission.EXAM_READ,Permission.ROOM_READ,Permission.EVENT_READ);
     private final JdbcClient jdbc;
     private final AuthStore store;
     AccessPolicy(JdbcClient jdbc, AuthStore store) { this.jdbc=jdbc; this.store=store; }
@@ -73,7 +76,7 @@ public class AccessPolicy {
                     """).param("room",roomId).param("exam",p.examId()).param("org",p.organizationId()).query(Boolean.class).single();
             if (!member) throw denied();
         } else if (!assigned(p,roomId)) throw denied();
-        if (p.role()==Role.PROCTOR && !preparationOpen(p.examId())) throw denied();
+        if (p.role()==Role.PROCTOR && !PROCTOR_LIVE.contains(permission) && !preparationOpen(p.examId())) throw denied();
     }
 
     /** 세션의 시험·교시·고사실과 감독관 준비 상태를 함께 검사합니다.
@@ -95,7 +98,8 @@ public class AccessPolicy {
         if (p.type()==Type.ORG) return;
         if (s.examId()!=p.examId()) throw denied();
         if (p.role()!=Role.HQ && !assigned(p,s.roomId())) throw denied();
-        if (p.role()==Role.PROCTOR && (!readyState(s.state()) || !readyState(s.periodState()) || !preparationOpen(p.examId()))) throw denied();
+        if (p.role()==Role.PROCTOR && !PROCTOR_LIVE.contains(permission)
+                && (!readyState(s.state()) || !readyState(s.periodState()) || !preparationOpen(p.examId()))) throw denied();
     }
 
     /** 사건이 실제 속한 세션으로 범위를 확인합니다.
@@ -116,7 +120,7 @@ public class AccessPolicy {
     public List<String> permissionsFor(SignullPrincipal subject) {
         var p=store.resolve(subject.type(),subject.subjectId());
         return Permission.namesFor(p.role()).stream().filter(name -> p.role()!=Role.PROCTOR || preparationOpen(p.examId())
-                || name.equals(Permission.EXAM_READ.name())).toList();
+                || PROCTOR_LIVE.contains(Permission.valueOf(name))).toList();
     }
     /** 목록 조회용 최신 주체와 기능 권한을 확인합니다. 반환값만으로 자원 접근은 허용되지 않습니다.
      * @param subject 인증 주체
@@ -130,7 +134,7 @@ public class AccessPolicy {
         if (subject==null || permission==null) throw denied();
         var p=store.resolve(subject.type(),subject.subjectId());
         if (!permission.allows(p.role())) throw denied();
-        if (p.role()==Role.PROCTOR && permission!=Permission.EXAM_READ && !preparationOpen(p.examId())) throw denied();
+        if (p.role()==Role.PROCTOR && !PROCTOR_LIVE.contains(permission) && !preparationOpen(p.examId())) throw denied();
         return p;
     }
     private boolean assigned(SignullPrincipal p,long room) {

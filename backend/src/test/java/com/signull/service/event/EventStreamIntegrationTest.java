@@ -97,7 +97,12 @@ class EventStreamIntegrationTest {
         assertThat(item.path("roomId").asText()).isEqualTo("1");
         assertThat(item.path("seatCandidates").get(0).path("seatLabel").asText()).isEqualTo("C3");
         code(client.exchange(URI.create(client.getRootUri()+"/api/v1/rooms/3/events"),HttpMethod.GET,new HttpEntity<>(auth(token("ORG",1))),JsonNode.class),403);
-        code(client.exchange(URI.create(client.getRootUri()+"/api/v1/rooms/1/events"),HttpMethod.GET,new HttpEntity<>(auth(token("OPERATOR",3))),JsonNode.class),403);
+        // 시험 중(RUNNING)에도 감독관은 배정 고사실 사건과 배치를 본다. 미배정 고사실은 막힌다
+        var proctorRoom=client.exchange(URI.create(client.getRootUri()+"/api/v1/rooms/1/events"),HttpMethod.GET,new HttpEntity<>(auth(token("OPERATOR",3))),JsonNode.class);
+        code(proctorRoom,200);
+        assertThat(proctorRoom.getBody().path("data").path("items").findValuesAsText("eventId")).contains(eventId);
+        code(client.exchange(URI.create(client.getRootUri()+"/api/v1/rooms/1"),HttpMethod.GET,new HttpEntity<>(auth(token("OPERATOR",3))),JsonNode.class),200);
+        code(client.exchange(URI.create(client.getRootUri()+"/api/v1/rooms/2/events"),HttpMethod.GET,new HttpEntity<>(auth(token("OPERATOR",3))),JsonNode.class),403);
 
         var noSession=publish(token("ORG",1),"4");
         code(noSession,409);
