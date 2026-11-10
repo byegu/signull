@@ -195,7 +195,7 @@ function VideoImport({ selectedRoomId }: { selectedRoomId?: string }) {
             ? '영상이 준비됐어요 · 배치 분석을 눌러 주세요'
             : stale
               ? '입력값이 바뀌었어요 · 다시 분석해야 반영돼요'
-              : '결과를 확인하고 배치를 확정해 주세요';
+              : '결과가 맞으면 다음으로 · 좌석은 배치 확인에서 고칠 수 있어요';
   const pct = (v: number) => `${Math.round(Math.min(1, Math.max(0, v)) * 100)}%`;
   // 찍기 전에 봐야 하므로 영상 칸 위에 펼쳐 두고, 결과가 나오면 접어 둔다
   const guide = (
@@ -577,7 +577,7 @@ function VideoImport({ selectedRoomId }: { selectedRoomId?: string }) {
               </button>
               {/* 입력값을 바꾼 뒤에는 화면의 결과와 확정될 배치가 달라지므로 다시 분석해야 확정할 수 있다 */}
               <button type="button" className={`btn ${stale ? '' : 'btn-primary'}`} disabled={busy || stale || seats.length === 0} onClick={() => void confirmLayout()}>
-                {busy ? '만드는 중…' : `${seats.length}석으로 배치 확정 →`}
+                {busy ? '만드는 중…' : `${seats.length}석으로 배치 확인 →`}
               </button>
             </>
           ) : (

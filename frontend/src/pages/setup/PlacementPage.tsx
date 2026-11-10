@@ -12,6 +12,7 @@ import { buildTwin } from '../../lib/scan';
 import { loadDraft } from '../../lib/scan/draftStore';
 import { badHeightSensors, heightErrorText, isBadHeight, isPlacementChanged } from '../../lib/placement';
 import { errorMessage, useAsync } from '../../lib/useAsync';
+import { addSensorPlacement, canRemoveSensor, MIN_USED_SENSORS, removeSensorPlacement, unplacedSensors } from '../../lib/sensorUse';
 import './placement.css';
 
 const TITLE = '센서·구역 지정';
@@ -87,7 +88,7 @@ export function PlacementPage() {
   const collection = zones.find((z) => z.zoneType === 'collection');
   const proctor = zones.find((z) => z.zoneType === 'proctor');
   const placedCount = sensors.length + (collection ? 1 : 0) + (proctor ? 1 : 0);
-  const total = nodes.length + 2;
+  const total = sensors.length + 2;
   const sensorName = (s: SensorPlacement) => nodes.find((n) => n.sensorNodeId === s.sensorNodeId)?.name ?? `S${s.anchorNo}`;
   const heightError = checkHeights ? heightErrorText(badSensors.map(sensorName)) : null;
 
@@ -97,6 +98,17 @@ export function PlacementPage() {
     setSensors(next);
     if (checkHeights && badHeightSensors(next).length === 0) setCheckHeights(false);
   };
+
+  /** 센서를 뺀다. 최소 센서 수는 남기고, 남은 센서 높이가 모두 맞으면 높이 오류를 내린다 */
+  const removeSensor = (id: number) => {
+    const next = removeSensorPlacement(sensors, id);
+    setSensors(next);
+    if (checkHeights && badHeightSensors(next).length === 0) setCheckHeights(false);
+  };
+  const addSensor = (id: number) =>
+    setSensors(addSensorPlacement(sensors, id, nodes.map((n) => n.sensorNodeId), room.widthM, room.depthM));
+  const removable = canRemoveSensor(sensors);
+  const addable = unplacedSensors(nodes, sensors);
 
   const save = async () => {
     if (badSensors.length > 0) {
@@ -218,9 +230,33 @@ export function PlacementPage() {
                     max="5"
                   />
                   <Check />
+                  <button
+                    type="button"
+                    className="btn btn-sm placement-sensor-remove"
+                    aria-label={`${sensorName(s)} 삭제`}
+                    title={removable ? '이 센서를 쓰지 않아요' : `센서는 ${MIN_USED_SENSORS}개 이상 있어야 해요`}
+                    disabled={!removable}
+                    onClick={() => removeSensor(s.sensorNodeId)}
+                  >
+                    삭제
+                  </button>
                 </span>
               </div>
             ))}
+            {addable.length > 0 && (
+              <div className="kv placement-sensor-add" style={{ alignItems: 'center', gap: 8 }}>
+                <span className="muted" style={{ fontSize: 12 }}>
+                  쓰지 않는 센서
+                </span>
+                <span style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                  {addable.map((n) => (
+                    <button key={n.sensorNodeId} type="button" className="btn btn-sm" aria-label={`${n.name} 추가`} onClick={() => addSensor(n.sensorNodeId)}>
+                      + {n.name}
+                    </button>
+                  ))}
+                </span>
+              </div>
+            )}
             <div className="kv">
               <span style={{ color: 'var(--ink)', fontSize: 14, fontWeight: 600 }}>수거함 구역</span>
               <span className="muted" style={{ fontSize: 12, display: 'flex', gap: 8, alignItems: 'center' }}>
@@ -235,6 +271,8 @@ export function PlacementPage() {
             </div>
             <p className="muted" style={{ fontSize: 12, lineHeight: 1.6, margin: '10px 0 16px' }}>
               센서 높이는 바닥에서 잰 값이에요. 위치 추정에서 센서와 수험생 사이 거리를 계산할 때 써요.
+              <br />
+              설치하지 않은 센서는 삭제해 주세요. 남은 센서만 연결·위치 추정에 써요 (최소 {MIN_USED_SENSORS}개).
               {markerSensors.length > 0 && (
                 <>
                   <br />
