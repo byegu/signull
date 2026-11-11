@@ -170,7 +170,7 @@ def fit_floor(views: list[View], seed: int = 0, iters: int = 400) -> tuple[np.nd
     n, a = best
     inl = cand[np.abs((cand - a) @ n) < tol]
     c = inl.mean(axis=0)
-    n = np.linalg.svd(inl - c)[2][2]
+    n = np.linalg.svd(inl - c, full_matrices=False)[2][2]  # Vh(3×3)만 쓴다. 기본값이면 점 수 N에 대해 N×N 행렬을 만들어 느리고 메모리를 크게 쓴다
     if n @ up < 0:
         n = -n
     return n, float(-n @ c)
