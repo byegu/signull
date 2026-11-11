@@ -20,6 +20,8 @@ const initial = () => ({
   error: null as string | null,
   result: null as VideoLayoutResult | null,
   stale: false,
+  /** 결과를 만들 때 쓴 입력값(좌석·교실·책상) 요약. 지금 입력과 다를 때만 "다시 분석" 안내를 띄운다 (S15P31B104-112) */
+  analyzedInputs: null as string | null,
 });
 export type VideoWorkflowState = ReturnType<typeof initial>;
 

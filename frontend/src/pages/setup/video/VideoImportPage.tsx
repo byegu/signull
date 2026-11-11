@@ -49,7 +49,7 @@ function VideoImport({ selectedRoomId }: { selectedRoomId?: string }) {
   const managed = isServerProctor(user);
   const home = useAsync(() => managed ? loadProctorWorkspace(selectedRoomId) : api.getHome());
   const { workflow, state } = useVideoWorkflow();
-  const { clip, frames, extracting, thumbs, room, desk, grid, name, job, analyzing, error, result, stale } = state;
+  const { clip, frames, extracting, thumbs, room, desk, grid, name, job, analyzing, error, result, analyzedInputs } = state;
   const setRoom = (value: typeof room | ((v: typeof room) => typeof room)) => workflow.set('room', value);
   const setDesk = (value: typeof desk | ((v: typeof desk) => typeof desk)) => workflow.set('desk', value);
   const setGrid = (value: typeof grid | ((v: typeof grid) => typeof grid)) => workflow.set('grid', value);
@@ -103,6 +103,9 @@ function VideoImport({ selectedRoomId }: { selectedRoomId?: string }) {
   const roomRangeError = roomOk ? roomSizeError(roomW, roomD) : null;
   const tpl = seatTemplate(grid.rows, grid.cols, grid.pairs);
   const tplError = 'error' in tpl ? tpl.error : null;
+  // 분석에 들어가는 값 그대로의 요약. 결과를 만든 값과 다를 때만 "다시 분석" 안내 (값을 넣었다 지워 원래대로면 안내도 사라진다)
+  const inputKey = JSON.stringify([roomW, roomD, num(room.h), num(desk.w), num(desk.d), num(desk.h), grid.rows, grid.cols, grid.pairs]);
+  const stale = Boolean(result) && (analyzedInputs !== null ? inputKey !== analyzedInputs : state.stale);
   // 접힌 입력 카드에 보이는 요약. 넣은 값만 적는다
   const optionSummary = [
     grid.rows && grid.cols ? `${grid.rows}행 × ${grid.cols}석` : '',
@@ -156,6 +159,7 @@ function VideoImport({ selectedRoomId }: { selectedRoomId?: string }) {
 
   const analyze = () => {
     if (!canAnalyze || !frames) return;
+    workflow.set('analyzedInputs', inputKey);
     void workflow.analyze({
       frames: frames.frames,
       keyframes: frames.keyframes,
@@ -198,7 +202,7 @@ function VideoImport({ selectedRoomId }: { selectedRoomId?: string }) {
       : !frames
         ? '다른 영상을 올려 주세요'
         : analyzing
-          ? '배치를 분석하는 중이에요 · 몇 분 걸릴 수 있어요'
+          ? '배치를 분석하는 중이에요'
           : !result
             ? '영상이 준비됐어요 · 배치 분석을 눌러 주세요'
             : stale
@@ -367,7 +371,8 @@ function VideoImport({ selectedRoomId }: { selectedRoomId?: string }) {
               {analyzing ? (
                 <div className="fields" style={{ gap: 8 }}>
                   <div className="photo-busy">
-                    <span className="photo-spin" /> {job?.step || '영상 장면을 보내는 중'}… 몇 분 걸릴 수 있어요
+                    {/* 마지막 배치 계산은 CPU 작업이라 90%대에서 오래 머문다. 멈춘 게 아니라고 알려 준다 */}
+                    <span className="photo-spin" /> {job?.step || '영상 장면을 보내는 중'}… {(job?.progress ?? 0) >= 0.9 ? '마지막 단계는 시간이 더 걸려요' : '몇 분 걸릴 수 있어요'}
                   </div>
                   <div className="video-bar">
                     <div style={{ width: pct(job?.progress ?? 0) }} />
@@ -452,7 +457,13 @@ function VideoImport({ selectedRoomId }: { selectedRoomId?: string }) {
                         {w}
                       </p>
                     ))}
-                    {result.preview && <img className="video-preview" src={result.preview} alt="영상 분석 평면도 · 빨간 선은 걸은 경로, 초록 선은 칠판" />}
+                    {/* 분석 확인용 그림(걸은 경로·찾은 책상 전체)은 좌석 평면도와 개수가 달라 헷갈리고 길어서 접어 둔다 */}
+                    {result.preview && (
+                      <details className="video-guide-more video-analysis-detail">
+                        <summary>분석 상세 보기</summary>
+                        <img className="video-preview" src={result.preview} alt="영상 분석 평면도 · 빨간 선은 걸은 경로, 초록 선은 칠판, 파란 사각형은 찾은 책상 전체" />
+                      </details>
+                    )}
                   </div>
                 )
               )}
