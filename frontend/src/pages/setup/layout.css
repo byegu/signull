@@ -34,11 +34,10 @@
  /* 도구·버튼만 손가락 크기로. 좌석 끌기 방식은 그대로 둔다 */
  .layout-toolbar .tool, .layout-editor-page .btn, .layout-confirm .btn { min-height: 44px; }
 }
-/* S15P31B104-194: 겹친 좌석은 평면도 카드 제목 줄의 배지로, 영상 다시 등록은 설명 줄 끝 글자 링크로 */
+/* S15P31B104-194: 평면도 카드 제목, 영상 다시 등록은 설명 줄 끝 글자 링크로 */
 .layout-canvas-label { align-items: center; }
 .layout-editor-page .card-label > .layout-canvas-title { font-size: 16px; color: var(--ink); }
 .layout-canvas-title small { margin-left: 6px; font-size: 12px; color: var(--muted); }
-.layout-editor-page .card-label > .layout-conflict-badge { display: inline-flex; align-items: center; gap: 10px; padding: 5px 12px; border-radius: 999px; background: var(--orange-soft); color: #7a3f12; font-size: 13px; font-weight: 600; }
 /* 오른쪽 칸 겹친 좌석 칩: 누르면 그 좌석 선택, 다시 누르면 해제 */
 .layout-editor-page .layout-inspector .card-label { align-items: center; }
 .layout-deselect { font-size: 12px; color: var(--muted); }

@@ -335,12 +335,6 @@ function LayoutEditor({ selectedRoomId }: { selectedRoomId?: string }) {
             <span className="layout-canvas-title">
               좌석 배치 <small>{layout.seats.length}개 좌석</small>
             </span>
-            {/* 겹친 좌석은 빨간 좌석 바로 위 제목 줄에 배지로 알린다. 다 고치면 배지만 사라져 평면도는 움직이지 않는다 */}
-            {conflicts.size > 0 && (
-              <span className="layout-conflict-badge" role="status">
-                겹친 좌석 {conflicts.size}개
-              </span>
-            )}
           </p>
           <FloorPlan
             widthM={room.widthM}
@@ -391,10 +385,12 @@ function LayoutEditor({ selectedRoomId }: { selectedRoomId?: string }) {
               </button>
             )}
           </p>
-          {/* 겹친 좌석 번호 칩. 누르면 그 좌석을 고르고, 다시 누르면 선택을 푼다 */}
+          {/* 겹친 좌석 안내는 여기 한 곳에서. 평면도에는 빨간 좌석으로만 보인다. 칩을 누르면 그 좌석을 고르고, 다시 누르면 선택을 푼다 */}
           {tool !== 'delete' && conflictSeats.length > 0 && (
-            <div className="layout-conflict-list">
-              <span>겹친 좌석</span>
+            <div className="layout-conflict-list" role="status">
+              <span>
+                <b>겹친 좌석 {conflictSeats.length}개</b> · 빨간 좌석을 옮기거나 지워 주세요
+              </span>
               <div>
                 {conflictSeats.map((seat) => (
                   <button
