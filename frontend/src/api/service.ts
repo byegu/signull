@@ -262,7 +262,7 @@ const r3 = (v: number) => Math.round(v * 1000) / 1000;
 const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), Math.max(lo, hi));
 const median = (v: number[], fallback: number) => (v.length ? [...v].sort((a, b) => a - b)[v.length >> 1] : fallback);
 
-/** BE 배치 → 화면 배치. 좌석 회전은 연결된 책상 회전. 구역은 다각형을 감싸는 사각형 */
+/** BE 배치 → 화면 배치. 책상은 모두 칠판 쪽을 보게 그린다(저장된 책상 회전은 쓰지 않음). 구역은 다각형을 감싸는 사각형 */
 export function fromRoom04(l: Room04, versionNo: number, sensors: SensorPlacement[]): RoomLayout {
   const desks = new Map(l.objects.filter((o) => o.type === 'DESK').map((o) => [o.id, o]));
   return {
@@ -273,7 +273,7 @@ export function fromRoom04(l: Room04, versionNo: number, sensors: SensorPlacemen
     deskDM: median([...desks.values()].map((d) => d.depth), 0.45),
     heightM: l.height,
     walls: [],
-    seats: l.seats.map((s) => ({ seatId: s.id, label: s.label, posXM: s.x, posYM: s.y, rowNo: null, colNo: null, rotDeg: desks.get(s.deskId ?? '')?.rotation ?? 0 })),
+    seats: l.seats.map((s) => ({ seatId: s.id, label: s.label, posXM: s.x, posYM: s.y, rowNo: null, colNo: null, rotDeg: 0 })),
     zones: l.zones.map((z) => {
       const xs = z.polygon.map((p) => p[0]);
       const ys = z.polygon.map((p) => p[1]);
