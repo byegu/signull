@@ -9,6 +9,7 @@ import com.signull.service.common.ApiProblem;
 import java.nio.charset.StandardCharsets;
 import java.time.*;
 import java.util.*;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
@@ -18,8 +19,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class LifecycleService {
     private final JdbcClient jdbc;private final ControlJson json;private final LifecycleStore store;private final PreparationEvidenceService preparation;
-    private final AccessPolicy access;private final AuthStore auth;private final Clock clock;private final ControlProperties policy;
-    LifecycleService(JdbcClient jdbc,ControlJson json,LifecycleStore store,PreparationEvidenceService preparation,AccessPolicy access,AuthStore auth,Clock clock,ControlProperties policy){this.jdbc=jdbc;this.json=json;this.store=store;this.preparation=preparation;this.access=access;this.auth=auth;this.clock=clock;this.policy=policy;}
+    private final AccessPolicy access;private final AuthStore auth;private final Clock clock;private final ControlProperties policy;private final ApplicationEventPublisher events;
+    LifecycleService(JdbcClient jdbc,ControlJson json,LifecycleStore store,PreparationEvidenceService preparation,AccessPolicy access,AuthStore auth,Clock clock,ControlProperties policy,ApplicationEventPublisher events){this.events=events;this.jdbc=jdbc;this.json=json;this.store=store;this.preparation=preparation;this.access=access;this.auth=auth;this.clock=clock;this.policy=policy;}
 
     /** 현재 본부 권한을 재검사하고 동일 요청의 최초 영수증을 재사용합니다.
      * @param subject 인증 주체
@@ -117,7 +118,10 @@ public class LifecycleService {
         String next=state.equals("FAILED")?s.state():row.operation().equals("START")?"RUNNING":"ENDED";
         var control=(ObjectNode)s.control().deepCopy();life.put("analysisState",state.equals("FAILED")?"FAILED":next);control.set("lifecycle",life);
         jdbc.sql("UPDATE exam_room_session SET state=:state,control_json=CAST(:control AS jsonb),started_at=CASE WHEN :start THEN :now ELSE started_at END,version=version+1 WHERE session_id=:id")
-            .param("state",next).param("control",control.toString()).param("start",state.equals("APPLIED")&&row.operation().equals("START")).param("now",clock.instant().atOffset(ZoneOffset.UTC)).param("id",id).update();store.aggregate(locked.periodId(),locked.examId());return resultView(command,state,next,false);
+            .param("state",next).param("control",control.toString()).param("start",state.equals("APPLIED")&&row.operation().equals("START")).param("now",clock.instant().atOffset(ZoneOffset.UTC)).param("id",id).update();store.aggregate(locked.periodId(),locked.examId());
+        // 종료 확인이 커밋된 뒤 보고서를 만든다(REPORT-03 자동 생성). 실패해도 종료 기록은 그대로 둔다
+        if(next.equals("ENDED")&&!s.state().equals("ENDED"))events.publishEvent(new SessionEndedEvent(id));
+        return resultView(command,state,next,false);
     }
 
     /** 본부가 저장된 명령 상태를 조회하며 내부 payload·자격은 반환하지 않습니다.
