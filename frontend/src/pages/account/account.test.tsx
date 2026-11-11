@@ -41,11 +41,4 @@ describe('실제 계정 내 정보 경계', () => {
     expect(html).not.toContain('실제 소속 기관');
   });
 
-  it('목업 수정 화면은 기존 데모 폼을 유지한다', () => {
-    state.server = false;
-    const html = renderToStaticMarkup(<MemoryRouter><AccountEditPage /></MemoryRouter>);
-    expect(state.me).not.toHaveBeenCalled();
-    expect(state.code).toHaveBeenCalledOnce();
-    expect(html).toContain('<input');
-  });
 });

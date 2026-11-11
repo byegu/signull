@@ -1,36 +1,29 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
-import { api, type ExamPeriod, type RoomCloud, type RoomLayout } from '../../api';
-import { db } from '../../api/mock/db';
-import { room103, room103Cloud } from '../../api/mock/room103';
+import type { ExamPeriod, RoomCloud, RoomLayout } from '../../api';
 import {
   acknowledgeEvent, eventActions, loadHqOverview, roomCloud, roomEvents, roomView, sessionEvents, stopPeriod,
   type HqEvent, type HqEventAction, type HqOverview, type HqPeriod,
 } from '../../api/hq';
-import { SERVICE_API, fromRoom04, hasServiceToken } from '../../api/service';
+import { fromRoom04, hasServiceToken } from '../../api/service';
 import { useAuth } from '../../app/authContext';
 import { shortExamName } from '../../lib/reports';
 import { usePolling } from '../../lib/usePolling';
 import {
-  HQ_ASSIGNMENT, HQ_ROOMS, addHighAlert, endExam, locationText, markDelivered, markRedelivered, periodPills, recordResult, reviseResult, summaryLink,
+  locationText, periodPills, summaryLink,
   type HqIncident, type HqRoom, type IncidentResult, type IncidentStep, type PeriodPill,
-} from './hqMock';
-import { useHq } from './HqState';
+} from './hqModel';
 
 /** 고사실 평면도 자료. 점군(약 1 MB)은 3D를 열 때만 받는다 */
 export type PlanRoom = { widthM: number; depthM: number; layout: RoomLayout; cloud: () => Promise<RoomCloud | null> };
 
-/**
- * 본부 화면(C-01 대시보드·C-02 실시간 탐지)이 읽는 한 가지 모양.
- * 목업 계정은 예시 상태를, 서버 계정은 서버의 시험·고사실·사건을 같은 모양으로 넘겨 화면을 하나로 쓴다.
- */
+/** 본부 화면(C-01 대시보드·C-02 실시간 탐지)이 읽는 자료. 서버의 시험·교시·고사실·사건을 화면 모양으로 넘긴다 */
 export interface HqView {
-  mode: 'mock' | 'server';
   /** 첫 응답 전 */
   loading: boolean;
   error: string | null;
   refresh(): void;
   examLabel: string;
-  /** 서버 계정: 고를 수 있는 시험. 목업은 빈 배열 */
+  /** 고를 수 있는 시험 */
   exams: { examId: string; label: string }[];
   examId: string | null;
   selectExam(examId: string): void;
@@ -40,7 +33,7 @@ export interface HqView {
   rooms: HqRoom[];
   incidents: HqIncident[];
   ended: boolean;
-  /** 결과 기록을 서버에 남길 수 있는지. 서버는 현장 결과 정책 미정(409)이라 false */
+  /** 결과 기록을 서버에 남길 수 있는지. 현장 결과 정책 미정(409)이라 지금은 false */
   canSaveResults: boolean;
   summaryLink: string;
   room(roomId: string): HqRoom;
@@ -50,8 +43,6 @@ export interface HqView {
   record(incidentId: string, result: IncidentResult, memo: string): Promise<void>;
   revise(incidentId: string): Promise<void>;
   endPeriod(): Promise<void>;
-  /** 목업에서만 높은 등급 예시를 띄운다 */
-  addHighAlert?(): void;
 }
 
 const HqViewContext = createContext<HqView | null>(null);
@@ -62,45 +53,12 @@ export function useHqView() {
   return value;
 }
 
-/** 서버 계정 본부(기관)는 서버 자료를, 그 밖에는 목업을 넘긴다. 로그인한 뒤 화면 틀(Shell) 바깥에서 한 번 감싼다 */
+/** 본부(기관) 계정이면 서버 자료를 넘긴다. 로그인한 뒤 화면 틀(Shell) 바깥에서 한 번 감싼다. 감독관은 본부 화면을 쓰지 않는다 */
 export function HqViewProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth();
-  const server = Boolean(user && user.role === 'hq_admin' && SERVICE_API && hasServiceToken());
-  return server && user?.subjectId ? <ServerHqView organizationId={user.subjectId} userKey={String(user.userId)}>{children}</ServerHqView> : <MockHqView>{children}</MockHqView>;
+  const hq = Boolean(user && user.role === 'hq_admin' && hasServiceToken() && user.subjectId);
+  return hq && user?.subjectId ? <ServerHqView organizationId={user.subjectId} userKey={String(user.userId)}>{children}</ServerHqView> : <>{children}</>;
 }
-
-// ---------- 목업 ----------
-
-async function mockPlan(): Promise<PlanRoom> {
-  const home = await api.getHome().catch(() => null);
-  if (home?.room && home.layout) return { widthM: home.room.widthM, depthM: home.room.depthM, layout: home.layout, cloud: () => api.getRoomCloud() };
-  return { ...room103(), cloud: room103Cloud };
-}
-
-function MockHqView({ children }: { children: ReactNode }) {
-  const { state, update } = useHq();
-  const value = useMemo((): HqView => {
-    const pills = periodPills(db().periods, HQ_ASSIGNMENT.periodNo);
-    const active = pills.find((pill) => pill.kind === 'period' && pill.state === 'active');
-    return {
-      mode: 'mock', loading: false, error: null, refresh: () => undefined,
-      examLabel: HQ_ASSIGNMENT.examLabel, exams: [], examId: null, selectExam: () => undefined,
-      pills, activeLabel: active?.label ?? '', activeTime: active?.kind === 'period' ? `${active.startAt} – ${active.endAt ?? ''}` : '',
-      rooms: HQ_ROOMS, incidents: state.incidents, ended: state.ended, canSaveResults: true, summaryLink: summaryLink(),
-      room: (roomId) => HQ_ROOMS.find((room) => room.roomId === roomId) ?? HQ_ROOMS[0],
-      loadPlan: mockPlan,
-      deliver: async (id) => update((previous) => markDelivered(previous, id)),
-      redeliver: async (id) => update((previous) => markRedelivered(previous, id)),
-      record: async (id, result, memo) => update((previous) => recordResult(previous, id, result, memo)),
-      revise: async (id) => update((previous) => reviseResult(previous, id)),
-      endPeriod: async () => update(endExam),
-      addHighAlert: () => update((previous) => addHighAlert(previous)),
-    };
-  }, [state, update]);
-  return <HqViewContext.Provider value={value}>{children}</HqViewContext.Provider>;
-}
-
-// ---------- 서버 ----------
 
 const SEVERITY = { INFO: 'info', SUSPICIOUS: 'suspect', HIGH: 'high' } as const;
 const ACTION: Record<string, string> = { HQ_ACK: '시험장 본부 확인', HALLWAY_ACK: '복도 감독관 확인', RELAY: '전달', FIELD_RESULT: '결과 기록', CORRECTION: '정정' };
@@ -212,7 +170,7 @@ function ServerHqView({ organizationId, userKey, children }: { organizationId: s
       return `${RELAY_NOTE}${again ? '(재전달)' : ''}: ${incident ? `${locationText(incident)} · ${incident.message}` : ''}`.slice(0, 4000);
     };
     return {
-      mode: 'server', loading: !data && !query.error, error: query.error, refresh,
+      loading: !data && !query.error, error: query.error, refresh,
       examLabel: exam ? shortExamName(exam.name) : '시험 없음',
       exams: (data?.overview.exams ?? []).map((e) => ({ examId: e.examId, label: `${shortExamName(e.name)} · ${e.examDate}` })),
       examId: data?.examId ?? null,

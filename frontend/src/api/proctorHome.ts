@@ -1,16 +1,14 @@
 import { api, USE_MOCK } from '.';
 import { db, emptyBaseline, save } from './mock/db';
 import { roomCloud, type HqExamDetail, type HqSensor } from './hq';
-import { fromRoom04, hasServiceToken, serviceRequest, type Room04 } from './service';
+import { fromRoom04, serviceRequest, type Room04 } from './service';
 import { getToken } from './token';
 import { ApiError, type ExamPeriod, type ExamRoom, type ProctorHome, type RoomCloud, type RoomLayout, type Seat, type SetupStep, type SensorPlacement } from './types';
 
 /**
- * 감독관 홈(B-01)·사이드바가 읽는 자료. 서버 계정이면 서버의 시험·교시·배정 고사실·배치를, 목업 계정이면 목업을 같은 모양으로 준다.
- * 센서 연결·구역 지정·기준선(03~05)은 아직 서버와 연동되지 않아 목업 세션의 진행 상태를 그대로 쓴다(서버 계정도 목업 세션을 함께 연다).
+ * 감독관 홈(B-01)·사이드바가 읽는 자료. 서버의 시험·교시·배정 고사실·배치를 홈 화면 모양으로 준다.
+ * 센서 연결·구역 지정·기준선(03~05)은 아직 서버와 연동되지 않아 로그인 때 함께 연 목업 세션의 진행 상태를 그대로 쓴다.
  */
-/** 배치·영상 화면의 isServerProctor(user)와 같은 기준(서버 토큰). 감독관 화면에서만 부른다 */
-export const serverProctor = () => hasServiceToken();
 
 interface Me { role: string; name: string; examId?: string | null; examName?: string | null; roomIds: string[] }
 interface RoomDetail { roomId: string; name: string; layoutVersion: number; confirmed: boolean; layout: Room04 }
@@ -112,12 +110,11 @@ export async function loadServerProctorHome(): Promise<ProctorHome> {
 /** 03~05 목업 화면에 들어가기 전에 서버 배치를 목업에 맞춘다. 홈을 거치지 않고 바로 들어와도 최신 배치에서 지정하게 한다 */
 export const syncServerRoomToMock = async () => { await loadServerProctorHome(); return true; };
 
-/** 감독관 홈 자료. 서버 계정이면 서버, 아니면 목업 */
-export const proctorHome = (): Promise<ProctorHome> => (serverProctor() ? loadServerProctorHome() : api.getHome());
+/** 감독관 홈 자료. 로그인은 서버 계정뿐이라 서버에서 읽는다 */
+export const proctorHome = (): Promise<ProctorHome> => loadServerProctorHome();
 
 /** 배정 고사실의 저장 점군. 없으면 null */
 export async function proctorCloud(): Promise<RoomCloud | null> {
-  if (!serverProctor()) return api.getRoomCloud();
   const { roomId } = await firstRoom();
   return roomCloud(roomId);
 }

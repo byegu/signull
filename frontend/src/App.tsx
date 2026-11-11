@@ -2,7 +2,7 @@
 import './styles/shell.css';
 import type { ReactNode } from 'react';
 import { createBrowserRouter, createRoutesFromElements, Navigate, Outlet, Route, RouterProvider, useLocation } from 'react-router-dom';
-import { USE_MOCK, type Role } from './api';
+import type { Role } from './api';
 import { AuthProvider } from './app/auth';
 import { VideoWorkflowProvider } from './app/videoWorkflow';
 import { EditProtectionProvider } from './app/editProtection';
@@ -26,11 +26,9 @@ import { SensorConnectPage } from './pages/setup/SensorConnectPage';
 import { PlacementPage } from './pages/setup/PlacementPage';
 import { BaselinePage } from './pages/setup/BaselinePage';
 import { DetectTestPage } from './pages/setup/DetectTestPage';
-import { HqPlaceholderPage } from './pages/hq/HqPlaceholderPage';
 import { PeriodSummaryPage } from './pages/hq/report/PeriodSummaryPage';
 import { ReportDetailPage } from './pages/hq/report/ReportDetailPage';
 import { ReportListPage } from './pages/hq/report/ReportListPage';
-import { HqProvider } from './pages/hq/HqState';
 import { HqDashboardPage } from './pages/hq/HqPages';
 import { HqLivePage } from './pages/hq/HqLivePage';
 import { SERVICE_API, hasServiceToken, isServerProctor } from './api/service';
@@ -55,11 +53,9 @@ function ServerRoomSync({ children }: { children: ReactNode }) {
   return children;
 }
 
+/** 본부 대시보드·실시간 탐지. 자료는 HqViewProvider가 서버에서 채운다 */
 function HqRoute({ detail = false }: { detail?: boolean }) {
-  const { user } = useAuth();
-  // 서버 계정 본부도 목업과 같은 화면을 쓴다. 자료만 HqViewProvider가 서버에서 채운다
-  const server = Boolean(user && SERVICE_API && hasServiceToken());
-  return USE_MOCK || server ? detail ? <HqLivePage /> : <HqDashboardPage /> : <HqPlaceholderPage title={detail ? '실시간 탐지' : '대시보드'} figma={detail ? 'C-02' : 'C-01'} />;
+  return detail ? <HqLivePage /> : <HqDashboardPage />;
 }
 function ReportRoute({ children }: { children: ReactNode }) {
   const { user } = useAuth();
@@ -137,11 +133,9 @@ export function App() {
   return (
     <AuthProvider>
       <ToastProvider>
-        <HqProvider>
-          <EditProtectionProvider>
-            <RouterProvider router={router} />
-          </EditProtectionProvider>
-        </HqProvider>
+        <EditProtectionProvider>
+          <RouterProvider router={router} />
+        </EditProtectionProvider>
       </ToastProvider>
     </AuthProvider>
   );
