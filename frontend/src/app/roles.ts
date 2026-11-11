@@ -57,6 +57,8 @@ const PROCTOR_SHELL = new Map<string, string>([
   ['/setup/placement', 'proctor-home-shell placement-shell'],
   ['/setup/baseline', 'proctor-home-shell baseline-shell'],
   ['/setup/detect-test', 'proctor-home-shell detection-shell'],
+  // 사이드바 "고사실" 입구. 다음 화면으로 넘어가기 전 잠깐 보이는 동안에도 홈·준비 화면과 같은 사이드바를 쓴다
+  ['/setup', 'proctor-home-shell'],
 ]);
 
 /** 이 역할·경로에 쓸 사이드바 클래스. 끝 슬래시(/setup/layout/)는 같은 화면으로 본다. 없으면 undefined */

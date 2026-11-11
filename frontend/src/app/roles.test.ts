@@ -27,6 +27,12 @@ describe('shellClassFor', () => {
     expect(shellClassFor('proctor', '/setup/detect-test/')).toBe('proctor-home-shell detection-shell');
   });
 
+  it('사이드바 "고사실" 입구(/setup)도 홈·준비 화면과 같은 사이드바를 쓴다', () => {
+    expect(shellClassFor('proctor', '/setup')).toBe('proctor-home-shell');
+    expect(shellClassFor('proctor', '/setup/')).toBe('proctor-home-shell');
+    expect(shellClassesFor('proctor', '/setup')).toContain('proctor-flow-shell');
+  });
+
   it('하위 화면·다른 화면은 기존 사이드바 그대로', () => {
     expect(shellClassFor('proctor', '/setup/room/lidar')).toBeUndefined();
     expect(shellClassFor('proctor', '/setup/baseline/unknown')).toBeUndefined();
