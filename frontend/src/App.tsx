@@ -11,7 +11,6 @@ import { ROLE_HOME } from './app/roles';
 import { ToastProvider } from './app/toast';
 import { Shell } from './components/Shell';
 import { JoinPage, WaitingPage } from './pages/OnboardingPages';
-import { ServerProctorHome, ManagedFeatureUnavailable } from './pages/ServerProctorHome';
 import { ProctorManagementPage } from './pages/hq/ProctorManagementPage';
 import { LoginPage } from './pages/LoginPage';
 import { DevSignupPage } from './pages/DevSignupPage';
@@ -35,12 +34,24 @@ import { HqProvider } from './pages/hq/HqState';
 import { HqDashboardPage } from './pages/hq/HqPages';
 import { HqLivePage } from './pages/hq/HqLivePage';
 import { SERVICE_API, hasServiceToken, isServerProctor } from './api/service';
+import { syncServerRoomToMock } from './api/proctorHome';
+import { useAsync } from './lib/useAsync';
+import { Page } from './components/Shell';
 import { HqServerUnavailable } from './pages/hq/HqServerPage';
 import { HqViewProvider } from './pages/hq/hqView';
 
+/**
+ * 서버 계정 감독관도 목업 계정과 같은 화면을 쓴다. 서버와 아직 연동되지 않은 세팅 화면(03~05)은 목업 세션으로 동작하므로,
+ * 들어가기 전에 서버 배치를 목업에 맞춘다(홈은 스스로 맞춘다)
+ */
 function ProctorRoute({ children, home = false }: { children: ReactNode; home?: boolean }) {
   const { user } = useAuth();
-  if (isServerProctor(user)) return home ? <ServerProctorHome /> : <ManagedFeatureUnavailable />;
+  return isServerProctor(user) && !home ? <ServerRoomSync>{children}</ServerRoomSync> : children;
+}
+function ServerRoomSync({ children }: { children: ReactNode }) {
+  const sync = useAsync(syncServerRoomToMock);
+  if (sync.error) return <Page crumbs={['감독관', '고사실']}><p className="error-text">{sync.error}</p></Page>;
+  if (!sync.data) return <Page crumbs={['감독관', '고사실']}><p className="muted">고사실 배치를 맞추는 중…</p></Page>;
   return children;
 }
 

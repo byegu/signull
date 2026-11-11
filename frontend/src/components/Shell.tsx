@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { api, USE_MOCK, type Exam, type User } from '../api';
+import { USE_MOCK, type Exam, type User } from '../api';
 import { resetMockDb } from '../api/mock/db';
 import { setToken } from '../api/token';
 import { saveDraft } from '../lib/scan/draftStore';
@@ -11,7 +11,8 @@ import { Logo } from './Logo';
 import { Modal } from './ui';
 import { isOpen, resetHqState } from '../pages/hq/hqMock';
 import { useHqView } from '../pages/hq/hqView';
-import { SERVICE_API, hasServiceToken, isServerProctor } from '../api/service';
+import { SERVICE_API, hasServiceToken } from '../api/service';
+import { proctorHome } from '../api/proctorHome';
 import { useVideoWorkflow } from '../app/videoWorkflow';
 import { AlertSoundToggle, ProctorAlertListener } from '../app/proctorAlerts';
 
@@ -117,7 +118,7 @@ export function Shell() {
           </Link>
         )}
         <hr className="side-sep" />
-        {user.role === 'proctor' ? isServerProctor(user) ? <div className="upcoming">{user.examName}</div> : <ProctorSide /> : <HqSide />}
+        {user.role === 'proctor' ? <ProctorSide /> : <HqSide />}
         <SideUser user={user} />
       </aside>
       <div className="main">
@@ -149,7 +150,7 @@ function ProctorSide() {
   const [exam, setExam] = useState<Exam | null>(null);
 
   useEffect(() => {
-    api.getHome().then((h) => setExam(h.exam)).catch(() => setExam(null));
+    proctorHome().then((h) => setExam(h.exam)).catch(() => setExam(null));
   }, []);
 
   return (
