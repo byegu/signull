@@ -39,7 +39,7 @@ describe('foundPlacements', () => {
 
 describe('installNo', () => {
   it('라벨에서 설치 번호를 읽는다', () => {
-    expect(['S1', 's01', '6', '센서 2', ' S5 '].map(installNo)).toEqual([1, 1, 6, 2, 5]);
+    expect(['S1', 's01', '6', '센서 2', ' S5 ', 'W3', 'b04'].map(installNo)).toEqual([1, 1, 6, 2, 5, 3, 4]);
     expect(['', 'A실 센서', 'S0', null, undefined, 'S1-2'].map(installNo)).toEqual([null, null, null, null, null, null]);
   });
 });

@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { roomSensors, saveSensorPlacements, sensorPlacements } from './service';
+import { displayNumbers, roomSensors, saveSensorPlacements, sensorPlacements } from './service';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -25,18 +25,52 @@ it('사용 안 함·다른 고사실 센서는 평면도에서 뺀다', () => {
   expect(sensorPlacements([sensor('1', 'S1', '3', { x: 1, y: 1, enabled: false }), sensor('2', 'S2', '4', { x: 1, y: 1 })], '3')).toEqual([]);
 });
 
-it('찾은 시트는 같은 번호 센서에 위치를 저장하고, 짝이 없는 시트 번호를 돌려준다', async () => {
+it('찾은 시트는 같은 번호 센서에 벽 안쪽 좌표로 저장하고, 못 찾은 번호 센서는 빼고, 짝 없는 시트 번호를 돌려준다', async () => {
   vi.stubGlobal('sessionStorage', { getItem: () => 'token', setItem: vi.fn(), removeItem: vi.fn() });
   const sent: { url: string; method?: string; body: unknown }[] = [];
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    if (init.method === 'GET') return new Response(JSON.stringify({ data: { items: [
+      sensor('40', 'S1', '3', { x: 1, y: 1, z: 1, enabled: true }), sensor('41', 'S2', '3', { x: 2, y: 2, z: 1, enabled: true }),
+      sensor('42', 'S3', '3', { x: 3, y: 3, z: 1, enabled: false }), sensor('43', '창가', '3'),
+    ], nextCursor: null } }));
     sent.push({ url, method: init.method, body: JSON.parse(String(init.body)) });
     return new Response(JSON.stringify({ data: {} }));
   });
-  const node = { sensorNodeId: 1, name: 'S1', positionHint: '', macSuffix: '', status: 'offline' as const, lastRssi: null, lastSeenAt: null, serverNodeId: '40' };
+  const room = { widthM: 7, depthM: 9, heightM: 2.7 };
   const result = await saveSensorPlacements('3', [
-    { sheet: { sensorNodeId: 1, posXM: 0.5, posYM: 8.8, heightM: 0.72 }, node },
-    { sheet: { sensorNodeId: 5, posXM: 3, posYM: 4, heightM: 0.72 }, node: null },
-  ], 2.7);
+    { sensorNodeId: 1, posXM: 0, posYM: 9, heightM: 0.72 },
+    { sensorNodeId: 5, posXM: 3, posYM: 4, heightM: 0.72 },
+  ], room);
   expect(result.missing).toEqual([5]);
-  expect(sent).toEqual([{ url: '/api/v1/sensors/40/placement', method: 'PUT', body: { roomId: '3', label: 'S1', placement: { x: 0.5, y: 8.8, z: 0.72, enabled: true } } }]);
+  expect(sent).toEqual([
+    { url: '/api/v1/sensors/40/placement', method: 'PUT', body: { roomId: '3', label: 'S1', placement: { x: 0.01, y: 8.99, z: 0.72, enabled: true } } },
+    // S2는 시트를 못 찾아 기존 위치 그대로 뺀다. 이미 빠진 S3·번호 없는 센서는 건드리지 않는다
+    { url: '/api/v1/sensors/41/placement', method: 'PUT', body: { roomId: '3', label: 'S2', placement: { x: 2, y: 2, z: 1, enabled: false, reason: '영상 등록에서 센서 시트를 못 찾음' } } },
+  ]);
+});
+
+it('시트를 하나도 못 찾았으면 센서를 건드리지 않는다', async () => {
+  const fetch = vi.fn();
+  vi.stubGlobal('fetch', fetch);
+  expect(await saveSensorPlacements('3', [], { widthM: 7, depthM: 9, heightM: 2.7 })).toEqual({ missing: [] });
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it('한 시트에 BLE·와이파이 센서(S1·W1)를 함께 두면 둘 다 그 시트 위치로 저장한다', async () => {
+  vi.stubGlobal('sessionStorage', { getItem: () => 'token', setItem: vi.fn(), removeItem: vi.fn() });
+  const sent: string[] = [];
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    if (init.method === 'GET') return new Response(JSON.stringify({ data: { items: [sensor('40', 'S1', '3'), sensor('50', 'W1', '3'), sensor('41', 'S2', '3')], nextCursor: null } }));
+    const body = JSON.parse(String(init.body));
+    sent.push(`${url.split('/')[4]}:${body.label}:${body.placement.x},${body.placement.y}:${body.placement.enabled}`);
+    return new Response(JSON.stringify({ data: {} }));
+  });
+  await saveSensorPlacements('3', [{ sensorNodeId: 1, posXM: 2, posYM: 3, heightM: 0.72 }], { widthM: 7, depthM: 9, heightM: 2.7 });
+  expect(sent).toEqual(['40:S1:2,3:true', '50:W1:2,3:true', '41:S2:3.5,4.5:false']);
+});
+
+it('화면 번호는 같은 설치 번호의 두 번째 센서부터 100씩 더해 겹치지 않는다', () => {
+  expect(displayNumbers(['S1', 'W1', 'S2', '창가', 'B1'])).toEqual([
+    { id: 1, anchor: 1, no: 1 }, { id: 101, anchor: 1, no: 1 }, { id: 2, anchor: 2, no: 2 }, { id: 1003, anchor: 1003, no: null }, { id: 201, anchor: 1, no: 1 },
+  ]);
 });
