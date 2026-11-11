@@ -26,6 +26,8 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 public class EventStore {
+    /** 고사실의 현재 세션 순서: 진행 중 세션, 없으면 가장 최근 세션. 저장과 고사실 사건 목록이 같은 규칙을 씁니다(별칭 s). */
+    static final String CURRENT_SESSION_ORDER = "ORDER BY s.state IN ('STARTING','RUNNING','STOPPING') DESC, s.session_id DESC";
     private static final Set<String> SEVERITY = Set.of("INFO", "SUSPICIOUS", "HIGH");
     private static final Set<String> STATUS = Set.of("OPEN", "REVIEWING", "RELAYED", "CLOSED");
     private final JdbcClient jdbc;
@@ -52,8 +54,7 @@ public class EventStore {
                 SELECT s.session_id, s.data_kind, ep.period_id, ep.exam_id, r.name AS room_name
                 FROM exam_room_session s JOIN exam_period ep ON ep.period_id=s.period_id JOIN exam_room r ON r.exam_room_id=s.exam_room_id
                 WHERE s.exam_room_id=:room AND (CAST(:session AS bigint) IS NULL OR s.session_id=CAST(:session AS bigint))
-                ORDER BY s.state IN ('STARTING','RUNNING','STOPPING') DESC, s.session_id DESC LIMIT 1
-                """).param("room", roomId).param("session", requested == null ? null : ListQuery.id(requested))
+                """ + CURRENT_SESSION_ORDER + " LIMIT 1").param("room", roomId).param("session", requested == null ? null : ListQuery.id(requested))
                 .query((r, n) -> new Session(r.getLong("session_id"), r.getString("data_kind"), r.getLong("period_id"), r.getLong("exam_id"), r.getString("room_name")))
                 .optional().orElseThrow(() -> new ApiProblem(HttpStatus.CONFLICT, "SESSION_REQUIRED",
                         "이 고사실에 교시 세션이 없습니다. POST /api/v1/periods/{periodId}/sessions로 먼저 만들어 주세요.", Map.of("roomId", Long.toString(roomId))));

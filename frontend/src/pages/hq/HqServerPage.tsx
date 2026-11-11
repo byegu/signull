@@ -1,11 +1,12 @@
 import { lazy, Suspense, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { loadHqOverview, roomCloud, roomView, sessionEvents, roomLayoutLabel as layoutLabel, type HqRoom, type HqSensor, type HqSession } from '../../api/hq';
+import { loadHqOverview, roomCloud, roomView, roomLayoutLabel as layoutLabel, type HqRoom, type HqSensor } from '../../api/hq';
 import { fromRoom04 } from '../../api/service';
 import { useAuth } from '../../app/authContext';
 import { Page } from '../../components/Shell';
 import { FloorPlan } from '../../components/FloorPlan';
-import { EmptyState, ErrorState, LevelBadge } from '../../components/ui';
+import { EmptyState, ErrorState } from '../../components/ui';
+import { RoomEvents, eventHits, useRoomEvents } from '../../components/RoomEvents';
 import { usePolling } from '../../lib/usePolling';
 import type { RoomLayout } from '../../api/types';
 import './server.css';
@@ -13,8 +14,6 @@ import './server.css';
 const Room3D = lazy(() => import('../../components/Room3D').then(m => ({ default: m.Room3D })));
 const stateName: Record<string, string> = { PREPARING: '준비 중', READY: '준비 완료', STARTING: '시작 요청 중', RUNNING: '진행 중', STOPPING: '종료 요청 중', ENDED: '종료', UNKNOWN: '상태 미확인', ONLINE: '연결됨', OFFLINE: '연결 끊김' };
 const time = (value: string) => new Date(value).toLocaleString('ko-KR');
-const LEVEL = { INFO: 'info', SUSPICIOUS: 'suspect', HIGH: 'high' } as const;
-const EVENT_STATUS: Record<string, string> = { OPEN: '미처리', REVIEWING: '확인 중', RELAYED: '전달됨', CLOSED: '종료' };
 
 /** 기관의 저장 데이터를 표시한다. 사건·제어 권한이나 가짜 탐지 상태를 만들지 않는다. */
 export function HqServerPage({ detail = false }: { detail?: boolean }) {
@@ -85,15 +84,16 @@ export function HqServerPage({ detail = false }: { detail?: boolean }) {
               <small>고사실 보기 →</small>
             </Link>;
           })}</section>}
-        {detail && (selected ? <ServerRoomPanel key={`${user?.userId}:${selected.roomId}`} room={selected} sensors={data.sensors.filter(s => s.roomId === selected.roomId)} proctors={proctors(selected.roomId)} sessions={data.exam ? sessions.filter(s => s.roomId === selected.roomId) : null} />
+        {detail && (selected ? <ServerRoomPanel key={`${user?.userId}:${selected.roomId}`} room={selected} sensors={data.sensors.filter(s => s.roomId === selected.roomId)} proctors={proctors(selected.roomId)} />
           : data.rooms.length > 0 && <EmptyState title="선택한 고사실을 찾을 수 없어요" description="현재 기관·시험 범위의 고사실을 목록에서 다시 선택해 주세요." />)}
       </>}
-      <aside className="card hq-server-notice"><h2>현재 확인할 수 있는 정보</h2><p>고사실·배치·점군·담당자 배정·등록 센서는 서버 저장 정보를 사용합니다. 센서 등록 수가 실제 수신 성공을 의미하지는 않습니다.</p><p>탐지 사건은 고사실 상세에서 시험을 고르면 서버에 저장된 목록을 5초마다 다시 읽어 보여 줍니다. 확인 처리·시험 시작과 종료·리포트는 아직 이 화면과 연동되지 않았습니다.</p></aside>
+      <aside className="card hq-server-notice"><h2>현재 확인할 수 있는 정보</h2><p>고사실·배치·점군·담당자 배정·등록 센서는 서버 저장 정보를 사용합니다. 센서 등록 수가 실제 수신 성공을 의미하지는 않습니다.</p><p>탐지 사건은 서버에 저장된 고사실 사건을 보여 주고, 새 사건이 오면 바로 다시 읽습니다(그 밖에는 5초 간격). 확인 처리·시험 시작과 종료·리포트는 아직 이 화면과 연동되지 않았습니다.</p></aside>
     </Page>
   );
 }
 
-function ServerRoomPanel({ room, sensors, proctors, sessions }: { room: HqRoom; sensors: HqSensor[]; proctors: string; sessions: HqSession[] | null }) {
+function ServerRoomPanel({ room, sensors, proctors }: { room: HqRoom; sensors: HqSensor[]; proctors: string }) {
+  const events = useRoomEvents(room.roomId);
   const [view, setView] = useState<'2D' | '3D'>('2D');
   const query = usePolling(`room:${room.roomId}`, s => roomView(room.roomId, s));
   const detail = query.data; const raw = detail?.layout;
@@ -102,34 +102,19 @@ function ServerRoomPanel({ room, sensors, proctors, sessions }: { room: HqRoom; 
   const placements = sensors.flatMap((s, i) => typeof s.placement?.x === 'number' && typeof s.placement.y === 'number'
     ? [{ sensorNodeId: i + 1, anchorNo: i + 1, posXM: s.placement.x, posYM: s.placement.y, heightM: s.placement.z ?? 1.2 }] : []);
   const layout = valid ? fromRoom04(raw, detail.layoutVersion, placements) : null;
+  const hits = layout ? eventHits(events.data, layout.seats) : [];
   return <section className="card hq-server-detail" aria-label="저장된 고사실 배치">
     <header><div><h2>{room.name}</h2><p>{proctors}</p></div><div className="hq-tabs" role="group" aria-label="배치 보기">
       {(['2D', '3D'] as const).map(v => <button key={v} aria-pressed={view === v} className={view === v ? 'active' : ''} onClick={() => setView(v)}>{v}</button>)}
       <button className="btn" onClick={query.refresh}>배치 갱신</button></div></header>
     {query.error && <ErrorState message={`${query.error}${detail ? ' · 이전 배치를 표시하고 있어요.' : ''}`} onRetry={query.refresh} />}
     {layout && raw ? <><p>{layoutLabel(detail!)} · v{detail!.layoutVersion} · {raw.width} × {raw.depth} m · 좌석 {layout.seats.length}개</p>
-      <div className="hq-server-plan">{view === '2D' ? <FloorPlan widthM={raw.width} depthM={raw.depth} deskWM={layout.deskWM} deskDM={layout.deskDM} seats={layout.seats} zones={layout.zones} sensors={layout.sensors} walls={layout.walls} />
+      <div className="hq-server-plan">{view === '2D' ? <FloorPlan widthM={raw.width} depthM={raw.depth} deskWM={layout.deskWM} deskDM={layout.deskDM} seats={layout.seats} zones={layout.zones} sensors={layout.sensors} walls={layout.walls} hits={hits} />
         : <ServerCloud key={room.roomId} roomId={room.roomId} layout={layout} width={raw.width} depth={raw.depth} />}</div></>
       : !query.error && <EmptyState title={!detail ? '배치를 불러오는 중이에요' : detail.layoutVersion === 0 ? '아직 배치가 저장되지 않았어요' : '저장된 배치를 표시할 수 없어요'} description="감독관이 등록한 배치는 다음 갱신 때 표시됩니다." />}
-    <RoomEvents roomId={room.roomId} sessions={sessions} />
+    <RoomEvents query={events} />
     <div className="hq-server-sensors"><h3>등록 센서 {sensors.length}대</h3>{sensors.length ? <ul>{sensors.map(s => <li key={s.nodeId}><b>{s.label}</b><span>{stateName[s.status] ?? s.status} · {s.placement?.enabled === false ? '사용 제외 설정' : s.placement?.x === undefined ? '설치 위치 미설정' : '설치 위치 저장됨'}</span><small>마지막 heartbeat: {s.heartbeatAt ? time(s.heartbeatAt) : '기록 없음'} · 관측: {s.observedAt ? time(s.observedAt) : '기록 없음'}</small></li>)}</ul> : <p>이 고사실에 등록된 센서가 없습니다.</p>}</div>
   </section>;
-}
-
-/** 선택한 시험·교시의 이 고사실 세션에 저장된 사건. 감독관 접속 여부와 상관없이 DB에서 읽는다 */
-function RoomEvents({ roomId, sessions }: { roomId: string; sessions: HqSession[] | null }) {
-  const ids = sessions?.map(s => s.sessionId) ?? [];
-  const query = usePolling(`events:${roomId}:${ids.join(',')}`, async s => (await Promise.all(ids.map(id => sessionEvents(id, s)))).flat()
-    .sort((a, b) => b.lastObservedAt.localeCompare(a.lastObservedAt)));
-  const events = query.data ?? [];
-  return <div className="hq-server-sensors"><h3>탐지 사건 {query.data ? `${events.length}건` : ''}</h3>
-    {!sessions ? <p>시험을 선택하면 이 고사실 세션의 사건이 표시됩니다.</p>
-      : !ids.length ? <p>이 고사실에 교시 세션이 없습니다.</p>
-      : query.error ? <ErrorState message={query.error} onRetry={query.refresh} />
-      : events.length ? <ul>{events.map(e => <li key={e.eventId}><b><LevelBadge level={LEVEL[e.severity] ?? 'info'} /> {EVENT_STATUS[e.status] ?? e.status}</b>
-        <small>사건 #{e.eventId} · 세션 {e.sessionId} · 최근 관측 {time(e.lastObservedAt)}{e.revision > 1 ? ` · 갱신 ${e.revision - 1}회` : ''}</small></li>)}</ul>
-      : <p>{query.data ? '저장된 사건이 없습니다.' : '사건을 불러오는 중이에요'}</p>}
-  </div>;
 }
 
 function ServerCloud({ roomId, layout, width, depth }: { roomId: string; layout: RoomLayout; width: number; depth: number }) {

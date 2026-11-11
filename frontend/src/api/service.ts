@@ -70,6 +70,8 @@ interface ServerMe {
   organizationName?: string;
   /** 감독관의 배정 고사실. 기관 계정은 빈 배열 */
   roomIds: string[];
+  /** 지금 가능한 기능. 감독관은 시험이 시작되면 PREPARATION_WRITE 가 빠진다 */
+  permissions?: string[];
 }
 /** 대기 감독관도 감독관으로 분류하되 enrollmentStatus로 업무 화면 진입을 차단한다. */
 const toUser = (me: ServerMe): User => ({
@@ -91,16 +93,15 @@ export async function serviceLogin(loginId: string, password: string): Promise<U
   storage.set(accessToken);
   return serviceMe();
 }
-/** 개발 서버 감독관 로그인 (docs/dev-proctor-login.md). 코드는 16진 8자리라 목업 코드는 여기로 보내지 않는다 */
+/** 감독관 개인 코드는 16진 8자리, 이전 발급분은 P-+32자리 (docs/exam-proctor-onboarding.md). 목업 데모 코드는 서버로 보내지 않는다 */
 export const isPersonalCode = (code: string) => /^p[0-9a-f]{32}$/i.test(code.replace(/[\s-]/g, ''));
 export const isInvitationCode = (code: string) => /^i[0-9a-f]{24}$/i.test(code.replace(/[\s-]/g, ''));
 export const isServerProctorCode = (code: string) => isPersonalCode(code) || /^[0-9a-f]{8}$/i.test(code.replace(/[^0-9a-z]/gi, ''));
 export async function serviceProctorLogin(name: string, code: string): Promise<User> {
   const c = code.replace(/[^0-9a-z]/gi, '');
-  const personal = isPersonalCode(code);
-  const { accessToken } = await call<{ accessToken: string }>('POST', personal ? '/auth/proctor/login' : '/auth/dev/proctor/login', personal
-    ? { name: name.trim(), personalCode: code.trim() }
-    : { name: name.trim(), accessCode: `${c.slice(0, 4)}-${c.slice(4)}` });
+  // 개발 서버의 8자리 개발 계정(docs/dev-proctor-login.md)도 서버가 같은 경로에서 받는다
+  const { accessToken } = await call<{ accessToken: string }>('POST', '/auth/proctor/login',
+    { name: name.trim(), personalCode: isPersonalCode(code) ? code.trim() : c.toUpperCase() });
   storage.set(accessToken);
   return serviceMe();
 }
@@ -284,7 +285,7 @@ export const approveProctor = (examId: string, operatorId: string, roomIds: stri
 export const revokeProctor = (examId: string, operatorId: string, expectedVersion: number) => call<ProctorRegistration>('POST', `${registrationPath(examId, operatorId)}/revoke`, { expectedVersion });
 export const reissuePersonalCode = (examId: string, operatorId: string, expectedVersion: number) => call<PersonalCodeIssued>('POST', `${registrationPath(examId, operatorId)}/personal-code`, { expectedVersion });
 
-export interface ProctorWorkspace extends ProctorHome { serverRoom: RoomDetail; assignedRooms: RoomDetail[] }
+export interface ProctorWorkspace extends ProctorHome { serverRoom: RoomDetail; assignedRooms: RoomDetail[]; /** 배치 편집·영상 등록 가능 여부. 시험 중이면 false */ canPrepare: boolean }
 /** 관리형 감독관의 선택 고사실 편집 자료. 센서·측정 결과를 목업으로 채우지 않는다. */
 export async function loadProctorWorkspace(selectedRoomId?: string): Promise<ProctorWorkspace> {
   const me = await call<ServerMe>('GET', '/me');
@@ -292,7 +293,7 @@ export async function loadProctorWorkspace(selectedRoomId?: string): Promise<Pro
   if (selectedRoomId && !me.roomIds.includes(selectedRoomId)) throw new ApiError(403, '선택한 고사실의 배정이 없어요. 본부에 확인해 주세요.');
   const rooms = await Promise.all(me.roomIds.map(id => call<RoomDetail>('GET', `/rooms/${encodeURIComponent(id)}`)));
   const room = rooms.find(item => item.roomId === selectedRoomId) ?? rooms[0]; const raw = room.layout;
-  return { serverRoom: room, assignedRooms: rooms, exam: { examId: me.examId ?? '', name: me.examName ?? '', examDate: '' }, proctorName: me.name,
+  return { serverRoom: room, assignedRooms: rooms, canPrepare: me.permissions?.includes('PREPARATION_WRITE') ?? true, exam: { examId: me.examId ?? '', name: me.examName ?? '', examDate: '' }, proctorName: me.name,
     room: { examRoomId: room.roomId, name: room.name, building: '', widthM: raw.width, depthM: raw.depth },
     layout: fromRoom04(raw, room.layoutVersion, []), periods: [], steps: [], sensors: [] };
 }

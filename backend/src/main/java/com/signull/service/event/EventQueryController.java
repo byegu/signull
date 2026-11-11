@@ -17,6 +17,11 @@ public class EventQueryController {
             @RequestParam(required=false) String cursor,@RequestParam(required=false) Integer limit,HttpServletRequest request) {
         return ApiResponse.of(service.list(principal,ListQuery.id(sessionId),severity,status,cursor,limit),request);
     }
+    @GetMapping("/rooms/{roomId}/events")
+    ApiResponse<CursorPage<EventQueryModels.Summary>> room(@AuthenticationPrincipal SignullPrincipal principal,@PathVariable String roomId,
+            @RequestParam(required=false) String cursor,@RequestParam(required=false) Integer limit,HttpServletRequest request) {
+        return ApiResponse.of(service.listRoom(principal,ListQuery.id(roomId),cursor,limit),request);
+    }
     @GetMapping("/events/{eventId}")
     ApiResponse<EventQueryModels.Detail> detail(@AuthenticationPrincipal SignullPrincipal principal,@PathVariable String eventId,HttpServletRequest request) {
         return ApiResponse.of(service.detail(principal,ListQuery.id(eventId)),request);

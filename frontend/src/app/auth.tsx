@@ -28,12 +28,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = useCallback(async (name: string, code: string) => {
     if (/^\s*[pi]-/i.test(code) && !isPersonalCode(code)) throw new ApiError(400, '개인 접속 코드 형식을 확인해 주세요. 초대 코드는 감독관 등록 화면에서 사용합니다.');
-    if (isPersonalCode(code) && name.trim().length > 60) throw new ApiError(400, '이름을 60자 이내로 입력해 주세요.');
-    // 개발 서버 감독관 코드(16진 8자리)는 서버로 로그인한다. 영상 등록 결과가 배정 고사실에 저장된다.
-    // ponytail: 감독관의 나머지 화면(홈·센서·기준선)은 아직 목업이라 목업 감독관 세션도 같이 연다. 공통 adapter(109)가 오면 뺀다
+    if ((isPersonalCode(code) || (SERVICE_API && isServerProctorCode(code))) && name.trim().length > 60) throw new ApiError(400, '이름을 60자 이내로 입력해 주세요.');
+    // 서버 감독관 코드(16진 8자리, 이전 P-+32자리)는 서버로 로그인한다.
+    // ponytail: 초대 등록 없이 만든 개발 계정은 나머지 화면(홈·센서·기준선)이 아직 목업이라 목업 감독관 세션도 같이 연다. 공통 adapter(109)가 오면 뺀다
     if (isPersonalCode(code) || (SERVICE_API && isServerProctorCode(code))) {
       const serverUser = await serviceProctorLogin(name, code);
-      if (isPersonalCode(code)) setToken(null);
+      if (serverUser.enrollmentStatus) setToken(null);
       else if (USE_MOCK) setToken((await api.login(DEMO_LOGINS.proctor.name, DEMO_LOGINS.proctor.code)).token);
       setUser(serverUser);
       return serverUser;
