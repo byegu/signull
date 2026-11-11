@@ -1,4 +1,6 @@
+import { allPages, type HqSensor } from '../hq';
 import { fromRoom04, serviceRequest, type Room04 } from '../service';
+import type { SensorPlacement } from '../types';
 import { ApiError } from '../types';
 import type { ReportApi } from './client';
 import type { IncidentKind, IncidentResult, PeriodSummary, ReportDetail, ReportIncident, ReportRow } from './types';
@@ -116,8 +118,15 @@ export function toIncidents(d: Pick<ServerReportDetail, 'events' | 'actions' | '
   return [...events, ...faults].map((item, index) => ({ ...item, no: index + 1 }));
 }
 
-export function toReportDetail(d: ServerReportDetail, room: RoomDetail): ReportDetail {
+/** 고사실 센서 목록의 설치 위치를 평면도용으로. 표시 번호는 이 화면 안에서만 붙인다 */
+export const toPlacements = (sensors: HqSensor[], roomId: string): SensorPlacement[] =>
+  sensors.filter((s) => s.roomId === roomId && s.placement?.enabled !== false).flatMap((s, i) => typeof s.placement?.x === 'number' && typeof s.placement.y === 'number'
+    ? [{ sensorNodeId: i + 1, anchorNo: i + 1, posXM: s.placement.x, posYM: s.placement.y, heightM: s.placement.z ?? 1.2 }] : []);
+
+export function toReportDetail(d: ServerReportDetail, room: RoomDetail, placements: SensorPlacement[] = []): ReportDetail {
   const c = d.conditions;
+  // 보고서는 배치를 저장하지 않아 현재 고사실 배치를 그린다. 버전이 다르면 당시와 다를 수 있다고 알린다
+  const changed = c.layoutVersion !== null && c.layoutVersion !== room.layoutVersion;
   return {
     reportId: d.reportId,
     status: d.summary.pendingCount === 0 ? 'final' : 'draft',
@@ -128,9 +137,10 @@ export function toReportDetail(d: ServerReportDetail, room: RoomDetail): ReportD
     startAt: clock(c.startedAt, false),
     endAt: clock(c.endedAt ?? d.closedAt, false),
     room: { examRoomId: d.roomId, name: d.roomName, building: '', widthM: room.layout.width, depthM: room.layout.depth },
-    layout: fromRoom04(room.layout, room.layoutVersion, []),
+    layout: fromRoom04(room.layout, room.layoutVersion, placements),
+    layoutNote: changed ? `보고서 작성 뒤 배치가 바뀌었어요(v${c.layoutVersion} → v${room.layoutVersion}) · 현재 고사실 배치` : '현재 고사실 배치',
     proctorName: '기록 없음',
-    authorName: '자동 생성',
+    authorName: '',
     incidents: toIncidents(d),
     conditions: {
       proctor: '기록 없음',
@@ -154,6 +164,7 @@ async function allRows(): Promise<ServerReportRow[]> {
     cursor = res.nextCursor;
     if (!cursor) break;
   }
+  if (cursor) console.warn(`리포트가 ${rows.length}건을 넘어 나머지는 불러오지 않았어요. 시험·교시로 걸러 보세요.`);
   return rows;
 }
 
@@ -164,8 +175,12 @@ export const serviceReportApi: ReportApi = {
   async getReport(reportId) {
     const detail = await serviceRequest<ServerReportDetail>('GET', `/reports/${encodeURIComponent(reportId)}`);
     // 배치는 저장 당시가 아니라 현재 고사실 배치다. 보고서에 배치 스냅샷이 들어오면 바꾼다
-    const room = await serviceRequest<RoomDetail>('GET', `/rooms/${encodeURIComponent(detail.roomId)}`);
-    return toReportDetail(detail, room);
+    const [room, sensors] = await Promise.all([
+      serviceRequest<RoomDetail>('GET', `/rooms/${encodeURIComponent(detail.roomId)}`),
+      // 센서 설치 위치는 고사실 상세가 아니라 센서 목록에 있다
+      allPages<HqSensor>('/sensors').catch(() => []),
+    ]);
+    return toReportDetail(detail, room, toPlacements(sensors, detail.roomId));
   },
   async getPeriodSummary(periodNo) {
     const rows = (await allRows()).filter((r) => r.periodNo === periodNo);

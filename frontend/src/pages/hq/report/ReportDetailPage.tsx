@@ -56,7 +56,7 @@ function ReportDetailView({ reportId }: { reportId: string }) {
         <span className={`badge ${report.status === 'final' ? 'badge-green' : 'badge-orange'}`}>{report.status === 'final' ? '확정' : '처리 중'}</span>
         {report.laterRecords && <span className="badge badge-orange">이후 추가 기록 있음</span>}
         <span>{shortExamName(report.examName)} · {dateText(report.examDate)} · {report.startAt} – {report.endAt}</span>
-        <span>작성 시험장 본부 {report.authorName}</span>
+        <span>{report.authorName ? `작성 시험장 본부 ${report.authorName}` : '교시 종료 때 자동으로 만든 리포트'}</span>
       </div>
       <dl className="hq-report-detail-totals">
         <div><dt>기기 발견</dt><dd>{totals.found}건</dd></div>
@@ -204,7 +204,7 @@ function IncidentDetail({ report, incident }: { report: ReportDetail; incident: 
       <div className="hq-report-detail-body">
         <figure>
           <FloorPlan widthM={room.widthM} depthM={room.depthM} {...layoutPlanProps(layout)} seats={layout.seats} sensors={layout.sensors} alertSeatIds={candidateIds} hits={hits} compact />
-          <figcaption>사건 발생 당시 배치 · 후보 좌석은 위치 추정 정보예요.</figcaption>
+          <figcaption>{report.layoutNote ?? '사건 발생 당시 배치'} · 후보 좌석은 위치 추정 정보예요.</figcaption>
         </figure>
         <section>
           <h3>후보 좌석</h3>

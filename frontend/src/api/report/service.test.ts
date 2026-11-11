@@ -38,14 +38,20 @@ it('상세는 보고서와 현재 고사실 배치를 읽어 화면 타입으로
   vi.stubGlobal('fetch', async (url: string) => {
     urls.push(url);
     const data = url.includes('/rooms/')
-      ? { roomId: '3', name: '101호', layoutVersion: 3, layout: { schemaVersion: 1, unit: 'm', origin: 'FRONT_LEFT', width: 8, depth: 10, height: 3, boundary: [], objects: [], seats: [], zones: [] } }
-      : detail;
+      ? { roomId: '3', name: '101호', layoutVersion: 4, layout: { schemaVersion: 1, unit: 'm', origin: 'FRONT_LEFT', width: 8, depth: 10, height: 3, boundary: [], objects: [], seats: [], zones: [] } }
+      : url.includes('/sensors')
+        ? { items: [{ nodeId: '9', label: 'S1', roomId: '3', status: 'UNKNOWN', heartbeatAt: null, observedAt: null, placement: { x: 1, y: 2 } }, { nodeId: '8', label: 'S2', roomId: '4', status: 'UNKNOWN', heartbeatAt: null, observedAt: null, placement: { x: 3, y: 3 } }], nextCursor: null }
+        : detail;
     return new Response(JSON.stringify({ data }));
   });
   const report = await serviceReportApi.getReport('501');
-  expect(urls).toEqual(['/api/v1/reports/501', '/api/v1/rooms/3']);
+  expect(urls).toEqual(['/api/v1/reports/501', '/api/v1/rooms/3', '/api/v1/sensors?limit=100']);
   expect(report).toMatchObject({ status: 'draft', subject: '국어', startAt: '09:00', endAt: '10:00', laterRecords: true, sensorUptime: [], room: { name: '101호', widthM: 8, depthM: 10 } });
   expect(report.conditions.envSignals).toBe('합성 데이터');
+  // 다른 고사실 센서는 빼고, 보고서(v3) 뒤 배치(v4)가 바뀌었다고 알린다
+  expect(report.layout.sensors).toEqual([{ sensorNodeId: 1, anchorNo: 1, posXM: 1, posYM: 2, heightM: 1.2 }]);
+  expect(report.layoutNote).toContain('v3 → v4');
+  expect(report.authorName).toBe('');
 });
 
 it('교시 요약은 그 교시의 고사실 보고서를 모으고 없으면 404로 알린다', async () => {
