@@ -146,21 +146,38 @@ interface RoomDetail {
 }
 
 /**
- * 센서 라벨의 설치 번호. "S1"·"s01"·"1"·"센서 1" → 1. 번호가 없으면 null.
- * 센서 보드와 받침 시트를 같은 번호로 짝지어 설치한다(설치 번호 = 시트 번호, 연결 규칙 A)
+ * 센서 라벨의 설치 번호. "S1"·"s01"·"W1"·"B1"·"1"·"센서 1" → 1. 번호가 없으면 null.
+ * 센서 보드와 받침 시트를 같은 번호로 짝지어 설치한다(설치 번호 = 시트 번호, 연결 규칙 A).
+ * 한 시트에 BLE(S·B)와 와이파이(W) 센서를 함께 두면 둘 다 같은 번호다
  */
 export function installNo(label: string | null | undefined): number | null {
-  const match = /^\s*(?:s|센서)?\s*0*([1-9]\d*)\s*$/i.exec(label ?? '');
+  const match = /^\s*(?:s|w|b|센서)?\s*0*([1-9]\d*)\s*$/i.exec(label ?? '');
   return match ? Number(match[1]) : null;
+}
+
+/**
+ * 화면용 센서 번호. 설치 번호가 처음 나오면 그 번호, 같은 번호의 다음 센서는 100·200…을 더하고(한 시트의 BLE·와이파이),
+ * 번호가 없으면 1000번대. 평면도 이름표(anchorNo)는 설치 번호로 둔다
+ */
+export function displayNumbers(labels: string[]): { id: number; anchor: number; no: number | null }[] {
+  const seen = new Map<number, number>();
+  return labels.map((label, i) => {
+    const no = installNo(label);
+    if (no === null) return { id: 1000 + i, anchor: 1000 + i, no };
+    const k = seen.get(no) ?? 0;
+    seen.set(no, k + 1);
+    return { id: no + 100 * k, anchor: no, no };
+  });
 }
 
 /** 센서 목록의 설치 위치를 평면도용으로. 화면 번호는 라벨의 설치 번호(없으면 1000번대)라 목록 순서가 바뀌어도 같다 */
 export function sensorPlacements(sensors: { label: string; roomId: string | null; placement: { x?: number; y?: number; z?: number; enabled?: boolean } | null }[], roomId: string): SensorPlacement[] {
-  return sensors.filter((s) => s.roomId === roomId).flatMap((s, i) => {
+  const inRoom = sensors.filter((s) => s.roomId === roomId);
+  const numbers = displayNumbers(inRoom.map((s) => s.label));
+  return inRoom.flatMap((s, i) => {
     const p = s.placement;
-    const no = installNo(s.label) ?? 1000 + i;
     return typeof p?.x === 'number' && typeof p.y === 'number' && p.enabled !== false
-      ? [{ sensorNodeId: no, anchorNo: no, posXM: p.x, posYM: p.y, heightM: p.z ?? 1.2 }] : [];
+      ? [{ sensorNodeId: numbers[i].id, anchorNo: numbers[i].anchor, posXM: p.x, posYM: p.y, heightM: p.z ?? 1.2 }] : [];
   });
 }
 
@@ -172,7 +189,7 @@ interface ServerSensor {
  * 고사실에 등록된 서버 센서 → 화면용 센서 목록과 저장된 설치 위치.
  * 화면 번호(sensorNodeId)는 DB ID가 아니라 라벨의 설치 번호다. 번호가 없는 센서는 시트와 짝지을 수 없게 1000번대를 준다
  */
-export async function roomSensors(roomId: string, signal?: AbortSignal): Promise<{ nodes: SensorNode[]; placements: SensorPlacement[] }> {
+async function listRoomSensors(roomId: string, signal?: AbortSignal): Promise<ServerSensor[]> {
   const items: ServerSensor[] = [];
   let cursor: string | null = null;
   do {
@@ -181,27 +198,55 @@ export async function roomSensors(roomId: string, signal?: AbortSignal): Promise
     items.push(...page.items);
     cursor = page.nextCursor;
   } while (cursor);
-  const numbered = items.map((s, i) => ({ s, no: installNo(s.label) ?? 1000 + i }));
-  const nodes: SensorNode[] = numbered.map(({ s, no }) => ({
-    sensorNodeId: no, name: s.label, positionHint: '', macSuffix: '', status: s.status === 'ONLINE' ? 'online' : 'offline',
+  return items;
+}
+export async function roomSensors(roomId: string, signal?: AbortSignal): Promise<{ nodes: SensorNode[]; placements: SensorPlacement[] }> {
+  const items = await listRoomSensors(roomId, signal);
+  const numbers = displayNumbers(items.map((s) => s.label));
+  const nodes: SensorNode[] = items.map((s, i) => ({
+    sensorNodeId: numbers[i].id, name: s.label, positionHint: '', macSuffix: '', status: s.status === 'ONLINE' ? 'online' : 'offline',
     lastRssi: null, lastSeenAt: s.observedAt, serverNodeId: s.nodeId,
   }));
   return { nodes, placements: sensorPlacements(items, roomId) };
 }
 
 /**
- * 영상 등록으로 찾은 센서 위치를 서버 센서에 저장한다(SENSOR-02). 배치를 먼저 저장해야 새 경계 안인지 서버가 검사한다.
- * 같은 설치 번호의 등록 센서가 없는 시트는 저장하지 않고 그 번호를 돌려준다
+ * 영상 등록으로 찾은 센서 시트 위치를 같은 설치 번호의 고사실 센서에 저장한다(SENSOR-02). 배치를 먼저 저장해야 새 경계로 검사된다.
+ * - 번호가 있는 센서 중 시트를 못 찾은 센서는 배치에서 뺀다(enabled: false). 시트를 하나도 못 찾았으면(시트 없이 찍은 영상) 센서를 건드리지 않는다
+ * - 서버는 빼는 센서도 새 배치 안의 좌표를 요구하고 경계 위 점은 거절할 수 있어 벽에서 1 cm 안쪽으로 둔다
+ * 같은 번호의 등록 센서가 없는 시트 번호를 돌려준다
  */
-export async function saveSensorPlacements(roomId: string, sheets: { sheet: MarkerSensor; node: SensorNode | null }[], heightM: number, signal?: AbortSignal) {
-  const missing: number[] = [];
-  for (const { sheet, node } of sheets) {
+export async function saveSensorPlacements(roomId: string, found: MarkerSensor[], room: { widthM: number; depthM: number; heightM: number }, signal?: AbortSignal) {
+  if (!found.length) return { missing: [] as number[] };
+  const sensors = await listRoomSensors(roomId, signal);
+  // 한 시트에 BLE·와이파이 센서를 함께 두면 같은 번호의 센서가 여럿이라 모두 같은 위치로 저장한다
+  const byNo = new Map<number, ServerSensor[]>();
+  for (const s of sensors) {
+    const no = installNo(s.label);
+    if (no !== null) byNo.set(no, [...(byNo.get(no) ?? []), s]);
+  }
+  const inside = (v: number, max: number) => r3(clamp(v, 0.01, max - 0.01));
+  const put = (s: ServerSensor, x: number, y: number, z: number, enabled: boolean) => {
     signal?.throwIfAborted();
-    if (!node?.serverNodeId) { missing.push(sheet.sensorNodeId); continue; }
-    const z = Math.min(Math.max(sheet.heightM ?? 1.2, 0), heightM);
-    await call('PUT', `/sensors/${encodeURIComponent(node.serverNodeId)}/placement`, {
-      roomId, label: node.name, placement: { x: sheet.posXM, y: sheet.posYM, z, enabled: true },
+    return call('PUT', `/sensors/${encodeURIComponent(s.nodeId)}/placement`, {
+      roomId, label: s.label,
+      placement: { x: inside(x, room.widthM), y: inside(y, room.depthM), z: inside(z, room.heightM), enabled, ...(enabled ? {} : { reason: '영상 등록에서 센서 시트를 못 찾음' }) },
     }, signal);
+  };
+  const missing: number[] = [];
+  for (const sheet of found) {
+    const group = byNo.get(sheet.sensorNodeId);
+    if (!group) { missing.push(sheet.sensorNodeId); continue; }
+    for (const sensor of group) await put(sensor, sheet.posXM, sheet.posYM, sheet.heightM ?? 1.2, true);
+  }
+  for (const [no, group] of byNo) {
+    if (found.some((f) => f.sensorNodeId === no)) continue;
+    for (const sensor of group) {
+      const p = sensor.placement;
+      if (p?.enabled === false) continue;
+      // 좌표가 없던 센서는 방 가운데에 둔 채로 뺀다 (화면에는 안 그려진다)
+      await put(sensor, p?.x ?? room.widthM / 2, p?.y ?? room.depthM / 2, p?.z ?? room.heightM / 2, false);
+    }
   }
   return { missing };
 }

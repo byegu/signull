@@ -12,7 +12,7 @@ import { CEILING_H, DESK_D, DESK_H, DESK_W } from '../../../lib/grid';
 import { MAX_COLS, MAX_ROWS, photoSeats, seatTemplate, toScanLayoutInput } from '../../../lib/photo/toLayout';
 import { useAsync } from '../../../lib/useAsync';
 import { MAX_SECONDS, MIN_SECONDS } from '../../../lib/video/frames';
-import { foundPlacements, matchSheets, videoSensors } from '../../../lib/video/sensors';
+import { foundPlacements, installNo, videoSensors } from '../../../lib/video/sensors';
 import { roomSizeError } from '../../../lib/video/inputs';
 import { useVideoWorkflow } from '../../../app/videoWorkflow';
 import { MAX_VIDEO_MB } from '../../../lib/video/workflow';
@@ -110,11 +110,14 @@ function VideoImport({ selectedRoomId }: { selectedRoomId?: string }) {
   const sensorNodes = home.data?.sensors ?? [];
   const markerSensors = useMemo(() => (result ? videoSensors(result) : []), [result]);
   const placements = useMemo(() => foundPlacements(markerSensors), [markerSensors]);
-  // 시트 번호와 같은 설치 번호(라벨 S{번호})의 등록 센서. 서버 계정은 확정할 때 이 센서들에 위치를 저장한다
-  const sheets = useMemo(() => matchSheets(markerSensors, sensorNodes), [markerSensors, sensorNodes]);
+  // 설치 번호별 줄. 한 시트에 BLE·와이파이 센서를 함께 두면 한 줄에 같이 보인다. 번호 없는 센서는 1000번대 줄
   const sensorRows = useMemo(() => {
-    const numbers = [...new Set([...markerSensors.map((s) => s.sensorNodeId), ...sensorNodes.map((n) => n.sensorNodeId)])].sort((a, b) => a - b);
-    return numbers.map((no) => ({ no, sheet: markerSensors.find((s) => s.sensorNodeId === no) ?? null, node: sensorNodes.find((n) => n.sensorNodeId === no) ?? null }));
+    const noOf = (n: (typeof sensorNodes)[number]) => installNo(n.name) ?? n.sensorNodeId;
+    const numbers = [...new Set([...markerSensors.map((s) => s.sensorNodeId), ...sensorNodes.map(noOf)])].sort((a, b) => a - b);
+    return numbers.map((no) => {
+      const nodes = sensorNodes.filter((n) => noOf(n) === no);
+      return { no, sheet: markerSensors.find((s) => s.sensorNodeId === no) ?? null, node: nodes[0] ?? null, name: nodes.map((n) => n.name).join(' · ') };
+    });
   }, [markerSensors, sensorNodes]);
   // 확정 전 검수용 3D: 확정하면 홈에 보일 배치 그대로 + 좌석이 아닌 책상(뺀 책상·못 넣은 후보)
   const preview = useMemo(() => {
@@ -185,7 +188,7 @@ function VideoImport({ selectedRoomId }: { selectedRoomId?: string }) {
         const roomId = scope.slice('server:'.length);
         await saveServerRoom(input, roomId, signal);
         // 배치를 저장한 뒤 찾은 시트 위치를 같은 번호의 등록 센서에 저장한다. 연결할 센서가 없는 시트는 안내만 한다
-        unlinked = (await saveSensorPlacements(roomId, sheets, input.heightM, signal)).missing;
+        unlinked = (await saveSensorPlacements(roomId, markerSensors, input, signal)).missing;
       }
       signal.throwIfAborted();
       if (!managed) await api.importScanLayout(input);
@@ -445,9 +448,9 @@ function VideoImport({ selectedRoomId }: { selectedRoomId?: string }) {
                           </span>
                         </p>
                         <div style={{ fontSize: 13, lineHeight: 1.8 }}>
-                          {sensorRows.map(({ no, sheet, node }) => (
+                          {sensorRows.map(({ no, sheet, node, name }) => (
                             <div key={no} className="kv" style={{ padding: '2px 0' }}>
-                              <b>{node?.name ?? `시트 ${no}`}</b>
+                              <b>{name || `시트 ${no}`}</b>
                               <span className="muted" style={{ fontSize: 12 }}>
                                 {no >= 1000
                                   ? '라벨에 설치 번호(S1~S6)가 없어 시트와 연결할 수 없어요'
