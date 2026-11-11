@@ -30,6 +30,12 @@ const storage = {
 export const hasServiceToken = () => storage.get() !== null;
 /** fetch 로 직접 읽어야 하는 스트림(사건 SSE)용. 일반 요청은 serviceRequest 를 쓴다 */
 export const serviceToken = () => storage.get();
+/**
+ * 서버 계정 감독관인지. 개발용 가입·provision 감독관은 등록 기록이 없어 enrollmentStatus가 null이지만 서버가 PROCTOR로 인정하므로 포함한다.
+ * 아니면 목업 감독관 화면과 브라우저 저장을 쓴다
+ */
+export const isServerProctor = (user: Pick<User, 'role' | 'enrollmentStatus'> | null | undefined) =>
+  user?.role === 'proctor' && user.enrollmentStatus !== 'PENDING' && hasServiceToken();
 
 export async function serviceRequest<T>(method: string, path: string, body?: unknown, signal?: AbortSignal, useSession = true): Promise<T> {
   signal?.throwIfAborted();
@@ -76,8 +82,7 @@ const toUser = (me: ServerMe): User => ({
   userId: me.subjectId ?? `${me.role}:${me.organizationId}`,
   subjectId: me.subjectId,
   examName: me.examName ?? null,
-  // 개발용 가입·provision 감독관은 등록 기록 없이 바로 배정된다. 서버가 PROCTOR로 인정하면 승인된 감독관과 같이 서버에 저장한다
-  enrollmentStatus: me.enrollmentStatus ?? (me.role === 'PROCTOR' ? 'APPROVED' : null),
+  enrollmentStatus: me.enrollmentStatus ?? null,
   credentialExpiresAt: me.credentialExpiresAt ?? null,
   roomIds: me.roomIds,
   name: me.name,

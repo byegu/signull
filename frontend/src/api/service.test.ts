@@ -3,7 +3,7 @@ import { toScanLayoutInput } from '../lib/photo/toLayout';
 import { videoSensors } from '../lib/video/sensors';
 import type { LayoutResult, VideoLayoutResult } from './layout';
 import result from './mock/fixtures/room103.json';
-import { fromRoom04, toRoom04, saveServerRoom, serviceLogin, serviceLogout, serviceMe, serviceProctorLogin } from './service';
+import { fromRoom04, toRoom04, saveServerRoom, isServerProctor, serviceLogin, serviceLogout, serviceMe, serviceProctorLogin } from './service';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -51,10 +51,18 @@ it.each(['ORG', 'PROCTOR'])('%s 계정의 실제 소속기관명을 현재 사�
   }));
 });
 
-it.each([[undefined, 'APPROVED'], ['PENDING', 'PENDING']] as const)('PROCTOR 등록 상태 %s는 화면에서 %s로 다룬다 (개발용 가입 감독관은 등록 기록이 없다)', async (status, expected) => {
+it.each([
+  ['개발용 가입 감독관(등록 기록 없음)', 'PROCTOR', undefined, true],
+  ['초대로 승인된 감독관', 'PROCTOR', 'APPROVED', true],
+  ['승인 대기 감독관', 'PENDING_PROCTOR', 'PENDING', false],
+  ['기관 계정', 'ORG', undefined, false],
+] as const)('%s의 서버 감독관 여부', async (_, role, status, expected) => {
   vi.stubGlobal('sessionStorage', { getItem: () => 'server-token' });
-  vi.stubGlobal('fetch', async () => Response.json({ data: { name: '감독관', role: 'PROCTOR', organizationId: '1', roomIds: ['1'], enrollmentStatus: status } }));
-  expect((await serviceMe()).enrollmentStatus).toBe(expected);
+  vi.stubGlobal('fetch', async () => Response.json({ data: { name: '이름', role, organizationId: '1', roomIds: ['1'], enrollmentStatus: status } }));
+  const user = await serviceMe();
+  // 서버가 보낸 등록 상태는 바꾸지 않는다 (계정 화면이 그대로 보여 준다)
+  expect(user.enrollmentStatus).toBe(status ?? null);
+  expect(isServerProctor(user)).toBe(expected);
 });
 
 it('배정 조회 중 로그인 토큰이 바뀌면 새 로그인으로 저장 요청을 이어 가지 않는다', async () => {

@@ -11,7 +11,7 @@ import { Logo } from './Logo';
 import { Modal } from './ui';
 import { HQ_ROOMS, isOpen, resetHqState } from '../pages/hq/hqMock';
 import { useHq } from '../pages/hq/HqState';
-import { SERVICE_API, hasServiceToken } from '../api/service';
+import { SERVICE_API, hasServiceToken, isServerProctor } from '../api/service';
 import { useVideoWorkflow } from '../app/videoWorkflow';
 import { AlertSoundToggle, ProctorAlertListener } from '../app/proctorAlerts';
 
@@ -117,7 +117,7 @@ export function Shell() {
           </Link>
         )}
         <hr className="side-sep" />
-        {user.role === 'proctor' ? user.enrollmentStatus === 'APPROVED' ? <div className="upcoming">{user.examName}</div> : <ProctorSide /> : <HqSide />}
+        {user.role === 'proctor' ? isServerProctor(user) ? <div className="upcoming">{user.examName}</div> : <ProctorSide /> : <HqSide />}
         <SideUser user={user} />
       </aside>
       <div className="main">

@@ -34,12 +34,12 @@ import { ReportListPage } from './pages/hq/report/ReportListPage';
 import { HqProvider } from './pages/hq/HqState';
 import { HqDashboardPage } from './pages/hq/HqPages';
 import { HqLivePage } from './pages/hq/HqLivePage';
-import { SERVICE_API, hasServiceToken } from './api/service';
+import { SERVICE_API, hasServiceToken, isServerProctor } from './api/service';
 import { HqServerPage, HqServerUnavailable } from './pages/hq/HqServerPage';
 
 function ProctorRoute({ children, home = false }: { children: ReactNode; home?: boolean }) {
   const { user } = useAuth();
-  if (user?.enrollmentStatus === 'APPROVED') return home ? <ServerProctorHome /> : <ManagedFeatureUnavailable />;
+  if (isServerProctor(user)) return home ? <ServerProctorHome /> : <ManagedFeatureUnavailable />;
   return children;
 }
 
