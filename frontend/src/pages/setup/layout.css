@@ -34,9 +34,13 @@
  /* 도구·버튼만 손가락 크기로. 좌석 끌기 방식은 그대로 둔다 */
  .layout-toolbar .tool, .layout-editor-page .btn, .layout-confirm .btn { min-height: 44px; }
 }
-/* S15P31B104-194: 겹친 좌석 알림을 평면도 위로, 영상 다시 등록은 설명 줄 끝 글자 링크로 */
-.layout-conflict-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 0; }
-.layout-conflict-bar .btn { background: white; }
+/* S15P31B104-194: 겹친 좌석은 평면도 카드 제목 줄의 배지로, 영상 다시 등록은 설명 줄 끝 글자 링크로 */
+.layout-canvas-label { align-items: center; }
+.layout-editor-page .card-label > .layout-canvas-title { font-size: 16px; color: var(--ink); }
+.layout-canvas-title small { margin-left: 6px; font-size: 12px; color: var(--muted); }
+.layout-editor-page .card-label > .layout-conflict-badge { display: inline-flex; align-items: center; gap: 10px; padding: 5px 6px 5px 12px; border-radius: 999px; background: var(--orange-soft); color: #7a3f12; font-size: 13px; font-weight: 600; }
+.layout-conflict-badge .link { min-height: 28px; padding: 0 10px; border-radius: 999px; background: white; color: #7a3f12; font-size: 12px; font-weight: 600; text-decoration: none; }
+.layout-conflict-badge .link:disabled { cursor: default; opacity: .5; }
 .setup-heading .layout-reregister { font-size: 13px; color: var(--muted); }
 .setup-heading .layout-reregister:disabled { cursor: default; opacity: .5; }
 /* 저장 버튼 줄: 넓은 화면에서는 오른쪽 칸(좌석 정보) 바로 아래. 평면도가 두 줄을 차지한다 */

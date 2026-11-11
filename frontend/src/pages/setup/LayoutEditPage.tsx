@@ -291,15 +291,6 @@ function LayoutEditor({ selectedRoomId }: { selectedRoomId?: string }) {
           </button>
         </p>
       </header>
-      {/* 겹친 좌석은 평면도보다 먼저 보이게 위에 알린다. 버튼으로 겹친 좌석을 하나씩 고른다 */}
-      {conflicts.size > 0 && (
-        <div className="warn-box layout-conflict-bar" role="status">
-          <span>좌석 {conflicts.size}개가 다른 책상이나 고정 구역·장애물과 겹쳐요. 빨간 좌석을 옮기거나 지워 주세요.</span>
-          <button type="button" className="btn" disabled={busy} onClick={showNextConflict}>
-            겹친 좌석 보기
-          </button>
-        </div>
-      )}
       <div className="grid-editor">
         <section className="card layout-toolbar">
           <p className="card-label">편집 도구</p>
@@ -329,11 +320,19 @@ function LayoutEditor({ selectedRoomId }: { selectedRoomId?: string }) {
         </section>
 
         <section className="card layout-canvas">
-          <p className="card-label">
-            좌석 배치{' '}
-            <span>
-              {layout.seats.length}개 좌석 · 끌어서 이동
+          <p className="card-label layout-canvas-label">
+            <span className="layout-canvas-title">
+              좌석 배치 <small>{layout.seats.length}개 좌석</small>
             </span>
+            {/* 겹친 좌석은 빨간 좌석 바로 위 제목 줄에 배지로 알린다. 다 고치면 배지만 사라져 평면도는 움직이지 않는다 */}
+            {conflicts.size > 0 && (
+              <span className="layout-conflict-badge" role="status">
+                겹친 좌석 {conflicts.size}개
+                <button type="button" className="link" disabled={busy} onClick={showNextConflict} aria-label="겹친 좌석 하나씩 보기">
+                  보기
+                </button>
+              </span>
+            )}
           </p>
           <FloorPlan
             widthM={room.widthM}
