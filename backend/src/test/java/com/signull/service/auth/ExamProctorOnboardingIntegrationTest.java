@@ -54,7 +54,10 @@ class ExamProctorOnboardingIntegrationTest {
         assertThat(registered.getStatusCode().value()).isEqualTo(201);
         var data = registered.getBody().path("data");
         String id = data.path("operatorId").asText(), code = data.path("personalCode").asText();
-        assertThat(code).matches("P-[0-9A-F]{32}");
+        assertThat(code).matches("[0-9A-F]{8}");
+        String formatted = code.substring(0,4).toLowerCase()+" – "+code.substring(4).toLowerCase();
+        assertThat(loginResponse("동명이인", formatted).getStatusCode().value()).isEqualTo(200);
+        assertThat(loginResponse("동명이인", code+"0").getStatusCode().value()).isEqualTo(400);
         String pending = login("동명이인", code);
         jdbc.update("INSERT INTO operator_room(operator_id,exam_room_id,assigned_by) VALUES (?,1,1)",Long.parseLong(id));
         var me = call(HttpMethod.GET, "/api/v1/me", pending, null).getBody().path("data");
@@ -80,6 +83,9 @@ class ExamProctorOnboardingIntegrationTest {
         assertThat(loginResponse("동명이인",code).getStatusCode().value()).isEqualTo(401);
         String newToken=login("동명이인",rotated.getBody().at("/data/personalCode").asText());
         assertThat(call(HttpMethod.PUT,"/api/v1/operators/"+id+"/rooms",org,Map.of("roomIds",List.of("2"))).getStatusCode().value()).isEqualTo(200);
+        String legacy="P-"+"0123456789ABCDEF".repeat(2);
+        jdbc.update("UPDATE exam_proctor_registration SET code_digest=encode(sha256(convert_to(?,'UTF8')),'hex') WHERE operator_id=?",legacy.replace("-",""),Long.parseLong(id));
+        assertThat(loginResponse("동명이인",legacy).getStatusCode().value()).isEqualTo(200);
         assertThat(call(HttpMethod.GET,"/api/v1/rooms/1",newToken,null).getStatusCode().value()).isEqualTo(403);
         assertThat(call(HttpMethod.GET,"/api/v1/rooms/2",newToken,null).getStatusCode().value()).isEqualTo(200);
         assertThat(call(HttpMethod.POST,registration(exam,id)+"/revoke",org,Map.of("expectedVersion",2)).getStatusCode().value()).isEqualTo(200);

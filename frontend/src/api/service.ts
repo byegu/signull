@@ -93,16 +93,15 @@ export async function serviceLogin(loginId: string, password: string): Promise<U
   storage.set(accessToken);
   return serviceMe();
 }
-/** 개발 서버 감독관 로그인 (docs/dev-proctor-login.md). 코드는 16진 8자리라 목업 코드는 여기로 보내지 않는다 */
+/** 감독관 개인 코드는 16진 8자리, 이전 발급분은 P-+32자리 (docs/exam-proctor-onboarding.md). 목업 데모 코드는 서버로 보내지 않는다 */
 export const isPersonalCode = (code: string) => /^p[0-9a-f]{32}$/i.test(code.replace(/[\s-]/g, ''));
 export const isInvitationCode = (code: string) => /^i[0-9a-f]{24}$/i.test(code.replace(/[\s-]/g, ''));
 export const isServerProctorCode = (code: string) => isPersonalCode(code) || /^[0-9a-f]{8}$/i.test(code.replace(/[^0-9a-z]/gi, ''));
 export async function serviceProctorLogin(name: string, code: string): Promise<User> {
   const c = code.replace(/[^0-9a-z]/gi, '');
-  const personal = isPersonalCode(code);
-  const { accessToken } = await call<{ accessToken: string }>('POST', personal ? '/auth/proctor/login' : '/auth/dev/proctor/login', personal
-    ? { name: name.trim(), personalCode: code.trim() }
-    : { name: name.trim(), accessCode: `${c.slice(0, 4)}-${c.slice(4)}` });
+  // 개발 서버의 8자리 개발 계정(docs/dev-proctor-login.md)도 서버가 같은 경로에서 받는다
+  const { accessToken } = await call<{ accessToken: string }>('POST', '/auth/proctor/login',
+    { name: name.trim(), personalCode: isPersonalCode(code) ? code.trim() : c.toUpperCase() });
   storage.set(accessToken);
   return serviceMe();
 }

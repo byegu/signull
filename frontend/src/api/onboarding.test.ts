@@ -16,6 +16,17 @@ it('개인 코드를 서버 코드로 분류하고 새 공개 로그인에 보�
   expect(sent[0]).toEqual({ url: '/api/v1/auth/proctor/login', body: { name: '김감독', personalCode: personal } });
   expect(user).toMatchObject({ userId: '21', subjectId: '21', role: 'proctor', enrollmentStatus: 'PENDING' });
 });
+it('8자리 개인 코드도 같은 공개 로그인에 정규화해 보낸다', async () => {
+  const sent: { url: string; body: unknown }[] = [];
+  vi.stubGlobal('sessionStorage', { getItem: () => null, setItem: vi.fn() });
+  vi.stubGlobal('fetch', async (url: string, options: RequestInit) => {
+    sent.push({ url, body: options.body && JSON.parse(String(options.body)) });
+    return new Response(JSON.stringify({ data: url.endsWith('/me') ? { subjectId: '22', name: '김감독', role: 'PROCTOR', organizationId: '7', roomIds: ['1'], enrollmentStatus: 'APPROVED' } : { accessToken: 'token' } }));
+  });
+  expect(isServerProctorCode('a1b2 – c3d4')).toBe(true);
+  await serviceProctorLogin('김감독', 'a1b2 – c3d4');
+  expect(sent[0]).toEqual({ url: '/api/v1/auth/proctor/login', body: { name: '김감독', personalCode: 'A1B2C3D4' } });
+});
 it('동일 기관 사용자도 subjectId와 시험/만료를 보존한다', async () => {
   vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ data: { subjectId: '9007199254740993', name: '김감독', role: 'PROCTOR', organizationId: '7', roomIds: ['12'], examName: '시험1', enrollmentStatus: 'APPROVED', credentialExpiresAt: '2026-11-16T00:00:00Z' } })));
   expect(await serviceMe()).toMatchObject({ userId: '9007199254740993', examName: '시험1', credentialExpiresAt: '2026-11-16T00:00:00Z' });
