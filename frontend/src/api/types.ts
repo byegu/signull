@@ -176,6 +176,8 @@ export interface SetupStep {
 export interface ProctorHome {
   exam: Exam;
   room: ExamRoom | null;
+  /** 본부가 배정한 고사실 이름. 영상 등록 전(room 이 null)에도 홈 제목에 보인다 */
+  assignedRoomName?: string;
   proctorName: string;
   periods: ExamPeriod[];
   steps: SetupStep[];

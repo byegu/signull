@@ -98,6 +98,7 @@ export async function loadServerProctorHome(): Promise<ProctorHome> {
   return {
     exam: { examId: me.examId ?? '', name: me.examName ?? exam?.name ?? '배정된 시험', examDate: exam?.examDate ?? today() },
     room: registered ? roomInfo : null,
+    assignedRoomName: room.name,
     proctorName: me.name,
     periods,
     steps,

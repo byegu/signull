@@ -40,6 +40,8 @@ it('배치가 아직 없으면 고사실 등록 전으로 둔다', async () => {
   stub({ roomId: '3', name: 'A실', layoutVersion: 0, confirmed: false, layout });
   const home = await loadServerProctorHome();
   expect(home.room).toBeNull();
+  // 등록 전에도 배정된 고사실 이름은 홈 제목에 보여 준다
+  expect(home.assignedRoomName).toBe('A실');
   expect(home.layout).toBeNull();
   expect(home.steps[0]).toMatchObject({ key: 'room', state: 'todo' });
 });
