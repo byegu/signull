@@ -17,6 +17,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -34,11 +35,12 @@ public class ExamProctorService {
     private final AccessTokenIssuer issuer;
     private final ExamProctorProperties properties;
     private final Clock clock;
+    private final ObjectProvider<DevProctorAuth> devAuth;
     private final SecureRandom random = new SecureRandom();
 
     ExamProctorService(JdbcClient jdbc, AccessPolicy access, AuthStore auth, AccessTokenIssuer issuer,
-                       ExamProctorProperties properties, Clock clock) {
-        this.jdbc=jdbc; this.access=access; this.auth=auth; this.issuer=issuer; this.properties=properties; this.clock=clock;
+                       ExamProctorProperties properties, Clock clock, ObjectProvider<DevProctorAuth> devAuth) {
+        this.jdbc=jdbc; this.access=access; this.auth=auth; this.issuer=issuer; this.properties=properties; this.clock=clock; this.devAuth=devAuth;
     }
 
     record InvitationIssued(String invitationCode, Instant issuedAt, Instant expiresAt, int maxRegistrations, long registrationCount) {
@@ -95,7 +97,7 @@ public class ExamProctorService {
                 .param("now",at(clock.instant())).param("exam",examId).param("hash",hash).query(Boolean.class).optional().orElse(false);
         if(!valid || !preparing(exam)) throw invalidCredentials();
         if(registrationCount(examId)>=properties.maxRegistrations()) throw conflict("PROCTOR_REGISTRATION_LIMIT","시험의 감독관 등록 한도에 도달했습니다.");
-        String code=randomCode("P-",16); Instant created=now(),expires=created.plus(properties.credentialTtl());
+        String code=newPersonalCode(); Instant created=now(),expires=created.plus(properties.credentialTtl());
         long operator=jdbc.sql("INSERT INTO exam_operator(exam_id,name,role) VALUES (:exam,:name,'PROCTOR') RETURNING operator_id")
                 .param("exam",examId).param("name",name).query(Long.class).single();
         jdbc.sql("""
@@ -108,7 +110,7 @@ public class ExamProctorService {
 
     @Transactional(readOnly=true)
     Login login(String name,String personalCode) {
-        String normalized=normalize(personalCode,"P",32);
+        String normalized=normalizePersonal(personalCode);
         var credential=jdbc.sql("""
                 SELECT r.operator_id,r.credential_version,r.expires_at FROM exam_proctor_registration r
                 JOIN exam_operator o ON o.operator_id=r.operator_id JOIN exam e ON e.exam_id=o.exam_id
@@ -116,9 +118,15 @@ public class ExamProctorService {
                   AND r.expires_at>:now AND e.status<>'ENDED' AND o.role='PROCTOR'
                 """).param("hash",digest(normalized)).param("name",name.strip()).param("now",at(clock.instant()))
                 .query((r,n)->new Credential(r.getLong(1),r.getString(2),instant(r.getObject(3,OffsetDateTime.class))))
-                .optional().orElseThrow(ExamProctorService::invalidCredentials);
-        var principal=auth.resolve(SignullPrincipal.Type.OPERATOR,credential.operator());
-        return new Login(issuer.issueExamProctor(principal,credential.expires(),credential.version()));
+                .optional();
+        if(credential.isEmpty()) {
+            // 개발 서버(signull.dev-proctor.enabled)에서는 provision·임시 가입으로 만든 8자리 개발 계정도 같은 로그인으로 받는다
+            var dev=normalized.length()==8 ? devAuth.getIfAvailable() : null;
+            if(dev!=null) return new Login(dev.login(name,normalized));
+            throw invalidCredentials();
+        }
+        var principal=auth.resolve(SignullPrincipal.Type.OPERATOR,credential.get().operator());
+        return new Login(issuer.issueExamProctor(principal,credential.get().expires(),credential.get().version()));
     }
 
     /** JWT의 자격 버전을 매 요청 현재 상태·만료와 함께 검사합니다. */
@@ -177,7 +185,7 @@ public class ExamProctorService {
     PersonalCode rotate(SignullPrincipal subject,long examId,long operator,int expectedVersion) {
         Exam exam=ownedExam(subject,examId,true); Registration row=lockRegistration(examId,operator,expectedVersion);
         if(row.status().equals("REVOKED") || exam.status().equals("ENDED")) throw conflict("REGISTRATION_STATE_CONFLICT","종료되거나 해제된 등록은 재발급할 수 없습니다.");
-        String code=randomCode("P-",16); Instant expires=now().plus(properties.credentialTtl());
+        String code=newPersonalCode(); Instant expires=now().plus(properties.credentialTtl());
         jdbc.sql("UPDATE exam_proctor_registration SET code_digest=:hash,credential_version=:credential,expires_at=:expires,version=version+1,changed_by=:org,updated_at=:now WHERE operator_id=:id")
                 .param("hash",digest(code)).param("credential",UUID.randomUUID()).param("expires",at(expires)).param("id",operator)
                 .param("org",exam.organization()).param("now",at(now())).update();
@@ -222,6 +230,25 @@ public class ExamProctorService {
     private long registrationCount(long exam) {
         return jdbc.sql("SELECT count(*) FROM exam_proctor_registration r JOIN exam_operator o ON o.operator_id=r.operator_id WHERE o.exam_id=:exam")
                 .param("exam",exam).query(Long.class).single();
+    }
+    /**
+     * 개인 접속 코드는 16진 8자리(32비트)입니다. 현장에서 받아 적고 입력하기 쉽게 줄였고, 이름 일치와 IP별 로그인 시도 제한으로
+     * 대입을 막습니다. 다이제스트가 유일해야 하므로 이미 쓰는 코드면 다시 뽑습니다.
+     */
+    private String newPersonalCode() {
+        for(int attempt=0;attempt<8;attempt++) {
+            String code=randomCode("",4);
+            boolean taken=jdbc.sql("SELECT EXISTS(SELECT 1 FROM exam_proctor_registration WHERE code_digest=:hash)")
+                    .param("hash",digest(code)).query(Boolean.class).single();
+            if(!taken) return code;
+        }
+        throw new IllegalStateException("개인 코드를 만들지 못했습니다.");
+    }
+    /** 8자리 개인 코드와 이전에 발급한 P-+32자리 코드를 모두 받습니다. 공백·하이픈·대시는 무시합니다. */
+    private static String normalizePersonal(String value) {
+        String code=value.replaceAll("[^0-9A-Za-z]","").toUpperCase(Locale.ROOT);
+        if(!code.matches("[0-9A-F]{8}|P[0-9A-F]{32}")) throw ApiProblem.invalid();
+        return code;
     }
     private String randomCode(String prefix,int length) { byte[] bytes=new byte[length];random.nextBytes(bytes);return prefix+HexFormat.of().withUpperCase().formatHex(bytes); }
     private static String normalize(String value,String prefix,int length) {
