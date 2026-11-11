@@ -33,10 +33,12 @@ export async function allPages<T>(path: string, signal?: AbortSignal): Promise<T
 }
 
 /** 기관 전체 또는 선택 시험/교시 범위. 화면의 A/B 순번과 DB ID를 매칭하지 않는다. */
-export async function loadHqOverview(examId: string, periodId: string, signal?: AbortSignal): Promise<HqOverview> {
+export async function loadHqOverview(examId: string | ((exams: HqExam[]) => string | null), periodId: string, signal?: AbortSignal): Promise<HqOverview> {
   const [exams, rooms, sensors] = await Promise.all([
     allPages<HqExam>('/exams', signal), allPages<HqRoom>('/rooms', signal), allPages<HqSensor>('/sensors', signal),
   ]);
+  // 시험을 목록을 본 뒤 고르는 화면(본부 대시보드)은 함수를 넘겨 목록을 한 번만 읽는다
+  if (typeof examId === 'function') examId = examId(exams) ?? '';
   if (!examId) return { exams, rooms, sensors, exam: null, operators: [] };
   if (!exams.some(e => e.examId === examId)) throw new Error('선택한 시험에 접근할 수 없어요. 시험 선택을 초기화해 주세요');
   const [exam, operators] = await Promise.all([
@@ -62,3 +64,19 @@ export interface HqEvent {
 }
 export const roomEvents = (roomId: string, signal?: AbortSignal) => allPages<HqEvent>(`/rooms/${id(roomId)}/events`, signal);
 export const roomCloud = (roomId: string, signal?: AbortSignal) => serviceRequest<RoomCloud | null>('GET', `/rooms/${id(roomId)}/cloud`, undefined, signal);
+
+/** 사건 조치 이력(ACTION). 서버는 actionId 오름차순으로 준다 */
+export interface HqEventAction { actionId: string; eventId: string; actionType: string; note: string | null; actedAt: string; recordedAt: string }
+export const eventActions = (eventId: string, signal?: AbortSignal) => allPages<HqEventAction>(`/events/${id(eventId)}/actions`, signal);
+/**
+ * 본부 확인(HQ_ACK) 기록. 서버가 지금 받는 조치는 확인뿐이라(RELAY·FIELD_RESULT는 정책 미정 409) 현장 전달도 확인 메모로 남긴다.
+ * docs/event-action-api.md
+ */
+export const acknowledgeEvent = (eventId: string, organizationId: string, note: string) =>
+  serviceRequest<{ actionId: string; recordedAt: string; eventStatus: string }>('POST', `/events/${id(eventId)}/actions`, {
+    requestId: crypto.randomUUID(), actionType: 'HQ_ACK', actedAt: new Date().toISOString(), actor: { organizationId: id(organizationId) }, note,
+  });
+/** 교시 종료 접수(202). 실제 종료는 분석 서버 확인 뒤 세션별로 반영된다. docs/period-control-api.md */
+export const stopPeriod = (periodId: string) => serviceRequest<unknown>('POST', `/periods/${id(periodId)}/stop`, { commandId: crypto.randomUUID() });
+/** 세션(교시×고사실) 사건 목록. 고사실 목록(roomEvents)은 서버가 고른 "현재 세션"만 주므로, 교시를 고른 화면은 이걸 쓴다 */
+export const sessionEvents = (sessionId: string, signal?: AbortSignal) => allPages<HqEvent>(`/sessions/${id(sessionId)}/events`, signal);

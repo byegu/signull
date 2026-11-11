@@ -9,8 +9,8 @@ import { useEditProtection } from '../app/editProtection';
 import { ROLE_HOME, ROLE_LABEL, ROLE_NAV, shellClassFor, shellClassesFor, type NavIcon } from '../app/roles';
 import { Logo } from './Logo';
 import { Modal } from './ui';
-import { HQ_ROOMS, isOpen, resetHqState } from '../pages/hq/hqMock';
-import { useHq } from '../pages/hq/HqState';
+import { isOpen, resetHqState } from '../pages/hq/hqMock';
+import { useHqView } from '../pages/hq/hqView';
 import { SERVICE_API, hasServiceToken, isServerProctor } from '../api/service';
 import { useVideoWorkflow } from '../app/videoWorkflow';
 import { AlertSoundToggle, ProctorAlertListener } from '../app/proctorAlerts';
@@ -105,7 +105,7 @@ export function Shell() {
                 end={!item.matchPrefix}
                 className={item.matchPrefix ? () => (pathname.startsWith(item.matchPrefix!) ? 'active' : '') : undefined}
               >
-                <Icon /> {user.role === 'hq_admin' && SERVICE_API && hasServiceToken() && item.to === '/hq/live' ? '고사실 상세' : item.label}
+                <Icon /> {item.label}
               </NavLink>
             );
           })}
@@ -169,16 +169,15 @@ function ProctorSide() {
 
 /** 시험장 본부: 고사실 목록과 상태가 들어갈 자리. 본부 API 계약(교시·고사실 상태)이 정해지면 채운다 */
 function HqSide() {
-  const { state } = useHq();
-  if (SERVICE_API && hasServiceToken()) return <><p className="side-label">서버 데이터</p><Link className="hq-side-room" to="/hq"><span>기관 고사실 현황</span><small>저장 정보 자동 갱신</small></Link></>;
-  if (!USE_MOCK) return null;
+  const view = useHqView();
+  if (view.mode === 'mock' && !USE_MOCK) return null;
   return (
     <>
-      <p className="side-label">고사실 · {HQ_ROOMS.length}</p>
-      {HQ_ROOMS.map((room) => {
-        const warning = state.incidents.some((incident) => incident.roomId === room.roomId && isOpen(incident));
+      <p className="side-label">고사실 · {view.rooms.length}</p>
+      {view.rooms.map((room) => {
+        const warning = view.incidents.some((incident) => incident.roomId === room.roomId && isOpen(incident));
         return (
-          <Link key={room.roomId} className="hq-side-room" to={`/hq/live?room=${room.roomId}`}>
+          <Link key={room.roomId} className="hq-side-room" to={`/hq/live?room=${encodeURIComponent(room.roomId)}`}>
             <span>{warning ? '🔴' : '🟢'}　{room.label}</span>
             <small>{warning ? '확인 필요' : '정상'}</small>
           </Link>

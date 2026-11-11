@@ -35,7 +35,8 @@ import { HqProvider } from './pages/hq/HqState';
 import { HqDashboardPage } from './pages/hq/HqPages';
 import { HqLivePage } from './pages/hq/HqLivePage';
 import { SERVICE_API, hasServiceToken, isServerProctor } from './api/service';
-import { HqServerPage, HqServerUnavailable } from './pages/hq/HqServerPage';
+import { HqServerUnavailable } from './pages/hq/HqServerPage';
+import { HqViewProvider } from './pages/hq/hqView';
 
 function ProctorRoute({ children, home = false }: { children: ReactNode; home?: boolean }) {
   const { user } = useAuth();
@@ -45,8 +46,9 @@ function ProctorRoute({ children, home = false }: { children: ReactNode; home?: 
 
 function HqRoute({ detail = false }: { detail?: boolean }) {
   const { user } = useAuth();
-  if (user && SERVICE_API && hasServiceToken()) return <HqServerPage detail={detail} />;
-  return USE_MOCK ? detail ? <HqLivePage /> : <HqDashboardPage /> : <HqPlaceholderPage title={detail ? '실시간 탐지' : '대시보드'} figma={detail ? 'C-02' : 'C-01'} />;
+  // 서버 계정 본부도 목업과 같은 화면을 쓴다. 자료만 HqViewProvider가 서버에서 채운다
+  const server = Boolean(user && SERVICE_API && hasServiceToken());
+  return USE_MOCK || server ? detail ? <HqLivePage /> : <HqDashboardPage /> : <HqPlaceholderPage title={detail ? '실시간 탐지' : '대시보드'} figma={detail ? 'C-02' : 'C-01'} />;
 }
 function ReportRoute({ children }: { children: ReactNode }) {
   const { user } = useAuth();
@@ -79,7 +81,9 @@ const router = createBrowserRouter(createRoutesFromElements(
     <Route
       element={
         <RequireAuth>
-          <Shell />
+          <HqViewProvider>
+            <Shell />
+          </HqViewProvider>
         </RequireAuth>
       }
     >

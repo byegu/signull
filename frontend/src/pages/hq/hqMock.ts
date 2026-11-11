@@ -8,8 +8,10 @@ import type { ExamPeriod } from '../../api';
 export type IncidentStatus = 'new' | 'waiting' | 'deferred' | 'revising' | 'closed';
 /** 리포트의 처리 결과 중 C 화면에서 기록하는 값 */
 export type IncidentResult = 'found' | 'false_positive' | 'hold';
-export type IncidentKind = 'suspect' | 'high';
-export type RoomId = 'A' | 'B';
+/** 목업은 의심·높음만 만든다. 서버 사건은 참고(INFO) 등급도 있다 */
+export type IncidentKind = 'info' | 'suspect' | 'high';
+/** 목업은 'A'·'B', 서버 계정은 고사실 DB ID 문자열 */
+export type RoomId = string;
 
 export const RESULT_LABEL: Record<IncidentResult, string> = {
   found: '기기 발견',
@@ -29,7 +31,8 @@ export const STATUS_LABEL: Record<IncidentStatus, string> = {
 export interface HqRoom {
   roomId: RoomId;
   label: string;
-  extension: string;
+  /** 서버에는 내선 정보가 없어 null */
+  extension: string | null;
   proctorName: string;
   sensorCount: number;
 }
@@ -68,9 +71,11 @@ export interface HqIncident {
   detectedAt: string; // HH:mm:ss
   status: IncidentStatus;
   // 탐지 상세. 화면 시연용 값이고 실제 탐지 API 형식이 정해지면 맞춘다
+  /** 가장 유력한 후보 좌석. 서버가 위치를 아직 산출하지 않았으면 빈 문자열 */
   seatLabel: string;
   candidates: CandidateSeat[];
-  signal: { type: 'BLE' | 'Wi-Fi'; vendor: string; rssi: number; durationSec: number };
+  /** 서버 사건에는 아직 신호 상세가 없어 null */
+  signal: { type: 'BLE' | 'Wi-Fi'; vendor: string; rssi: number; durationSec: number } | null;
   /** 높은 등급 경고의 이름. 예) AI 글래스 추정 */
   alertLabel?: string;
   /** 높은 등급 배너에 덧붙이는 설명 */
@@ -160,7 +165,13 @@ export function candidateLevel(pct: number) {
 
 /** 화면에 보일 신호 이름. 높은 등급은 경고 이름을 앞에 붙인다 */
 export function signalName(incident: HqIncident) {
-  return incident.alertLabel ? `${incident.alertLabel} · ${incident.signal.type}` : incident.signal.type;
+  const type = incident.signal?.type ?? '신호 정보 없음';
+  return incident.alertLabel ? `${incident.alertLabel} · ${type}` : type;
+}
+
+/** "C3번 좌석 주변 추정". 위치가 아직 없으면 그렇게 말한다 */
+export function locationText(incident: Pick<HqIncident, 'seatLabel'>) {
+  return incident.seatLabel ? `${incident.seatLabel}번 좌석 주변 추정` : '위치 추정 전';
 }
 
 /** 개발 중 높은 등급의 알림 화면을 확인하는 예시 사건을 만든다. */
@@ -260,7 +271,7 @@ export function periodPills(periods: ExamPeriod[], activeNo: number, breaks = HQ
     ...periods.filter((period) => period.periodNo > 0).map((period): PeriodPill => ({
       kind: 'period',
       key: `p${period.periodNo}`,
-      label: `${period.periodNo}교시 ${period.subject}`,
+      label: `${period.periodNo}교시 ${period.subject}`.trim(),
       state: period.periodNo < activeNo ? 'done' : period.periodNo === activeNo ? 'active' : 'upcoming',
       startAt: period.startAt,
       endAt: period.endAt,
