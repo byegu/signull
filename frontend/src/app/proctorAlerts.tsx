@@ -11,6 +11,8 @@ import { useToast } from './toastContext';
  */
 export const proctorSignalSource = new InMemorySignalSource();
 export const EVENT_STREAM_URL = '/api/v1/events/stream';
+/** 사건 메시지를 받을 때마다 window 에 보내는 이벤트. 사건 목록 화면이 듣고 바로 다시 읽는다 */
+export const EVENT_RECEIVED = 'signull:event-received';
 
 declare global {
   interface Window {
@@ -83,11 +85,12 @@ export function playAlertSound(level: AlertLevel) {
   }
 }
 
-/** 감독관으로 로그인해 있는 동안 신호를 받아 오른쪽 위 알림으로 띄운다. 화면에는 아무것도 그리지 않는다 */
+/** 감독관·본부(서버 계정)로 로그인해 있는 동안 신호를 받아 오른쪽 위 알림으로 띄운다. 화면에는 아무것도 그리지 않는다 */
 export function ProctorAlertListener({ user }: { user: User }) {
   const toast = useToast();
-  // 배정 고사실은 로그인 응답에 있다. 목업 감독관은 배정 정보가 없어 모든 고사실을 받는다
-  const rooms = user.roomIds?.join(',') ?? null;
+  // 배정 고사실은 로그인 응답에 있다. 목업 감독관은 배정 정보가 없어 모든 고사실을 받는다.
+  // 본부·기관 계정은 roomIds 가 비어 있고 서버가 이미 범위대로 보내므로 거르지 않는다
+  const rooms = user.role === 'proctor' ? user.roomIds?.join(',') ?? null : null;
   useEffect(() => {
     const roomIds = rooms === null ? null : rooms.split(',').filter(Boolean);
     // 서버 계정으로 로그인했으면 서버 사건 스트림, 아니면 목업용 콘솔 입력을 받는다
@@ -95,6 +98,7 @@ export function ProctorAlertListener({ user }: { user: User }) {
       ? new ProctorAlertCenter(new SseSignalSource(EVENT_STREAM_URL, serviceToken), new ServerEventParser(), roomIds)
       : new ProctorAlertCenter(proctorSignalSource, undefined, roomIds);
     const unsubscribe = center.subscribe((alert, previous) => {
+      window.dispatchEvent(new Event(EVENT_RECEIVED));
       if (!isNewOrEscalated(alert, previous)) return;
       // 높음은 감독관이 놓치지 않게 더 오래 둔다 (누르면 바로 닫힌다)
       toast.show({ ...alertText(alert), level: alert.level, durationMs: alert.level === 'high' ? 20000 : undefined });

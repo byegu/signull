@@ -90,13 +90,14 @@ data: {"messageId":"2f1c0a9e-...","type":"EVENT_CREATED",...}
 
 ## FE 처리 (`frontend/src/lib/signalAlerts.ts`)
 
-- `SseSignalSource`가 읽고 `ServerEventParser`가 해석합니다. 서버 계정 감독관 화면에서만 연결합니다.
+- `SseSignalSource`가 읽고 `ServerEventParser`가 해석합니다. 서버 계정 감독관과 본부·기관 화면이 연결합니다. 본부·기관은 서버가 범위를 정하므로 화면에서 고사실을 다시 거르지 않습니다.
+- 메시지를 받을 때마다 `window`에 `signull:event-received`를 보내고, 기관 고사실 상세가 이를 듣고 사건 목록을 바로 다시 읽습니다.
 - 처음 받은 사건이거나 severity가 올라간 갱신만 토스트·알림음을 냅니다. 처음 받았는데 `CLOSED`면 띄우지 않습니다.
 - 끊기면 3초 뒤 다시 연결하고, 계속 실패하면 1분까지 간격을 늘립니다.
 
 ## 개발 서버에서 직접 넣어 보기
 
-`POST /api/v1/dev/events/publish`는 받은 사건을 고사실 세션의 `detection_event`에 저장하고, 커밋 뒤 연결된 화면에 보냅니다(`EventStore`). `signull.dev-proctor.enabled=true`(개발 Compose)에서만 열리고, 로그인한 주체와 같은 기관의 고사실에만 넣을 수 있습니다. 보는 화면이 없어도 저장되며, 기관 대시보드 고사실 상세가 사건 목록(`GET /api/v1/sessions/{sessionId}/events`)을 5초마다 다시 읽습니다.
+`POST /api/v1/dev/events/publish`는 받은 사건을 고사실 세션의 `detection_event`에 저장하고, 커밋 뒤 연결된 화면에 보냅니다(`EventStore`). `signull.dev-proctor.enabled=true`(개발 Compose)에서만 열리고, 로그인한 주체와 같은 기관의 고사실에만 넣을 수 있습니다. 보는 화면이 없어도 저장되며, 기관 대시보드 고사실 상세가 고사실 사건 목록(`GET /api/v1/rooms/{roomId}/events`, 시험 선택 불필요, 저장과 같은 규칙의 현재 세션 — 진행 중 세션, 없으면 가장 최근 세션 — 사건만)을 읽고 끝나지 않은 사건의 첫 좌석 후보를 평면도에 번호로 표시합니다. 목록 항목에는 `roomId`·`seatCandidates`·`message`가 함께 옵니다. 감독관도 배정 고사실은 시험 중에도 배치(ROOM_READ)·사건 목록(EVENT_READ)을 읽을 수 있고, 감독관 홈의 "실시간 탐지"가 같은 목록과 평면도를 보여 줍니다. 준비 쓰기(배치 편집 등)는 시험 중에 계속 막힙니다(`AccessPolicy.PROCTOR_LIVE`).
 
 1. 토큰: `POST /api/v1/auth/organization/login`(`{"loginId","password"}`) 또는 `POST /api/v1/auth/dev/proctor/login`(`{"name","accessCode"}`)의 `data.accessToken`을 Bearer로 씁니다.
 2. 고사실: `GET /api/v1/rooms`(기관) 또는 `GET /api/v1/me`의 `roomIds`(감독관)에서 고릅니다. 그 고사실에 교시 세션이 있어야 합니다(`POST /api/v1/periods/{periodId}/sessions`).

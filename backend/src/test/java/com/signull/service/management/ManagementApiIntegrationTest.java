@@ -200,7 +200,8 @@ class ManagementApiIntegrationTest {
             assertCode(call(HttpMethod.PUT,"/api/v1/rooms/1/layout",save(0),"ORG",1),409,"SESSION_STATE_CONFLICT");
             assertThat(jdbc.queryForObject("SELECT config_snapshot->'layout'->>'historical' FROM exam_room_session WHERE session_id=1",String.class)).isEqualTo("true");
         }
-        assertCode(call(HttpMethod.GET,"/api/v1/rooms/1",null,"OPERATOR",3),403,"ACCESS_DENIED");
+        // 시험 중에도 감독관은 배정 고사실 배치를 본다 (쓰기는 위에서 막힘)
+        assertThat(call(HttpMethod.GET,"/api/v1/rooms/1",null,"OPERATOR",3).getStatusCode().value()).isEqualTo(200);
         var detail=call(HttpMethod.GET,"/api/v1/exams/1",null,"OPERATOR",3).getBody().path("data");
         assertThat(detail.path("periods").get(0).path("sessions").size()).isZero();
     }

@@ -116,7 +116,8 @@ class EventActionApiIntegrationTest {
     }
     @Test void proctorMissingAuthAndWrongRoleCannotCreateAcknowledgement() {
         code(post(ack("HQ_ACK",1),null),401,"AUTH_REQUIRED");code(list(null),401,"AUTH_REQUIRED");
-        for(String bearer:List.of(token("OPERATOR",3))) {code(post(ack("HQ_ACK",1),bearer),403,"ACCESS_DENIED");code(list(bearer),403,"ACCESS_DENIED");}
+        // 감독관은 배정 고사실 사건의 조치 이력을 볼 수 있지만 기록할 수는 없다
+        for(String bearer:List.of(token("OPERATOR",3))) {code(post(ack("HQ_ACK",1),bearer),403,"ACCESS_DENIED");code(list(bearer),200,null);}
         code(post(ack("HQ_ACK",2),token("OPERATOR",2)),403,"ACCESS_DENIED");
         code(post(ack("HALLWAY_ACK",1),token("OPERATOR",1)),403,"ACCESS_DENIED");assertThat(count()).isZero();
     }

@@ -70,6 +70,8 @@ interface ServerMe {
   organizationName?: string;
   /** 감독관의 배정 고사실. 기관 계정은 빈 배열 */
   roomIds: string[];
+  /** 지금 가능한 기능. 감독관은 시험이 시작되면 PREPARATION_WRITE 가 빠진다 */
+  permissions?: string[];
 }
 /** 대기 감독관도 감독관으로 분류하되 enrollmentStatus로 업무 화면 진입을 차단한다. */
 const toUser = (me: ServerMe): User => ({
@@ -284,7 +286,7 @@ export const approveProctor = (examId: string, operatorId: string, roomIds: stri
 export const revokeProctor = (examId: string, operatorId: string, expectedVersion: number) => call<ProctorRegistration>('POST', `${registrationPath(examId, operatorId)}/revoke`, { expectedVersion });
 export const reissuePersonalCode = (examId: string, operatorId: string, expectedVersion: number) => call<PersonalCodeIssued>('POST', `${registrationPath(examId, operatorId)}/personal-code`, { expectedVersion });
 
-export interface ProctorWorkspace extends ProctorHome { serverRoom: RoomDetail; assignedRooms: RoomDetail[] }
+export interface ProctorWorkspace extends ProctorHome { serverRoom: RoomDetail; assignedRooms: RoomDetail[]; /** 배치 편집·영상 등록 가능 여부. 시험 중이면 false */ canPrepare: boolean }
 /** 관리형 감독관의 선택 고사실 편집 자료. 센서·측정 결과를 목업으로 채우지 않는다. */
 export async function loadProctorWorkspace(selectedRoomId?: string): Promise<ProctorWorkspace> {
   const me = await call<ServerMe>('GET', '/me');
@@ -292,7 +294,7 @@ export async function loadProctorWorkspace(selectedRoomId?: string): Promise<Pro
   if (selectedRoomId && !me.roomIds.includes(selectedRoomId)) throw new ApiError(403, '선택한 고사실의 배정이 없어요. 본부에 확인해 주세요.');
   const rooms = await Promise.all(me.roomIds.map(id => call<RoomDetail>('GET', `/rooms/${encodeURIComponent(id)}`)));
   const room = rooms.find(item => item.roomId === selectedRoomId) ?? rooms[0]; const raw = room.layout;
-  return { serverRoom: room, assignedRooms: rooms, exam: { examId: me.examId ?? '', name: me.examName ?? '', examDate: '' }, proctorName: me.name,
+  return { serverRoom: room, assignedRooms: rooms, canPrepare: me.permissions?.includes('PREPARATION_WRITE') ?? true, exam: { examId: me.examId ?? '', name: me.examName ?? '', examDate: '' }, proctorName: me.name,
     room: { examRoomId: room.roomId, name: room.name, building: '', widthM: raw.width, depthM: raw.depth },
     layout: fromRoom04(raw, room.layoutVersion, []), periods: [], steps: [], sensors: [] };
 }
