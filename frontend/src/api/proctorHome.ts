@@ -1,7 +1,7 @@
 import { api, USE_MOCK } from '.';
 import { db, emptyBaseline, save } from './mock/db';
-import { roomCloud, type HqExamDetail, type HqSensor } from './hq';
-import { fromRoom04, sensorPlacements, serviceRequest, type Room04 } from './service';
+import { roomCloud, type HqExamDetail } from './hq';
+import { fromRoom04, roomSensors, serviceRequest, type Room04 } from './service';
 import { getToken } from './token';
 import { ApiError, type ExamPeriod, type ExamRoom, type ProctorHome, type RoomCloud, type RoomLayout, type Seat, type SetupStep } from './types';
 
@@ -74,10 +74,10 @@ export async function loadServerProctorHome(): Promise<ProctorHome> {
   const [room, exam, sensors] = await Promise.all([
     serviceRequest<RoomDetail>('GET', `/rooms/${encodeURIComponent(roomId)}`),
     me.examId ? serviceRequest<HqExamDetail>('GET', `/exams/${encodeURIComponent(me.examId)}`).catch(() => null) : Promise.resolve(null),
-    serviceRequest<{ items: HqSensor[] }>('GET', '/sensors?limit=100').then((page) => page.items).catch(() => []),
+    roomSensors(roomId).catch(() => ({ nodes: [], placements: [] })),
   ]);
   const registered = room.layoutVersion > 0;
-  const layout = registered ? fromRoom04(room.layout, room.layoutVersion, sensorPlacements(sensors, roomId)) : null;
+  const layout = registered ? fromRoom04(room.layout, room.layoutVersion, sensors.placements) : null;
   const roomInfo: ExamRoom = { examRoomId: roomId, name: room.name, building: '', widthM: room.layout.width, depthM: room.layout.depth };
   mirrorToMock(roomInfo, layout, room.confirmed);
   const mock = getToken() ? await api.getHome().catch(() => null) : null;
@@ -97,8 +97,8 @@ export async function loadServerProctorHome(): Promise<ProctorHome> {
     periods,
     steps,
     layout,
-    // 센서 연결·구역 지정이 목업이라 홈의 센서 상태도 같은 목업을 본다
-    sensors: mock?.sensors ?? [],
+    // 고사실에 등록된 서버 센서. 평면도 위치와 같은 화면 번호라 이름표·연결 상태가 서로 맞는다
+    sensors: sensors.nodes,
   };
 }
 
