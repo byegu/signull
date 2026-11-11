@@ -7,6 +7,7 @@ import { useAuth } from '../../../app/authContext';
 import { FloorPlan } from '../../../components/FloorPlan';
 import { Page } from '../../../components/Shell';
 import { Modal } from '../../../components/ui';
+import { SetupSteps } from '../../../components/SetupSteps';
 import { CEILING_H, DESK_D, DESK_H, DESK_W } from '../../../lib/grid';
 import { MAX_COLS, MAX_ROWS, photoSeats, seatTemplate, toScanLayoutInput } from '../../../lib/photo/toLayout';
 import { useAsync } from '../../../lib/useAsync';
@@ -102,7 +103,13 @@ function VideoImport({ selectedRoomId }: { selectedRoomId?: string }) {
   const roomRangeError = roomOk ? roomSizeError(roomW, roomD) : null;
   const tpl = seatTemplate(grid.rows, grid.cols, grid.pairs);
   const tplError = 'error' in tpl ? tpl.error : null;
-  const canAnalyze = scopeReady && !!frames && roomOk && !roomRangeError && !tplError && !analyzing && !extracting && !busy;
+  // 접힌 입력 카드에 보이는 요약. 넣은 값만 적는다
+  const optionSummary = [
+    grid.rows && grid.cols ? `${grid.rows}행 × ${grid.cols}석` : '',
+    roomW !== null && roomD !== null ? `교실 ${roomW} × ${roomD} m` : '',
+    desk.w || desk.d || desk.h ? '책상 규격 입력' : '',
+  ].filter(Boolean).join(' · ');
+  const canAnalyze =scopeReady && !!frames && roomOk && !roomRangeError && !tplError && !analyzing && !extracting && !busy;
   const seats = useMemo(() => (result ? photoSeats(result) : []), [result]);
   // 센서 시트로 찾은 센서 (마커 번호 = 센서 번호). 평면도에는 찾은 센서만 그린다
   const sensorNodes = home.data?.sensors ?? [];
@@ -183,8 +190,9 @@ function VideoImport({ selectedRoomId }: { selectedRoomId?: string }) {
   };
 
   // 칸 하나에 대한 오류는 그 칸 아래에 띄우고, 여기에는 지금 할 일만 적는다
+  // 영상을 올리기 전 할 일은 영상 칸 소개 문장이 말하므로 여기서 반복하지 않는다
   const status = !clip
-    ? '교실을 한 바퀴 돌며 찍은 영상을 올려 주세요'
+    ? ''
     : extracting
       ? '영상에서 장면을 고르는 중이에요'
       : !frames
@@ -195,7 +203,7 @@ function VideoImport({ selectedRoomId }: { selectedRoomId?: string }) {
             ? '영상이 준비됐어요 · 배치 분석을 눌러 주세요'
             : stale
               ? '입력값이 바뀌었어요 · 다시 분석해야 반영돼요'
-              : '결과가 맞으면 다음으로 · 좌석은 배치 확인에서 고칠 수 있어요';
+              : '좌석은 다음 화면에서 고칠 수 있어요';
   const pct = (v: number) => `${Math.round(Math.min(1, Math.max(0, v)) * 100)}%`;
   // 찍기 전에 봐야 하므로 영상 칸 위에 펼쳐 두고, 결과가 나오면 접어 둔다
   const guide = (
@@ -217,20 +225,16 @@ function VideoImport({ selectedRoomId }: { selectedRoomId?: string }) {
           </div>
           <figcaption>점선 · 걷는 경로</figcaption>
         </figure>
-        {/* 준비 → 자세 → 걷는 법 → 담을 곳 → 시트 순서. 한 줄에 할 일 하나, 끝은 ~요 로 맞춘다 */}
+        {/* 준비 → 자세 → 걷는 법 → 담을 곳 → 센서 순서. 한 줄에 할 일 하나, 끝은 ~요 로 맞춘다 */}
         <ol className="guide">
           <li>빈 교실에서 불을 켜고 의자를 넣어요.</li>
           <li>가슴 높이에서 가로로, 바닥과 책상이 보이게 들어요.</li>
           <li>제자리에서 돌지 말고 벽을 따라 천천히 걸어요.</li>
           <li>네 모서리와 칠판이 한 번씩 보이게 해요.</li>
-          <li>센서 받침 시트를 깔았다면 1~2m 떨어져 정면으로 내려다보며 3~4초 멈춰요.</li>
+          {/* 센서 위치는 받침의 마커로 찾는다. 접사는 재구성 깊이가 틀려 크기가 어긋나므로(분석 서버가 그 값을 버림) 선 채로 주변 책상과 같이 담는다 */}
+          <li>센서를 놓았다면 가까이 가거나 확대하지 말고, 선 채로 주변 책상과 함께 보이게 지나가요.</li>
         </ol>
       </div>
-      <p className="video-guide-note">
-        센서 받침 시트는 선택이에요. 실제 크기로 인쇄하고, 반사되거나 가려지지 않게 놓아 주세요.
-        <br />
-        여러 장을 사용할 때는 서로 떨어진 곳에 놓아 주세요.
-      </p>
     </div>
   );
 
@@ -244,10 +248,12 @@ function VideoImport({ selectedRoomId }: { selectedRoomId?: string }) {
   return (
     <Page crumbs={['감독관', '영상으로 등록']} className={`video-import-page ${result ? 'has-result' : ''}`}>
       <header className="setup-heading video-heading">
+        {/* 지금 묶음(고사실 등록)의 단계만 제목 위에. 시험 준비 03~05 는 홈처럼 다음 묶음으로 둔다 */}
+        <SetupSteps current="room" />
         <h1>영상으로 고사실 등록</h1>
-        {managed && <p>저장 대상: {home.data?.room?.name}</p>}
-        <p>교실 영상을 분석해 좌석 배치를 준비해요.</p>
-        <nav aria-label="준비 단계">01 영상 · 02 배치 · 03 센서 · 04 구역 · 05 기준선</nav>
+        <p>
+          {managed && home.data?.room?.name ? `${home.data.room.name} · ` : ''}교실 영상을 분석해 좌석 배치를 준비해요.
+        </p>
       </header>
       {/* 위에는 오류만, 지금 할 일은 아래 버튼 줄에 적는다. 확정 버튼에서 난 오류도 보이게 위로 올린다 */}
       {error && (
@@ -260,7 +266,12 @@ function VideoImport({ selectedRoomId }: { selectedRoomId?: string }) {
           <section className="card video-upload-card">
             {/* 제목은 주제, 소개는 필요한 영상, 버튼은 행동, 보조 설명은 다른 방법만 말해 같은 안내를 반복하지 않는다 */}
             <h2>교실 영상</h2>
-            {!clip && <p className="video-upload-intro">빈 교실을 30초~1분 동안 걸으며 촬영한 영상이 필요해요.</p>}
+            {!clip && <p className="video-upload-intro">빈 교실을 벽을 따라 한 바퀴 걸으며 30초~1분 동안 찍어 올려 주세요.</p>}
+            {/* 찍기 전에 읽는 안내라 소개 문장 바로 아래, 영상 칸보다 먼저 둔다 */}
+            <details className="video-guide-more">
+              <summary>{clip ? '촬영 가이드 다시 보기' : '촬영 가이드 보기'}</summary>
+              {guide}
+            </details>
             {clip ? (
               <div className="video-clip">
                 <video className="video-player" src={clip.url} controls muted playsInline />
@@ -335,28 +346,18 @@ function VideoImport({ selectedRoomId }: { selectedRoomId?: string }) {
                 />
                 <span className="btn video-select-button">영상 선택</span>
                 <span className="video-drop-desc">또는 영상 파일을 이곳에 끌어다 놓아도 돼요.</span>
+                {/* 권장 길이는 위 소개 문장에, 여기는 올릴 수 있는 범위만 */}
                 <span className="video-drop-spec">
-                  MP4 · MOV / {MIN_SECONDS}초~{MAX_SECONDS / 60}분 / {MAX_VIDEO_MB / 1024}GB 이하 · 원본 영상 대신 필요한 장면만 골라 보내요
+                  MP4 · MOV · {MIN_SECONDS}초~{MAX_SECONDS / 60}분까지 · {MAX_VIDEO_MB / 1024}GB 이하
                 </span>
               </label>
             )}
-            {!clip && <p className="video-transfer-note">휴대폰으로 찍었다면 휴대폰에서 바로 올리거나, 컴퓨터로 옮긴 뒤 올려 주세요.</p>}
-            <details className="video-guide-more">
-              <summary>{clip ? '촬영 가이드 다시 보기' : '아직 촬영하지 않았나요? 촬영 가이드 보기'}</summary>
-              <div className="video-guide-head">
-                <h3>촬영 전 확인</h3>
-                <span>권장 촬영 시간 30초 ~ 1분</span>
-              </div>
-              <p className="video-example-label">촬영 예시</p>
-              {guide}
-            </details>
-            <p className="video-session-note">분석 중 다른 메뉴로 이동해도 계속 진행돼요. 돌아오면 진행 상황과 결과를 볼 수 있어요. 단, 새로고침하거나 탭을 닫으면 작업이 종료돼요.</p>
           </section>
 
           {(analyzing || result) && (
             <section className="card">
               <p className="card-label">
-                {analyzing ? '영상을 분석하고 있어요' : '분석 결과를 확인해 주세요'}
+                {analyzing ? '영상을 분석하고 있어요' : '분석 결과'}
                 {result && (
                   <span>
                     교실 {result.room.w.toFixed(1)} × {result.room.d.toFixed(1)} m{result.room_estimated ? ' (추정)' : ' (실측)'} · 좌석 {seats.length}
@@ -371,6 +372,8 @@ function VideoImport({ selectedRoomId }: { selectedRoomId?: string }) {
                   <div className="video-bar">
                     <div style={{ width: pct(job?.progress ?? 0) }} />
                   </div>
+                  {/* 분석이 시작된 뒤에만 필요한 안내라 여기에 둔다 */}
+                  <p className="video-session-note">다른 메뉴로 이동해도 분석은 계속돼요. 새로고침하거나 탭을 닫으면 멈춰요.</p>
                   <button type="button" className="btn btn-sm" style={{ alignSelf: 'flex-start' }} onClick={cancelAnalysis}>
                     분석 취소
                   </button>
@@ -442,7 +445,7 @@ function VideoImport({ selectedRoomId }: { selectedRoomId?: string }) {
                       {/* 결과를 보고 나서야 쓸모 있는 안내라 촬영 가이드에서 여기로 옮겼다 */}
                       {/* 시트를 찾았지만 책상 높이와 너무 달라 버린 경우는 서버 경고(주변 책상이 보이게 찍기)만 보인다 */}
                       {result.video.scale.source !== 'marker' && !result.video.markers &&
-                        ' · 센서 시트를 깔고 찍었다면 시트를 못 찾은 거예요. 시트 가까이에서 더 오래 멈춰 다시 찍어 주세요.'}
+                        ' · 센서 시트를 깔고 찍었다면 시트를 못 찾은 거예요. 선 채로 시트 쪽을 천천히 지나가며 다시 찍어 주세요.'}
                     </p>
                     {result.warnings.map((w) => (
                       <p key={w} className="warn-box">
@@ -460,14 +463,18 @@ function VideoImport({ selectedRoomId }: { selectedRoomId?: string }) {
         <div className="fields video-column">
           {/* 결과를 본 뒤에도 값을 고쳐 다시 분석할 수 있게 결과 화면에서도 남겨 둔다 */}
           <section className="card video-options">
-            <h2>배치 정보 · 선택</h2>
-            <p>모르면 입력하지 않고 진행할 수 있어요.</p>
+            {/* 카드 전체가 펼치기 버튼. 접혀 있어도 넣은 값이 보여야 분석에 쓰이는 줄 안다 */}
             <details>
-              <summary>좌석 수 · 교실 크기 입력하기</summary>
+              <summary>
+                <span className="video-options-title">
+                  좌석 수 · 교실 크기 <span className="badge badge-gray">선택</span>
+                </span>
+                <span className="video-options-value">{optionSummary || '비우면 영상에서 찾아요'}</span>
+              </summary>
               <fieldset disabled={analyzing || busy}>
                 <div className="fields video-option-group">
                   <p className="card-label">
-                    좌석 배치 <span>선택 · 비우면 영상에서 찾아요</span>
+                    좌석 배치
                   </p>
                   <div className="photo-size video-option-pair">
                     <label className="field">
@@ -502,7 +509,7 @@ function VideoImport({ selectedRoomId }: { selectedRoomId?: string }) {
 
                 <div className="fields video-option-group">
                   <p className="card-label">
-                    교실 크기 <span>선택 · 비우면 영상으로 추정, 높이는 {CEILING_H} m</span>
+                    교실 크기 <span>높이를 비우면 {CEILING_H} m</span>
                   </p>
                   <div className="photo-size">
                     {(['w', 'd', 'h'] as const).map((k) => (
@@ -546,12 +553,9 @@ function VideoImport({ selectedRoomId }: { selectedRoomId?: string }) {
               </fieldset>
             </details>
           </section>
-          {result && (
+          {/* 좌석 수·교실 크기는 분석 결과 머리에 있다. 서버 감독관은 본부가 정한 이름을 쓰므로(저장하지 않음) 이름 칸을 두지 않는다 */}
+          {result && !managed && (
             <section className="card video-result-info">
-              <h2>확인할 내용</h2>
-              <p>좌석 {seats.length}개를 찾았어요.</p>
-              <p>교실 크기는 {result.room_estimated ? '영상에서 추정한 값' : '입력한 실측값'}이에요.</p>
-              <p>좌석을 확인하고 필요하면 다음 화면에서 수정해 주세요.</p>
               <label className="field">
                 고사실 이름
                 <input value={name} onChange={(e) => setName(e.target.value)} placeholder="교육장 A" />
@@ -559,8 +563,8 @@ function VideoImport({ selectedRoomId }: { selectedRoomId?: string }) {
             </section>
           )}
         </div>
-      </div>
 
+      {/* 버튼 줄은 왼쪽 열 아래 칸에 둔다. 오른쪽 입력 카드를 펼쳐도 버튼이 밀려 내려가지 않는다 */}
       <div className="actions">
         <p className="video-action-status" aria-live="polite">
           {status}
@@ -586,6 +590,7 @@ function VideoImport({ selectedRoomId }: { selectedRoomId?: string }) {
             </button>
           )}
         </div>
+      </div>
       </div>
       <Modal
         open={replaceOpen}

@@ -27,6 +27,11 @@ describe('shellClassFor', () => {
     expect(shellClassFor('proctor', '/setup/detect-test/')).toBe('proctor-home-shell detection-shell');
   });
 
+  it('LiDAR 로 등록은 영상 등록과 같은 화면 틀·사이드바를 쓴다', () => {
+    expect(shellClassFor('proctor', '/setup/room/lidar')).toBe('proctor-home-shell video-import-shell');
+    expect(shellClassesFor('proctor', '/setup/room/lidar/')).toContain('proctor-flow-shell');
+  });
+
   it('사이드바 "고사실" 입구(/setup)도 홈·준비 화면과 같은 사이드바를 쓴다', () => {
     expect(shellClassFor('proctor', '/setup')).toBe('proctor-home-shell');
     expect(shellClassFor('proctor', '/setup/')).toBe('proctor-home-shell');
@@ -34,7 +39,7 @@ describe('shellClassFor', () => {
   });
 
   it('하위 화면·다른 화면은 기존 사이드바 그대로', () => {
-    expect(shellClassFor('proctor', '/setup/room/lidar')).toBeUndefined();
+    expect(shellClassFor('proctor', '/setup/room/photo')).toBeUndefined();
     expect(shellClassFor('proctor', '/setup/baseline/unknown')).toBeUndefined();
     expect(shellClassFor('proctor', '/account/unknown')).toBeUndefined();
   });
@@ -117,7 +122,6 @@ describe('shellClassesFor', () => {
 
   it('시안 미적용 경로에는 화면 틀 클래스를 붙이지 않는다', () => {
     for (const [role, path] of [
-      ['proctor', '/setup/room/lidar'],
       ['proctor', '/setup/room/photo'],
       ['proctor', '/account/unknown'],
       ['proctor', '/hq/reports'],

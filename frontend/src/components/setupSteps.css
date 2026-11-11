@@ -1,0 +1,8 @@
+/* 준비 화면 제목 위 단계 표시 (S15P31B104-112). 공통 .setup-heading nav 의 여백·글자 간격을 덮는다 */
+.setup-heading .setup-steps { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0 0 10px; font-size: 12px; word-spacing: normal; color: var(--muted); }
+.setup-steps-group { font-weight: 700; color: var(--ink); }
+.setup-steps ol { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.setup-steps li { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.setup-steps li + li::before { content: ''; width: 16px; height: 1px; margin-right: 2px; background: var(--line); }
+.setup-steps-no { font-variant-numeric: tabular-nums; }
+.setup-steps li.on { color: var(--ink); font-weight: 700; }

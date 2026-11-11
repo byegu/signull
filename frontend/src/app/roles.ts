@@ -52,6 +52,8 @@ export function homeAfterLogin(role: Role, from: string | undefined) {
 const PROCTOR_SHELL = new Map<string, string>([
   ['/', 'proctor-home-shell'],
   ['/setup/room', 'proctor-home-shell video-import-shell'],
+  // LiDAR 로 등록은 영상 등록의 다른 방법이라 같은 화면 틀을 쓴다 (S15P31B104-112)
+  ['/setup/room/lidar', 'proctor-home-shell video-import-shell'],
   ['/setup/layout', 'proctor-home-shell layout-editor-shell'],
   ['/setup/sensors', 'proctor-home-shell sensor-connect-shell'],
   ['/setup/placement', 'proctor-home-shell placement-shell'],
