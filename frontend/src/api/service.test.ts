@@ -108,24 +108,61 @@ it.each([{ roomIds: ['B'] }, { roomIds: [] }])('영상 결과의 배정 고사�
   expect(requests.every((request) => request.startsWith('GET '))).toBe(true);
 });
 
+/** 서버(LayoutValidator)처럼 책상 좌상단·크기·중심 기준 회전으로 네 모서리를 구한다 */
+function deskCorners(o: { x: number; y: number; width: number; depth: number; rotation?: number }): [number, number][] {
+  const rad = ((o.rotation ?? 0) * Math.PI) / 180;
+  const [cx, cy] = [o.x + o.width / 2, o.y + o.depth / 2];
+  return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([dx, dy]) => {
+    const [ox, oy] = [(dx * o.width) / 2, (dy * o.depth) / 2];
+    return [cx + ox * Math.cos(rad) - oy * Math.sin(rad), cy + ox * Math.sin(rad) + oy * Math.cos(rad)];
+  });
+}
+/** 서버 허용 오차(1e-9 m) 그대로: 책상 모서리·좌석이 모두 교실 안 */
+function expectInside(room: ReturnType<typeof toRoom04>) {
+  for (const o of room.objects) {
+    for (const [x, y] of deskCorners(o)) {
+      expect(x, o.id).toBeGreaterThanOrEqual(-1e-9);
+      expect(x, o.id).toBeLessThanOrEqual(room.width + 1e-9);
+      expect(y, o.id).toBeGreaterThanOrEqual(-1e-9);
+      expect(y, o.id).toBeLessThanOrEqual(room.depth + 1e-9);
+    }
+  }
+  for (const s of room.seats) {
+    expect(s.x).toBeGreaterThanOrEqual(0); expect(s.x).toBeLessThanOrEqual(room.width);
+    expect(s.y).toBeGreaterThanOrEqual(0); expect(s.y).toBeLessThanOrEqual(room.depth);
+  }
+}
+
+describe('ROOM-04 변환: 벽에 붙은 회전 책상', () => {
+  const base = { name: '수능 제2고사실', deskWM: 0.85, deskDM: 0.55, deskHM: 0.75, heightM: 2.7, walls: [], zones: [] };
+  const seat = (label: string, posXM: number, posYM: number, rotDeg: number) => ({ seatId: label, label, posXM, posYM, rowNo: null, colNo: null, rotDeg });
+
+  it('103_test_9-1 실제 요청: 뒷벽 35.6° 책상(E3)이 mm 반올림으로 벽을 넘지 않는다', () => {
+    // 2026-11-11 INVALID_LAYOUT 으로 거절된 요청의 좌석. 고치기 전에는 E3 끝이 9.690005 m 였다
+    const seats = [
+      seat('A2', 3.36, 2.33, -0.2), seat('A3', 4.45, 2.3, -0.2), seat('B1', 1.33, 4.77, 8), seat('B2', 3.41, 3.29, -4.6),
+      seat('B3', 4.4, 4.12, 5.7), seat('B4', 6.05, 4.16, 3.2), seat('B5', 7.25, 3.26, 2.4), seat('C1', 0.8, 5.82, 14.1),
+      seat('C3', 4.4, 5.78, -2), seat('C4', 6.15, 5.82, -5), seat('D2', 3.33, 6.83, 1.8), seat('D5', 7.25, 6.93, -1.6),
+      seat('E3', 4.01, 9.51, 35.6),
+    ];
+    expectInside(toRoom04({ ...base, widthM: 8.88, depthM: 9.69, seats }));
+  });
+
+  it('0~180° 어느 각도로 네 벽에 밀어 붙여도 책상 모서리가 교실 안', () => {
+    for (let deg = 0; deg <= 180; deg += 0.7) {
+      const seats = [seat('L', -1, 4, deg), seat('R', 99, 4, deg), seat('F', 4, -1, deg), seat('K', 4, 99, deg)];
+      expectInside(toRoom04({ ...base, widthM: 8.8836, depthM: 9.6907, seats }));
+    }
+  });
+});
+
 describe('ROOM-04 변환 (103호 영상 결과)', () => {
   const r = result as unknown as LayoutResult & Pick<VideoLayoutResult, 'sensors'>;
   const input = toScanLayoutInput(r, '103호', videoSensors(r));
   const room = toRoom04(input);
 
   it('책상은 교실 안, 좌석은 자기 책상을 가리킨다', () => {
-    for (const o of room.objects) {
-      const rad = ((o.rotation ?? 0) * Math.PI) / 180;
-      const [cx, cy] = [o.x + o.width / 2, o.y + o.depth / 2];
-      for (const [dx, dy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
-        const [ox, oy] = [(dx * o.width) / 2, (dy * o.depth) / 2];
-        const [x, y] = [cx + ox * Math.cos(rad) - oy * Math.sin(rad), cy + ox * Math.sin(rad) + oy * Math.cos(rad)];
-        expect(x).toBeGreaterThanOrEqual(-1e-9);
-        expect(x).toBeLessThanOrEqual(room.width + 1e-9);
-        expect(y).toBeGreaterThanOrEqual(-1e-9);
-        expect(y).toBeLessThanOrEqual(room.depth + 1e-9);
-      }
-    }
+    expectInside(room);
     const ids = new Set(room.objects.map((o) => o.id));
     expect(room.seats.every((s) => ids.has(s.deskId!))).toBe(true);
   });
