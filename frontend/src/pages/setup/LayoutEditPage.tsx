@@ -8,6 +8,7 @@ import { proctorHome } from '../../api/proctorHome';
 import { FloorPlan, layoutPlanProps } from '../../components/FloorPlan';
 import { Page } from '../../components/Shell';
 import { SetupHead } from '../../components/Stepper';
+import { SetupSteps } from '../../components/SetupSteps';
 import { Modal } from '../../components/ui';
 import { useUnsavedChangesGuard } from '../../components/UnsavedChangesGuard';
 import { areSeatsChanged } from '../../lib/layoutChanges';
@@ -58,6 +59,8 @@ function LayoutEditor({ selectedRoomId }: { selectedRoomId?: string }) {
   // 저장 뒤 안내 모달. next 는 저장 뒤 다시 읽은 상태로 정한 이어갈 곳 (못 읽었으면 unknown)
   const [saved, setSaved] = useState<{ firstRegistration: boolean; next: AfterLayoutSave } | null>(null);
   const savedNext = saved?.next.status === 'continue' ? saved.next.nextPath : null;
+  // 겹친 좌석이 남은 채로 저장하려 할 때 한 번 더 묻는 창
+  const [overlapSaveOpen, setOverlapSaveOpen] = useState(false);
 
   useEffect(() => {
     const l = home.data?.layout;
@@ -67,7 +70,9 @@ function LayoutEditor({ selectedRoomId }: { selectedRoomId?: string }) {
   }, [home.data]);
 
   const dirty = !!layout && !!baseline && areSeatsChanged(baseline.seats, layout.seats);
-  const guard = useUnsavedChangesGuard(dirty || coordinateDraftChanged, busy, 'layout-confirm');
+  // 이탈 확인 창의 "저장하고 이동"이 부를 저장. 저장 함수가 아래에 있어 ref 로 넘긴다
+  const leaveSave = useRef<() => Promise<boolean>>(async () => false);
+  const guard = useUnsavedChangesGuard(dirty || coordinateDraftChanged, busy, 'layout-confirm', () => leaveSave.current());
 
   const room = home.data?.room;
   const selected = layout?.seats.find((s) => s.seatId === selectedId) ?? null;
@@ -172,6 +177,37 @@ function LayoutEditor({ selectedRoomId }: { selectedRoomId?: string }) {
     }
   };
 
+  // 저장 버튼 문구용. save 와 같은 기준으로 이번 저장이 첫 등록인지 정한다
+  const registering = managed
+    ? !(home.data as ProctorWorkspace | null)?.serverRoom.confirmed
+    : home.data?.steps.find((s) => s.key === 'layout')?.state !== 'done';
+
+  /** 겹친 좌석이 있으면 바로 저장하지 않고 한 번 더 묻는다 */
+  const requestSave = () => {
+    if (busy) return;
+    if (conflicts.size > 0) setOverlapSaveOpen(true);
+    else void save();
+  };
+
+  /** 이탈 확인 창의 "저장하고 이동". 저장만 하고 완료 안내는 띄우지 않는다. 성공하면 true */
+  const saveBeforeLeave = async () => {
+    if (!layout || busy) return false;
+    setBusy(true);
+    setError(null);
+    try {
+      if (managed) await saveProctorLayout(home.data as ProctorWorkspace, layout);
+      else await api.saveLayout(layout);
+      flushSync(() => setBaseline(layout));
+      return true;
+    } catch (err) {
+      setError(errorMessage(err));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+  leaveSave.current = saveBeforeLeave;
+
   if (home.error) return <Page crumbs={['감독관', '고사실']}><p className="error-text">{home.error}</p></Page>;
   if (home.data && !home.data.layout)
     return (
@@ -188,6 +224,18 @@ function LayoutEditor({ selectedRoomId }: { selectedRoomId?: string }) {
       </Page>
     );
   if (!layout || !room) return <Page crumbs={['감독관', '고사실']}><p className="muted">불러오는 중…</p></Page>;
+
+  // 영상에서 찾은(마지막으로 저장된) 좌석 수. 편집 중에 바뀌지 않게 저장본 기준으로 센다
+  const foundSeats = home.data?.layout?.seats.length ?? layout.seats.length;
+  const reregisterPath = managed ? `/setup/room?room=${encodeURIComponent(String(room.examRoomId))}` : '/setup/room';
+  /** 겹친 좌석을 평면도 순서대로 하나씩 골라 오른쪽 칸에서 고칠 수 있게 한다 */
+  const showNextConflict = () => {
+    const ids = layout.seats.filter((seat) => conflicts.has(seat.seatId)).map((seat) => seat.seatId);
+    if (!ids.length) return;
+    const at = selectedId ? ids.indexOf(selectedId) : -1;
+    if (tool !== 'select') changeTool('select');
+    setSelectedId(ids[(at + 1) % ids.length]);
+  };
 
   /** 선택한 좌석의 번호·위치를 바꾼다. 값이 그대로면 기록하지 않는다 */
   const setSeatField = (key: 'label' | 'posXM' | 'posYM', value: string, record = true) => {
@@ -228,12 +276,30 @@ function LayoutEditor({ selectedRoomId }: { selectedRoomId?: string }) {
     });
 
   return (
-    <Page crumbs={['감독관', '배치 편집']} className="layout-editor-page">
+    <Page crumbs={['감독관', '배치 확인']} className="layout-editor-page">
       <header className="setup-heading layout-heading">
-        <h1>배치 확인 · 편집</h1>
-        <p>교실 배치를 확인하고 잘못 인식된 좌석을 수정해 주세요.</p>
-        {managed ? <p>저장 대상: {room.name} · 현재 버전 {home.data?.layout?.versionNo}</p> : <nav aria-label="준비 단계">01 영상 · 02 배치 · 03 센서 · 04 구역 · 05 기준선</nav>}
+        {/* 영상 등록 화면과 같은 단계 표시. 고사실 등록 01 영상 등록 → 02 배치 확인 으로 이어진다 */}
+        <SetupSteps current="layout" />
+        {/* 단계·제목·경로 이름을 "배치 확인" 하나로 맞춘다. 편집은 확인하는 수단이다 */}
+        <h1>배치 확인</h1>
+        {/* 영상 등록과 같은 "고사실 · 할 일" 한 줄. 버전 번호 같은 내부 값은 보여 주지 않는다 */}
+        <p>
+          {managed && room.name ? `${room.name} · ` : ''}영상에서 찾은 좌석 {foundSeats}개가 맞는지 확인하고, 틀린 좌석만 고쳐 주세요.{' '}
+          {/* 지금까지의 확인을 버리는 행동이라 주 버튼이 아닌 글자 링크로 둔다 */}
+          <button type="button" className="link layout-reregister" disabled={busy} onClick={() => requestLeave(reregisterPath)}>
+            영상 다시 등록
+          </button>
+        </p>
       </header>
+      {/* 겹친 좌석은 평면도보다 먼저 보이게 위에 알린다. 버튼으로 겹친 좌석을 하나씩 고른다 */}
+      {conflicts.size > 0 && (
+        <div className="warn-box layout-conflict-bar" role="status">
+          <span>좌석 {conflicts.size}개가 다른 책상이나 고정 구역·장애물과 겹쳐요. 빨간 좌석을 옮기거나 지워 주세요.</span>
+          <button type="button" className="btn" disabled={busy} onClick={showNextConflict}>
+            겹친 좌석 보기
+          </button>
+        </div>
+      )}
       <div className="grid-editor">
         <section className="card layout-toolbar">
           <p className="card-label">편집 도구</p>
@@ -350,7 +416,7 @@ function LayoutEditor({ selectedRoomId }: { selectedRoomId?: string }) {
               </label>
               <div className="row-fields">
                 <label className="field">
-                  가로 위치 (m)
+                  왼쪽 벽에서 (m)
                   <input
                     disabled={busy}
                     key={`x-${selected.seatId}-${selected.posXM}`}
@@ -398,11 +464,6 @@ function LayoutEditor({ selectedRoomId }: { selectedRoomId?: string }) {
               원래 위치로 되돌리기
             </button>
           )}
-          {conflicts.size > 0 && (
-            <p className="warn-box">
-              좌석 {conflicts.size}개가 다른 책상이나 고정 구역·장애물과 겹쳐요. 빨간 좌석을 옮기거나 지워 주세요.
-            </p>
-          )}
           <hr style={{ border: 0, borderTop: '1px dashed var(--line-dash)', width: '100%', margin: '4px 0' }} />
           <p className="card-label" style={{ margin: 0 }}>
             고사실 정보
@@ -418,9 +479,6 @@ function LayoutEditor({ selectedRoomId }: { selectedRoomId?: string }) {
               </>
             )}
           </p>
-          <button type="button" className="btn btn-block" disabled={busy} onClick={() => requestLeave(managed && room ? `/setup/room?room=${encodeURIComponent(String(room.examRoomId))}` : '/setup/room')}>
-            영상 다시 등록
-          </button>
         </section>
       </div>
 
@@ -440,10 +498,11 @@ function LayoutEditor({ selectedRoomId }: { selectedRoomId?: string }) {
               requestLeave('/');
             }}
           >
-            취소
+            나중에 하기
           </button>
-          <button type="button" className="btn btn-primary" onClick={save} disabled={busy}>
-            {busy ? '저장 중…' : '저장 · 등록 완료'}
+          {/* 처음 확인이면 몇 석으로 등록하는지, 다시 편집이면 변경 저장임을 버튼에 적는다. 겹친 좌석이 있으면 한 번 더 묻는다 */}
+          <button type="button" className="btn btn-primary" onClick={requestSave} disabled={busy}>
+            {busy ? '저장 중…' : registering ?`${layout.seats.length}석으로 등록 완료` : '변경 저장'}
           </button>
         </div>
       </div>
@@ -467,6 +526,40 @@ function LayoutEditor({ selectedRoomId }: { selectedRoomId?: string }) {
         <p>삭제할 자리 · {deleteLabels.join(', ')}</p>
         <p>남은 자리의 번호는 바뀌지 않아요.</p>
         <p>삭제 후에는 실행 취소로 되돌릴 수 있어요.</p>
+      </Modal>
+      {/* 겹친 좌석이 남은 채 저장하려 할 때. 기본은 계속 고치기 */}
+      <Modal
+        open={overlapSaveOpen && !guard.blocked}
+        title={`좌석 ${conflicts.size}개가 겹친 채로 저장할까요?`}
+        className="layout-confirm"
+        onClose={() => setOverlapSaveOpen(false)}
+        actions={
+          <>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                setOverlapSaveOpen(false);
+                void save();
+              }}
+            >
+              그대로 저장
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => {
+                setOverlapSaveOpen(false);
+                showNextConflict();
+              }}
+            >
+              계속 고치기
+            </button>
+          </>
+        }
+      >
+        <p>겹친 좌석은 실제 자리와 다를 수 있어서 탐지 위치가 틀어질 수 있어요.</p>
+        <p>빨간 좌석을 옮기거나 지운 뒤 저장하는 걸 권해요.</p>
       </Modal>
       {guard.dialog}
       {/* 저장은 끝났으므로 Esc·배경 클릭으로 닫으면 홈으로 간다 */}

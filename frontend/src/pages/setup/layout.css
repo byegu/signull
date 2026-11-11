@@ -34,3 +34,8 @@
  /* 도구·버튼만 손가락 크기로. 좌석 끌기 방식은 그대로 둔다 */
  .layout-toolbar .tool, .layout-editor-page .btn, .layout-confirm .btn { min-height: 44px; }
 }
+/* S15P31B104-194: 겹친 좌석 알림을 평면도 위로, 영상 다시 등록은 설명 줄 끝 글자 링크로 */
+.layout-conflict-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 0; }
+.layout-conflict-bar .btn { background: white; }
+.setup-heading .layout-reregister { font-size: 13px; color: var(--muted); }
+.setup-heading .layout-reregister:disabled { cursor: default; opacity: .5; }
