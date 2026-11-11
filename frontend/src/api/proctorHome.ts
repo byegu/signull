@@ -1,9 +1,9 @@
 import { api, USE_MOCK } from '.';
 import { db, emptyBaseline, save } from './mock/db';
 import { roomCloud, type HqExamDetail, type HqSensor } from './hq';
-import { fromRoom04, serviceRequest, type Room04 } from './service';
+import { fromRoom04, sensorPlacements, serviceRequest, type Room04 } from './service';
 import { getToken } from './token';
-import { ApiError, type ExamPeriod, type ExamRoom, type ProctorHome, type RoomCloud, type RoomLayout, type Seat, type SetupStep, type SensorPlacement } from './types';
+import { ApiError, type ExamPeriod, type ExamRoom, type ProctorHome, type RoomCloud, type RoomLayout, type Seat, type SetupStep } from './types';
 
 /**
  * 감독관 홈(B-01)·사이드바가 읽는 자료. 서버의 시험·교시·배정 고사실·배치를 홈 화면 모양으로 준다.
@@ -28,12 +28,6 @@ const PREPARATION_TODO: SetupStep[] = [
 export function rowCount(seats: Pick<Seat, 'posYM'>[]) {
   const ys = seats.map((s) => s.posYM).sort((a, b) => a - b);
   return ys.reduce((rows, y, i) => (i === 0 || y - ys[i - 1] > 0.6 ? rows + 1 : rows), 0);
-}
-
-/** 고사실 센서 목록의 설치 위치. 표시 번호는 이 화면 안에서만 붙인다 */
-function placements(sensors: HqSensor[], roomId: string): SensorPlacement[] {
-  return sensors.filter((s) => s.roomId === roomId && s.placement?.enabled !== false).flatMap((s, i) => typeof s.placement?.x === 'number' && typeof s.placement.y === 'number'
-    ? [{ sensorNodeId: i + 1, anchorNo: i + 1, posXM: s.placement.x, posYM: s.placement.y, heightM: s.placement.z ?? 1.2 }] : []);
 }
 
 async function firstRoom(): Promise<{ me: Me; roomId: string }> {
@@ -83,7 +77,7 @@ export async function loadServerProctorHome(): Promise<ProctorHome> {
     serviceRequest<{ items: HqSensor[] }>('GET', '/sensors?limit=100').then((page) => page.items).catch(() => []),
   ]);
   const registered = room.layoutVersion > 0;
-  const layout = registered ? fromRoom04(room.layout, room.layoutVersion, placements(sensors, roomId)) : null;
+  const layout = registered ? fromRoom04(room.layout, room.layoutVersion, sensorPlacements(sensors, roomId)) : null;
   const roomInfo: ExamRoom = { examRoomId: roomId, name: room.name, building: '', widthM: room.layout.width, depthM: room.layout.depth };
   mirrorToMock(roomInfo, layout, room.confirmed);
   const mock = getToken() ? await api.getHome().catch(() => null) : null;
