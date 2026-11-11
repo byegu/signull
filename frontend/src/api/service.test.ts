@@ -51,6 +51,12 @@ it.each(['ORG', 'PROCTOR'])('%s 계정의 실제 소속기관명을 현재 사�
   }));
 });
 
+it.each([[undefined, 'APPROVED'], ['PENDING', 'PENDING']] as const)('PROCTOR 등록 상태 %s는 화면에서 %s로 다룬다 (개발용 가입 감독관은 등록 기록이 없다)', async (status, expected) => {
+  vi.stubGlobal('sessionStorage', { getItem: () => 'server-token' });
+  vi.stubGlobal('fetch', async () => Response.json({ data: { name: '감독관', role: 'PROCTOR', organizationId: '1', roomIds: ['1'], enrollmentStatus: status } }));
+  expect((await serviceMe()).enrollmentStatus).toBe(expected);
+});
+
 it('배정 조회 중 로그인 토큰이 바뀌면 새 로그인으로 저장 요청을 이어 가지 않는다', async () => {
   let session = 'test-session-A';
   vi.stubGlobal('sessionStorage', { getItem: () => session });

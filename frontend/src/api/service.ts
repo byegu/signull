@@ -76,7 +76,8 @@ const toUser = (me: ServerMe): User => ({
   userId: me.subjectId ?? `${me.role}:${me.organizationId}`,
   subjectId: me.subjectId,
   examName: me.examName ?? null,
-  enrollmentStatus: me.enrollmentStatus ?? null,
+  // 개발용 가입·provision 감독관은 등록 기록 없이 바로 배정된다. 서버가 PROCTOR로 인정하면 승인된 감독관과 같이 서버에 저장한다
+  enrollmentStatus: me.enrollmentStatus ?? (me.role === 'PROCTOR' ? 'APPROVED' : null),
   credentialExpiresAt: me.credentialExpiresAt ?? null,
   roomIds: me.roomIds,
   name: me.name,
@@ -288,7 +289,7 @@ export interface ProctorWorkspace extends ProctorHome { serverRoom: RoomDetail; 
 /** 관리형 감독관의 선택 고사실 편집 자료. 센서·측정 결과를 목업으로 채우지 않는다. */
 export async function loadProctorWorkspace(selectedRoomId?: string): Promise<ProctorWorkspace> {
   const me = await call<ServerMe>('GET', '/me');
-  if (me.role !== 'PROCTOR' || me.enrollmentStatus !== 'APPROVED' || !me.roomIds.length) throw new ApiError(403, '승인된 고사실 배정이 없어요. 본부에 확인해 주세요.');
+  if (me.role !== 'PROCTOR' || !me.roomIds.length) throw new ApiError(403, '승인된 고사실 배정이 없어요. 본부에 확인해 주세요.');
   if (selectedRoomId && !me.roomIds.includes(selectedRoomId)) throw new ApiError(403, '선택한 고사실의 배정이 없어요. 본부에 확인해 주세요.');
   const rooms = await Promise.all(me.roomIds.map(id => call<RoomDetail>('GET', `/rooms/${encodeURIComponent(id)}`)));
   const room = rooms.find(item => item.roomId === selectedRoomId) ?? rooms[0]; const raw = room.layout;
