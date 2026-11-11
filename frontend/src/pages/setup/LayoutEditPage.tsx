@@ -4,6 +4,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api, type RoomLayout, type Seat } from '../../api';
 import { useAuth } from '../../app/authContext';
 import { isServerProctor, loadProctorWorkspace, saveProctorLayout, type ProctorWorkspace } from '../../api/service';
+import { proctorHome } from '../../api/proctorHome';
 import { FloorPlan, layoutPlanProps } from '../../components/FloorPlan';
 import { Page } from '../../components/Shell';
 import { SetupHead } from '../../components/Stepper';
@@ -161,8 +162,9 @@ function LayoutEditor({ selectedRoomId }: { selectedRoomId?: string }) {
       // 저장 성공 뒤에는 완료 안내에서 이동해도 미저장으로 보지 않는다.
       flushSync(() => setBaseline(layout));
       // 이어갈 준비 단계는 저장 뒤 최신 단계 상태로 정한다. 다시 못 읽으면 저장 전 값으로 짐작하지 않는다
-      const steps = managed ? null : await api.getHome().then((h) => h.steps, () => null);
-      setSaved({ firstRegistration: managed ? false : firstRegistration, next: afterLayoutSave(steps) });
+      // 서버 계정도 홈과 같은 단계 자료(proctorHome)로 다음 준비 단계를 정하고, 저장 전 서버 배치가 확인 전이었으면 첫 등록으로 본다
+      const steps = await (managed ? proctorHome() : api.getHome()).then((h) => h.steps, () => null);
+      setSaved({ firstRegistration: managed ? !(home.data as ProctorWorkspace).serverRoom.confirmed : firstRegistration, next: afterLayoutSave(steps) });
     } catch (err) {
       setError(errorMessage(err));
     } finally {
