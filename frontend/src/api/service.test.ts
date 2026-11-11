@@ -132,10 +132,9 @@ describe('ROOM-04 변환 (103호 영상 결과)', () => {
     expect(door).toMatchObject({ zoneId: 'door-1', zoneType: 'door', xM: 0, yM: 2, wM: 0.05, hM: 0.9, zM: 0, heightM: 2.1 });
   });
 
-  it('다시 화면 배치로 풀면 좌석 위치·회전이 같다', () => {
+  it('다시 화면 배치로 풀면 좌석 위치는 같고 책상은 모두 앞을 본다', () => {
+    expect(input.seats.some((s) => s.rotDeg !== 0)).toBe(true);
     const back = fromRoom04(room, 1, []);
-    expect(back.seats.map((s) => [s.label, s.posXM, s.posYM, s.rotDeg])).toEqual(
-      input.seats.map((s) => [s.label, s.posXM, s.posYM, ((((s.rotDeg + 180) % 360) + 360) % 360) - 180]),
-    );
+    expect(back.seats.map((s) => [s.label, s.posXM, s.posYM, s.rotDeg])).toEqual(input.seats.map((s) => [s.label, s.posXM, s.posYM, 0]));
   });
 });
