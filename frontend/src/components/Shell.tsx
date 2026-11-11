@@ -109,9 +109,19 @@ export function Shell() {
           })}
         </nav>
         {user.role === 'proctor' && (video.extracting || video.analyzing || video.result || video.error) && (
-          <Link className="video-workflow-link" to={video.roomScope?.startsWith('server:') ? `/setup/room?room=${encodeURIComponent(video.roomScope.slice(7))}` : '/setup/room'} aria-live="polite">
+          // 메뉴와 구분되는 작은 카드: 상태 점(진행 파랑·완료 초록·확인 필요 빨강) + 분석 중이면 진행 막대. 카드 전체가 영상 등록으로 가는 링크
+          <Link
+            className={`video-workflow-link video-workflow--${video.error && !video.analyzing && !video.extracting ? 'error' : video.extracting || video.analyzing ? 'busy' : 'done'}`}
+            to={video.roomScope?.startsWith('server:') ? `/setup/room?room=${encodeURIComponent(video.roomScope.slice(7))}` : '/setup/room'}
+            aria-live="polite"
+          >
             <span>{video.extracting ? '영상 준비 중' : video.analyzing ? '영상 배치 분석 중' : video.error ? '영상 등록 확인 필요' : '영상 분석 완료'}</span>
-            <small>{video.analyzing ? `${Math.round((video.job?.progress ?? 0) * 100)}% · 진행 확인` : '영상 등록으로 돌아가기'}</small>
+            {video.analyzing && (
+              <i className="video-workflow-bar" aria-hidden="true">
+                <b style={{ width: `${Math.round(Math.min(1, Math.max(0, video.job?.progress ?? 0)) * 100)}%` }} />
+              </i>
+            )}
+            <small>{video.analyzing ? `${Math.round((video.job?.progress ?? 0) * 100)}% · 진행 보기 →` : video.extracting ? '진행 보기 →' : video.error ? '다시 확인 →' : '결과 확인 →'}</small>
           </Link>
         )}
         <hr className="side-sep" />

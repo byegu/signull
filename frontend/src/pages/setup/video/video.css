@@ -155,3 +155,5 @@
   .video-import-grid > .video-column + .video-column { grid-column: 2; grid-row: 1 / span 2; }
   .video-import-grid > .actions { grid-column: 1; grid-row: 2; align-self: start; }
 }
+/* 펼친 촬영 가이드와 아래 영상 칸 사이 구분선 (S15P31B104-112) */
+.video-import-page .video-guide-more[open] { padding-bottom: 16px; margin-bottom: 16px; border-bottom: 1px solid var(--line); }
