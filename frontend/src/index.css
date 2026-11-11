@@ -638,3 +638,25 @@ a { color: inherit; }
 }
 .video-workflow-link { display: flex; flex-direction: column; gap: 4px; padding: 10px 0; font-size: 13px; text-decoration: none; }
 .video-workflow-link small { color: var(--muted); font-size: 11px; }
+
+/* 감독관 홈: 1 고사실 등록 → 2 시험 준비 단계 구분 (S15P31B104-188) */
+.proctor-home .home-steps-heading h2 { display: flex; align-items: center; gap: 10px; }
+.home-stage { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--ink); color: #fff; font-size: 13px; font-weight: 700; flex-shrink: 0; }
+.home-when { font-size: 12px; font-weight: 500; color: var(--muted); letter-spacing: 0; }
+.proctor-home .home-phase--active { border-color: var(--ink); border-width: 1.5px; }
+.proctor-home .home-phase--done .home-stage { background: var(--green); }
+.proctor-home .home-phase--done .home-steps-heading { background: #f6f7f9; }
+.proctor-home .home-phase--locked .home-stage { background: #c3c6cc; }
+.proctor-home .home-phase--locked h2, .proctor-home .step-row.locked .step-body { color: #a3a8b0; }
+.proctor-home .home-phase--locked .home-step-number { color: #c3c6cc; }
+.proctor-home .home-card .home-next h3 { margin: 0; }
+.proctor-home .home-card--warn .home-next h3 { color: #c7472d; }
+@media (min-width: 761px) { .proctor-home .home-next-actions { flex-direction: row; align-items: center; gap: 16px; } }
+/* 감독관 홈: 고사실 정보 2D 썸네일, 누르면 3D 크게 보기 (S15P31B104-188) */
+.proctor-home .room-card .home-room-thumb { width: 100%; padding: 0; border: 1px solid transparent; cursor: pointer; font: inherit; }
+.home-room-thumb svg.floor { width: 100%; height: 100%; min-height: 0; max-height: none; border: 0; border-radius: 0; pointer-events: none; }
+.home-room-thumb-hint { position: absolute; right: 6px; bottom: 6px; padding: 3px 7px; border-radius: 3px; background: rgba(255, 255, 255, .92); border: 1px solid var(--line); font-size: 11px; color: var(--ink); }
+.proctor-home .room-card .home-room-thumb:hover, .proctor-home .room-card .home-room-thumb:focus-visible { border-color: var(--ink); }
+/* 감독관 홈: D-day 크게, 오른쪽 여백 넓게 (S15P31B104-188) */
+.proctor-home .dday b { font-size: 36px; line-height: 1; }
+@media (min-width: 761px) { .proctor-home { padding-right: 48px; } }
