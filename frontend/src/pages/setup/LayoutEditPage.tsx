@@ -13,6 +13,7 @@ import { Modal } from '../../components/ui';
 import { useUnsavedChangesGuard } from '../../components/UnsavedChangesGuard';
 import { areSeatsChanged } from '../../lib/layoutChanges';
 import { renumberSeats, round2, seatConflicts } from '../../lib/grid';
+import { seatConflictReasons } from '../../lib/seatConflictReasons';
 import { afterLayoutSave, type AfterLayoutSave } from '../../lib/setupProgress';
 import { errorMessage, useAsync } from '../../lib/useAsync';
 import './layout.css';
@@ -235,6 +236,17 @@ function LayoutEditor({ selectedRoomId }: { selectedRoomId?: string }) {
   const reregisterPath = managed ? `/setup/room?room=${encodeURIComponent(String(room.examRoomId))}` : '/setup/room';
   // 겹친 좌석 목록 (평면도 순서). 오른쪽 칸에 번호 칩으로 보여 주고 눌러서 고른다
   const conflictSeats = layout.seats.filter((seat) => conflicts.has(seat.seatId));
+  // 같은 판정을 원인별로 나눠 "너무 가까운 좌석"과 "장애물에 걸린 좌석"을 따로 안내한다
+  const reasons = seatConflictReasons(layout.seats, layout.zones, layout.deskWM, layout.deskDM);
+  const conflictGroups = [
+    { key: 'close', title: '너무 가까운 좌석', hint: '간격을 벌리거나 지워 주세요', ids: reasons.tooClose },
+    { key: 'obstacle', title: '장애물에 걸린 좌석', hint: '장애물 밖으로 옮기거나 지워 주세요', ids: reasons.onObstacle },
+  ]
+    .map((group) => ({ ...group, seats: layout.seats.filter((seat) => group.ids.has(seat.seatId)) }))
+    .filter((group) => group.seats.length > 0);
+  // 저장 확인 창 제목. 원인이 하나면 그 이름으로, 둘이면 함께 묶어 말한다
+  const conflictTitle =
+    conflictGroups.length === 1 ? `${conflictGroups[0].title} ${conflictGroups[0].seats.length}개` : `위치를 확인할 좌석 ${conflictSeats.length}개`;
   /** 겹친 좌석 칩: 누르면 그 좌석을 고르고, 이미 고른 좌석을 다시 누르면 선택을 푼다 */
   const toggleConflictSeat = (id: string) => {
     if (busy) return;
@@ -385,26 +397,34 @@ function LayoutEditor({ selectedRoomId }: { selectedRoomId?: string }) {
               </button>
             )}
           </p>
-          {/* 겹친 좌석 안내는 여기 한 곳에서. 평면도에는 빨간 좌석으로만 보인다. 칩을 누르면 그 좌석을 고르고, 다시 누르면 선택을 푼다 */}
-          {tool !== 'delete' && conflictSeats.length > 0 && (
-            <div className="layout-conflict-list" role="status">
-              <span>
-                <b>겹친 좌석 {conflictSeats.length}개</b> · 빨간 좌석을 옮기거나 지워 주세요
-              </span>
-              <div>
-                {conflictSeats.map((seat) => (
-                  <button
-                    key={seat.seatId}
-                    type="button"
-                    className="layout-conflict-chip"
-                    aria-pressed={selectedId === seat.seatId}
-                    disabled={busy}
-                    onClick={() => toggleConflictSeat(seat.seatId)}
-                  >
-                    {seat.label}
-                  </button>
-                ))}
-              </div>
+          {/* 위치를 확인할 좌석 안내는 여기 한 곳에서, 원인별로 나눠 보여 준다. 평면도에는 빨간 좌석으로만 보인다.
+              칩을 누르면 그 좌석을 고르고, 다시 누르면 선택을 푼다 */}
+          {tool !== 'delete' && conflictGroups.length > 0 && (
+            <div className="layout-conflict-groups" role="status">
+              {conflictGroups.map((group) => (
+                <div key={group.key} className="layout-conflict-list">
+                  <span>
+                    <b>
+                      {group.title} {group.seats.length}개
+                    </b>{' '}
+                    · {group.hint}
+                  </span>
+                  <div>
+                    {group.seats.map((seat) => (
+                      <button
+                        key={seat.seatId}
+                        type="button"
+                        className="layout-conflict-chip"
+                        aria-pressed={selectedId === seat.seatId}
+                        disabled={busy}
+                        onClick={() => toggleConflictSeat(seat.seatId)}
+                      >
+                        {seat.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
             </div>
           )}
           {tool === 'delete' ? (
@@ -560,7 +580,7 @@ function LayoutEditor({ selectedRoomId }: { selectedRoomId?: string }) {
       {/* 겹친 좌석이 남은 채 저장하려 할 때. 기본은 계속 고치기 */}
       <Modal
         open={overlapSaveOpen && !guard.blocked}
-        title={`좌석 ${conflicts.size}개가 겹친 채로 저장할까요?`}
+        title={`${conflictTitle}가 있는 채로 저장할까요?`}
         className="layout-confirm"
         onClose={() => setOverlapSaveOpen(false)}
         actions={
@@ -588,8 +608,12 @@ function LayoutEditor({ selectedRoomId }: { selectedRoomId?: string }) {
           </>
         }
       >
-        <p>겹친 좌석은 실제 자리와 다를 수 있어서 탐지 위치가 틀어질 수 있어요.</p>
-        <p>빨간 좌석을 옮기거나 지운 뒤 저장하는 걸 권해요.</p>
+        {conflictGroups.map((group) => (
+          <p key={group.key}>
+            {group.title} · {group.seats.map((seat) => seat.label).join(', ')}
+          </p>
+        ))}
+        <p>이런 좌석은 실제 자리와 다를 수 있어서 탐지 위치가 틀어질 수 있어요. 빨간 좌석을 고친 뒤 저장하는 걸 권해요.</p>
       </Modal>
       {guard.dialog}
       {/* 저장은 끝났으므로 Esc·배경 클릭으로 닫으면 홈으로 간다 */}

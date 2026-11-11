@@ -41,6 +41,7 @@
 /* 오른쪽 칸 겹친 좌석 칩: 누르면 그 좌석 선택, 다시 누르면 해제 */
 .layout-editor-page .layout-inspector .card-label { align-items: center; }
 .layout-deselect { font-size: 12px; color: var(--muted); }
+.layout-conflict-groups { display: grid; gap: 14px; }
 .layout-conflict-list { display: grid; gap: 8px; font-size: 12px; color: #7a3f12; }
 .layout-conflict-list > div { display: flex; flex-wrap: wrap; gap: 6px; }
 .layout-conflict-chip { min-width: 44px; min-height: 32px; padding: 0 10px; border: 1px solid #e2b48c; border-radius: 999px; background: var(--orange-soft); color: #7a3f12; font-size: 12px; font-weight: 600; cursor: pointer; }
