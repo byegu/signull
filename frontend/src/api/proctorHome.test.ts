@@ -9,7 +9,7 @@ function memory(initial: Record<string, string> = {}) {
   const map = new Map(Object.entries(initial));
   return { getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => void map.set(k, v), removeItem: (k: string) => void map.delete(k) };
 }
-function stub(room: Record<string, unknown>, mockSession = false) {
+function stub(room: Record<string, unknown>, mockSession = false, sensors: unknown[] = []) {
   const urls: string[] = [];
   vi.stubGlobal('sessionStorage', memory({ 'signull.serviceToken': 'token', ...(mockSession ? { 'signull.token': 'mock' } : {}) }));
   vi.stubGlobal('localStorage', memory());
@@ -20,7 +20,7 @@ function stub(room: Record<string, unknown>, mockSession = false) {
         : url.includes('/exams/') ? { examId: '2', name: '수능', examDate: '2026-11-19', status: 'PREPARING', periods: [
           { periodId: '8', periodNo: 2, name: '2교시 수학', status: 'PREPARING', scheduledStart: '2026-11-19T01:30:00Z', scheduledEnd: '2026-11-19T03:10:00Z', sessions: [] },
           { periodId: '7', periodNo: 1, name: '1교시 국어', status: 'PREPARING', scheduledStart: '2026-11-18T23:40:00Z', scheduledEnd: '2026-11-19T01:00:00Z', sessions: [] }] }
-          : { items: [], nextCursor: null };
+          : { items: sensors, nextCursor: null };
     return new Response(JSON.stringify({ data }));
   });
   return urls;
@@ -74,4 +74,18 @@ it('목업 세션이 있으면 서버 배치를 목업에 옮기고, 같은 고�
   expect(db().layout?.zones.map((z) => z.zoneType)).toContain('collection');
   expect(db().placementSaved).toBe(true);
   expect(home.steps[1]).toMatchObject({ key: 'layout', summary: '3석 · 2행' });
+});
+
+it('홈의 센서 목록과 연결 상태는 목업이 아니라 고사실에 등록된 서버 센서다', async () => {
+  const urls = stub({ roomId: '3', name: 'A실', layoutVersion: 2, confirmed: true, layout }, true, [
+    { nodeId: '73', label: 'S1', status: 'ONLINE', roomId: '3', observedAt: null, placement: { x: 0.3, y: 0.3, z: 1.2, enabled: true } },
+    { nodeId: '85', label: 'W1', status: 'UNKNOWN', roomId: '3', observedAt: null, placement: { x: 0.3, y: 0.3, z: 1.2, enabled: true } },
+    { nodeId: '75', label: 'S3', status: 'UNKNOWN', roomId: '3', observedAt: null, placement: { enabled: false, reason: '영상 등록에서 센서 시트를 못 찾음' } },
+  ]);
+  resetMockDb();
+  const home = await loadServerProctorHome();
+  expect(urls.some((u) => u.includes('/sensors?roomId=3'))).toBe(true);
+  expect(home.sensors.map((n) => [n.name, n.status, n.serverNodeId])).toEqual([['S1', 'online', '73'], ['W1', 'offline', '85'], ['S3', 'offline', '75']]);
+  // 평면도에는 꺼지지 않은 센서만, 목록과 같은 화면 번호로 놓인다
+  expect(home.layout?.sensors.map((p) => [p.sensorNodeId, p.anchorNo])).toEqual([[1, 1], [101, 1]]);
 });
