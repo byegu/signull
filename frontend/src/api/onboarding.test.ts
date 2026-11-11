@@ -79,7 +79,7 @@ it('승인 계정의 고사실을 현재 배정에서 조회하고 목업 없이
   expect(workspace.room?.name).toBe('실제 고사실');
   expect(workspace.exam.name).toBe('실제 시험');
   await service.saveProctorLayout(workspace, { ...workspace.layout!, seats: [{ seatId: 'new', label: '1', posXM: 2, posYM: 3, rowNo: null, colNo: null, rotDeg: 0 }] });
-  expect(calls.at(-1)).toMatchObject({ url: '/api/v1/rooms/81/layout', method: 'PUT', body: { expectedVersion: 4, confirmed: false, layout: { seats: [{ id: 'new', label: '1', x: 2, y: 3 }] } } });
+  expect(calls.at(-1)).toMatchObject({ url: '/api/v1/rooms/81/layout', method: 'PUT', body: { expectedVersion: 4, confirmed: true, layout: { seats: [{ id: 'new', label: '1', x: 2, y: 3 }] } } });
 });
 it('두 번째 배정을 명시해 조회하고 미배정 선택은 다른 방으로 바꾸지 않고 거부한다', async () => {
   const requested: string[] = [];

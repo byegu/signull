@@ -142,6 +142,8 @@ interface RoomDetail {
   roomId: string;
   name: string;
   layoutVersion: number;
+  /** 배치 확인(02)을 마쳤는지. 서버 GET /rooms/{id} 응답에 들어 있다 */
+  confirmed?: boolean;
   layout: Room04;
 }
 
@@ -452,6 +454,7 @@ export async function saveProctorLayout(workspace: ProctorWorkspace, layout: Roo
     const delta = movements.get(object.id);
     return delta && (delta.x || delta.y) ? { ...object, x: r3(object.x + delta.x), y: r3(object.y + delta.y) } : object;
   });
-  return call<{ roomId: string; layoutVersion: number; confirmed: boolean }>('PUT', `/rooms/${encodeURIComponent(currentRoom)}/layout`, { expectedVersion: workspace.serverRoom.layoutVersion, confirmed: false,
+  // 배치 확인(02) 화면의 저장은 감독관이 배치를 확인했다는 뜻이라 confirmed:true. 영상 등록 저장(saveServerRoom)은 확인 전이라 false 그대로 (S15P31B104-112)
+  return call<{ roomId: string; layoutVersion: number; confirmed: boolean }>('PUT', `/rooms/${encodeURIComponent(currentRoom)}/layout`, { expectedVersion: workspace.serverRoom.layoutVersion, confirmed: true,
     layout: { ...raw, seats, objects: [...objects, ...additions] } });
 }
