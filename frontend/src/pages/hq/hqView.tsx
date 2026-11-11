@@ -4,7 +4,7 @@ import {
   acknowledgeEvent, eventActions, loadHqOverview, roomCloud, roomEvents, roomView, sessionEvents, stopPeriod,
   type HqEvent, type HqEventAction, type HqOverview, type HqPeriod,
 } from '../../api/hq';
-import { fromRoom04, hasServiceToken } from '../../api/service';
+import { fromRoom04, hasServiceToken, sensorPlacements } from '../../api/service';
 import { useAuth } from '../../app/authContext';
 import { shortExamName } from '../../lib/reports';
 import { usePolling } from '../../lib/usePolling';
@@ -185,9 +185,8 @@ function ServerHqView({ organizationId, userKey, children }: { organizationId: s
       room: (roomId) => rooms.find((room) => room.roomId === roomId) ?? fallbackRoom,
       loadPlan: async (roomId) => {
         const detail = await roomView(roomId);
-        // 표시용 센서 번호는 이 화면 안에서만 붙인다. DB ID를 숫자로 바꾸지 않는다
-        const placements = sensors.filter((s) => s.roomId === roomId).flatMap((s, i) => typeof s.placement?.x === 'number' && typeof s.placement.y === 'number'
-          ? [{ sensorNodeId: i + 1, anchorNo: i + 1, posXM: s.placement.x, posYM: s.placement.y, heightM: s.placement.z ?? 1.2 }] : []);
+        // 표시용 센서 번호는 라벨의 설치 번호(S1~S6). DB ID를 숫자로 바꾸지 않는다
+        const placements = sensorPlacements(sensors, roomId);
         if (detail.layoutVersion === 0) throw new Error('아직 배치가 저장되지 않았어요');
         return { widthM: detail.layout.width, depthM: detail.layout.depth, layout: fromRoom04(detail.layout, detail.layoutVersion, placements), cloud: () => roomCloud(roomId) };
       },

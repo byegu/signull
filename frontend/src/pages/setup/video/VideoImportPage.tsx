@@ -2,7 +2,8 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState, type DragEvent } 
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api, type RoomLayout } from '../../../api';
 import type { VideoLayoutResult } from '../../../api/layout';
-import { SERVICE_API, getServerVideoRoomId, hasServiceToken, isServerProctor, loadProctorWorkspace, saveServerRoom } from '../../../api/service';
+import { SERVICE_API, getServerVideoRoomId, hasServiceToken, isServerProctor, loadProctorWorkspace, saveSensorPlacements, saveServerRoom } from '../../../api/service';
+import { useToast } from '../../../app/toastContext';
 import { useAuth } from '../../../app/authContext';
 import { FloorPlan } from '../../../components/FloorPlan';
 import { Page } from '../../../components/Shell';
@@ -11,7 +12,7 @@ import { CEILING_H, DESK_D, DESK_H, DESK_W } from '../../../lib/grid';
 import { MAX_COLS, MAX_ROWS, photoSeats, seatTemplate, toScanLayoutInput } from '../../../lib/photo/toLayout';
 import { useAsync } from '../../../lib/useAsync';
 import { MAX_SECONDS, MIN_SECONDS } from '../../../lib/video/frames';
-import { foundPlacements, videoSensors } from '../../../lib/video/sensors';
+import { foundPlacements, matchSheets, videoSensors } from '../../../lib/video/sensors';
 import { roomSizeError } from '../../../lib/video/inputs';
 import { useVideoWorkflow } from '../../../app/videoWorkflow';
 import { MAX_VIDEO_MB } from '../../../lib/video/workflow';
@@ -44,6 +45,7 @@ export function VideoImportPage() {
 }
 function VideoImport({ selectedRoomId }: { selectedRoomId?: string }) {
   const navigate = useNavigate();
+  const toast = useToast();
   const { user } = useAuth();
   const managed = isServerProctor(user);
   const home = useAsync(() => managed ? loadProctorWorkspace(selectedRoomId) : api.getHome());
@@ -104,10 +106,16 @@ function VideoImport({ selectedRoomId }: { selectedRoomId?: string }) {
   const tplError = 'error' in tpl ? tpl.error : null;
   const canAnalyze = scopeReady && !!frames && roomOk && !roomRangeError && !tplError && !analyzing && !extracting && !busy;
   const seats = useMemo(() => (result ? photoSeats(result) : []), [result]);
-  // 센서 시트로 찾은 센서 (마커 번호 = 센서 번호). 평면도에는 찾은 센서만 그린다
+  // 센서 시트로 찾은 센서 (시트 번호 = 센서 설치 번호). 평면도에는 찾은 시트를 등록 센서와 관계없이 모두 그린다
   const sensorNodes = home.data?.sensors ?? [];
   const markerSensors = useMemo(() => (result ? videoSensors(result) : []), [result]);
-  const placements = useMemo(() => foundPlacements(markerSensors, sensorNodes), [markerSensors, sensorNodes]);
+  const placements = useMemo(() => foundPlacements(markerSensors), [markerSensors]);
+  // 시트 번호와 같은 설치 번호(라벨 S{번호})의 등록 센서. 서버 계정은 확정할 때 이 센서들에 위치를 저장한다
+  const sheets = useMemo(() => matchSheets(markerSensors, sensorNodes), [markerSensors, sensorNodes]);
+  const sensorRows = useMemo(() => {
+    const numbers = [...new Set([...markerSensors.map((s) => s.sensorNodeId), ...sensorNodes.map((n) => n.sensorNodeId)])].sort((a, b) => a - b);
+    return numbers.map((no) => ({ no, sheet: markerSensors.find((s) => s.sensorNodeId === no) ?? null, node: sensorNodes.find((n) => n.sensorNodeId === no) ?? null }));
+  }, [markerSensors, sensorNodes]);
   // 확정 전 검수용 3D: 확정하면 홈에 보일 배치 그대로 + 좌석이 아닌 책상(뺀 책상·못 넣은 후보)
   const preview = useMemo(() => {
     if (!result) return null;
@@ -166,16 +174,30 @@ function VideoImport({ selectedRoomId }: { selectedRoomId?: string }) {
       setReplaceOpen(true);
       return;
     }
+    let unlinked: number[] = [];
     const saved = await workflow.save(async (signal) => {
       // 점군은 홈·대시보드 3D 배경으로 같이 저장한다 (걸은 경로는 확인용이라 뺀다)
       const { count, positions, colors, board } = result.cloud ?? {};
       const cloud = count ? { count, positions: positions!, colors: colors!, board: board ?? null } : undefined;
       const input = { ...toScanLayoutInput(result, name, markerSensors), cloud };
       // 서버로 로그인한 감독관이면 배정 고사실에도 저장한다 (개발 서버 감독관 로그인)
-      if (scope?.startsWith('server:')) await saveServerRoom(input, scope.slice('server:'.length), signal);
+      if (scope?.startsWith('server:')) {
+        const roomId = scope.slice('server:'.length);
+        await saveServerRoom(input, roomId, signal);
+        // 배치를 저장한 뒤 찾은 시트 위치를 같은 번호의 등록 센서에 저장한다. 연결할 센서가 없는 시트는 안내만 한다
+        unlinked = (await saveSensorPlacements(roomId, sheets, input.heightM, signal)).missing;
+      }
       signal.throwIfAborted();
       if (!managed) await api.importScanLayout(input);
     });
+    if (saved && unlinked.length) {
+      toast.show({
+        title: '센서 연결이 필요해요',
+        description: `시트 ${unlinked.join('·')}번은 이 고사실에 같은 번호(S${unlinked[0]} 등)의 센서가 등록돼 있지 않아 위치를 저장하지 못했어요. 본부에 센서 등록을 요청해 주세요.`,
+        level: 'suspect',
+        durationMs: 10000,
+      });
+    }
     if (mounted.current) {
       setReplaceOpen(false);
       if (saved) navigate(managed && scope?.startsWith('server:') ? `/setup/layout?room=${encodeURIComponent(scope.slice('server:'.length))}` : '/setup/layout');
@@ -414,26 +436,33 @@ function VideoImport({ selectedRoomId }: { selectedRoomId?: string }) {
                         sensorNodes={sensorNodes}
                       />
                     )}
-                    {sensorNodes.length > 0 && (
+                    {sensorRows.length > 0 && (
                       <div className="fields" style={{ gap: 4 }}>
                         <p className="card-label" style={{ margin: 0 }}>
                           센서 위치 (센서 시트){' '}
                           <span className={`badge ${placements.length ? 'badge-green' : 'badge-orange'}`}>
-                            {placements.length} / {sensorNodes.length} 찾음
+                            시트 {placements.length}개 찾음
                           </span>
                         </p>
                         <div style={{ fontSize: 13, lineHeight: 1.8 }}>
-                          {sensorNodes.map((n) => {
-                            const s = result.sensors?.find((x) => x.id === n.sensorNodeId);
-                            return (
-                              <div key={n.sensorNodeId} className="kv" style={{ padding: '2px 0' }}>
-                                <b>{n.name}</b>
-                                <span className="muted" style={{ fontSize: 12 }}>
-                                  {s ? '찾음 · 평면도에 표시했어요' : '못 찾음 · 기본 위치(모서리·벽 가운데)로 두고 배치 편집에서 옮겨요'}
-                                </span>
-                              </div>
-                            );
-                          })}
+                          {sensorRows.map(({ no, sheet, node }) => (
+                            <div key={no} className="kv" style={{ padding: '2px 0' }}>
+                              <b>{node?.name ?? `시트 ${no}`}</b>
+                              <span className="muted" style={{ fontSize: 12 }}>
+                                {no >= 1000
+                                  ? '라벨에 설치 번호(S1~S6)가 없어 시트와 연결할 수 없어요'
+                                  : sheet && node
+                                    ? '찾음 · 평면도에 표시했어요'
+                                    : sheet
+                                      ? managed
+                                        ? `찾음 · 이 고사실에 S${no} 센서가 등록돼 있지 않아 위치를 저장하지 못해요`
+                                        : '찾음 · 평면도에 표시했어요'
+                                      : managed
+                                        ? '못 찾음 · 저장된 위치를 그대로 둬요'
+                                        : '못 찾음 · 기본 위치(모서리·벽 가운데)로 두고 배치 편집에서 옮겨요'}
+                              </span>
+                            </div>
+                          ))}
                         </div>
                       </div>
                     )}
