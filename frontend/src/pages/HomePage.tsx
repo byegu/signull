@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { api, type SetupStep, type SetupStepKey } from '../api';
+import type { SetupStep, SetupStepKey } from '../api';
+import { proctorCloud, proctorHome } from '../api/proctorHome';
 import { FloorPlan, layoutPlanProps } from '../components/FloorPlan';
 import { Page } from '../components/Shell';
 import { shortExamName } from '../lib/reports';
@@ -92,9 +93,10 @@ function weekday(date: string) {
 }
 
 export function HomePage() {
-  const { data: home, error } = useAsync(() => api.getHome());
+  // 서버 계정은 서버의 배정 고사실·시험을, 목업 계정은 목업을 같은 화면으로 보여 준다
+  const { data: home, error } = useAsync(proctorHome);
   // 영상으로 등록한 교실은 실제 교실 점군을 3D 배경으로 쓴다
-  const { data: cloud } = useAsync(() => api.getRoomCloud());
+  const { data: cloud } = useAsync(proctorCloud);
   const [expanded, setExpanded] = useState(false);
 
   useEffect(() => {

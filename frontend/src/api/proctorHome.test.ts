@@ -1,0 +1,75 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import { db, resetMockDb } from './mock/db';
+import { loadServerProctorHome, rowCount } from './proctorHome';
+
+afterEach(() => vi.unstubAllGlobals());
+
+const layout = { schemaVersion: 1, unit: 'm', origin: 'FRONT_LEFT', width: 7.4, depth: 9, height: 2.7, boundary: [], objects: [], seats: [], zones: [] };
+function memory(initial: Record<string, string> = {}) {
+  const map = new Map(Object.entries(initial));
+  return { getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => void map.set(k, v), removeItem: (k: string) => void map.delete(k) };
+}
+function stub(room: Record<string, unknown>, mockSession = false) {
+  const urls: string[] = [];
+  vi.stubGlobal('sessionStorage', memory({ 'signull.serviceToken': 'token', ...(mockSession ? { 'signull.token': 'mock' } : {}) }));
+  vi.stubGlobal('localStorage', memory());
+  vi.stubGlobal('fetch', async (url: string) => {
+    urls.push(url);
+    const data = url.endsWith('/me') ? { role: 'PROCTOR', name: 'test01', examId: '2', examName: '2027학년도 대학수학능력시험', roomIds: ['3'], organizationId: '2' }
+      : url.includes('/rooms/') ? room
+        : url.includes('/exams/') ? { examId: '2', name: '수능', examDate: '2026-11-19', status: 'PREPARING', periods: [
+          { periodId: '8', periodNo: 2, name: '2교시 수학', status: 'PREPARING', scheduledStart: '2026-11-19T01:30:00Z', scheduledEnd: '2026-11-19T03:10:00Z', sessions: [] },
+          { periodId: '7', periodNo: 1, name: '1교시 국어', status: 'PREPARING', scheduledStart: '2026-11-18T23:40:00Z', scheduledEnd: '2026-11-19T01:00:00Z', sessions: [] }] }
+          : { items: [], nextCursor: null };
+    return new Response(JSON.stringify({ data }));
+  });
+  return urls;
+}
+
+it('서버 감독관 홈은 배정 고사실·시험·교시를 목업 홈과 같은 모양으로 준다', async () => {
+  stub({ roomId: '3', name: 'A실', layoutVersion: 2, confirmed: true, layout });
+  const home = await loadServerProctorHome();
+  expect(home.exam).toEqual({ examId: '2', name: '2027학년도 대학수학능력시험', examDate: '2026-11-19' });
+  expect(home.proctorName).toBe('test01');
+  expect(home.room).toMatchObject({ examRoomId: '3', name: 'A실', widthM: 7.4, depthM: 9 });
+  expect(home.periods.map((p) => [p.periodNo, p.subject, p.startAt, p.endAt])).toEqual([[1, '국어', '08:40', '10:00'], [2, '수학', '10:30', '12:10']]);
+  expect(home.steps.map((s) => [s.key, s.state])).toEqual([['room', 'done'], ['layout', 'done'], ['sensors', 'todo'], ['placement', 'todo'], ['baseline', 'todo']]);
+});
+
+it('배치가 아직 없으면 고사실 등록 전으로 둔다', async () => {
+  stub({ roomId: '3', name: 'A실', layoutVersion: 0, confirmed: false, layout });
+  const home = await loadServerProctorHome();
+  expect(home.room).toBeNull();
+  expect(home.layout).toBeNull();
+  expect(home.steps[0]).toMatchObject({ key: 'room', state: 'todo' });
+});
+
+const seatsLayout = { ...layout, seats: [
+  { id: 's1', label: 'A1', x: 1, y: 2 }, { id: 's2', label: 'A2', x: 3, y: 2.2 }, { id: 's3', label: 'B1', x: 1, y: 3.5 },
+] };
+
+it('좌석 행 번호가 없어도 앞뒤 위치로 행을 센다', () => {
+  expect(rowCount([{ posYM: 2 }, { posYM: 2.2 }, { posYM: 3.5 }, { posYM: 3.4 }, { posYM: 5 }])).toBe(3);
+  expect(rowCount([])).toBe(0);
+});
+
+it('목업 세션이 있으면 서버 배치를 목업에 옮기고, 같은 고사실의 새 배치에는 목업에서 지정한 구역을 이어 붙인다', async () => {
+  stub({ roomId: '3', name: 'A실', layoutVersion: 2, confirmed: true, layout: seatsLayout }, true);
+  resetMockDb();
+  const d = db();
+  d.baseline.completed = true;
+  await loadServerProctorHome();
+  expect(String(db().room?.examRoomId)).toBe('3');
+  expect(db().layout?.seats).toHaveLength(3);
+  // 고사실이 바뀌어 기준선은 처음부터
+  expect(db().baseline.completed).toBe(false);
+  const zone = { zoneId: 'z1', zoneType: 'collection' as const, label: '수거함', xM: 0, yM: 0, wM: 1, hM: 1 };
+  db().layout!.zones.push(zone);
+  db().placementSaved = true;
+  stub({ roomId: '3', name: 'A실', layoutVersion: 3, confirmed: true, layout: seatsLayout }, true);
+  const home = await loadServerProctorHome();
+  expect(db().layout?.versionNo).toBe(3);
+  expect(db().layout?.zones.map((z) => z.zoneType)).toContain('collection');
+  expect(db().placementSaved).toBe(true);
+  expect(home.steps[1]).toMatchObject({ key: 'layout', summary: '3석 · 2행' });
+});
