@@ -186,6 +186,22 @@ class SensorApiIntegrationTest {
         code(response,409,"SENSOR_PLACEMENT_CONFLICT");
         assertThat(jdbc.queryForObject("SELECT layout_json::text FROM exam_room WHERE exam_room_id=1",String.class)).isEqualTo(before);
     }
+    @Test void disabledSensorDoesNotBlockLayoutSaveButEnabledSensorStillDoes() {
+        // 예비 노드를 배정해 좌표 없이 꺼진 센서, 큰 방 좌표로 꺼진 센서는 영상 배치 저장을 막지 않고 그대로 남습니다.
+        for(var stored:List.of("{\"enabled\":false,\"reason\":\"예비 노드\"}","{\"x\":9,\"y\":7,\"z\":2,\"enabled\":false}")) {
+            jdbc.update("UPDATE sensor_node SET placement_json=CAST(? AS jsonb) WHERE sensor_node_id=1",stored);
+            var before=jdbc.queryForObject("SELECT placement_json::text FROM sensor_node WHERE sensor_node_id=1",String.class);
+            int version=jdbc.queryForObject("SELECT layout_version FROM exam_room WHERE exam_room_id=1",Integer.class);
+            ok(call(HttpMethod.PUT,"/api/v1/rooms/1/layout",Map.of("expectedVersion",version,"layout",readLayout(2,2),"confirmed",false),org));
+            assertThat(jdbc.queryForObject("SELECT placement_json::text FROM sensor_node WHERE sensor_node_id=1",String.class)).isEqualTo(before);
+        }
+        // 다시 켜려면 센서 저장 API가 새 배치로 검사하므로 경계 밖 좌표로는 켤 수 없습니다.
+        code(call(HttpMethod.PUT,"/api/v1/sensors/1/placement",save("1",9,7,2,true),org),400,"INVALID_PLACEMENT");
+        // 켜진 센서가 새 경계 밖이면 지금처럼 거절합니다.
+        ok(call(HttpMethod.PUT,"/api/v1/sensors/1/placement",save("1",1.5,1.5,2,true),org));
+        int version=jdbc.queryForObject("SELECT layout_version FROM exam_room WHERE exam_room_id=1",Integer.class);
+        code(call(HttpMethod.PUT,"/api/v1/rooms/1/layout",Map.of("expectedVersion",version,"layout",readLayout(1,1),"confirmed",false),org),409,"SENSOR_PLACEMENT_CONFLICT");
+    }
     @Test void concurrentMovesNeverDuplicateSensorAndFinalCoordinatesBelongToFinalRoom() throws Exception {
         var start=new CountDownLatch(1);
         try(var pool=Executors.newVirtualThreadPerTaskExecutor()) {
