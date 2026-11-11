@@ -36,11 +36,13 @@ let soundOn = (() => {
 /** 감독관 사이드바의 알림음 켜기/끄기. 켤 때 한 번 울려 소리를 확인시키고 브라우저 소리 차단도 풀어 둔다 */
 export function AlertSoundToggle() {
   const [on, setOn] = useState(soundOn);
+  // 스피커 아이콘 + "알림음" + 켜고 끄는 스위치. 켜짐/꺼짐은 스위치 모양과 aria-checked 로 알린다 (S15P31B104-112)
   return (
     <button
       type="button"
-      className="link side-logout"
-      aria-pressed={on}
+      className="side-sound"
+      role="switch"
+      aria-checked={on}
       onClick={() => {
         soundOn = !on;
         try {
@@ -52,7 +54,12 @@ export function AlertSoundToggle() {
         if (soundOn) playAlertSound('info');
       }}
     >
-      {on ? '알림음 켜짐' : '알림음 꺼짐'}
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <path d="M2.5 6h2.2L8 3.2v9.6L4.7 10H2.5z" />
+        {on ? <path d="M10.6 5.6a3.4 3.4 0 0 1 0 4.8M12.5 3.8a6 6 0 0 1 0 8.4" /> : <path d="M10.8 6.2l3.4 3.6M14.2 6.2l-3.4 3.6" />}
+      </svg>
+      <span className="side-sound-label">알림음</span>
+      <span className="side-switch" aria-hidden />
     </button>
   );
 }

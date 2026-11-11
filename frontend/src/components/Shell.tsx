@@ -196,6 +196,10 @@ function SideUser({ user }: { user: User }) {
         className="link side-logout"
         onClick={() => setConfirmLogout(true)}
       >
+        {/* 문 밖으로 나가는 화살표. 글자만 있던 로그아웃을 알림음 줄과 같은 모양으로 맞춘다 (S15P31B104-112) */}
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+          <path d="M6.5 2.5H3.5v11h3M10 5l3 3-3 3M13 8H6.5" />
+        </svg>
         로그아웃
       </button>
       <LogoutDialog open={confirmLogout} onClose={() => setConfirmLogout(false)} />
