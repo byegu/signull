@@ -39,3 +39,15 @@
 .layout-conflict-bar .btn { background: white; }
 .setup-heading .layout-reregister { font-size: 13px; color: var(--muted); }
 .setup-heading .layout-reregister:disabled { cursor: default; opacity: .5; }
+/* 저장 버튼 줄: 넓은 화면에서는 오른쪽 칸(좌석 정보) 바로 아래. 평면도가 두 줄을 차지한다 */
+@media (min-width: 1101px) {
+ /* 세 번째 줄이 남는 높이를 받아 버튼이 오른쪽 칸 바로 아래 붙는다 */
+ .layout-editor-page .grid-editor { grid-template-rows: auto auto 1fr; }
+ .layout-editor-page .layout-canvas { grid-row: span 2; }
+ .layout-editor-page .layout-actions { grid-column: 2; align-self: start; flex-direction: column; align-items: stretch; gap: 10px; }
+ /* 좌석을 골라 오른쪽 칸이 길어져도 화면 아래에 붙어 늘 보인다 */
+ .layout-editor-page .layout-actions { position: sticky; bottom: 0; padding: 12px 0 16px; background: var(--bg); }
+ .layout-actions .right { margin-left: 0; justify-content: flex-end; flex-wrap: wrap; }
+ .layout-actions .layout-status:empty { display: none; }
+ .layout-actions .layout-status { margin: 0; text-align: right; }
+}

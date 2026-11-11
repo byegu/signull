@@ -480,9 +480,9 @@ function LayoutEditor({ selectedRoomId }: { selectedRoomId?: string }) {
             )}
           </p>
         </section>
-      </div>
 
-      <div className="actions">
+      {/* 저장 버튼 줄은 오른쪽 칸 바로 아래에 둬서 첫 화면에서 보이게 한다. 좁은 화면에서는 맨 아래로 내려간다 */}
+      <div className="actions layout-actions">
         <p className="layout-status" role="status">{notice}</p>
         <div className="right">
           {error && (
@@ -505,6 +505,7 @@ function LayoutEditor({ selectedRoomId }: { selectedRoomId?: string }) {
             {busy ? '저장 중…' : registering ?`${layout.seats.length}석으로 등록 완료` : '변경 저장'}
           </button>
         </div>
+      </div>
       </div>
       {/* 취소 버튼·Esc·배경 클릭 모두 closeDeleteModal 로 닫는다 */}
       <Modal
