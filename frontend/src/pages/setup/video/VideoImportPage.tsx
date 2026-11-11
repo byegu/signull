@@ -612,7 +612,9 @@ function VideoImport({ selectedRoomId }: { selectedRoomId?: string }) {
           )}
         </div>
 
-      {/* 버튼 줄은 왼쪽 열 아래 칸에 둔다. 오른쪽 입력 카드를 펼쳐도 버튼이 밀려 내려가지 않는다 */}
+      {/* 버튼 줄은 왼쪽 열 아래 칸에 둔다. 오른쪽 입력 카드를 펼쳐도 버튼이 밀려 내려가지 않는다.
+          분석 중에는 진행·취소가 분석 카드에 모여 있어 숨긴다 (같은 안내 반복·누를 수 없는 버튼·도중 방법 바꾸기 방지) */}
+      {!analyzing && (
       <div className="actions">
         <p className="video-action-status" aria-live="polite">
           {status}
@@ -639,6 +641,7 @@ function VideoImport({ selectedRoomId }: { selectedRoomId?: string }) {
           )}
         </div>
       </div>
+      )}
       </div>
       <Modal
         open={replaceOpen}
