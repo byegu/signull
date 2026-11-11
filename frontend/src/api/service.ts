@@ -308,6 +308,12 @@ function toZone(z: Zone, W: number, D: number): Room04['zones'][number] {
  * 영상·스캔 등록 결과 → BE 배치. 좌석(책상+의자 중심)에서 책상 중심을 되돌리고, 책상이 벽을 넘지 않게 안쪽으로 붙인다.
  * ponytail: 경계는 교실 사각형. 벽 선분(walls)을 다각형으로 잇는 건 오목한 교실 스캔이 생기면 한다
  */
+/**
+ * 벽에 붙인 책상·좌석을 이만큼 안쪽에 둔다 (m). 좌표를 mm로 반올림하면 최대 0.5 mm 밀리는데,
+ * 서버는 회전 책상이 벽을 1e-9 m만 넘어도 배치 전체를 거절한다(INVALID_LAYOUT)
+ */
+const WALL_GAP = 0.005;
+
 export function toRoom04(input: ScanLayoutInput): Room04 {
   const { widthM: W, depthM: D, deskWM: w, deskDM: d } = input;
   const objects: Room04['objects'] = [];
@@ -315,12 +321,12 @@ export function toRoom04(input: ScanLayoutInput): Room04 {
     const rad = (s.rotDeg * Math.PI) / 180;
     const hx = (Math.abs(Math.cos(rad)) * w + Math.abs(Math.sin(rad)) * d) / 2;
     const hy = (Math.abs(Math.sin(rad)) * w + Math.abs(Math.cos(rad)) * d) / 2;
-    const cx = clamp(s.posXM + Math.sin(rad) * DESK_FORWARD, hx, W - hx);
-    const cy = clamp(s.posYM - Math.cos(rad) * DESK_FORWARD, hy, D - hy);
+    const cx = clamp(s.posXM + Math.sin(rad) * DESK_FORWARD, hx + WALL_GAP, W - hx - WALL_GAP);
+    const cy = clamp(s.posYM - Math.cos(rad) * DESK_FORWARD, hy + WALL_GAP, D - hy - WALL_GAP);
     const rotation = ((((s.rotDeg + 180) % 360) + 360) % 360) - 180;
     const id = `desk-${String(i + 1).padStart(3, '0')}`;
     objects.push({ id, type: 'DESK', x: r3(cx - w / 2), y: r3(cy - d / 2), width: w, depth: d, rotation: rotation === -180 ? 180 : rotation });
-    return { id: s.seatId, label: s.label, x: r3(clamp(s.posXM, 0, W)), y: r3(clamp(s.posYM, 0, D)), deskId: id };
+    return { id: s.seatId, label: s.label, x: r3(clamp(s.posXM, WALL_GAP, W - WALL_GAP)), y: r3(clamp(s.posYM, WALL_GAP, D - WALL_GAP)), deskId: id };
   });
   return {
     schemaVersion: 1,
