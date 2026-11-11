@@ -44,10 +44,12 @@
  /* 세 번째 줄이 남는 높이를 받아 버튼이 오른쪽 칸 바로 아래 붙는다 */
  .layout-editor-page .grid-editor { grid-template-rows: auto auto 1fr; }
  .layout-editor-page .layout-canvas { grid-row: span 2; }
- .layout-editor-page .layout-actions { grid-column: 2; align-self: start; flex-direction: column; align-items: stretch; gap: 10px; }
- /* 좌석을 골라 오른쪽 칸이 길어져도 화면 아래에 붙어 늘 보인다 */
- .layout-editor-page .layout-actions { position: sticky; bottom: 0; padding: 12px 0 16px; background: var(--bg); }
- .layout-actions .right { margin-left: 0; justify-content: flex-end; flex-wrap: wrap; }
- .layout-actions .layout-status:empty { display: none; }
- .layout-actions .layout-status { margin: 0; text-align: right; }
+ .layout-editor-page .layout-actions { grid-column: 2; align-self: start; display: grid; grid-template-columns: 1fr; justify-content: stretch; gap: 8px; }
+ /* 좌석을 골라 오른쪽 칸이 길어져도 화면 아래에 붙어 늘 보인다. 바탕은 화면과 같은 흰색 */
+ .layout-editor-page .layout-actions { position: sticky; bottom: 0; padding: 12px 0 16px; background: #fff; }
+ /* 두 버튼이 오른쪽 칸 폭을 반씩 채운다. 오류 문구는 버튼 위 한 줄 */
+ .layout-editor-page .layout-actions .right { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-left: 0; }
+ .layout-editor-page .layout-actions .right .error-text { grid-column: 1 / -1; margin: 0; }
+ .layout-editor-page .layout-actions .layout-status:empty { display: none; }
+ .layout-editor-page .layout-actions .layout-status { margin: 0; line-height: 1.5; }
 }
