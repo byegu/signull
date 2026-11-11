@@ -152,6 +152,8 @@ export interface SensorNode {
   lastSeenAt: string | null;
   /** B-07a 끊긴 센서를 빼고 진행했을 때. 다시 연결되면 비운다 (초안) */
   excluded?: SensorExclusion | null;
+  /** 서버 센서의 DB ID(sensor_node_id). sensorNodeId는 화면용 설치 번호라 저장할 때 이 값을 쓴다 */
+  serverNodeId?: string;
 }
 
 /** B-07a 센서를 빼는 사유. 리포트에 남는다 */
