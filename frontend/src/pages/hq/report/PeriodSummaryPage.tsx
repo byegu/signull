@@ -1,6 +1,5 @@
 import { Link, useParams } from 'react-router-dom';
-import { reportApi } from '../../../api/report';
-import { USE_MOCK } from '../../../api';
+import { reportApi, reportsFromServer } from '../../../api/report';
 import { Page } from '../../../components/Shell';
 import { EmptyState, ErrorState } from '../../../components/ui';
 import { durationText, shortExamName, subjectParticle } from '../../../lib/reports';
@@ -107,7 +106,7 @@ function PeriodSummaryView({ periodNo }: { periodNo: number }) {
 
       <footer className="hq-summary-note">
         <p>후보 좌석과 처리 결과만 기록하며, 응시자를 단정하지 않아요.</p>
-        {USE_MOCK && <p>예시 데이터 · 실제 서버의 시험 종료·리포트 생성 결과와 연동되지 않은 화면이에요.</p>}
+        {!reportsFromServer() && <p>예시 데이터 · 실제 서버의 시험 종료·리포트 생성 결과와 연동되지 않은 화면이에요.</p>}
       </footer>
     </Page>
   );

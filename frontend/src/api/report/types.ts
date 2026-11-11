@@ -65,6 +65,8 @@ export interface ReportDetail {
   incidents: ReportIncident[];
   conditions: { proctor: string; baseline: string; envSignals: string; collection: string };
   sensorUptime: { name: string; pct: number }[];
+  /** 서버 보고서: 생성 뒤 사건·조치·센서 기록이 더 생겼으면 true. 다시 생성하면 새 개정판이 된다 */
+  laterRecords?: boolean;
 }
 
 /** D-01 교시 종료 요약 */

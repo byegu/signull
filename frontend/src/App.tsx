@@ -35,7 +35,7 @@ import { HqProvider } from './pages/hq/HqState';
 import { HqDashboardPage } from './pages/hq/HqPages';
 import { HqLivePage } from './pages/hq/HqLivePage';
 import { SERVICE_API, hasServiceToken, isServerProctor } from './api/service';
-import { HqServerPage, HqServerUnavailable } from './pages/hq/HqServerPage';
+import { HqServerPage } from './pages/hq/HqServerPage';
 
 function ProctorRoute({ children, home = false }: { children: ReactNode; home?: boolean }) {
   const { user } = useAuth();
@@ -47,10 +47,6 @@ function HqRoute({ detail = false }: { detail?: boolean }) {
   const { user } = useAuth();
   if (user && SERVICE_API && hasServiceToken()) return <HqServerPage detail={detail} />;
   return USE_MOCK ? detail ? <HqLivePage /> : <HqDashboardPage /> : <HqPlaceholderPage title={detail ? '실시간 탐지' : '대시보드'} figma={detail ? 'C-02' : 'C-01'} />;
-}
-function ReportRoute({ children }: { children: ReactNode }) {
-  const { user } = useAuth();
-  return user && SERVICE_API && hasServiceToken() ? <HqServerUnavailable /> : children;
 }
 
 export function RequireAuth({ children }: { children: ReactNode }) {
@@ -109,9 +105,9 @@ const router = createBrowserRouter(createRoutesFromElements(
         <Route index element={<HqRoute />} />
         <Route path="proctors" element={<ProctorManagementPage />} />
         <Route path="live" element={<HqRoute detail />} />
-        <Route path="summary/:periodNo" element={<ReportRoute><PeriodSummaryPage /></ReportRoute>} />
-        <Route path="reports" element={<ReportRoute><ReportListPage /></ReportRoute>} />
-        <Route path="reports/:reportId" element={<ReportRoute><ReportDetailPage /></ReportRoute>} />
+        <Route path="summary/:periodNo" element={<PeriodSummaryPage />} />
+        <Route path="reports" element={<ReportListPage />} />
+        <Route path="reports/:reportId" element={<ReportDetailPage />} />
       </Route>
     </Route>
     <Route path="*" element={<Navigate to="/" replace />} />
