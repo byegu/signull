@@ -114,6 +114,9 @@ function VideoImport({ selectedRoomId }: { selectedRoomId?: string }) {
   ].filter(Boolean).join(' · ');
   const canAnalyze =scopeReady && !!frames && roomOk && !roomRangeError && !tplError && !analyzing && !extracting && !busy;
   const seats = useMemo(() => (result ? photoSeats(result) : []), [result]);
+  // 이미 저장된 배치가 있을 때만 버튼이 "바꾸기"가 되고 바꾸기 확인 창을 띄운다.
+  // 서버 계정은 등록 전에도 빈 배치(버전 0)가 오므로 버전 1 이상만 기존 배치로 본다 (목업은 저장하면 1부터)
+  const existingSeats = home.data?.layout && home.data.layout.versionNo > 0 ? home.data.layout.seats.length : null;
   // 센서 시트로 찾은 센서 (마커 번호 = 센서 번호). 평면도에는 찾은 센서만 그린다
   const sensorNodes = home.data?.sensors ?? [];
   const markerSensors = useMemo(() => (result ? videoSensors(result) : []), [result]);
@@ -173,7 +176,7 @@ function VideoImport({ selectedRoomId }: { selectedRoomId?: string }) {
     if (!result || !scopeReady || workflow.getSnapshot().saving) return;
     const scope = state.roomScope;
     // 이미 배치가 있으면 바꾸기 전에 모달로 한 번 더 묻는다
-    if (home.data?.layout && !replaceConfirmed) {
+    if (existingSeats !== null && !replaceConfirmed) {
       setReplaceOpen(true);
       return;
     }
@@ -207,7 +210,9 @@ function VideoImport({ selectedRoomId }: { selectedRoomId?: string }) {
             ? '영상이 준비됐어요 · 배치 분석을 눌러 주세요'
             : stale
               ? '입력값이 바뀌었어요 · 다시 분석해야 반영돼요'
-              : '좌석은 다음 화면에서 고칠 수 있어요';
+              : existingSeats !== null
+                ? `저장하면 지금 배치(${existingSeats}석)가 이 결과로 바뀌어요`
+                : '좌석은 다음 화면에서 고칠 수 있어요';
   const pct = (v: number) => `${Math.round(Math.min(1, Math.max(0, v)) * 100)}%`;
   // 찍기 전에 봐야 하므로 영상 칸 위에 펼쳐 두고, 결과가 나오면 접어 둔다
   const guide = (
@@ -592,7 +597,7 @@ function VideoImport({ selectedRoomId }: { selectedRoomId?: string }) {
               </button>
               {/* 입력값을 바꾼 뒤에는 화면의 결과와 확정될 배치가 달라지므로 다시 분석해야 확정할 수 있다 */}
               <button type="button" className={`btn ${stale ? '' : 'btn-primary'}`} disabled={busy || stale || seats.length === 0} onClick={() => void confirmLayout()}>
-                {busy ? '만드는 중…' : `${seats.length}석으로 배치 확인 →`}
+                {busy ? '만드는 중…' : existingSeats !== null ? `${seats.length}석 배치로 바꾸기 →` : `${seats.length}석으로 배치 확인 →`}
               </button>
             </>
           ) : (
