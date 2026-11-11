@@ -27,7 +27,7 @@ const ROOMS: Record<'A' | 'B', ExamRoom & { proctor: string; extension: string }
   B: { examRoomId: 2, name: '교육장 B', building: '내선 202', widthM: ROOM103.widthM, depthM: ROOM103.depthM, proctor: '김감독', extension: '내선 202' },
 };
 
-const EXAM = { name: '2026 대학수학능력시험', date: '2026-11-13' };
+const EXAM = { name: '2026 대학수학능력시험', date: '2026-11-19' };
 const PERIODS: Record<number, { subject: string; startAt: string; endAt: string }> = {
   1: { subject: '국어', startAt: '08:40', endAt: '10:00' },
   2: { subject: '수학', startAt: '10:30', endAt: '12:10' },

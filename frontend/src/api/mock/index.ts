@@ -160,7 +160,7 @@ export const mockApi: Api = {
       maskedCode: `•••• – ••${user.code.slice(-2)}`,
       role: user.role,
       validFrom: '2026-10-01T00:00:00+09:00',
-      validTo: '2026-11-13T23:59:59+09:00',
+      validTo: '2026-11-19T23:59:59+09:00',
     });
   },
 
