@@ -140,6 +140,11 @@ function LayoutEditor({ selectedRoomId }: { selectedRoomId?: string }) {
         return;
       }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
+      // Esc: 고른 좌석 선택 해제 (모달이 열려 있으면 위에서 이미 빠져나간다)
+      if (k === 'escape' && tool !== 'delete') {
+        setSelectedId(null);
+        return;
+      }
       if (k === 'v') changeTool('select');
       else if (k === 's') changeTool('add');
       else if (k === 'r') renumber();
@@ -228,13 +233,19 @@ function LayoutEditor({ selectedRoomId }: { selectedRoomId?: string }) {
   // 영상에서 찾은(마지막으로 저장된) 좌석 수. 편집 중에 바뀌지 않게 저장본 기준으로 센다
   const foundSeats = home.data?.layout?.seats.length ?? layout.seats.length;
   const reregisterPath = managed ? `/setup/room?room=${encodeURIComponent(String(room.examRoomId))}` : '/setup/room';
-  /** 겹친 좌석을 평면도 순서대로 하나씩 골라 오른쪽 칸에서 고칠 수 있게 한다 */
-  const showNextConflict = () => {
-    const ids = layout.seats.filter((seat) => conflicts.has(seat.seatId)).map((seat) => seat.seatId);
-    if (!ids.length) return;
-    const at = selectedId ? ids.indexOf(selectedId) : -1;
+  // 겹친 좌석 목록 (평면도 순서). 오른쪽 칸에 번호 칩으로 보여 주고 눌러서 고른다
+  const conflictSeats = layout.seats.filter((seat) => conflicts.has(seat.seatId));
+  /** 겹친 좌석 칩: 누르면 그 좌석을 고르고, 이미 고른 좌석을 다시 누르면 선택을 푼다 */
+  const toggleConflictSeat = (id: string) => {
+    if (busy) return;
     if (tool !== 'select') changeTool('select');
-    setSelectedId(ids[(at + 1) % ids.length]);
+    setSelectedId((current) => (current === id ? null : id));
+  };
+  /** 겹친 채 저장 확인 창의 "계속 고치기": 첫 겹친 좌석을 골라 바로 고칠 수 있게 한다 */
+  const showFirstConflict = () => {
+    if (!conflictSeats.length) return;
+    if (tool !== 'select') changeTool('select');
+    setSelectedId(conflictSeats[0].seatId);
   };
 
   /** 선택한 좌석의 번호·위치를 바꾼다. 값이 그대로면 기록하지 않는다 */
@@ -328,9 +339,6 @@ function LayoutEditor({ selectedRoomId }: { selectedRoomId?: string }) {
             {conflicts.size > 0 && (
               <span className="layout-conflict-badge" role="status">
                 겹친 좌석 {conflicts.size}개
-                <button type="button" className="link" disabled={busy} onClick={showNextConflict} aria-label="겹친 좌석 하나씩 보기">
-                  보기
-                </button>
               </span>
             )}
           </p>
@@ -376,7 +384,33 @@ function LayoutEditor({ selectedRoomId }: { selectedRoomId?: string }) {
         <section className="card fields layout-inspector">
           <p className="card-label" style={{ margin: 0 }}>
             {tool === 'delete' ? '삭제할 자리를 선택해 주세요' : selected ? `선택한 좌석 · ${selected.label}` : '선택한 좌석'}
+            {/* 고른 좌석을 바로 풀 수 있게 한다 (평면도 빈 곳 클릭·Esc 와 같음) */}
+            {tool !== 'delete' && selected && (
+              <button type="button" className="link layout-deselect" disabled={busy} onClick={() => setSelectedId(null)}>
+                선택 해제
+              </button>
+            )}
           </p>
+          {/* 겹친 좌석 번호 칩. 누르면 그 좌석을 고르고, 다시 누르면 선택을 푼다 */}
+          {tool !== 'delete' && conflictSeats.length > 0 && (
+            <div className="layout-conflict-list">
+              <span>겹친 좌석</span>
+              <div>
+                {conflictSeats.map((seat) => (
+                  <button
+                    key={seat.seatId}
+                    type="button"
+                    className="layout-conflict-chip"
+                    aria-pressed={selectedId === seat.seatId}
+                    disabled={busy}
+                    onClick={() => toggleConflictSeat(seat.seatId)}
+                  >
+                    {seat.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           {tool === 'delete' ? (
             <>
               <p>
@@ -550,7 +584,7 @@ function LayoutEditor({ selectedRoomId }: { selectedRoomId?: string }) {
               className="btn btn-primary"
               onClick={() => {
                 setOverlapSaveOpen(false);
-                showNextConflict();
+                showFirstConflict();
               }}
             >
               계속 고치기

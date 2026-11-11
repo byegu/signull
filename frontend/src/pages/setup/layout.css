@@ -38,9 +38,15 @@
 .layout-canvas-label { align-items: center; }
 .layout-editor-page .card-label > .layout-canvas-title { font-size: 16px; color: var(--ink); }
 .layout-canvas-title small { margin-left: 6px; font-size: 12px; color: var(--muted); }
-.layout-editor-page .card-label > .layout-conflict-badge { display: inline-flex; align-items: center; gap: 10px; padding: 5px 6px 5px 12px; border-radius: 999px; background: var(--orange-soft); color: #7a3f12; font-size: 13px; font-weight: 600; }
-.layout-conflict-badge .link { min-height: 28px; padding: 0 10px; border-radius: 999px; background: white; color: #7a3f12; font-size: 12px; font-weight: 600; text-decoration: none; }
-.layout-conflict-badge .link:disabled { cursor: default; opacity: .5; }
+.layout-editor-page .card-label > .layout-conflict-badge { display: inline-flex; align-items: center; gap: 10px; padding: 5px 12px; border-radius: 999px; background: var(--orange-soft); color: #7a3f12; font-size: 13px; font-weight: 600; }
+/* 오른쪽 칸 겹친 좌석 칩: 누르면 그 좌석 선택, 다시 누르면 해제 */
+.layout-editor-page .layout-inspector .card-label { align-items: center; }
+.layout-deselect { font-size: 12px; color: var(--muted); }
+.layout-conflict-list { display: grid; gap: 8px; font-size: 12px; color: #7a3f12; }
+.layout-conflict-list > div { display: flex; flex-wrap: wrap; gap: 6px; }
+.layout-conflict-chip { min-width: 44px; min-height: 32px; padding: 0 10px; border: 1px solid #e2b48c; border-radius: 999px; background: var(--orange-soft); color: #7a3f12; font-size: 12px; font-weight: 600; cursor: pointer; }
+.layout-conflict-chip[aria-pressed='true'] { background: #7a3f12; border-color: #7a3f12; color: white; }
+.layout-conflict-chip:disabled { cursor: default; opacity: .5; }
 .setup-heading .layout-reregister { font-size: 13px; color: var(--muted); }
 .setup-heading .layout-reregister:disabled { cursor: default; opacity: .5; }
 /* 저장 버튼 줄: 넓은 화면에서는 오른쪽 칸(좌석 정보) 바로 아래. 평면도가 두 줄을 차지한다 */
