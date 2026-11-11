@@ -95,7 +95,6 @@ export function HomePage() {
   const { data: home, error } = useAsync(() => api.getHome());
   // 영상으로 등록한 교실은 실제 교실 점군을 3D 배경으로 쓴다
   const { data: cloud } = useAsync(() => api.getRoomCloud());
-  const [roomView, setRoomView] = useState<'2d' | '3d'>('2d');
   const [expanded, setExpanded] = useState(false);
 
   useEffect(() => {
@@ -221,30 +220,14 @@ export function HomePage() {
                 <p className="card-label" style={{ margin: 0 }}>
                   고사실 정보
                 </p>
-                {room && layout && (
-                  <div className="room-tools">
-                    <span className="seg seg-sm" role="group" aria-label="평면도 보기">
-                      {(['2d', '3d'] as const).map((v) => (
-                        <button key={v} type="button" aria-pressed={roomView === v} className={roomView === v ? 'on' : ''} onClick={() => setRoomView(v)}>
-                          {v.toUpperCase()}
-                        </button>
-                      ))}
-                    </span>
-                    <button type="button" className="btn btn-sm" onClick={() => setExpanded(true)}>
-                      ⤢ 3D 크게 보기
-                    </button>
-                  </div>
-                )}
               </div>
               {room && layout ? (
                 <>
-                  <div className="room-view">
-                    {roomView === '3d' ? (
-                      room3d
-                    ) : (
-                      <FloorPlan widthM={room.widthM} depthM={room.depthM} {...layoutPlanProps(layout)} seats={layout.seats} sensors={layout.sensors} sensorNodes={sensors} />
-                    )}
-                  </div>
+                  {/* 2D 평면도 썸네일. 누르면 3D 크게 보기가 열린다 */}
+                  <button type="button" className="room-view home-room-thumb" onClick={() => setExpanded(true)} aria-label={`${room.name} 3D로 크게 보기`}>
+                    <FloorPlan widthM={room.widthM} depthM={room.depthM} {...layoutPlanProps(layout)} seats={layout.seats} sensors={layout.sensors} sensorNodes={sensors} />
+                    <span className="home-room-thumb-hint">⤢ 3D로 보기</span>
+                  </button>
                   <p className="room-facts">
                     <span>
                       {room.widthM.toFixed(1)} × {room.depthM.toFixed(1)} m{layout.heightM ? ` · 높이 ${layout.heightM.toFixed(1)} m` : ''}
