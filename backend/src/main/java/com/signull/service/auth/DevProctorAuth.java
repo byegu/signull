@@ -20,19 +20,19 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 전용 시험의 임시 자격만 확인합니다. 배정과 업무 권한은 기존 DB 가드가 검사합니다. */
+/** 개발 서버 테스트 감독관의 임시 자격만 확인합니다. 배정과 업무 권한은 기존 DB 가드가 검사합니다. */
 @Service
 @ConditionalOnProperty(name = "signull.dev-proctor.enabled", havingValue = "true")
 class DevProctorAuth {
     static final String TOKEN_TYPE = "DEV_PROCTOR";
     static final String TOKEN_VERSION_CLAIM = "devProctorCredentialVersion";
-    private static final String FIXTURE_SCOPE = """
+    /**
+     * 개발 자격(dev-proctor 해시)을 가진 감독관입니다. 시험·기관 이름에 묶지 않아 개발 DB에서 테스트 시험 이름을 바꾸거나
+     * 감독관을 다른 시험으로 옮겨도 발급받은 코드가 그대로 통합니다. 이 해시는 provision SQL과 {@link #signup}만 만듭니다.
+     */
+    private static final String DEV_CREDENTIAL_SCOPE = """
             FROM exam_operator o
-            JOIN exam e ON e.exam_id = o.exam_id
-            JOIN organization g ON g.organization_id = e.organization_id
-            WHERE g.login_id = 'signull-proctor-test'
-              AND e.name = '감독관 API 연동 시험'
-              AND o.role = 'PROCTOR' AND o.access_policy_json = '{}'::jsonb
+            WHERE o.role = 'PROCTOR' AND o.access_policy_json = '{}'::jsonb
               AND o.credential_hash LIKE 'dev-proctor:%'
             """;
     private static final Pattern CREDENTIAL = Pattern.compile(
@@ -58,7 +58,7 @@ class DevProctorAuth {
     }
 
     String login(String name, String accessCode) {
-        var rows = jdbc.sql("SELECT o.operator_id, o.credential_hash " + FIXTURE_SCOPE + " AND o.name = :name LIMIT 2")
+        var rows = jdbc.sql("SELECT o.operator_id, o.credential_hash " + DEV_CREDENTIAL_SCOPE + " AND o.name = :name LIMIT 2")
                 .param("name", name.strip())
                 .query((rs, n) -> credential(rs.getLong(1), rs.getString(2))).list();
         var candidate = rows.size() == 1 ? rows.getFirst() : Optional.<Credential>empty();
@@ -123,7 +123,7 @@ class DevProctorAuth {
     }
 
     boolean validVersion(long operatorId, String version) {
-        return jdbc.sql("SELECT o.credential_hash " + FIXTURE_SCOPE + " AND o.operator_id = :id")
+        return jdbc.sql("SELECT o.credential_hash " + DEV_CREDENTIAL_SCOPE + " AND o.operator_id = :id")
                 .param("id", operatorId).query(String.class).optional()
                 .flatMap(value -> credential(operatorId, value))
                 .filter(credential -> credential.expiresAt().isAfter(clock.instant()) && credential.version().equals(version))
