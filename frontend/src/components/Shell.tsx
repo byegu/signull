@@ -1,15 +1,12 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { USE_MOCK, type Exam, type User } from '../api';
-import { resetMockDb } from '../api/mock/db';
-import { setToken } from '../api/token';
-import { saveDraft } from '../lib/scan/draftStore';
+import type { Exam, User } from '../api';
 import { useAuth } from '../app/authContext';
 import { useEditProtection } from '../app/editProtection';
 import { ROLE_HOME, ROLE_LABEL, ROLE_NAV, shellClassFor, shellClassesFor, type NavIcon } from '../app/roles';
 import { Logo } from './Logo';
 import { Modal } from './ui';
-import { isOpen, resetHqState } from '../pages/hq/hqMock';
+import { isOpen } from '../pages/hq/hqModel';
 import { useHqView } from '../pages/hq/hqView';
 import { SERVICE_API, hasServiceToken } from '../api/service';
 import { proctorHome } from '../api/proctorHome';
@@ -124,23 +121,6 @@ export function Shell() {
       <div className="main">
         <Outlet />
       </div>
-      {USE_MOCK && !hasServiceToken() && (
-        <button
-          className="mock-tag"
-          title="목업 데이터를 처음 상태로 되돌립니다"
-          onClick={() => {
-            if (confirm('목업 데이터를 초기화할까요? (로그아웃됩니다)')) {
-              resetMockDb();
-              resetHqState();
-              saveDraft(null);
-              setToken(null);
-              location.href = '/login';
-            }
-          }}
-        >
-          MOCK · 초기화
-        </button>
-      )}
     </div>
   );
 }
@@ -171,7 +151,6 @@ function ProctorSide() {
 /** 시험장 본부: 고사실 목록과 상태가 들어갈 자리. 본부 API 계약(교시·고사실 상태)이 정해지면 채운다 */
 function HqSide() {
   const view = useHqView();
-  if (view.mode === 'mock' && !USE_MOCK) return null;
   return (
     <>
       <p className="side-label">고사실 · {view.rooms.length}</p>

@@ -1,10 +1,8 @@
 import { useState, type FormEvent } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
-import { USE_MOCK } from '../api';
 import { SERVICE_API, isPersonalCode, serviceLogin } from '../api/service';
-import { DEMO_LOGINS } from '../api/mock/db';
 import { useAuth } from '../app/authContext';
-import { ROLE_HOME, ROLE_LABEL, homeAfterLogin } from '../app/roles';
+import { ROLE_HOME, homeAfterLogin } from '../app/roles';
 import { errorMessage } from '../lib/useAsync';
 
 /** 입력을 "7KQ2 – M9XD" 형태로 맞춘다 */
@@ -95,24 +93,6 @@ export function LoginPage() {
           <p className="login-support">코드를 분실했나요? 시험장 본부에 재발급을 요청해 주세요.</p>
           <p><Link to="/join">시험 초대 코드로 감독관 등록</Link></p>
           {SERVICE_API && <OrgLogin busy={busy} onSubmit={submitOrg} />}
-          {USE_MOCK && (
-            <details className="login-demo"><summary>개발용 목업 계정</summary><div style={{ display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'flex-start' }}>
-              {(['proctor', 'hq_admin'] as const).map((role) => (
-                <button
-                  key={role}
-                  type="button"
-                  className="link"
-                  style={{ fontSize: 12, color: 'var(--muted)' }}
-                  onClick={() => {
-                    setName(DEMO_LOGINS[role].name);
-                    setCode(formatCode(DEMO_LOGINS[role].code));
-                  }}
-                >
-                  목업 {ROLE_LABEL[role]} 계정 채우기 ({DEMO_LOGINS[role].name} / {formatCode(DEMO_LOGINS[role].code)})
-                </button>
-              ))}
-            </div></details>
-          )}
         </form>
       </section>
     </div>

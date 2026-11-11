@@ -4,7 +4,7 @@ import { EmptyState, ErrorState, LevelBadge } from '../../components/ui';
 import {
   RESULT_LABEL, STATUS_LABEL, canRecord, candidateLevel, isOpen, locationText, signalName,
   type HqIncident, type HqRoom, type IncidentResult, type RoomId,
-} from './hqMock';
+} from './hqModel';
 import { HqHeader, Plan, liveLink } from './HqPages';
 import { useHqView } from './hqView';
 import './live.css';
@@ -22,7 +22,6 @@ export function HqLivePage() {
   const [params] = useSearchParams();
   const view = useHqView();
   const { incidents, rooms, ended } = view;
-  const mock = view.mode === 'mock';
   const fallback = incidents.find(isOpen) ?? incidents[0];
   const roomId = rooms.find((item) => item.roomId === params.get('room'))?.roomId ?? fallback?.roomId ?? rooms[0]?.roomId;
   const room = roomId ? view.room(roomId) : null;
@@ -63,12 +62,12 @@ export function HqLivePage() {
               </details>
             )}
             <div className="hq-live-grid">
-              <PlanPanel key={room.roomId} roomId={room.roomId} incident={incident} mock={mock} />
+              <PlanPanel key={room.roomId} roomId={room.roomId} incident={incident} />
               <div className="hq-live-stack">
                 {incident ? (
                   // 사건을 바꾸면 입력 중인 결과·메모도 새로 시작한다.
                   <IncidentCard key={incident.incidentId} incident={incident} ended={ended} />
-                ) : <ObservationCard room={room} ended={ended} mock={mock} />}
+                ) : <ObservationCard room={room} ended={ended} />}
                 <details className="card hq-live-history" key={`history-${incident?.incidentId ?? room.roomId}`}>
                   <summary>최근 기록 보기</summary>
                   {incident ? <StepList incident={incident} /> : <p>아직 기록된 사건이 없어요.</p>}
@@ -77,13 +76,13 @@ export function HqLivePage() {
             </div>
           </>
         )}
-        <p className="hq-live-demo">{mock ? '예시 데이터 · 실제 센서 연결·수신 상태 및 탐지 결과와 연동되지 않은 화면이에요.' : '서버에 저장된 사건을 5초마다 다시 읽어요. 신호 상세와 센서 수신 상태는 아직 연동 전이에요.'}</p>
+        <p className="hq-live-demo">서버에 저장된 사건을 5초마다 다시 읽어요. 신호 상세와 센서 수신 상태는 아직 연동 전이에요.</p>
       </main>
     </>
   );
 }
 
-function ObservationCard({ room, ended, mock }: { room: HqRoom; ended: boolean; mock: boolean }) {
+function ObservationCard({ room, ended }: { room: HqRoom; ended: boolean }) {
   return (
     <section className="card hq-live-observation" aria-label="고사실 상태">
       <h2>{room.label} · {ended ? '교시 종료' : '신호 확인'}</h2>
@@ -91,13 +90,13 @@ function ObservationCard({ room, ended, mock }: { room: HqRoom; ended: boolean; 
       <div className="hq-live-soft"><b>현재 확인할 사건이 없어요</b></div>
       <dl className="hq-live-facts">
         <div><dt>등록 센서</dt><dd>{room.sensorCount}개</dd></div>
-        <div><dt>연결·수신 상태</dt><dd>{mock ? '실제 연동 전' : '수신 상태 연동 전'}</dd></div>
+        <div><dt>연결·수신 상태</dt><dd>수신 상태 연동 전</dd></div>
       </dl>
     </section>
   );
 }
 
-function PlanPanel({ roomId, incident, mock }: { roomId: RoomId; incident?: HqIncident; mock: boolean }) {
+function PlanPanel({ roomId, incident }: { roomId: RoomId; incident?: HqIncident }) {
   const [view, setView] = useState<'히트맵' | '3D' | '신호' | '기록'>('히트맵');
   return (
     <section className="card hq-live-plan" aria-label="고사실 평면도">
@@ -124,7 +123,7 @@ function PlanPanel({ roomId, incident, mock }: { roomId: RoomId; incident?: HqIn
           {incident ? <StepList incident={incident} /> : <EmptyState title="기록이 없어요" />}
         </div>
       )}
-      <p className="hq-live-plan-caption">색상은 {incident?.status === 'closed' ? '사건 발생 당시의' : '신호가 감지된'} 추정 위치예요. 실제 위치는 현장에서 확인해 주세요.{mock ? ' 좌석·센서 위치는 예시입니다.' : ''}</p>
+      <p className="hq-live-plan-caption">색상은 {incident?.status === 'closed' ? '사건 발생 당시의' : '신호가 감지된'} 추정 위치예요. 실제 위치는 현장에서 확인해 주세요.</p>
     </section>
   );
 }
@@ -151,7 +150,7 @@ function SignalEvidence({ incident }: { incident: HqIncident }) {
           <div><dt>지속</dt><dd>{mmss(signal.durationSec)}</dd></div>
         </dl>
       ) : <p className="hq-caption">신호 세기·지속 시간은 아직 서버에 기록되지 않아요.</p>}
-      <p className="hq-caption">후보 좌석 · 추정 가능성{signal ? ' (예시)' : ''}</p>
+      <p className="hq-caption">후보 좌석 · 추정 가능성</p>
       {incident.candidates.length ? incident.candidates.map((candidate) => (
         <div className="hq-candidate" key={candidate.seatLabel}>
           <b>{candidate.seatLabel}번</b><span><i style={{ width: `${candidate.pct}%` }} /></span><small>{candidateLevel(candidate.pct)}</small>
