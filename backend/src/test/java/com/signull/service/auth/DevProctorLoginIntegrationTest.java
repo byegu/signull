@@ -66,6 +66,19 @@ class DevProctorLoginIntegrationTest {
             assertThat(data.path("roomIds").size()).isEqualTo(1);
             assertThat(data.path("roomIds").get(0).asText()).isEqualTo(row[2]);
         }
+        // 개발 DB에서 시험 이름을 바꾸거나 감독관을 다른 시험으로 옮겨도 발급받은 코드는 그대로 통한다
+        jdbc.update("UPDATE exam SET name = '이름 바꾼 테스트 시험' WHERE name = '감독관 API 연동 시험'");
+        jdbc.update("""
+                INSERT INTO exam(organization_id, name, exam_date, status)
+                SELECT organization_id, '옮겨 간 테스트 시험', exam_date, status FROM exam WHERE name = '이름 바꾼 테스트 시험'
+                """);
+        jdbc.update("UPDATE exam_operator SET exam_id = (SELECT exam_id FROM exam WHERE name = '옮겨 간 테스트 시험') WHERE name = ?", first[0]);
+        assertThat(get("/api/v1/me", token(first)).getBody().path("data").path("roomIds").get(0).asText()).isEqualTo(first[2]);
+        assertThat(get("/api/v1/me", token(last)).getStatusCode().value()).isEqualTo(200);
+        jdbc.update("UPDATE exam_operator SET exam_id = (SELECT exam_id FROM exam WHERE name = '이름 바꾼 테스트 시험') WHERE name = ?", first[0]);
+        jdbc.update("DELETE FROM exam WHERE name = '옮겨 간 테스트 시험'");
+        jdbc.update("UPDATE exam SET name = '감독관 API 연동 시험' WHERE name = '이름 바꾼 테스트 시험'");
+
         var assignedRoom = get("/api/v1/rooms/" + first[2], firstToken);
         assertThat(assignedRoom.getStatusCode().value()).isEqualTo(200);
         layoutValidator.validate(assignedRoom.getBody().path("data").path("layout"));
