@@ -483,7 +483,7 @@ function LayoutEditor({ selectedRoomId }: { selectedRoomId?: string }) {
       </div>
 
       <div className="actions">
-        <p className="layout-status" role="status">{notice || '배치를 확인한 뒤 저장해 주세요.'}</p>
+        <p className="layout-status" role="status">{notice}</p>
         <div className="right">
           {error && (
             <p className="error-text" role="alert">
