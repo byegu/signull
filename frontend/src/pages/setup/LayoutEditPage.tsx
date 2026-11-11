@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api, type RoomLayout, type Seat } from '../../api';
 import { useAuth } from '../../app/authContext';
-import { loadProctorWorkspace, saveProctorLayout, type ProctorWorkspace } from '../../api/service';
+import { isServerProctor, loadProctorWorkspace, saveProctorLayout, type ProctorWorkspace } from '../../api/service';
 import { FloorPlan, layoutPlanProps } from '../../components/FloorPlan';
 import { Page } from '../../components/Shell';
 import { SetupHead } from '../../components/Stepper';
@@ -38,7 +38,7 @@ export function LayoutEditPage() {
 function LayoutEditor({ selectedRoomId }: { selectedRoomId?: string }) {
   const navigate = useNavigate();
   const { user } = useAuth();
-  const managed = user?.enrollmentStatus === 'APPROVED';
+  const managed = isServerProctor(user);
   const home = useAsync(() => managed ? loadProctorWorkspace(selectedRoomId) : api.getHome());
   const [layout, setLayout] = useState<RoomLayout | null>(null);
   // 끌기 한 번·좌석 번호 입력 한 번을 실행 취소 한 단계로 묶는다

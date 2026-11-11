@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState, type DragEvent } 
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api, type RoomLayout } from '../../../api';
 import type { VideoLayoutResult } from '../../../api/layout';
-import { SERVICE_API, getServerVideoRoomId, hasServiceToken, loadProctorWorkspace, saveServerRoom } from '../../../api/service';
+import { SERVICE_API, getServerVideoRoomId, hasServiceToken, isServerProctor, loadProctorWorkspace, saveServerRoom } from '../../../api/service';
 import { useAuth } from '../../../app/authContext';
 import { FloorPlan } from '../../../components/FloorPlan';
 import { Page } from '../../../components/Shell';
@@ -45,7 +45,7 @@ export function VideoImportPage() {
 function VideoImport({ selectedRoomId }: { selectedRoomId?: string }) {
   const navigate = useNavigate();
   const { user } = useAuth();
-  const managed = user?.enrollmentStatus === 'APPROVED';
+  const managed = isServerProctor(user);
   const home = useAsync(() => managed ? loadProctorWorkspace(selectedRoomId) : api.getHome());
   const { workflow, state } = useVideoWorkflow();
   const { clip, frames, extracting, thumbs, room, desk, grid, name, job, analyzing, error, result, stale } = state;

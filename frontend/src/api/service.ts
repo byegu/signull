@@ -30,6 +30,12 @@ const storage = {
 export const hasServiceToken = () => storage.get() !== null;
 /** fetch 로 직접 읽어야 하는 스트림(사건 SSE)용. 일반 요청은 serviceRequest 를 쓴다 */
 export const serviceToken = () => storage.get();
+/**
+ * 서버 계정 감독관인지. 개발용 가입·provision 감독관은 등록 기록이 없어 enrollmentStatus가 null이지만 서버가 PROCTOR로 인정하므로 포함한다.
+ * 아니면 목업 감독관 화면과 브라우저 저장을 쓴다
+ */
+export const isServerProctor = (user: Pick<User, 'role' | 'enrollmentStatus'> | null | undefined) =>
+  user?.role === 'proctor' && user.enrollmentStatus !== 'PENDING' && hasServiceToken();
 
 export async function serviceRequest<T>(method: string, path: string, body?: unknown, signal?: AbortSignal, useSession = true): Promise<T> {
   signal?.throwIfAborted();
@@ -289,7 +295,7 @@ export interface ProctorWorkspace extends ProctorHome { serverRoom: RoomDetail; 
 /** 관리형 감독관의 선택 고사실 편집 자료. 센서·측정 결과를 목업으로 채우지 않는다. */
 export async function loadProctorWorkspace(selectedRoomId?: string): Promise<ProctorWorkspace> {
   const me = await call<ServerMe>('GET', '/me');
-  if (me.role !== 'PROCTOR' || me.enrollmentStatus !== 'APPROVED' || !me.roomIds.length) throw new ApiError(403, '승인된 고사실 배정이 없어요. 본부에 확인해 주세요.');
+  if (me.role !== 'PROCTOR' || !me.roomIds.length) throw new ApiError(403, '승인된 고사실 배정이 없어요. 본부에 확인해 주세요.');
   if (selectedRoomId && !me.roomIds.includes(selectedRoomId)) throw new ApiError(403, '선택한 고사실의 배정이 없어요. 본부에 확인해 주세요.');
   const rooms = await Promise.all(me.roomIds.map(id => call<RoomDetail>('GET', `/rooms/${encodeURIComponent(id)}`)));
   const room = rooms.find(item => item.roomId === selectedRoomId) ?? rooms[0]; const raw = room.layout;
