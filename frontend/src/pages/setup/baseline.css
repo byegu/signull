@@ -84,3 +84,47 @@
   .baseline-modal .modal-actions { flex-wrap: wrap; }
   .baseline-page .btn, .baseline-page .baseline-signal-actions .btn, .baseline-modal .btn { min-height: 44px; }
 }
+
+/* S15P31B104-200: 단계 진행 한 곳, 결과 바로 아래 다음 동작, 기기 위치 평면도 크게, 센서 상태, 상세 접기 */
+.baseline-main { min-height: 0; }
+.baseline-steps { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 0 0 20px; padding: 0 0 16px; list-style: none; border-bottom: 1px solid var(--line); font-size: 13px; }
+.baseline-steps li { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+.baseline-steps li small { margin-left: 4px; font-size: 12px; }
+.baseline-step-no { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%; background: #eef0f4; color: var(--muted); font-size: 11px; font-weight: 700; }
+.baseline-steps .is-measuring { color: var(--ink); font-weight: 600; }
+.baseline-steps .is-measuring .baseline-step-no { background: var(--ink); color: #fff; }
+.baseline-steps .is-done { color: #26724c; }
+.baseline-steps .is-done .baseline-step-no { background: var(--green-soft); color: #26724c; }
+.baseline-steps .is-warn { color: #b4282d; font-weight: 600; }
+.baseline-steps .is-warn .baseline-step-no { background: var(--red-soft); color: #b4282d; }
+.baseline-steps .is-idle:first-child, .baseline-steps .is-done + .is-idle { color: var(--ink); font-weight: 600; }
+.baseline-text-btn { padding: 4px 2px; border: 0; background: none; color: var(--muted); font-size: 12px; font-weight: 400; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.baseline-text-btn:hover:not(:disabled) { color: var(--ink); }
+.baseline-text-btn:disabled { cursor: default; opacity: .45; }
+.baseline-intro > .btn-primary { margin-top: 4px; }
+
+.baseline-sensors { margin: 0; font-size: 13px; line-height: 1.7; }
+.baseline-sensors.is-ok { color: #26724c; }
+.baseline-sensors.is-warn { color: #a05d18; }
+.baseline-sensors a { margin-left: 4px; color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+
+.baseline-stalled { width: 100%; padding: 16px 18px; border-radius: 9px; background: var(--orange-soft); color: #7a3f12; font-size: 13px; }
+.baseline-stalled p { margin: 8px 0 0; line-height: 1.7; }
+
+.baseline-signals { margin: 0; padding: 0; list-style: none; }
+.baseline-signal { align-items: flex-start; margin: 0 -10px; padding: 16px 10px; border-radius: 8px; }
+.baseline-signal.on { background: var(--red-soft); }
+.baseline-signal .baseline-signal-no { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; margin: 0; border-radius: 50%; background: var(--red); color: #fff; font-size: 12px; font-weight: 700; }
+.baseline-signal-info b { font-size: 14px; font-weight: 600; }
+.baseline-signal-info > span { display: inline-flex; align-items: center; gap: 6px; }
+.baseline-signal-info .baseline-text-btn { align-self: flex-start; padding: 0; }
+.baseline-signal-detail { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 4px 0 0; padding: 10px 12px; border-radius: 8px; background: #f6f7f9; font-size: 12px; }
+.baseline-signal-detail dt { color: var(--muted); }
+.baseline-signal-detail dd { margin: 0; overflow-wrap: anywhere; }
+.baseline-next { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 20px 0 0; }
+.baseline-next .baseline-hint { flex: 1 1 260px; }
+.baseline-next .btn-primary { min-height: 44px; border-radius: 24px; padding: 0 22px; }
+.baseline-clear { margin-top: 0; }
+.baseline-clear .baseline-text-btn { margin-top: 8px; color: #26724c; }
+
+.baseline-preview.has-hits .floor { height: 340px; }
