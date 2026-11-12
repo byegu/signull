@@ -30,7 +30,7 @@
 }
 
 /* 사이드바 아래 "역할 · 기관" 줄은 어느 화면에서도 한 줄로. 넘치면 말줄임(…)으로 자르고, › 표시와 겹치지 않게 오른쪽 여백만 남긴다 */
-.design-shell .side-user > a { padding-right: 14px; max-width: 100%; box-sizing: border-box; }
+.design-shell .side-user > a { padding-right: 12px; max-width: 100%; box-sizing: border-box; }
 .design-shell .side-user > a span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: -0.01em; }
 
 /* 실시간 탐지도 대시보드와 같은 사이드바 폭·메뉴 크기·활성 메뉴 색 (실시간만 220px·회색이었음) */
