@@ -183,7 +183,6 @@ export function HomePage() {
             </span>
             <span>감독관 {home.proctorName}{room?.building?.trim() ? ` · ${room.building}` : ''}</span>
           </p>
-          <p className="home-help">시험·고사실 정보가 다르면 시험장 본부에 문의해 주세요.</p>
         </div>
       </div>
       <div className="home-grid">
