@@ -19,7 +19,7 @@ import org.testcontainers.junit.jupiter.*;
  * 픽스처는 2026-11-12 개발 DB 모양(자리표시 센서 S1~, OBS 보드 S1·W3, 다른 고사실의 보드)을 줄여 옮긴 것입니다.
  */
 @Tag("integration") @Testcontainers @DirtiesContext(classMode=DirtiesContext.ClassMode.AFTER_CLASS)
-@SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.NONE,properties={
+@SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT,properties={
     "auth.jwt.secret-base64=dGVzdC1vbmx5LWtleS1tdXN0LW5vdC1iZS11c2VkLWluLXByb2R1Y3Rpb24=",
     "auth.jwt.access-token-ttl=PT5M","control.service-token=test-only-analysis-service-key-32-bytes-minimum",
     "control.dispatch-enabled=false"})
