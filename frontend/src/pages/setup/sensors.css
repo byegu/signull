@@ -21,16 +21,7 @@
 .sensor-main-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; padding-top: 20px; }
 .sensor-main-actions .btn-primary { min-width: 220px; height: 46px; border-radius: 24px; }
 .sensor-replace-note { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
-/* 받침별 묶음: 왼쪽 받침 이름, 오른쪽 그 받침의 센서들 */
-.sensor-stands { display: flex; flex-direction: column; gap: 8px; margin: 8px 0 12px; }
-.sensor-stand { display: grid; grid-template-columns: 64px 1fr; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); }
-.sensor-stand:first-child { border-top: 0; }
-.sensor-stand-name { font-size: 13px; font-weight: 700; color: var(--ink); }
-.sensor-status-chips { display: flex; flex-wrap: wrap; gap: 8px; }
-.sensor-status-chips button b { margin-right: 4px; }
-.sensor-status-chips button.st-online { background: #e3f4ea; color: #1d6b43; }
-.sensor-status-chips button.st-delayed { background: #fdf0dc; color: #8a5312; }
-.sensor-status-chips button.st-excluded { color: var(--muted); }
+.sensor-status-chips { display: flex; flex-wrap: wrap; gap: 12px; margin: 8px 0 12px; }
 .sensor-status-chips button { min-height: 32px; padding: 8px 20px; border: 1px solid transparent; border-radius: 20px; background: #eef0f4; font-size: 12px; cursor: pointer; }
 .sensor-status-chips button[aria-pressed='true'] { border-color: var(--ink); }
 .sensor-online-list { display: flex; flex-direction: column; gap: 12px; margin-top: 20px; }
@@ -70,4 +61,43 @@
   .sensor-modal h2 { font-size: 20px; }
   .sensor-status-chips button, .sensor-connect-page .btn, .sensor-modal .btn { min-height: 44px; }
   .sensor-response-list summary { min-height: 44px; padding-block: 12px; }
+}
+
+/* S15P31B104-199: 신호 없음 안내, 센서 목록 하나로 통일, 자동 확인 표시, 노트북 프로그램 접기 */
+.sensor-main { min-height: 0; }
+.sensor-nosignal { background: #fff6f1; }
+.sensor-nosignal .sensor-check { margin-top: 0; }
+.sensor-main-actions .btn-primary { display: inline-flex; align-items: center; justify-content: center; }
+.sensor-auto { margin: 0; font-size: 12px; color: var(--muted); }
+.sensor-auto::before { content: ''; display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: var(--green); vertical-align: middle; }
+
+.sensor-list-label { margin: 24px 0 8px; }
+.sensor-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+.sensor-row { display: flex; align-items: center; gap: 12px; padding: 0 8px; border-bottom: 1px solid var(--line); }
+.sensor-row.on { background: #f6f7f9; }
+.sensor-row-main { flex: 1; display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 44px; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.sensor-row-main:disabled { cursor: default; color: var(--ink); }
+.sensor-row-main b { min-width: 56px; }
+.sensor-row-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--soft); }
+.sensor-row.is-online .sensor-row-dot { background: var(--green); }
+.sensor-row.is-offline .sensor-row-dot { background: var(--red); }
+.sensor-row.is-delayed .sensor-row-dot, .sensor-row.is-connecting .sensor-row-dot { background: var(--orange); }
+.sensor-row-stand { flex: none; padding: 2px 8px; border-radius: 10px; background: #eef0f4; color: var(--muted); font-size: 11px; }
+.sensor-row-status { min-width: 64px; color: var(--muted); }
+.sensor-row.is-offline .sensor-row-status { color: #b4282d; font-weight: 600; }
+.sensor-row.is-online .sensor-row-status { color: #26724c; }
+.sensor-row-seen { margin-left: auto; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.sensor-row { flex-wrap: wrap; }
+.sensor-row-toggle { flex: none; min-height: 44px; padding: 0 4px; border: 0; background: none; color: var(--muted); font-size: 12px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.sensor-row-toggle:hover { color: var(--ink); }
+/* 펼친 상세: 그 줄 아래 줄 전체 폭. 이름 칸과 왼쪽을 맞춘 항목 · 값 두 칸 */
+.sensor-row-detail { flex: 0 0 100%; display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0 0 12px; padding: 12px 14px; border-radius: 8px; background: #f6f7f9; font-size: 12px; }
+.sensor-row-detail dt { color: var(--muted); }
+.sensor-row-detail dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
+
+.sensor-agent > summary { font-size: 16px; font-weight: 700; cursor: pointer; }
+.sensor-agent[open] > summary { margin-bottom: 16px; }
+
+@media (max-width: 760px) {
+  .sensor-row-seen { display: none; }
 }

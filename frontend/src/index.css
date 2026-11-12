@@ -172,6 +172,8 @@ a { color: inherit; }
 .floor .sensor-dot { fill: var(--blue); }
 .floor .sensor-dot.offline { fill: var(--red); }
 .floor .sensor text, .floor .marker text { font-size: 0.17px; fill: var(--blue); }
+/* 센서·구역 지정에서 목록과 이어진 센서 둘레 (FloorPlan focusSensorId) */
+.floor .sensor-focus { fill: none; stroke: var(--blue); stroke-width: 0.04; }
 .floor .zone rect { fill: var(--orange-soft); stroke: #a5571b; stroke-width: 0.03; stroke-dasharray: 0.08 0.06; }
 .floor .zone text { font-size: 0.16px; fill: #7a3f12; }
 .floor .proctor rect { fill: var(--green-soft); stroke: var(--green); stroke-width: 0.02; }

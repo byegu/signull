@@ -62,13 +62,15 @@ function computeSteps(): SetupStep[] {
       state: d.layoutConfirmed ? 'done' : 'todo',
       summary: d.layoutConfirmed && d.layout ? `${seats}석 · ${new Set(d.layout.seats.map((x) => x.rowNo)).size}행` : '좌석 위치·번호 확인',
     },
-    // B-07a 로 뺀 센서는 끊겨 있어도 이 단계를 막지 않는다
-    sensorsStep(sensors, online, offline, d.layoutConfirmed),
+    // 03 센서·구역 지정 → 04 센서 연결 (S15P31B104-199). 쓸 센서를 먼저 정해야 연결 확인 대상이 정해진다
     {
       key: 'placement',
       state: d.placementSaved ? 'done' : 'todo',
-      summary: d.placementSaved ? `센서 ${d.layout?.sensors.length ?? 0} · 수거함 구역 · 감독관 위치` : '평면도에 센서·수거함·감독관 위치 지정',
+      summary: d.placementSaved ? `센서 ${d.layout?.sensors.length ?? 0} · 감독관 위치` : '평면도에 센서·감독관 위치 지정',
     },
+    // B-07a 로 뺀 센서는 끊겨 있어도 이 단계를 막지 않는다
+    // 연결 경고는 03 센서·구역 지정을 마친 뒤에 띄운다. 그 전에는 쓸 센서가 정해지지 않았다
+    sensorsStep(sensors, online, offline, d.layoutConfirmed && d.placementSaved),
     {
       key: 'baseline',
       state: d.baseline.completed ? 'done' : 'todo',

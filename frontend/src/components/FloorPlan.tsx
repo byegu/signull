@@ -38,6 +38,10 @@ interface Props {
   onSeatClick?(seatId: string): void;
   onBackgroundClick?(xM: number, yM: number): void;
   onDraw?(rect: { xM: number; yM: number; wM: number; hM: number }): void;
+  /** 둘레를 강조할 센서 (센서·구역 지정에서 목록과 평면도를 잇는다) */
+  focusSensorId?: number | null;
+  /** 센서를 누르거나 끌어 옮긴 뒤 */
+  onSensorPick?(sensorNodeId: number): void;
 }
 
 const PAD = 0.45;
@@ -114,6 +118,7 @@ export function FloorPlan(props: Props) {
     drag.current = null;
     if (d) props.onMoveEnd?.();
     if (d && !d.moved && d.kind === 'seat') props.onSeatClick?.(d.id);
+    if (d && d.kind === 'sensor') props.onSensorPick?.(Number(d.id));
     if (!d && e.target === e.currentTarget.querySelector('.room-bg')) {
       const p = toRoom(e);
       props.onBackgroundClick?.(round2(clampX(p.x)), round2(clampY(p.y)));
@@ -243,6 +248,12 @@ export function FloorPlan(props: Props) {
           </g>
         );
       })}
+      {/* 목록에서 고르거나 가리킨 센서 둘레. 끌기·클릭을 가리지 않는다 */}
+      {sensors
+        .filter((p) => p.sensorNodeId === props.focusSensorId)
+        .map((p) => (
+          <circle key="sensor-focus" className="sensor-focus" cx={p.posXM} cy={p.posYM} r={0.34} pointerEvents="none" />
+        ))}
 
       {hits.map((h) => (
         <g key={h.no}>
