@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import meetingRoom from './__fixtures__/meeting-room.json';
 import separatedDesks from './samples/classroom-3x3.json';
-import { DESK_FORWARD } from '../grid';
+import { DESK_FORWARD, DESK_W } from '../grid';
 import { buildTwin, EMPTY_EDITS, hasEdits, loadScanFile, newObject, parseScan, splitTable, type ScanEdits } from '.';
 
 // ZIP 픽스처: meeting-room.json 을 OpenPlan3D Full Dataset 구조(manifest + payload)로 묶은 것과
@@ -117,7 +117,7 @@ describe('수정 기록 적용', () => {
     expect(desk.yCenter! - desk.h / 2).toBeCloseTo(base.frame.floorY, 6);
     // 추가한 책상은 교실 축과 나란하다
     const corners = t.plan.objects.find((o) => o.id === desk.id)!.corners;
-    expect(corners[1][0] - corners[0][0]).toBeCloseTo(0.65, 2);
+    expect(corners[1][0] - corners[0][0]).toBeCloseTo(DESK_W, 2);
   });
 
   it('좌석 기준을 의자로 바꿀 수 있다', () => {

@@ -1,8 +1,8 @@
 import type { MarkerSensor, RoomLayout, ScanLayoutInput, Seat, SensorPlacement, Zone, ZoneType } from '../api/types';
 
-/** 표준 학생 책상 상판 크기 (m). 스캔에서 책상 크기를 못 잡았을 때 쓴다 */
-export const DESK_W = 0.65;
-export const DESK_D = 0.45;
+/** 학생 책상 상판 크기 (m, 고사장 실측). 스캔에서 책상 크기를 못 잡았을 때 쓴다 */
+export const DESK_W = 0.85;
+export const DESK_D = 0.55;
 export const DESK_H = 0.75;
 /** 스캔이 없을 때 쓰는 천장 높이 (m) */
 export const CEILING_H = 2.7;

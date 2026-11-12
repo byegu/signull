@@ -1,4 +1,4 @@
-import { DESK_FORWARD } from '../lib/grid';
+import { DESK_D, DESK_FORWARD, DESK_W } from '../lib/grid';
 import { setToken } from './token';
 import { ApiError, type MarkerSensor, type ProctorHome, type RoomLayout, type ScanLayoutInput, type SensorNode, type SensorPlacement, type User, type Zone, type ZoneType } from './types';
 
@@ -298,8 +298,8 @@ export function fromRoom04(l: Room04, versionNo: number, sensors: SensorPlacemen
     roomLayoutId: 0,
     versionNo,
     source: 'scan',
-    deskWM: median([...desks.values()].map((d) => d.width), 0.6),
-    deskDM: median([...desks.values()].map((d) => d.depth), 0.45),
+    deskWM: median([...desks.values()].map((d) => d.width), DESK_W),
+    deskDM: median([...desks.values()].map((d) => d.depth), DESK_D),
     heightM: l.height,
     walls: [],
     seats: l.seats.map((s) => ({ seatId: s.id, label: s.label, posXM: s.x, posYM: s.y, rowNo: null, colNo: null, rotDeg: 0 })),
