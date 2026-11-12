@@ -68,6 +68,10 @@ class FakeBroker:
 
     def stop(self) -> None:
         self.stopped = True
+        try:
+            self.srv.shutdown(socket.SHUT_RDWR)   # Linux 는 close 만으로 accept 대기가 풀리지 않아 계속 연결을 받는다
+        except OSError:
+            pass
         self.srv.close()
         for c in self.conns:
             try:
