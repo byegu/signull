@@ -33,7 +33,7 @@ it('서버 감독관 홈은 배정 고사실·시험·교시를 목업 홈과 �
   expect(home.proctorName).toBe('test01');
   expect(home.room).toMatchObject({ examRoomId: '3', name: 'A실', widthM: 7.4, depthM: 9 });
   expect(home.periods.map((p) => [p.periodNo, p.subject, p.startAt, p.endAt])).toEqual([[1, '국어', '08:40', '10:00'], [2, '수학', '10:30', '12:10']]);
-  expect(home.steps.map((s) => [s.key, s.state])).toEqual([['room', 'done'], ['layout', 'done'], ['sensors', 'todo'], ['placement', 'todo'], ['baseline', 'todo']]);
+  expect(home.steps.map((s) => [s.key, s.state])).toEqual([['room', 'done'], ['layout', 'done'], ['placement', 'todo'], ['sensors', 'todo'], ['baseline', 'todo']]);
 });
 
 it('배치가 아직 없으면 고사실 등록 전으로 둔다', async () => {

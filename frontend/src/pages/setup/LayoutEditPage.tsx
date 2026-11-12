@@ -536,7 +536,7 @@ function LayoutEditor({ selectedRoomId }: { selectedRoomId?: string }) {
             {layout.sensors.length > 0 && (
               <>
                 <br />
-                파란 점은 센서 {layout.sensors.length}개예요. 위치는 04 센서·구역에서 옮겨요.
+                파란 점은 센서 {layout.sensors.length}개예요. 위치는 03 센서·구역에서 옮겨요.
               </>
             )}
           </p>

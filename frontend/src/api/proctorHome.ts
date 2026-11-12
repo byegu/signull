@@ -7,7 +7,7 @@ import { ApiError, type ExamPeriod, type ExamRoom, type ProctorHome, type RoomCl
 
 /**
  * 감독관 홈(B-01)·사이드바가 읽는 자료. 서버의 시험·교시·배정 고사실·배치를 홈 화면 모양으로 준다.
- * 센서 연결·구역 지정·기준선(03~05)은 아직 서버와 연동되지 않아 로그인 때 함께 연 목업 세션의 진행 상태를 그대로 쓴다.
+ * 구역 지정·센서 연결·기준선(03~05)은 아직 서버와 연동되지 않아 로그인 때 함께 연 목업 세션의 진행 상태를 그대로 쓴다.
  */
 
 interface Me { role: string; name: string; examId?: string | null; examName?: string | null; roomIds: string[] }
@@ -19,8 +19,8 @@ const subjectOf = (name: string) => name.replace(/^\s*\d+\s*교시\s*/, '').trim
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: KST }).format(new Date());
 
 const PREPARATION_TODO: SetupStep[] = [
+  { key: 'placement', state: 'todo', summary: '평면도에 센서·감독관 위치 지정' },
   { key: 'sensors', state: 'todo', summary: '센서 연결' },
-  { key: 'placement', state: 'todo', summary: '평면도에 센서·수거함·감독관 위치 지정' },
   { key: 'baseline', state: 'todo', summary: '당일 빈 교실 측정 → 매 교시 시작 전 입실 후 확인' },
 ];
 

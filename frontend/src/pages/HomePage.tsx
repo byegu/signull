@@ -15,8 +15,8 @@ const Room3D = lazy(() => import('../components/Room3D').then((m) => ({ default:
 const STEP_META: Record<SetupStepKey, { no: string; title: string; path: string; doneLink: string; todoLink: string }> = {
   room: { no: '01', title: '영상 등록', path: '/setup/room', doneLink: '다시 등록', todoLink: '가져오기' },
   layout: { no: '02', title: '배치 확인', path: '/setup/layout', doneLink: '배치 편집', todoLink: '배치 확인' },
-  sensors: { no: '03', title: '센서 연결', path: '/setup/sensors', doneLink: '보기', todoLink: '센서 연결' },
-  placement: { no: '04', title: '센서 · 구역 지정', path: '/setup/placement', doneLink: '보기', todoLink: '지정하기' },
+  placement: { no: '03', title: '센서 · 구역 지정', path: '/setup/placement', doneLink: '보기', todoLink: '지정하기' },
+  sensors: { no: '04', title: '센서 연결', path: '/setup/sensors', doneLink: '보기', todoLink: '센서 연결' },
   baseline: { no: '05', title: '기준선 측정', path: '/setup/baseline', doneLink: '결과 보기', todoLink: '시험 당일 진행' },
 };
 
