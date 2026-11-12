@@ -19,7 +19,7 @@ function DetectTestHead({ running, failed }: { running?: boolean; failed?: boole
   if (failed) description = '시험 결과를 확인하고 다시 시험해 주세요.';
   return (
     <header className="setup-heading detection-heading">
-      {/* 고사실 등록과 같은 단계 표시. 시험 준비 03 센서 연결 → 04 센서·구역 지정 → 05 기준선 측정 */}
+      {/* 고사실 등록과 같은 단계 표시. 시험 준비 03 센서·구역 지정 → 04 센서 연결 → 05 기준선 측정 */}
       <SetupSteps current="baseline" after="준비 완료 후 확인" />
       <h1>탐지 시험</h1>
       <p>{description}</p>

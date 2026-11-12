@@ -156,7 +156,7 @@ export function SensorConnectPage() {
   return (
     <Page crumbs={['감독관', '센서 연결']} className="sensor-connect-page">
       <header className="setup-heading sensor-heading">
-        {/* 고사실 등록과 같은 단계 표시. 시험 준비 03 센서 연결 → 04 센서·구역 지정 → 05 기준선 측정 */}
+        {/* 고사실 등록과 같은 단계 표시. 시험 준비 03 센서·구역 지정 → 04 센서 연결 → 05 기준선 측정 */}
         <SetupSteps current="sensors" />
         <h1>센서 연결</h1>
         <p>{heading}</p>
@@ -212,7 +212,7 @@ export function SensorConnectPage() {
               <div className="sensor-list-head">
                 <p className="sensor-small">센서별 상태 · 응답 없는 센서가 위에 있어요</p>
                 <Link to="/setup/placement" className="btn btn-sm">
-                  센서 빼기·위치 고치기 →
+                  ← 센서 빼기·위치 고치기
                 </Link>
               </div>
               <ul className="sensor-list" aria-label="센서별 상태">
@@ -261,13 +261,14 @@ export function SensorConnectPage() {
             {ready ? (
               <>
                 <h2>다음으로 할 일</h2>
-                <p>평면도에서 센서 위치와 높이를 실제 설치 위치에 맞추고, 감독관 위치를 지정해요.</p>
+                <p>시험 전 빈 교실에서 기준선을 측정해요. 기준선은 시험 당일 측정해도 돼요.</p>
               </>
             ) : (
               <>
                 <h2>연결 안내</h2>
                 <p>센서가 모두 연결돼야 다음 단계로 넘어갈 수 있어요.</p>
                 <p>끝내 연결되지 않는 센서가 하나뿐이면, 그 센서 하나만 빼고 진행할 수 있어요.</p>
+                <p>설치하지 않은 센서는 앞 단계 센서·구역 지정에서 빼면 이 목록에서도 빠져요.</p>
               </>
             )}
             <p className="sensor-small">센서 교체나 계속되는 문제는 운영팀에 문의해 주세요.</p>
@@ -294,8 +295,8 @@ export function SensorConnectPage() {
         </p>
       )}
       <div className="actions">
-        <button type="button" className="btn" disabled={excluding} onClick={() => navigate('/setup/layout')}>
-          이전 · 배치 확인
+        <button type="button" className="btn" disabled={excluding} onClick={() => navigate('/setup/placement')}>
+          이전 · 센서·구역 지정
         </button>
         <div className="right">
           <span className="sensor-small" role="status">
@@ -308,8 +309,8 @@ export function SensorConnectPage() {
             </button>
           )}
           {/* 다음 버튼은 이 자리에 두고 준비 상태에 따라 켜고 끈다 */}
-          <button type="button" className="btn btn-primary" disabled={!ready || excluding} onClick={() => navigate('/setup/placement')}>
-            다음 · 센서와 구역 지정
+          <button type="button" className="btn btn-primary" disabled={!ready || excluding} onClick={() => navigate('/setup/baseline')}>
+            다음 · 기준선 측정
           </button>
         </div>
       </div>

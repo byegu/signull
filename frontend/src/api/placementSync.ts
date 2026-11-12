@@ -3,7 +3,7 @@ import { displayNumbers, sensorStatus, serviceRequest, type Room04 } from './ser
 import type { SensorNode, SensorPlacement, Zone } from './types';
 
 /**
- * 센서·구역 지정(04)에서 고친 센서를 서버 고사실 센서에 저장하고, 센서 연결(03)이 같은 센서만 보게 한다 (S15P31B104-199).
+ * 센서·구역 지정(03)에서 고친 센서를 서버 고사실 센서에 저장하고, 센서 연결(04)이 같은 센서만 보게 한다 (S15P31B104-199).
  * - 남은 센서: 설치 위치·높이를 PUT /sensors/{id}/placement (enabled: true)
  * - 지운 센서: 같은 API 로 enabled: false. 센서 연결 화면의 목록·연결 조건에서 빠진다
  * 감독관 위치 같은 구역은 서버에 저장할 곳이 없어 지금처럼 목업 세션에만 둔다.
@@ -87,7 +87,7 @@ export function mirrorPlacementToMock(sensors: SensorPlacement[], zones: Zone[])
 }
 
 /**
- * 센서 연결(03)이 읽는 고사실 센서. 센서·구역 지정에서 뺀(사용 안 함) 센서는 목록과 연결 조건에서 뺀다.
+ * 센서 연결(04)이 읽는 고사실 센서. 센서·구역 지정에서 뺀(사용 안 함) 센서는 목록과 연결 조건에서 뺀다.
  * pollRoomSensors 와 같은 간격·화면 번호로 읽는다
  */
 export function pollUsedRoomSensors(roomId: string, onChange: (nodes: SensorNode[]) => void, onError: (err: unknown) => void, intervalMs = 1000): () => void {

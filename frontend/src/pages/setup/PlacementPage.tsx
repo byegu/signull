@@ -119,7 +119,7 @@ export function PlacementPage() {
   if (home.data && (!room || !layout))
     return (
       <Page crumbs={['감독관', TITLE]}>
-        <SetupHead step={3} title={TITLE} done={0} />
+        <SetupHead step={2} title={TITLE} done={0} />
         <div className="card center-msg">
           교실 영상을 먼저 등록해 주세요.
           <div style={{ marginTop: 16 }}>
@@ -199,7 +199,7 @@ export function PlacementPage() {
         setBaseline({ sensors, zones });
         setBusy(false);
       });
-      navigate('/setup/baseline');
+      navigate('/setup/sensors');
     } catch (err) {
       setSaveError(errorMessage(err));
     } finally {
@@ -209,7 +209,7 @@ export function PlacementPage() {
 
   const goBack = () => {
     if (busy) return;
-    navigate('/setup/sensors');
+    navigate('/setup/layout');
   };
 
   /** 마지막으로 저장한 상태(화면에 들어왔을 때)로 되돌린다. 센서 목록·위치·높이·감독관 위치 모두 */
@@ -229,7 +229,7 @@ export function PlacementPage() {
   return (
     <Page crumbs={['감독관', TITLE]} className="placement-page">
       <header className="setup-heading placement-heading">
-        {/* 고사실 등록과 같은 단계 표시. 시험 준비 03 센서 연결 → 04 센서·구역 지정 → 05 기준선 측정 */}
+        {/* 고사실 등록과 같은 단계 표시. 시험 준비 03 센서·구역 지정 → 04 센서 연결 → 05 기준선 측정 */}
         <SetupSteps current="placement" />
         <h1>{TITLE}</h1>
         <p>평면도에서 센서와 감독관 위치를 실제 설치 위치에 맞춰 주세요.</p>
@@ -299,7 +299,7 @@ export function PlacementPage() {
               센서 {sensors.length}개 · 감독관 위치 {proctor ? '지정됨' : '미지정'}
             </p>
             <Link to="/setup/sensors" className="btn btn-sm">
-              ← 연결 상태 보기
+              연결 상태 보기 →
             </Link>
           </div>
           <fieldset disabled={busy} className="placement-fields">
@@ -421,7 +421,7 @@ export function PlacementPage() {
 
       <div className="actions">
         <button type="button" className="btn" disabled={busy} onClick={goBack}>
-          ← 이전 · 센서 연결
+          ← 이전 · 배치 확인
         </button>
         <div className="right">
           {saveError && (
@@ -434,7 +434,7 @@ export function PlacementPage() {
             초기화
           </button>
           <button type="button" className="btn btn-primary" onClick={save} disabled={busy}>
-            {busy ? '저장 중…' : '저장 · 기준선'}
+            {busy ? '저장 중…' : '저장 · 센서 연결'}
           </button>
         </div>
       </div>

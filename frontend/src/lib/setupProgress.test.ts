@@ -3,7 +3,7 @@ import type { SetupStep, SetupStepKey, StepState } from '../api';
 import { afterLayoutSave, preparationCard, registrationCard, setupProgress } from './setupProgress';
 
 const steps = (states: Partial<Record<SetupStepKey, StepState>>): SetupStep[] =>
-  (['room', 'layout', 'sensors', 'placement', 'baseline'] as const).map((key) => ({ key, state: states[key] ?? 'todo', summary: '' }));
+  (['room', 'layout', 'placement', 'sensors', 'baseline'] as const).map((key) => ({ key, state: states[key] ?? 'todo', summary: '' }));
 
 describe('고사실 등록·시험 준비 진행', () => {
   it('영상만 등록하고 배치를 저장하지 않았으면 등록 미완료이고 02 배치가 다음 단계다', () => {
@@ -19,19 +19,20 @@ describe('고사실 등록·시험 준비 진행', () => {
     expect(p.nextRegistration).toBeNull();
     expect([p.preparationDone, p.preparationTotal]).toEqual([0, 3]);
     expect(p.preparationStarted).toBe(false);
-    expect(p.nextPreparation?.key).toBe('sensors');
+    expect(p.nextPreparation?.key).toBe('placement');
   });
 
   it('센서 미연결 경고(warn)는 등록 완료를 가리지 않고, 시험 준비의 다음 단계로 남는다', () => {
-    const p = setupProgress(steps({ room: 'done', layout: 'done', sensors: 'warn' }));
+    const p = setupProgress(steps({ room: 'done', layout: 'done', placement: 'done', sensors: 'warn' }));
     expect(p.registered).toBe(true);
     expect(p.nextPreparation?.key).toBe('sensors');
   });
 
   it('앞 단계가 끝난 만큼 다음 준비 단계로 넘어가고, 다 끝나면 이어갈 단계가 없다', () => {
-    const mid = setupProgress(steps({ room: 'done', layout: 'done', sensors: 'done' }));
+    // 03 센서·구역 지정 → 04 센서 연결 → 05 기준선 (S15P31B104-199)
+    const mid = setupProgress(steps({ room: 'done', layout: 'done', placement: 'done' }));
     expect(mid.preparationStarted).toBe(true);
-    expect(mid.nextPreparation?.key).toBe('placement');
+    expect(mid.nextPreparation?.key).toBe('sensors');
     const all = setupProgress(steps({ room: 'done', layout: 'done', sensors: 'done', placement: 'done', baseline: 'done' }));
     expect(all.preparationDone).toBe(3);
     expect(all.nextPreparation).toBeNull();
@@ -84,9 +85,9 @@ describe('홈 시험 준비 카드 (분기 우선순위)', () => {
     }
   });
 
-  it('등록 직후(준비 시작 전)에는 시험 준비 시작하기로 03 센서 연결에 들어간다', () => {
+  it('등록 직후(준비 시작 전)에는 시험 준비 시작하기로 03 센서·구역 지정에 들어간다', () => {
     const c = preparationCard(steps(REGISTERED));
-    expect(c.primary).toEqual({ label: '시험 준비 시작하기', path: '/setup/sensors' });
+    expect(c.primary).toEqual({ label: '시험 준비 시작하기', path: '/setup/placement' });
     expect(c.tone).toBeNull();
   });
 

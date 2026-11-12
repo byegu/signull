@@ -3,8 +3,8 @@ import { Fragment } from 'react';
 export const SETUP_STEPS = [
   { no: '01', label: '고사실 스캔', path: '/setup/room' },
   { no: '02', label: '배치 편집', path: '/setup/layout' },
-  { no: '03', label: '센서 연결', path: '/setup/sensors' },
-  { no: '04', label: '센서·구역', path: '/setup/placement' },
+  { no: '03', label: '센서·구역', path: '/setup/placement' },
+  { no: '04', label: '센서 연결', path: '/setup/sensors' },
   { no: '05', label: '기준선', path: '/setup/baseline' },
 ] as const;
 
