@@ -92,7 +92,8 @@ export function Shell() {
         <Link to={home} aria-label="홈">
           {shellClass ? <img className="home-logo" src="/images/signull-logo.png" width="82" height="48" alt="Signull" /> : <Logo />}
         </Link>
-        <p className="side-label">{shellClass === 'hq-dashboard-shell' || shellClass?.startsWith('hq-') ? '메뉴' : 'MENU'}</p>
+        {/* 본부 계정은 내 정보에서도 다른 본부 화면과 같은 "메뉴" 제목을 쓴다 */}
+        <p className="side-label">{user.role === 'hq_admin' && shellClass ? '메뉴' : 'MENU'}</p>
         <nav className="side-nav">
           {ROLE_NAV[user.role].map((item) => {
             const Icon = NAV_ICON[item.icon];
