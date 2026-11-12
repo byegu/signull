@@ -100,9 +100,11 @@ async function loadServerHq(wanted: string | null, signal: AbortSignal): Promise
   const overview = await loadHqOverview((exams) => pickExam(exams, wanted), '', signal);
   const examId = overview.exam?.examId ?? null;
   const period = activePeriod(overview.exam?.periods ?? []);
-  // 지금 교시의 세션 사건만 보여 준다. 교시가 없으면 고사실마다 서버가 고른 현재 세션의 사건
-  const events = (await Promise.all(period
-    ? period.sessions.map((session) => sessionEvents(session.sessionId, signal))
+  // 진행 중인 교시면 그 교시 세션의 사건, 아니면 고사실마다 서버가 고른 현재 세션의 사건.
+  // 서버는 진행 중 세션이 없으면 가장 최근 세션에 사건을 저장하므로, 시험 전에는 화면의 교시 대신 서버 규칙으로 읽는다
+  const live = period && LIVE_PERIOD.has(period.status) ? period : null;
+  const events = (await Promise.all(live
+    ? live.sessions.map((session) => sessionEvents(session.sessionId, signal))
     : overview.rooms.map((room) => roomEvents(room.roomId, signal)))).flat();
   const actions = Object.fromEntries(await Promise.all(events.map(async (event) => [event.eventId, await eventActions(event.eventId, signal)] as const)));
   return { overview, examId, period, events, actions };

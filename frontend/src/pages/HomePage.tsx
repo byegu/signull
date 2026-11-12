@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import type { SetupStep, SetupStepKey } from '../api';
 import { proctorCloud, proctorHome } from '../api/proctorHome';
 import { FloorPlan, layoutPlanProps } from '../components/FloorPlan';
-import { eventHits, eventSeatIds, useRoomEvents } from '../components/RoomEvents';
+import { RoomEvents, eventHits, eventSeatIds, useRoomEvents } from '../components/RoomEvents';
 import { Page } from '../components/Shell';
 import { PREPARATION_STEPS, REGISTRATION_STEPS, preparationCard, registrationCard, setupProgress, type HomeCard } from '../lib/setupProgress';
 import { usedSensors } from '../lib/sensorUse';
@@ -252,6 +252,12 @@ export function HomePage() {
                   </Link>
                 </div>
               )}
+            </section>
+          )}
+          {/* 알림을 놓쳐도 다시 볼 수 있게 배정 고사실의 사건 목록을 둔다. 번호는 평면도 빨간 표시 번호와 같다 */}
+          {room && (
+            <section className="card home-events">
+              <RoomEvents query={events} />
             </section>
           )}
           <section className="card home-schedule" id="home-schedule">
