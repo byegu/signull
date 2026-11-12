@@ -27,6 +27,7 @@ class FakeClient:
     def __init__(self, host, port, client_id, **kw):
         self.host, self.port, self.client_id, self.kw = host, port, client_id, kw
         self.connected, self.max_packet_size, self.sent = False, None, []
+        self.raw: list[bytes] = []   # up 으로 내보낸 바이트(PUBACK 을 못 받은 시도 포함 — 브로커는 받았을 수 있음)
         self.fail_at: set[int] = set()
         FakeClient.instances.append(self)
 
@@ -37,6 +38,8 @@ class FakeClient:
         if not self.connected:
             raise mqtt_lite.MqttError("연결되지 않음")
         n_up = sum(1 for t, *_ in self.sent if t.endswith("/up"))
+        if topic.endswith("/up"):
+            self.raw.append(bytes(payload))
         if topic.endswith("/up") and n_up in self.fail_at:
             self.fail_at.discard(n_up)
             self.connected = False
@@ -153,6 +156,47 @@ class PayloadTest(unittest.TestCase):
         self.assertEqual(second[0]["gw_boot_id"], ups(FakeClient.instances[0])[0]["gw_boot_id"])
         self.assertEqual(FakeClient.instances[1].sent[-2][1]["state"], "offline")   # 정상 종료: offline 후 끊음
         self.assertEqual(FakeClient.instances[1].sent[-1][0], "DISCONNECT")
+
+    def test_timeout_retry_resends_identical_bytes(self):
+        """PUBACK 시간 초과 뒤 재시도는 첫 시도와 같은 바이트(같은 t_publish_ms·items). 그 사이 줄은 다음 seq 로."""
+        clock = iter(range(1_700_000_000, 1_700_100_000))
+        with unittest.mock.patch.object(mqtt_out.time, "time", lambda: float(next(clock))):   # 부를 때마다 1초씩 흐름
+            out = make_out()
+            out.connect()
+            FakeClient.instances[0].fail_at = {0}
+            out.put(node(0))
+            with self.assertRaises(mqtt_lite.MqttError):
+                out.flush()                      # seq 0 PUBACK 시간 초과(브로커는 받았을 수 있음)
+            out.put(node(1))                     # 확인을 기다리는 사이 들어온 줄
+            out.put(node(2))
+            out.connect()
+            self.assertEqual(out.flush(), 2)
+        first, second = FakeClient.instances
+        self.assertEqual(second.raw[0], first.raw[0])   # 바이트까지 같음
+        a, b = ups(second)
+        self.assertEqual((a["seq"], a["record_from"], [it["src"] for it in a["items"]]), (0, 0, ["session", "node"]))
+        self.assertEqual((b["seq"], b["record_from"], b["items"]), (1, 2, [node(1), node(2)]))
+        self.assertEqual((out.stats["resent"], out.stats["sent_batches"], out.seq, len(out.buf)), (1, 2, 2, 0))
+
+    def test_overflow_while_pending_keeps_batch_bytes(self):
+        """확인 안 된 묶음의 줄이 넘침으로 buf 에서 밀려도 묶음은 그대로 다시 보내고, 유실로 세지 않는다."""
+        out = make_out(max_buffer=3)
+        out.connect()
+        FakeClient.instances[0].fail_at = {0}
+        out.put(node(0))
+        out.put(node(1))                         # buf: session, node0, node1
+        with self.assertRaises(mqtt_lite.MqttError):
+            out.flush()                          # 0..2 묶음 확인 안 됨
+        for i in range(2, 6):
+            out.put(node(i))                     # 묶음에 든 3줄 + node2 가 밀려남
+        self.assertEqual((out.base, out.stats["overflow"]), (4, 1))   # 진짜 유실은 node2 하나
+        out.connect()
+        self.assertEqual(out.flush(), 2)
+        first, second = FakeClient.instances
+        self.assertEqual(second.raw[0], first.raw[0])
+        a, b = ups(second)
+        self.assertEqual((a["seq"], a["record_from"], a["items"][1:]), (0, 0, [node(0), node(1)]))
+        self.assertEqual((b["seq"], b["record_from"], b["items"]), (1, 4, [node(3), node(4), node(5)]))   # 3 은 틈
 
     def test_privacy_block_counts_and_skips(self):
         out = make_out()

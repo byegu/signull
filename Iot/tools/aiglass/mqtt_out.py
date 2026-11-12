@@ -9,6 +9,9 @@ live 가 받은 줄을 Recorder 와 같은 모양(src session·node·dgram·mark
   - gw_boot_id 는 make live 실행마다 새 값(UTC 시각 + 임의 4자), record_file = <gw_boot_id>.jsonl,
     record_from = 그 스트림 안에서 묶음 첫 줄의 번호(0 = 맨 앞 session 줄).
   - seq 는 PUBACK 을 받은 뒤에만 +1. 끊기면 다시 연결해 확인된 record_from 부터 같은 seq 로 다시 보낸다.
+    확인 안 된 묶음은 만든 바이트 그대로 보관했다가 그대로 다시 보낸다(gateway_publish 의 pending 과 같음).
+    PUBACK 만 늦고 브로커는 이미 받은 경우 같은 (gateway_id, gw_boot_id, seq) 에 다른 내용이 가면
+    서버가 내용 불일치(409)로 거절해 줄이 유실되기 때문이다.
 - data_kind: 실장비(serial) = LIVE, 기록 재생(replay) = REPLAY, 합성(demo) = SYNTHETIC. live.run 이 원천으로 정한다.
 - LIVE 이고 녹화가 허용된 설정이면 같은 줄을 data/raw/<EXP>/mqtt/<gw_boot_id>.jsonl 에도 남긴다(로컬 원본).
   REPLAY·SYNTHETIC 은 메모리에만 두고 파일을 만들지 않는다.
@@ -96,7 +99,9 @@ class MqttOut:
         self.base = 0                    # buf[0] 의 스트림 줄 번호 = 다음 record_from
         self.next_no = 0                 # 다음에 받을 줄 번호
         self.seq = 0
-        self.stats = {"sent_items": 0, "sent_batches": 0, "blocked": 0, "overflow": 0, "too_big": 0}
+        # 보냈지만 PUBACK 을 못 받은 묶음 (seq, record_from, 줄 수, 페이로드 바이트). 다시 보낼 때 그대로 쓴다
+        self.pending: tuple[int, int, int, bytes] | None = None
+        self.stats = {"sent_items": 0, "sent_batches": 0, "blocked": 0, "overflow": 0, "too_big": 0, "resent": 0}
         self.client = None
         self.error: str | None = None
         self.stop = threading.Event()
@@ -129,8 +134,10 @@ class MqttOut:
             self.next_no += 1
             while len(self.buf) > self.max_buffer:   # 브로커가 오래 없을 때: 오래된 줄부터 버린다(받는 쪽은 record_from 틈으로 안다)
                 self.buf.popleft()
+                p = self.pending
+                if p is None or self.base >= p[1] + p[2]:   # 확인 안 된 묶음에 든 줄은 바이트로 보관 중이라 유실이 아니다
+                    self.stats["overflow"] += 1
                 self.base += 1
-                self.stats["overflow"] += 1
         return True
 
     # --- 발행 (전용 스레드) ---
@@ -157,34 +164,46 @@ class MqttOut:
         self.client, self.error = c, None
 
     def flush(self) -> int:
-        """쌓인 줄을 묶음으로 보낸다. 보낸 묶음 수. 실패하면 MqttError(확인 안 된 줄은 buf 에 그대로 남는다)."""
+        """쌓인 줄을 묶음으로 보낸다. 보낸 묶음 수. 실패하면 MqttError(확인 안 된 줄은 buf 에, 묶음 바이트는 pending 에 남는다).
+
+        확인 안 된 묶음이 있으면 새로 만들지 않고 보관한 바이트를 그대로 다시 보낸다(t_publish_ms·items 도 같음).
+        그 사이 넘침으로 buf 앞줄이 버려져도 묶음 내용은 바뀌지 않고, 확인되면 그 묶음 끝 번호까지만 buf 에서 지운다.
+        """
         n_batches = 0
         while True:
-            with self.lock:
-                if not self.buf:
-                    return n_batches
-                items = [self.buf[i] for i in range(min(self.max_items, len(self.buf)))]
-                record_from, seq = self.base, self.seq
-            data = self.payload(items, record_from, seq)
-            while len(data) > self.max_bytes and len(items) > 1:   # 1 MiB 를 넘으면 반씩 줄인다
-                items = items[:len(items) // 2]
-                data = self.payload(items, record_from, seq)
-            if len(data) > self.max_bytes:   # 줄 하나가 한도를 넘음: 보내지 않고 센다
+            if self.pending is None:
                 with self.lock:
-                    if self.base == record_from and self.buf:
-                        self.buf.popleft()
-                        self.base += 1
-                        self.stats["too_big"] += 1
-                continue
-            self.client.publish(self.topic_up, data, qos=1)   # PUBACK 까지 기다림
+                    if not self.buf:
+                        return n_batches
+                    items = [self.buf[i] for i in range(min(self.max_items, len(self.buf)))]
+                    record_from, seq = self.base, self.seq
+                data = self.payload(items, record_from, seq)
+                while len(data) > self.max_bytes and len(items) > 1:   # 1 MiB 를 넘으면 반씩 줄인다
+                    items = items[:len(items) // 2]
+                    data = self.payload(items, record_from, seq)
+                if len(data) > self.max_bytes:   # 줄 하나가 한도를 넘음: 보내지 않고 센다
+                    with self.lock:
+                        if self.base == record_from and self.buf:
+                            self.buf.popleft()
+                            self.base += 1
+                            self.stats["too_big"] += 1
+                    continue
+                with self.lock:
+                    self.pending = (seq, record_from, len(items), data)
+            else:
+                with self.lock:
+                    self.stats["resent"] += 1
+            seq, record_from, n, data = self.pending
+            self.client.publish(self.topic_up, data, qos=1)   # PUBACK 까지 기다림. 실패하면 pending 그대로 다음 연결에서 다시
             with self.lock:
                 # 기다리는 동안 넘침으로 앞줄이 버려졌을 수 있으니 이번 묶음 끝 번호까지만 지운다
-                drop = min(max(0, record_from + len(items) - self.base), len(self.buf))
+                drop = min(max(0, record_from + n - self.base), len(self.buf))
                 for _ in range(drop):
                     self.buf.popleft()
                 self.base += drop
-                self.seq += 1
-                self.stats["sent_items"] += len(items)
+                self.pending = None
+                self.seq = seq + 1
+                self.stats["sent_items"] += n
                 self.stats["sent_batches"] += 1
             n_batches += 1
 
