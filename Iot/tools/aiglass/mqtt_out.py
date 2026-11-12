@@ -5,8 +5,8 @@ live 가 받은 줄을 Recorder 와 같은 모양(src session·node·dgram·mark
 (팀 저장소 infra/sensor-forwarder/gateway_publish.py)과 같게 맞춘다. 토픽·페이로드·설정값은 제안이며 팀 확인이 필요하다.
 
 - 페이로드: {v:1, gateway_id, gw_boot_id, seq, data_kind, record_file, record_from, t_publish_ms, items}
-  - items 는 기록 줄을 고치지 않고 순서대로 싣는다. 한 묶음은 2000줄 이하, 1 MiB 이하.
-  - gw_boot_id 는 make live 실행마다 새 값(UTC 시각), record_file = <gw_boot_id>.jsonl,
+  - items 는 기록 줄을 고치지 않고 순서대로 싣는다. 한 묶음은 2000줄 이하, 900 KiB 이하(브로커 한도 1 MiB).
+  - gw_boot_id 는 make live 실행마다 새 값(UTC 시각 + 임의 4자), record_file = <gw_boot_id>.jsonl,
     record_from = 그 스트림 안에서 묶음 첫 줄의 번호(0 = 맨 앞 session 줄).
   - seq 는 PUBACK 을 받은 뒤에만 +1. 끊기면 다시 연결해 확인된 record_from 부터 같은 seq 로 다시 보낸다.
 - data_kind: 실장비(serial) = LIVE, 기록 재생(replay) = REPLAY, 합성(demo) = SYNTHETIC. live.run 이 원천으로 정한다.
@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import json
 import re
+import secrets
 import sys
 import threading
 import time
@@ -44,7 +45,7 @@ GATEWAY_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
 OUT_SRCS = ("node", "dgram", "marker", "pin")   # 계약 §3 items 의 src (session 은 이 모듈이 맨 앞에 한 줄 만든다)
 BATCH_S = 1.0
 MAX_ITEMS = 2000             # 서버 한도(묶음 원소 수)
-MAX_BYTES = 1024 * 1024      # 브로커 message_size_limit
+MAX_BYTES = 900 * 1024       # 브로커 message_size_limit 1 MiB 보다 여유(gateway_publish.MAX_PAYLOAD 와 같음)
 KEEPALIVE_S = 30
 MAX_BUFFER = 200_000         # 보내지 못한 줄을 메모리에 쌓는 한도. 넘치면 오래된 줄부터 버리고 센다
 RETRY_S = (1, 2, 5, 10, 30)  # 연결 실패 뒤 다시 시도할 간격
@@ -86,7 +87,7 @@ class MqttOut:
         self.batch_s, self.max_items, self.max_bytes = batch_s, max_items, max_bytes
         self.max_buffer, self.keepalive = max_buffer, keepalive
         self.log = log or (lambda s: print(s, file=sys.stderr))
-        self.gw_boot_id = run_id(utc_now())
+        self.gw_boot_id = run_id(utc_now()) + "-" + secrets.token_hex(2)   # 같은 초에 다시 켜도 겹치지 않게(gateway_publish 와 같은 형식)
         self.record_file = f"{self.gw_boot_id}.jsonl"
         base = f"signull/{env}/v1/gw/{gateway_id}"
         self.topic_up, self.topic_status = f"{base}/up", f"{base}/status"
