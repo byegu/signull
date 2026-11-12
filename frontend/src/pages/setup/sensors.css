@@ -96,3 +96,6 @@
 @media (max-width: 760px) {
   .sensor-row-seen { display: none; }
 }
+.sensor-list-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 24px 0 8px; }
+.sensor-list-head p { margin: 0; }
+.sensor-connect-page .sensor-list-head .btn { min-height: 34px; }

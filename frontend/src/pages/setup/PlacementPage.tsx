@@ -2,6 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Link, useNavigate } from 'react-router-dom';
 import { api, type RoomLayout, type SensorPlacement, type Zone } from '../../api';
+import { mirrorPlacementToMock, saveRoomSensorPlacements } from '../../api/placementSync';
+import { isServerProctor, loadProctorWorkspace } from '../../api/service';
+import { useAuth } from '../../app/authContext';
 import { FloorPlan, layoutPlanProps } from '../../components/FloorPlan';
 import { Page } from '../../components/Shell';
 import { SetupSteps } from '../../components/SetupSteps';
@@ -37,6 +40,11 @@ function Check() {
 export function PlacementPage() {
   const navigate = useNavigate();
   const home = useAsync(() => api.getHome());
+  // 서버 감독관: 센서 목록·설치 위치는 서버 고사실 센서를 쓰고, 저장도 서버에 한다 (S15P31B104-199).
+  // 감독관 위치 같은 구역과 고사실 평면은 지금처럼 목업 세션(서버 배치를 옮겨 둔 것)에서 읽는다
+  const { user } = useAuth();
+  const managed = isServerProctor(user);
+  const server = useAsync(() => (managed ? loadProctorWorkspace() : Promise.resolve(null)));
   const [sensors, setSensors] = useState<SensorPlacement[]>([]);
   const [zones, setZones] = useState<Zone[]>([]);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -53,16 +61,20 @@ export function PlacementPage() {
 
   useEffect(() => {
     const l = home.data?.layout;
-    if (!l) return;
+    if (!l || (managed && !server.data)) return;
     const zs = withoutCollection(l.zones);
-    setBaseline({ sensors: l.sensors, zones: zs });
-    setSensors(l.sensors);
+    // 서버에 저장된 설치 위치가 있으면 그것을, 아직 하나도 없으면(처음 지정) 목업 세션의 기본 위치를 쓴다
+    const serverSensors = server.data?.layout?.sensors ?? [];
+    const ss = managed && serverSensors.length ? serverSensors : l.sensors;
+    setBaseline({ sensors: ss, zones: zs });
+    setSensors(ss);
     setZones(zs);
-  }, [home.data]);
+  }, [home.data, server.data, managed]);
 
   const room = home.data?.room;
   const layout = home.data?.layout;
-  const nodes = home.data?.sensors ?? [];
+  // 서버 감독관은 서버에 등록된 센서(이름·번호가 센서 연결 화면과 같다), 목업은 목업 센서
+  const nodes = (managed ? server.data?.sensors : home.data?.sensors) ?? [];
   // 스캔 사진 마커로 찾은 센서 위치. 확인 중인 스캔이 지금 교실과 같은 크기일 때만 쓴다
   const markerSensors = useMemo(() => {
     const d = loadDraft();
@@ -118,10 +130,10 @@ export function PlacementPage() {
         </div>
       </Page>
     );
-  if (!room || !layout)
+  if (!room || !layout || (managed && !server.data))
     return (
       <Page crumbs={['감독관', TITLE]}>
-        <p className="muted">{home.error ?? '불러오는 중…'}</p>
+        <p className="muted">{home.error ?? server.error ?? '불러오는 중…'}</p>
       </Page>
     );
 
@@ -176,7 +188,12 @@ export function PlacementPage() {
     setBusy(true);
     setSaveError(null);
     try {
-      await api.savePlacement(sensors, zones);
+      if (managed && server.data) {
+        // 센서는 서버에 저장해 센서 연결 화면과 맞추고, 구역·진행 표시는 목업 세션에 남긴다
+        const ws = server.data;
+        await saveRoomSensorPlacements(ws.serverRoom.roomId, ws.serverRoom.layout, sensors);
+        mirrorPlacementToMock(sensors, zones);
+      } else await api.savePlacement(sensors, zones);
       // 다음 화면으로 이동하기 전에 차단 조건을 해제한다.
       flushSync(() => {
         setBaseline({ sensors, zones });
@@ -276,9 +293,15 @@ export function PlacementPage() {
               {placedCount} / {total}
             </span>
           </p>
-          <p className="placement-summary">
-            센서 {sensors.length}개 · 감독관 위치 {proctor ? '지정됨' : '미지정'}
-          </p>
+          {/* 센서 연결 화면과 오갈 수 있게. 저장 안 한 변경이 있으면 이탈 확인 창이 먼저 뜬다 */}
+          <div className="placement-summary-row">
+            <p className="placement-summary">
+              센서 {sensors.length}개 · 감독관 위치 {proctor ? '지정됨' : '미지정'}
+            </p>
+            <Link to="/setup/sensors" className="btn btn-sm">
+              ← 연결 상태 보기
+            </Link>
+          </div>
           <fieldset disabled={busy} className="placement-fields">
             <ul className="placement-sensor-list" aria-label="센서 목록">
               {sensors.map((s) => {
@@ -398,7 +421,7 @@ export function PlacementPage() {
 
       <div className="actions">
         <button type="button" className="btn" disabled={busy} onClick={goBack}>
-          ← 이전
+          ← 이전 · 센서 연결
         </button>
         <div className="right">
           {saveError && (

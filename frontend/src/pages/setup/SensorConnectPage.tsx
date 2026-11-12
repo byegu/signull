@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api, type RoomLayout, type SensorExcludeReason, type SensorExclusion, type SensorNode } from '../../api';
-import { isServerProctor, loadProctorWorkspace, pollRoomSensors, type ProctorWorkspace } from '../../api/service';
+import { pollUsedRoomSensors } from '../../api/placementSync';
+import { isServerProctor, loadProctorWorkspace, type ProctorWorkspace } from '../../api/service';
 import { useAuth } from '../../app/authContext';
 import { Page } from '../../components/Shell';
 import { SetupSteps } from '../../components/SetupSteps';
@@ -69,7 +70,8 @@ export function SensorConnectPage() {
   const roomId = managed ? (home.data as ProctorWorkspace | null)?.serverRoom.roomId : undefined;
   useEffect(() => {
     if (!roomId) return;
-    return pollRoomSensors(
+    // 센서·구역 지정에서 뺀(사용 안 함) 센서는 목록과 연결 조건에서 뺀다 (S15P31B104-199)
+    return pollUsedRoomSensors(
       roomId,
       (next) => {
         setServerNodes(next);
@@ -206,7 +208,13 @@ export function SensorConnectPage() {
 
           {nodes.length > 0 && (
             <>
-              <p className="sensor-small sensor-list-label">센서별 상태 · 응답 없는 센서가 위에 있어요</p>
+              {/* 연결과 상관없이 센서를 빼거나 위치를 고치러 바로 갈 수 있게 한다. 거기서 뺀 센서는 이 목록에서 빠진다 */}
+              <div className="sensor-list-head">
+                <p className="sensor-small">센서별 상태 · 응답 없는 센서가 위에 있어요</p>
+                <Link to="/setup/placement" className="btn btn-sm">
+                  센서 빼기·위치 고치기 →
+                </Link>
+              </div>
               <ul className="sensor-list" aria-label="센서별 상태">
                 {sorted.map((node) => {
                   const on = !allOnline && !noSignal && selectedNode?.sensorNodeId === node.sensorNodeId;
