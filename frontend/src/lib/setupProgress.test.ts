@@ -122,11 +122,11 @@ describe('홈 시험 준비 카드 (분기 우선순위)', () => {
     expect(c.primary?.path).not.toBe('/setup/baseline');
   });
 
-  it('준비를 모두 마치면 센서 연결 상태 보기와 탐지 시험 경로를 준다', () => {
+  it('준비를 모두 마치면 센서 연결 상태 보기만 주고 탐지 시험으로는 보내지 않는다', () => {
     const c = preparationCard(steps({ ...REGISTERED, sensors: 'done', placement: 'done', baseline: 'done' }));
     expect(c.tone).toBe('done');
     expect(c.primary).toEqual({ label: '센서 연결 상태 보기', path: '/setup/sensors' });
-    expect(c.secondary).toEqual({ label: '탐지 시험 해보기', path: '/setup/detect-test' });
+    expect(c.secondary).toBeNull();
   });
 
   it('다시 모델링해 등록이 풀리면 준비 단계가 끝나 있어도 등록 후 진행 안내로 돌아간다', () => {

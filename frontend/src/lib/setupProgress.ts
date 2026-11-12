@@ -110,7 +110,8 @@ export function preparationCard(steps: SetupStep[], offlineSensorNames: string[]
       title: '시험 전 준비를 마쳤어요',
       description: '완료한 단계도 다시 확인하거나 수정할 수 있어요.',
       primary: { label: '센서 연결 상태 보기', path: SETUP_STEP_PATH.sensors },
-      secondary: { label: '탐지 시험 해보기', path: '/setup/detect-test' },
+      // 탐지 시험은 현장 노트북 프로그램이 대신해 흐름에서 뺀다 (S15P31B104-200). 화면(/setup/detect-test)은 남아 있다
+      secondary: null,
     };
   const warn = prep.find((s) => s.state === 'warn');
   if (warn) {
