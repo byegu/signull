@@ -706,3 +706,7 @@ a { color: inherit; }
   .sidebar .side-sound, .sidebar .side-user .side-logout { min-height: 44px; }
   .sidebar .side-user .side-sound + .side-logout { margin-top: 0; }
 }
+/* 감독관 홈: D-day 를 시험 날짜 바로 옆 배지로 (S15P31B104-194). 당일은 강조색, 지난 시험은 옅게 */
+.proctor-home .home-dday { display: inline-block; margin: 0 2px; padding: 0 8px; border-radius: 999px; background: var(--ink); color: white; font-size: 12px; font-weight: 700; line-height: 20px; vertical-align: 1px; font-variant-numeric: tabular-nums; }
+.proctor-home .home-dday.is-today { background: #c7472d; }
+.proctor-home .home-dday.is-past { background: #e4e4e2; color: var(--muted); }
