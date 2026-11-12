@@ -28,3 +28,18 @@
   .hq-dashboard-shell .topbar { padding: 12px 16px; }
   .hq-proctors-shell .proctors-page h1 { font-size: 24px; }
 }
+
+/* 사이드바 아래 "역할 · 기관" 줄은 어느 화면에서도 한 줄로. 넘치면 말줄임(…)으로 자르고, › 표시와 겹치지 않게 오른쪽 여백만 남긴다 */
+.design-shell .side-user > a { padding-right: 14px; max-width: 100%; box-sizing: border-box; }
+.design-shell .side-user > a span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: -0.01em; }
+
+/* 실시간 탐지도 대시보드와 같은 사이드바 폭·메뉴 크기·활성 메뉴 색 (실시간만 220px·회색이었음) */
+/* 좁은 화면(1150px 이하)은 실시간 화면 자체 규칙 그대로 둔다 */
+@media (min-width: 1151px) {
+  .shell.hq-live-shell { grid-template-columns: 240px minmax(0, 1fr); }
+}
+@media (min-width: 761px) {
+  .hq-dashboard-shell.hq-live-shell .home-logo { margin: 0 4px 40px; }
+  .hq-dashboard-shell.hq-live-shell .side-nav a { padding: 9px 12px; font-size: 14px; }
+}
+.hq-dashboard-shell.hq-live-shell .side-nav a.active { background: #ffede3; }
