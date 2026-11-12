@@ -1,11 +1,13 @@
 import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
+import { sensorAgentZipPlugin } from './sensor-agent-zip';
 
 export default defineConfig(({ mode }) => {
   // Windows 소켓 오류로 BE 를 ::1 에 띄웠으면 .env.local 에 SERVICE_API_PROXY=http://[::1]:8080 (docs/backend-bootstrap.md)
   const service = loadEnv(mode, process.cwd(), '').SERVICE_API_PROXY || 'http://127.0.0.1:8080';
   return {
-    plugins: [react()],
+    // 센서 연결 화면의 '노트북 프로그램 받기' (infra/sensor-forwarder → /downloads/signull-sensor.zip)
+    plugins: [react(), sensorAgentZipPlugin()],
     server: {
       port: 5173,
       // /api/v1 은 service-api(bootRun 8080). 나머지 /api 는 아직 합의 전 초안 경로(api/http.ts).

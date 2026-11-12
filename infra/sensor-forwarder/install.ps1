@@ -9,6 +9,8 @@ New-Item -ItemType Directory -Force -Path $dest | Out-Null
 foreach ($f in 'agent.py', 'forward.py', 'signull_sensor.pyw') {
     Copy-Item -Force (Join-Path $PSScriptRoot $f) $dest
 }
+# 웹에서 받은 zip 을 풀면 '인터넷에서 받은 파일' 표시가 붙는다. 설치한 사본에서는 지운다
+Get-ChildItem $dest -File | Unblock-File
 
 # 창 없는 pythonw.exe 찾기 (py 런처 → python 순서)
 $python = $null

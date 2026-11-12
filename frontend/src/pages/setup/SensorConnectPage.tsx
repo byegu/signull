@@ -9,6 +9,9 @@ import { affectedSeats, EXCLUDE_REASONS } from '../../lib/sensorExclude';
 import { errorMessage, useAsync } from '../../lib/useAsync';
 import './sensors.css';
 
+// 빌드 때 infra/sensor-forwarder 를 묶어 싣는 파일 (frontend/sensor-agent-zip.ts 의 SENSOR_AGENT_ZIP 과 같은 경로)
+const SENSOR_AGENT_DOWNLOAD = 'downloads/signull-sensor.zip';
+
 const STATUS_LABEL = { online: '연결됨', offline: '확인 필요', connecting: '연결 중', delayed: '응답 지연' } as const;
 
 function ago(iso: string | null, now: number) {
@@ -222,6 +225,18 @@ export function SensorConnectPage() {
             )}
             <p className="sensor-small">문제가 지속되면 운영팀에 문의해 주세요.</p>
           </section>
+          {managed && (
+            <section className="card">
+              <h2>현장 노트북 프로그램</h2>
+              <p>센서 신호는 노트북의 ‘Signull 센서 연결’ 창이 받아 서버로 보내요. 창을 켜 둔 채 이 화면에서 확인하세요.</p>
+              <p className="sensor-small">
+                처음 쓰는 노트북(Windows, Python 3 필요)이면 받아서 압축을 풀고 install.cmd 를 더블클릭하세요. 처음 열 때 운영팀에게 받은 접속 키를 넣어요.
+              </p>
+              <a className="btn" href={`${import.meta.env.BASE_URL}${SENSOR_AGENT_DOWNLOAD}`} download>
+                노트북 프로그램 받기
+              </a>
+            </section>
+          )}
           <section className="card">
             <h2>센서별 마지막 응답</h2>
             <ul className="sensor-response-list">
@@ -345,7 +360,7 @@ function SensorFocus({
         <>
           <ol className="sensor-check">
             <li>센서 전원과 표시등을 확인해 주세요.</li>
-            <li>현장 노트북의 수집 프로그램(make live)과 상태 전달기가 켜져 있는지 확인해 주세요.</li>
+            <li>현장 노트북에서 바탕화면의 ‘Signull 센서 연결’ 창이 켜져 있는지 확인해 주세요.</li>
             <li>다시 확인해도 응답이 없으면 운영팀에 센서 교체를 요청해 주세요.</li>
           </ol>
           <div className="sensor-main-actions">

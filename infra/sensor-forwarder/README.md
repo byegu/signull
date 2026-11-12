@@ -7,7 +7,9 @@
 
 `signull_sensor.pyw` 가 Windows 핫스팟 주소의 UDP 7777 에서 센서 데이터그램을 **직접** 받는다. `make live`·WSL·net-relay 는 필요 없다.
 
-**설치 (한 번)** — 저장소가 있는 곳에서 PowerShell:
+**설치 (한 번)** — 웹 화면(시험 준비 → 03 센서 연결)의 **노트북 프로그램 받기** → `signull-sensor.zip` 압축 풀기 → `install.cmd` 더블클릭.
+zip 은 FE 빌드 때 이 폴더 파일로 만들어진다(`frontend/sensor-agent-zip.ts`, 접속 키는 넣지 않음). SmartScreen 경고가 뜨면 "추가 정보 → 실행".
+저장소가 있으면 직접 설치해도 된다:
 ```powershell
 powershell -ExecutionPolicy Bypass -File infra\sensor-forwarder\install.ps1
 # WSL 에서: powershell.exe -ExecutionPolicy Bypass -File "$(wslpath -w infra/sensor-forwarder/install.ps1)"
