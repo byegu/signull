@@ -35,6 +35,7 @@ import { SERVICE_API, hasServiceToken, isServerProctor } from './api/service';
 import { syncServerRoomToMock } from './api/proctorHome';
 import { useAsync } from './lib/useAsync';
 import { Page } from './components/Shell';
+import { AppError } from './components/AppError';
 import { HqServerUnavailable } from './pages/hq/HqServerPage';
 import { HqViewProvider } from './pages/hq/hqView';
 
@@ -79,7 +80,8 @@ function RequireRole({ role }: { role: Role }) {
 }
 
 const router = createBrowserRouter(createRoutesFromElements(
-  <>
+  // 화면을 그리다 난 오류(재배포로 사라진 3D 파일 등)는 기본 오류 화면 대신 AppError 가 안내한다
+  <Route errorElement={<AppError />}>
     <Route path="/login" element={<LoginPage />} />
     <Route path="/join" element={<JoinPage />} />
     <Route path="/waiting" element={<WaitingPage />} />
@@ -126,7 +128,7 @@ const router = createBrowserRouter(createRoutesFromElements(
       </Route>
     </Route>
     <Route path="*" element={<Navigate to="/" replace />} />
-  </>,
+  </Route>,
 ));
 
 export function App() {
