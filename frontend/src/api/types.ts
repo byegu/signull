@@ -139,7 +139,8 @@ export interface RoomLayout {
   sensors: SensorPlacement[];
 }
 
-export type SensorStatus = 'online' | 'offline' | 'connecting';
+/** delayed: 서버 DELAYED — 수집기(노트북)가 받던 데이터가 늦어짐. 연결된 것으로 치지 않는다 (S15P31B104-197) */
+export type SensorStatus = 'online' | 'offline' | 'connecting' | 'delayed';
 
 /** sensor_node */
 export interface SensorNode {
@@ -154,6 +155,8 @@ export interface SensorNode {
   excluded?: SensorExclusion | null;
   /** 서버 센서의 DB ID(sensor_node_id). sensorNodeId는 화면용 설치 번호라 저장할 때 이 값을 쓴다 */
   serverNodeId?: string;
+  /** 서버 장치 UID (예: OBS-B01). MAC 원문이 아니다 */
+  nodeUid?: string;
 }
 
 /** B-07a 센서를 빼는 사유. 리포트에 남는다 */

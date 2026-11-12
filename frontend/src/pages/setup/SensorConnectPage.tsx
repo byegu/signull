@@ -1,13 +1,15 @@
-import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { api, type SensorExcludeReason, type SensorNode } from '../../api';
+import { useEffect, useMemo, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { api, type RoomLayout, type SensorExcludeReason, type SensorExclusion, type SensorNode } from '../../api';
+import { isServerProctor, loadProctorWorkspace, pollRoomSensors, type ProctorWorkspace } from '../../api/service';
+import { useAuth } from '../../app/authContext';
 import { Page } from '../../components/Shell';
 import { Modal } from '../../components/ui';
 import { affectedSeats, EXCLUDE_REASONS } from '../../lib/sensorExclude';
 import { errorMessage, useAsync } from '../../lib/useAsync';
 import './sensors.css';
 
-const STATUS_LABEL = { online: '연결됨', offline: '확인 필요', connecting: '연결 중' } as const;
+const STATUS_LABEL = { online: '연결됨', offline: '확인 필요', connecting: '연결 중', delayed: '응답 지연' } as const;
 
 function ago(iso: string | null, now: number) {
   if (!iso) return '—';
@@ -21,10 +23,29 @@ const isExcluded = (node: SensorNode) => node.status !== 'online' && !!node.excl
 const statusText = (node: SensorNode) => (isExcluded(node) ? '제외됨' : STATUS_LABEL[node.status]);
 const reasonLabel = (node: SensorNode) => EXCLUDE_REASONS.find((item) => item.key === node.excluded?.reason)?.label;
 
+/**
+ * 저장된 설치 좌표로 위치 안내를 만든다. 좌표가 없으면 미입력으로 둔다(실험실 배치 안내를 추정해 넣지 않는다).
+ * 원점은 고사실 FRONT_LEFT(앞-왼쪽), y 가 커질수록 뒤
+ */
+export function placementHint(layout: RoomLayout | null | undefined, room: { widthM: number; depthM: number } | null | undefined, sensorNodeId: number): string {
+  const p = layout?.sensors.find((s) => s.sensorNodeId === sensorNodeId);
+  if (!p || !room) return '설치 위치 미입력';
+  return `${p.posYM < room.depthM / 2 ? '앞' : '뒤'} ${p.posXM < room.widthM / 2 ? '왼쪽' : '오른쪽'}`;
+}
+
 export function SensorConnectPage() {
   const navigate = useNavigate();
-  const home = useAsync(() => api.getHome());
-  const [nodes, setNodes] = useState<SensorNode[]>([]);
+  const [params] = useSearchParams();
+  const selectedRoomId = params.get('room') || undefined;
+  const { user } = useAuth();
+  // 서버 감독관: service-api 고사실 센서(현장 노트북 전달기가 올린 상태). 그 밖(목업 로그인)은 실제 센서와 연결할 수 없다 (S15P31B104-197)
+  const managed = isServerProctor(user);
+  const home = useAsync(() => (managed ? loadProctorWorkspace(selectedRoomId) : api.getHome()));
+  const [serverNodes, setServerNodes] = useState<SensorNode[]>([]);
+  // B-07a 제외는 서버 계약이 없어 이 화면에서만 기억한다. 다시 연결되면 isExcluded 가 자동으로 풀린다
+  const [exclusions, setExclusions] = useState<Record<number, SensorExclusion>>({});
+  const [refresh, setRefresh] = useState(0);
+  const [pollError, setPollError] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [activeId, setActiveId] = useState<number | null>(null);
   const [pending, setPending] = useState<number | null>(null);
@@ -33,8 +54,31 @@ export function SensorConnectPage() {
   const [reason, setReason] = useState<SensorExcludeReason>('power');
   const [error, setError] = useState<string | null>(null);
 
-  // heartbeat 실시간 구독 (실서버: WebSocket)
-  useEffect(() => api.subscribeSensors(setNodes), []);
+  // [목업] heartbeat 구독. 실제 센서 연결로 바꾸면서 주석으로 남긴다 (S15P31B104-197)
+  // useEffect(() => api.subscribeSensors(setNodes), []);
+  const roomId = managed ? (home.data as ProctorWorkspace | null)?.serverRoom.roomId : undefined;
+  useEffect(() => {
+    if (!roomId) return;
+    return pollRoomSensors(
+      roomId,
+      (next) => {
+        setServerNodes(next);
+        setPollError(null);
+      },
+      (err) => setPollError(errorMessage(err)),
+    );
+  }, [roomId, refresh]);
+  const layout = home.data?.layout;
+  const room = home.data?.room;
+  const nodes = useMemo(
+    () =>
+      serverNodes.map((node) => ({
+        ...node,
+        positionHint: placementHint(layout, room, node.sensorNodeId),
+        excluded: node.status === 'online' ? null : (exclusions[node.sensorNodeId] ?? null),
+      })),
+    [serverNodes, exclusions, layout, room],
+  );
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
@@ -47,7 +91,6 @@ export function SensorConnectPage() {
   const missing = nodes.filter((node) => node.status !== 'online' && !node.excluded);
   const ready = nodes.length > 0 && missing.length === 0 && excluded.length <= 1;
   const skipTarget = missing.length === 1 && excluded.length === 0 && missing[0].status === 'offline' ? missing[0] : null;
-  const layout = home.data?.layout;
   const skipSeats = skipTarget && layout ? affectedSeats(layout, skipTarget.sensorNodeId) : [];
   // 크게 보여 줄 센서: 직접 고른 센서가 목록에 있으면 그대로, 없으면 미연결 → 제외 → 나머지 순
   const selectedNode = nodes.find((node) => node.sensorNodeId === activeId) ?? missing[0] ?? excluded[0] ?? nodes[0];
@@ -58,7 +101,10 @@ export function SensorConnectPage() {
     setPending(node.sensorNodeId);
     setError(null);
     try {
-      await api.reconnectSensor(node.sensorNodeId);
+      // [목업] await api.reconnectSensor(node.sensorNodeId);
+      // 실제 센서는 서버가 다시 연결시킬 수 없다(명령 계약 없음). 전원·노트북 수집기를 확인한 뒤 상태를 바로 다시 읽는다
+      setRefresh((n) => n + 1);
+      await new Promise((resolve) => setTimeout(resolve, 1000));
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -71,7 +117,9 @@ export function SensorConnectPage() {
     setExcluding(true);
     setError(null);
     try {
-      await api.excludeSensor(skipTarget.sensorNodeId, reason);
+      // [목업] await api.excludeSensor(skipTarget.sensorNodeId, reason);
+      // 세션 센서 제외 API(/sessions/{id}/sensor-exclusions)는 아직 501 이라 화면에서만 뺀다
+      setExclusions((prev) => ({ ...prev, [skipTarget.sensorNodeId]: { reason, excludedAt: new Date().toISOString() } }));
       setExcludeOpen(false);
     } catch (err) {
       setError(errorMessage(err));
@@ -98,6 +146,16 @@ export function SensorConnectPage() {
       {home.error && (
         <p className="error-text" role="alert">
           {home.error}
+        </p>
+      )}
+      {!managed && (
+        <p className="error-text" role="alert">
+          실제 센서 상태는 서버 감독관 로그인에서만 볼 수 있어요. 감독관 코드로 다시 로그인해 주세요.
+        </p>
+      )}
+      {pollError && (
+        <p className="error-text" role="alert">
+          센서 상태를 불러오지 못했어요 · {pollError}
         </p>
       )}
 
@@ -176,7 +234,7 @@ export function SensorConnectPage() {
                       {/* 끊긴 센서의 마지막 값은 지금 값처럼 보일 수 있어 연결된 센서만 보여 준다 */}
                       신호 세기 {node.status === 'online' && node.lastRssi !== null ? `${node.lastRssi} dBm` : '연결되면 표시돼요'}
                       <br />
-                      MAC ··:{node.macSuffix}
+                      {node.nodeUid ? `장치 ${node.nodeUid}` : `MAC ··:${node.macSuffix}`}
                     </p>
                   </details>
                 </li>
@@ -287,11 +345,12 @@ function SensorFocus({
         <>
           <ol className="sensor-check">
             <li>센서 전원과 표시등을 확인해 주세요.</li>
-            <li>다시 연결해도 응답이 없으면 운영팀에 센서 교체를 요청해 주세요.</li>
+            <li>현장 노트북의 수집 프로그램(make live)과 상태 전달기가 켜져 있는지 확인해 주세요.</li>
+            <li>다시 확인해도 응답이 없으면 운영팀에 센서 교체를 요청해 주세요.</li>
           </ol>
           <div className="sensor-main-actions">
             <button type="button" className="btn btn-primary" disabled={busy || node.status === 'connecting'} onClick={() => onReconnect(node)}>
-              {connecting ? '연결 중…' : `${node.name} 다시 연결`}
+              {connecting ? '확인 중…' : `${node.name} 다시 확인`}
             </button>
             {/* B-07b 센서 교체는 API 가 아직 없어 화면에서 하지 않는다. 가짜 후보·완료 상태를 만들지 않는다 */}
             <span className="sensor-replace-note">

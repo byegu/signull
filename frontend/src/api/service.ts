@@ -184,7 +184,7 @@ export function sensorPlacements(sensors: { label: string; roomId: string | null
 }
 
 interface ServerSensor {
-  nodeId: string; label: string; status: string; roomId: string | null; observedAt: string | null;
+  nodeId: string; nodeUid?: string; label: string; status: string; roomId: string | null; observedAt: string | null;
   placement: { x?: number; y?: number; z?: number; enabled?: boolean } | null;
 }
 /**
@@ -202,12 +202,41 @@ async function listRoomSensors(roomId: string, signal?: AbortSignal): Promise<Se
   } while (cursor);
   return items;
 }
+/** 서버 sensor_node.status → 화면 상태. UNKNOWN(보고 전)·OFFLINE 은 확인 필요 */
+export function sensorStatus(status: string): SensorNode['status'] {
+  return status === 'ONLINE' ? 'online' : status === 'DELAYED' ? 'delayed' : 'offline';
+}
+
+/**
+ * 고사실 센서 상태를 주기적으로 다시 읽는다 (S15P31B104-197).
+ * 상태는 현장 노트북 전달기가 PUT /api/v1/collector/sensor-heartbeats 로 올린 값이다. 서버 푸시 계약이 없어 폴링한다.
+ * 이전 요청이 끝나기 전에는 다음 요청을 보내지 않는다. 반환 함수로 멈춘다
+ */
+export function pollRoomSensors(roomId: string, onChange: (nodes: SensorNode[]) => void, onError: (err: unknown) => void, intervalMs = 1000): () => void {
+  const abort = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const tick = async () => {
+    try {
+      onChange((await roomSensors(roomId, abort.signal)).nodes);
+    } catch (err) {
+      if (abort.signal.aborted) return;
+      onError(err);
+    }
+    if (!abort.signal.aborted) timer = setTimeout(tick, intervalMs);
+  };
+  void tick();
+  return () => {
+    abort.abort();
+    clearTimeout(timer);
+  };
+}
+
 export async function roomSensors(roomId: string, signal?: AbortSignal): Promise<{ nodes: SensorNode[]; placements: SensorPlacement[] }> {
   const items = await listRoomSensors(roomId, signal);
   const numbers = displayNumbers(items.map((s) => s.label));
   const nodes: SensorNode[] = items.map((s, i) => ({
-    sensorNodeId: numbers[i].id, name: s.label, positionHint: '', macSuffix: '', status: s.status === 'ONLINE' ? 'online' : 'offline',
-    lastRssi: null, lastSeenAt: s.observedAt, serverNodeId: s.nodeId,
+    sensorNodeId: numbers[i].id, name: s.label, positionHint: '', macSuffix: '', status: sensorStatus(s.status),
+    lastRssi: null, lastSeenAt: s.observedAt, serverNodeId: s.nodeId, nodeUid: s.nodeUid,
   }));
   return { nodes, placements: sensorPlacements(items, roomId) };
 }
