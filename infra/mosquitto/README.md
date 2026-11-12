@@ -49,9 +49,9 @@
 ```sh
 # 서버에서. 비밀번호는 셸 기록에 남지 않게 프롬프트로 입력합니다.
 f=/srv/signull/dev/mqtt/passwd
-docker run --rm -it -v "$(dirname "$f")":/p eclipse-mosquitto:2 \
+sudo docker run --rm -it -v "$(dirname "$f")":/p eclipse-mosquitto:2 \
   mosquitto_passwd /p/passwd <gatewayId>       # 파일이 없으면 -c 를 붙여 처음 1회 생성
-# 브로커(uid 1883)만 읽게 합니다.
+# 브로커(uid 1883)만 읽게 합니다. 파일을 고칠 때마다 다시 합니다.
 sudo chown 1883:1883 "$f" && sudo chmod 600 "$f"
 ```
 

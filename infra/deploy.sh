@@ -35,6 +35,38 @@ if ! printf '%s\n' "$compose" | grep -Fq -- "\"--signull.dev-proctor.enabled=$de
 fi
 printf '%s\n' "$compose" > "$dir/compose.yaml"
 
+# MQTT 브로커(S15P31B104-204). compose.server.yml 의 profile "mqtt" 로 켜고 끕니다.
+#   dev : 비밀번호 파일이 있으면 켭니다. 없으면 경고만 하고 브로커 없이 배포를 계속합니다.
+#   prod: 기본으로 끕니다. .env 에 MQTT_ENABLED=true 를 두면 켜고, 그때는 파일이 꼭 있어야 합니다.
+# 계정·인증서 준비는 docs/infra-setup.md 의 "MQTT 브로커"와 infra/mosquitto/README.md.
+env_value() { sed -n "s/^$1=//p" "$dir/.env" | tail -1; }
+case "$env" in
+  dev) mqtt_wanted=true ;;
+  prod) mqtt_wanted=$(env_value MQTT_ENABLED) ;;
+esac
+mqtt=
+if [ "$mqtt_wanted" = true ]; then
+  # Compose 와 같이 상대 경로는 /srv/signull/<env> 기준입니다.
+  passwd=$(env_value MQTT_PASSWD_FILE)
+  passwd=${passwd:-./mqtt/passwd}
+  case "$passwd" in /*) ;; *) passwd="$dir/${passwd#./}" ;; esac
+  if [ -f "$passwd" ]; then
+    mqtt=mqtt
+    mkdir -p "$dir/mosquitto"
+    cp infra/mosquitto/mosquitto.server.conf infra/mosquitto/acl.server "$dir/mosquitto/"
+  elif [ "$env" = dev ]; then
+    echo "경고: MQTT 비밀번호 파일($passwd)이 없어 브로커 없이 배포합니다. 게이트웨이 수신은 안 됩니다."
+  else
+    echo "MQTT_ENABLED=true 인데 MQTT 비밀번호 파일($passwd)이 없습니다."
+    exit 1
+  fi
+else
+  echo "$env: MQTT 브로커를 띄우지 않습니다(MQTT_ENABLED=true 가 아님)."
+fi
+# 환경 변수가 .env 의 COMPOSE_PROFILES 보다 우선합니다. 비어 있으면 브로커는 뜨지 않습니다.
+COMPOSE_PROFILES=$mqtt
+export COMPOSE_PROFILES
+
 # 먼저 멈춥니다. 두 가지 이유가 있습니다.
 #  1. docker compose up -d 는 "설정"이 바뀌어야 컨테이너를 다시 만듭니다. jar 은
 #     바인드 마운트라 파일만 바뀌고 설정은 그대로여서, 멈추지 않으면 새 jar 을
@@ -52,6 +84,14 @@ rsync -a --delete frontend/dist/ "$dir/web/"
 cd "$dir"
 docker compose up -d --remove-orphans
 
+if [ -n "$mqtt" ]; then
+  # 계정·ACL 파일만 바뀌면 컨테이너가 다시 만들어지지 않으므로 다시 읽게 합니다(연결은 유지).
+  docker compose kill -s HUP mosquitto >/dev/null 2>&1 || true
+else
+  # 브로커를 끈 뒤에도 예전 컨테이너가 남아 포트를 잡고 있지 않게 치웁니다. 데이터 볼륨은 남깁니다.
+  docker compose rm -sf mosquitto >/dev/null 2>&1 || true
+fi
+
 # 새 jar 보다 먼저 뜬 컨테이너면 재시작이 안 된 겁니다. 헬스체크는 이걸 못 잡습니다 —
 # 옛 코드도 200 을 주기 때문입니다. 위의 stop 이 사라지면 여기서 걸립니다.
 jar_at=$(stat -c %Y app.jar)
@@ -67,6 +107,11 @@ url="http://$(docker compose port api 8080)/actuator/health"
 i=0
 while [ "$i" -lt 60 ]; do
   if curl -fsS "$url" >/dev/null 2>&1; then
+    # 브로커는 API 헬스체크와 별개입니다. dev 배포를 막지 않고 경고만 냅니다.
+    if [ -n "$mqtt" ] && [ -z "$(docker compose ps -q --status running mosquitto 2>/dev/null)" ]; then
+      echo "경고: MQTT 브로커가 돌고 있지 않습니다. 인증서·비밀번호 파일 권한을 확인하세요."
+      docker compose logs --tail=30 mosquitto || true
+    fi
     echo "$env 배포 완료 ($url)"
     exit 0
   fi
