@@ -17,6 +17,8 @@ import org.springframework.transaction.annotation.Transactional;
  * <p>MQTT 수집(S15P31B104-23·108)이 준비되기 전의 HTTP 중계 경로입니다. 노트북이 이미 판정한 상태를 그대로 저장하며
  * 서버는 지연·오프라인 임계값을 새로 계산하지 않습니다. {@code last_seen_at}은 노트북이 살아 있다고 보고한 노드에 대해
  * 서버가 보고를 받은 시각이고, {@code observed_at}은 노트북이 마지막으로 그 노드의 데이터를 받은 시각입니다.
+ * <p>전용 키 경로({@link InternalSensorController})는 모든 등록 노드를, 감독관 경로({@link RoomSensorHeartbeatController})는
+ * 접근 가능한 한 고사실의 노드만 갱신합니다.
  * <p>노드 UID는 기기 원문 주소가 아닌 장치 ID(예: {@code OBS-B01})만 받습니다. 등록되지 않은 UID는 새로 만들지 않고 응답에만 알립니다.
  */
 @Service
@@ -34,6 +36,23 @@ class SensorHeartbeatService {
      */
     @Transactional
     JsonNode report(JsonNode body) {
+        return report(body,null);
+    }
+
+    /**
+     * 감독관 로그인으로 들어온 보고를 한 고사실 범위에서만 반영합니다. 호출 전에 고사실 접근 권한을 검사해야 합니다.
+     * <p>다른 고사실·기관의 같은 UID는 갱신하지 않고 {@code unknown}으로 돌려줍니다.
+     * @param body 전용 키 경로와 같은 보고 형식
+     * @param organizationId 고사실 소유 기관
+     * @param roomId 감독관이 접근할 수 있는 고사실
+     * @return 갱신한 UID와 이 고사실에 없는 UID
+     */
+    @Transactional
+    JsonNode reportForRoom(JsonNode body,long organizationId,long roomId) {
+        return report(body,new Room(organizationId,roomId));
+    }
+
+    private JsonNode report(JsonNode body,Room room) {
         if(body==null||!body.isObject()||body.path("schemaVersion").asInt(-1)!=1||!body.path("schemaVersion").isIntegralNumber())throw ApiProblem.invalid();
         var now=clock.instant();var skew=properties.clockSkew();
         instant(body.get("reportedAt"),now,skew,false);
@@ -50,12 +69,13 @@ class SensorHeartbeatService {
         var at=now.atOffset(ZoneOffset.UTC);var updated=json.createArrayNode();var unknown=json.createArrayNode();
         for(var e:parsed.entrySet()){
             var node=e.getValue();boolean alive=!node.status().equals("OFFLINE");
-            int n=jdbc.sql("""
+            var update=jdbc.sql("""
                     UPDATE sensor_node SET status=:status,
                       observed_at=COALESCE(:observed,observed_at),
                       last_seen_at=CASE WHEN :alive THEN :now ELSE last_seen_at END
-                    WHERE node_uid=:uid""")
-                .param("status",node.status()).param("observed",node.lastReceived()==null?null:node.lastReceived().atOffset(ZoneOffset.UTC))
+                    WHERE node_uid=:uid"""+(room==null?"":" AND organization_id=:org AND exam_room_id=:room"));
+            if(room!=null)update=update.param("org",room.organizationId()).param("room",room.roomId());
+            int n=update.param("status",node.status()).param("observed",node.lastReceived()==null?null:node.lastReceived().atOffset(ZoneOffset.UTC))
                 .param("alive",alive).param("now",at).param("uid",e.getKey()).update();
             (n>0?updated:unknown).add(e.getKey());
         }
@@ -70,4 +90,5 @@ class SensorHeartbeatService {
         catch(DateTimeParseException e){throw ApiProblem.invalid();}
     }
     private record Node(String status,Instant lastReceived){}
+    private record Room(long organizationId,long roomId){}
 }

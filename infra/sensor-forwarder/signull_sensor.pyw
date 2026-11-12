@@ -1,8 +1,10 @@
 """Signull 센서 연결 — 바탕화면 아이콘으로 여는 창 (S15P31B104-197).
 
-처음 열면 서버 주소·접속 키를 묻고 %APPDATA%\\Signull\\sensor-agent.json 에 저장한다.
+처음 열면 서버 주소와 웹 로그인과 같은 감독관 이름·개인 접속 코드를 묻고 %APPDATA%\\Signull\\sensor-agent.json 에 저장한다.
+배정 고사실이 여럿이면 고르게 한다.
 창을 켜 두는 동안 센서 상태를 서버로 보낸다. 창을 닫으면 센서에 STOP, 서버에 OFFLINE 을 알린다.
 """
+import re
 import sys
 import threading
 import tkinter as tk
@@ -12,52 +14,91 @@ from tkinter import messagebox
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from agent import Agent, load_config, save_config  # noqa: E402
 
+ICON = Path(__file__).resolve().parent / "signull.ico"
+CODE = re.compile(r"[0-9A-F]{8}|P[0-9A-F]{32}")
 COLORS = {"ONLINE": ("#1f8f4e", "연결됨"), "DELAYED": ("#c27c0e", "응답 지연"), "OFFLINE": ("#d23b3b", "확인 필요")}
 
 
+def set_icon(win: tk.Misc) -> None:
+    try:
+        win.iconbitmap(default=str(ICON))
+    except tk.TclError:
+        pass
+
+
+def has_login(cfg: dict) -> bool:
+    return bool(cfg.get("name", "").strip()) and bool(CODE.fullmatch(re.sub(r"[^0-9A-Za-z]", "", cfg.get("code", "")).upper()))
+
+
 def ask_settings(root: tk.Tk, cfg: dict) -> bool:
-    """서버 주소·접속 키 입력 창. 저장하면 True."""
+    """서버 주소·감독관 이름·개인 접속 코드 입력 창(웹 로그인과 같은 값). 저장하면 True."""
     win = tk.Toplevel(root)
-    win.title("Signull 센서 연결 · 처음 설정")
+    win.title("Signull 센서 연결 · 로그인")
     win.resizable(False, False)
-    tk.Label(win, text="서버 주소").grid(row=0, column=0, sticky="w", padx=12, pady=(12, 4))
-    service = tk.Entry(win, width=42)
-    service.insert(0, cfg["service"])
-    service.grid(row=0, column=1, padx=12, pady=(12, 4))
-    tk.Label(win, text="접속 키").grid(row=1, column=0, sticky="w", padx=12, pady=4)
-    token = tk.Entry(win, width=42, show="•")
-    token.insert(0, cfg["token"])
-    token.grid(row=1, column=1, padx=12, pady=4)
-    tk.Label(win, text="이 노트북 사용자 폴더에만 저장돼요.", fg="#666").grid(row=2, column=1, sticky="w", padx=12)
+    tk.Label(win, text="웹 화면에 로그인할 때 쓰는 이름과 개인 접속 코드를 넣어 주세요.").grid(row=0, column=0, columnspan=2, sticky="w", padx=12, pady=(12, 8))
+    fields = {}
+    for row, (key, label, show) in enumerate((("service", "서버 주소", ""), ("name", "이름", ""), ("code", "개인 접속 코드", "•")), start=1):
+        tk.Label(win, text=label).grid(row=row, column=0, sticky="w", padx=12, pady=4)
+        e = tk.Entry(win, width=42, show=show)
+        e.insert(0, cfg.get(key, ""))
+        e.grid(row=row, column=1, padx=12, pady=4)
+        fields[key] = e
+    tk.Label(win, text="이 노트북 사용자 폴더에만 저장돼요.", fg="#666").grid(row=4, column=1, sticky="w", padx=12)
     result = {"ok": False}
 
     def ok():
-        s, t = service.get().strip().rstrip("/"), token.get().strip()
+        s = fields["service"].get().strip().rstrip("/")
+        name, code = fields["name"].get().strip(), fields["code"].get().strip()
         if not s.startswith(("http://", "https://")):
             messagebox.showerror("서버 주소", "https:// 로 시작하는 주소를 넣어 주세요.", parent=win)
             return
-        if len(t) < 32:
-            messagebox.showerror("접속 키", "접속 키는 32자 이상이에요. 담당자에게 받은 값을 넣어 주세요.", parent=win)
+        if not has_login({"name": name, "code": code}):
+            messagebox.showerror("로그인", "이름과 개인 접속 코드(8자리 또는 P로 시작하는 33자리)를 확인해 주세요.", parent=win)
             return
-        cfg.update(service=s, token=t)
+        cfg.update(service=s, name=name, code=code, room_id="")
+        cfg.pop("token", None)   # 예전 버전의 서버 전용 키는 더 쓰지 않는다
         save_config(cfg)
         result["ok"] = True
         win.destroy()
 
-    tk.Button(win, text="저장", width=10, command=ok).grid(row=3, column=1, sticky="e", padx=12, pady=12)
+    tk.Button(win, text="저장", width=10, command=ok).grid(row=5, column=1, sticky="e", padx=12, pady=12)
+    win.bind("<Return>", lambda _e: ok())
     win.protocol("WM_DELETE_WINDOW", win.destroy)
     win.grab_set()
+    fields["name" if cfg.get("service") else "service"].focus_set()
     root.wait_window(win)
     return result["ok"]
+
+
+def ask_room(root: tk.Tk, rooms: list[tuple[str, str]]) -> str | None:
+    """배정 고사실이 여럿일 때 하나를 고른다."""
+    win = tk.Toplevel(root)
+    win.title("고사실 선택")
+    win.resizable(False, False)
+    tk.Label(win, text="센서를 연결할 고사실을 골라 주세요.").pack(anchor="w", padx=12, pady=(12, 6))
+    choice = tk.StringVar(value=rooms[0][0])
+    for rid, name in rooms:
+        tk.Radiobutton(win, text=name, value=rid, variable=choice).pack(anchor="w", padx=20)
+    result = {"room": None}
+
+    def ok():
+        result["room"] = choice.get()
+        win.destroy()
+
+    tk.Button(win, text="선택", width=10, command=ok).pack(anchor="e", padx=12, pady=12)
+    win.grab_set()
+    root.wait_window(win)
+    return result["room"]
 
 
 def main() -> None:
     root = tk.Tk()
     root.title("Signull 센서 연결")
     root.resizable(False, False)
+    set_icon(root)
     root.withdraw()
     cfg = load_config()
-    if len(cfg.get("token", "")) < 32 and not ask_settings(root, cfg):
+    if not has_login(cfg) and not ask_settings(root, cfg):
         root.destroy()
         return
     agent = Agent(cfg, log=lambda m: None)
@@ -87,11 +128,28 @@ def main() -> None:
     hint = tk.Label(root, text="이 창을 켜 둔 채 웹 화면(시험 준비 → 03 센서 연결)에서 확인하세요.\n창을 닫으면 센서 연결이 끝나요.",
                     font=("Malgun Gothic", 9), fg="#666", justify="left")
     hint.pack(fill="x", padx=16, pady=(8, 4))
-    tk.Button(root, text="서버·키 다시 설정", command=lambda: ask_settings(root, cfg) and agent.cfg.update(cfg)).pack(anchor="e", padx=16, pady=(0, 12))
+    def relogin():
+        if ask_settings(root, cfg):
+            agent.set_credentials(cfg["service"], cfg["name"], cfg["code"])
+
+    tk.Button(root, text="로그인 정보 다시 입력", command=relogin).pack(anchor="e", padx=16, pady=(0, 12))
+    picking = {"open": False}
+
+    def pick_room():
+        picking["open"] = True
+        rid = ask_room(root, agent.rooms)
+        picking["open"] = False
+        if rid:
+            agent.choose_room(rid)
+            cfg["room_id"] = rid
+            save_config(cfg)
 
     def refresh():
         s = agent.server
-        text = s["message"] + (f" · 서버 미등록 센서: {', '.join(s['unknown'])}" if s["unknown"] else "")
+        if len(agent.rooms) > 1 and not picking["open"]:
+            root.after(0, pick_room)
+        room = f"{agent.room_name} · " if agent.room_name else ""
+        text = room + s["message"] + (f" · 이 고사실에 없는 센서: {', '.join(s['unknown'])}" if s["unknown"] else "")
         server.config(text=("● " if s["ok"] else "○ ") + text, fg="#1f8f4e" if s["ok"] else "#d23b3b" if s["ok"] is False else "#666")
         for label, st, age in agent.snapshot():
             color, word = COLORS[st]
