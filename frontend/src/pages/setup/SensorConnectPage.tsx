@@ -188,7 +188,7 @@ export function SensorConnectPage() {
               <h3>센서 신호가 하나도 들어오지 않아요</h3>
               <ol className="sensor-check">
                 <li>현장 노트북 바탕화면의 ‘Signull 센서 연결’ 창이 켜져 있는지 확인해 주세요.</li>
-                <li>처음 쓰는 노트북(Windows, Python 3 필요)이면 프로그램을 받아 압축을 풀고 install.cmd 를 더블클릭하세요. 처음 열 때 운영팀에게 받은 접속 키를 넣어요.</li>
+                <li>처음 쓰는 노트북(Windows, Python 3 필요)이면 프로그램을 받아 압축을 풀고 install.cmd 를 더블클릭하세요. 처음 열 때 이 화면에 로그인한 이름과 개인 접속 코드를 넣어요.</li>
                 <li>창이 켜져 있는데도 응답이 없으면 센서 전원과 표시등을 확인해 주세요.</li>
               </ol>
               <div className="sensor-main-actions">
