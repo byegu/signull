@@ -11,7 +11,7 @@ import { SetupSteps } from '../../components/SetupSteps';
 import { SetupHead } from '../../components/Stepper';
 import { Modal } from '../../components/ui';
 import { useUnsavedChangesGuard } from '../../components/UnsavedChangesGuard';
-import { defaultZones, round2 } from '../../lib/grid';
+import { round2 } from '../../lib/grid';
 import { buildTwin } from '../../lib/scan';
 import { loadDraft } from '../../lib/scan/draftStore';
 import { badHeightSensors, heightErrorText, isBadHeight, isPlacementChanged, MAX_SENSOR_HEIGHT_M, MIN_SENSOR_HEIGHT_M } from '../../lib/placement';
@@ -21,8 +21,11 @@ import './placement.css';
 
 const TITLE = '센서·구역 지정';
 
-/** 수거함 구역은 쓰지 않는다 (S15P31B104-199). 저장된 배치에 있어도 이 화면에서 빼고, 저장하면 지워진다 */
-const withoutCollection = (zones: Zone[]) => zones.filter((z) => z.zoneType !== 'collection');
+/**
+ * 수거함 구역(S15P31B104-199)과 감독관 위치(S15P31B104-200)는 쓰지 않는다.
+ * 저장된 배치에 있어도 이 화면에서 빼고, 저장하면 지워진다
+ */
+const withoutUnusedZones = (zones: Zone[]) => zones.filter((z) => z.zoneType !== 'collection' && z.zoneType !== 'proctor');
 
 /** 실행 취소 한 단계에 남기는 값 */
 type Snapshot = { sensors: SensorPlacement[]; zones: Zone[] };
@@ -41,7 +44,7 @@ export function PlacementPage() {
   const navigate = useNavigate();
   const home = useAsync(() => api.getHome());
   // 서버 감독관: 센서 목록·설치 위치는 서버 고사실 센서를 쓰고, 저장도 서버에 한다 (S15P31B104-199).
-  // 감독관 위치 같은 구역과 고사실 평면은 지금처럼 목업 세션(서버 배치를 옮겨 둔 것)에서 읽는다
+  // 구역과 고사실 평면은 지금처럼 목업 세션(서버 배치를 옮겨 둔 것)에서 읽는다
   const { user } = useAuth();
   const managed = isServerProctor(user);
   const server = useAsync(() => (managed ? loadProctorWorkspace() : Promise.resolve(null)));
@@ -62,7 +65,7 @@ export function PlacementPage() {
   useEffect(() => {
     const l = home.data?.layout;
     if (!l || (managed && !server.data)) return;
-    const zs = withoutCollection(l.zones);
+    const zs = withoutUnusedZones(l.zones);
     // 서버에 저장된 설치 위치가 있으면 그것을, 아직 하나도 없으면(처음 지정) 목업 세션의 기본 위치를 쓴다
     const serverSensors = server.data?.layout?.sensors ?? [];
     const ss = managed && serverSensors.length ? serverSensors : l.sensors;
@@ -137,9 +140,6 @@ export function PlacementPage() {
       </Page>
     );
 
-  const proctor = zones.find((z) => z.zoneType === 'proctor');
-  const placedCount = sensors.length + (proctor ? 1 : 0);
-  const total = sensors.length + 1;
   /** 이름이 같은 센서가 여러 개면 목록 순서대로 (2)·(3)을 붙여 구분한다 */
   const sensorName = (s: SensorPlacement) => {
     const name = nodes.find((n) => n.sensorNodeId === s.sensorNodeId)?.name ?? `S${s.anchorNo}`;
@@ -171,14 +171,6 @@ export function PlacementPage() {
   };
   const removable = canRemoveSensor(sensors);
   const addable = unplacedSensors(nodes, sensors);
-
-  /** 기본 감독관 위치 (교탁 옆 빈자리) */
-  const defaultProctor = (others: Zone[]) =>
-    defaultZones(room.widthM, room.depthM, layout.seats, others, layout.deskWM, layout.deskDM).filter((z) => z.zoneType === 'proctor');
-  const placeProctor = () => {
-    record();
-    setZones([...zones, ...defaultProctor(zones)]);
-  };
 
   const save = async () => {
     if (badSensors.length > 0) {
@@ -212,7 +204,7 @@ export function PlacementPage() {
     navigate('/setup/layout');
   };
 
-  /** 마지막으로 저장한 상태(화면에 들어왔을 때)로 되돌린다. 센서 목록·위치·높이·감독관 위치 모두 */
+  /** 마지막으로 저장한 상태(화면에 들어왔을 때)로 되돌린다. 센서 목록·위치·높이 모두 */
   const revert = () => {
     // 초기화한 것도 실행 취소로 다시 살릴 수 있게 남긴다
     record();
@@ -224,15 +216,13 @@ export function PlacementPage() {
     setResetOpen(false);
   };
 
-  const proctorSide = proctor ? (proctor.xM + proctor.wM / 2 > room.widthM / 2 ? '교탁 우측' : '교탁 좌측') : null;
-
   return (
     <Page crumbs={['감독관', TITLE]} className="placement-page">
       <header className="setup-heading placement-heading">
         {/* 고사실 등록과 같은 단계 표시. 시험 준비 03 센서·구역 지정 → 04 센서 연결 → 05 기준선 측정 */}
         <SetupSteps current="placement" />
         <h1>{TITLE}</h1>
-        <p>평면도에서 센서와 감독관 위치를 실제 설치 위치에 맞춰 주세요.</p>
+        <p>평면도에서 센서를 실제 설치 위치에 맞추고, 설치하지 않은 센서는 빼 주세요.</p>
       </header>
       <div className="grid-main placement-grid">
         <section className="card placement-canvas">
@@ -276,25 +266,18 @@ export function PlacementPage() {
                 );
             }}
           />
-          {/* 평면도와 같은 색·테두리로 그린다 (index.css 의 .floor .sensor-dot / .proctor) */}
+          {/* 평면도와 같은 색으로 그린다 (index.css 의 .floor .sensor-dot) */}
           <div className="placement-legend" aria-label="평면도 범례">
             <span className="legend-sensor">센서</span>
-            <span className="legend-proctor">감독관 위치</span>
           </div>
           <p className="placement-hint">
-            센서와 감독관 위치를 끌어서 옮겨요. 센서를 누르면 오른쪽 목록에서 같은 센서가 표시돼요. 잘못 옮겼으면 실행 취소({UNDO_KBD})로 한 단계씩 되돌려요.
+            센서를 끌어서 옮겨요. 센서를 누르면 오른쪽 목록에서 같은 센서가 표시돼요. 잘못 옮겼으면 실행 취소({UNDO_KBD})로 한 단계씩 되돌려요.
           </p>
         </section>
 
         <section className="card placement-settings">
           <p className="card-label">
-            위치 설정{' '}
-            <span style={{ color: placedCount === total ? 'var(--green)' : undefined }}>
-              {placedCount} / {total}
-            </span>
-          </p>
-          <p className="placement-summary">
-            센서 {sensors.length}개 · 감독관 위치 {proctor ? '지정됨' : '미지정'}
+            위치 설정 <span>센서 {sensors.length}개</span>
           </p>
           <fieldset disabled={busy} className="placement-fields">
             <ul className="placement-sensor-list" aria-label="센서 목록">
@@ -385,19 +368,6 @@ export function PlacementPage() {
                 </span>
               </div>
             )}
-            <div className="kv placement-proctor">
-              <span style={{ color: 'var(--ink)', fontSize: 14, fontWeight: 600 }}>감독관 위치</span>
-              {proctor ? (
-                <span className="muted" style={{ fontSize: 12, display: 'flex', gap: 8, alignItems: 'center' }}>
-                  {proctorSide} <Check />
-                </span>
-              ) : (
-                // 감독관 위치가 없으면 기본 자리에 놓고, 평면도에서 끌어 옮기게 한다
-                <button type="button" className="btn btn-sm btn-primary" onClick={placeProctor}>
-                  감독관 위치 놓기
-                </button>
-              )}
-            </div>
             <p className="muted placement-help">
               센서 높이는 바닥에서 잰 값이에요({MIN_SENSOR_HEIGHT_M}~{MAX_SENSOR_HEIGHT_M} m). 위치 추정에서 센서와 수험생 사이 거리를 계산할 때 써요.
               <br />
@@ -450,7 +420,7 @@ export function PlacementPage() {
           </>
         }
       >
-        <p>센서 목록·위치·높이와 감독관 위치가 마지막으로 저장한 값으로 돌아가요.</p>
+        <p>센서 목록·위치·높이가 마지막으로 저장한 값으로 돌아가요.</p>
         <p>저장한 뒤에 바꾼 내용은 사라져요.</p>
       </Modal>
     </Page>

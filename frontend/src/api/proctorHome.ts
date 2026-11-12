@@ -19,7 +19,7 @@ const subjectOf = (name: string) => name.replace(/^\s*\d+\s*교시\s*/, '').trim
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: KST }).format(new Date());
 
 const PREPARATION_TODO: SetupStep[] = [
-  { key: 'placement', state: 'todo', summary: '평면도에 센서·감독관 위치 지정' },
+  { key: 'placement', state: 'todo', summary: '평면도에 센서 위치 지정' },
   { key: 'sensors', state: 'todo', summary: '센서 연결' },
   { key: 'baseline', state: 'todo', summary: '당일 빈 교실 측정 → 매 교시 시작 전 입실 후 확인' },
 ];

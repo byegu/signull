@@ -66,7 +66,7 @@ function computeSteps(): SetupStep[] {
     {
       key: 'placement',
       state: d.placementSaved ? 'done' : 'todo',
-      summary: d.placementSaved ? `센서 ${d.layout?.sensors.length ?? 0} · 감독관 위치` : '평면도에 센서·감독관 위치 지정',
+      summary: d.placementSaved ? `센서 ${d.layout?.sensors.length ?? 0}개` : '평면도에 센서 위치 지정',
     },
     // B-07a 로 뺀 센서는 끊겨 있어도 이 단계를 막지 않는다
     // 연결 경고는 03 센서·구역 지정을 마친 뒤에 띄운다. 그 전에는 쓸 센서가 정해지지 않았다
