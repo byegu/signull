@@ -40,7 +40,9 @@ DEFAULTS = {
     "code": "",          # 개인 접속 코드 (웹 로그인과 같음)
     "room_id": "",       # 고른 고사실. 비면 배정 고사실이 하나일 때 자동 선택
     "listen_port": 7777,
-    "nodes": {"OBS-B01": "S1", "OBS-B02": "S2", "OBS-B03": "S3", "OBS-B04": "S4"},
+    # 받침 S1~S4 마다 BLE(OBS-B0x, C3)·와이파이(OBS-W0x, C5) 센서가 하나씩. 이 프로그램은 UDP 로 오는 BLE 센서만 받는다
+    # (와이파이 센서는 BLE 게이트웨이 경유라 아직 못 받음). 표시 이름은 개발 DB 라벨과 같은 "받침-종류"
+    "nodes": {"OBS-B01": "S1-B", "OBS-B02": "S2-B", "OBS-B03": "S3-B", "OBS-B04": "S4-B"},
     "stale_s": 3.0,
     "offline_s": 10.0,
     "report_s": 1.0,
@@ -54,6 +56,9 @@ def config_path() -> Path:
     return Path(base) / "Signull" / "sensor-agent.json"
 
 
+OLD_NODES = {"OBS-B01": "S1", "OBS-B02": "S2", "OBS-B03": "S3", "OBS-B04": "S4"}  # 2026-11-12 이전 기본값
+
+
 def load_config(path: Path | None = None) -> dict:
     path = path or config_path()
     cfg = dict(DEFAULTS)
@@ -61,6 +66,8 @@ def load_config(path: Path | None = None) -> dict:
         cfg.update(json.loads(path.read_text(encoding="utf-8")))
     except (OSError, ValueError):
         pass
+    if cfg.get("nodes") == OLD_NODES:   # 예전 기본 이름으로 저장된 설정은 새 이름으로
+        cfg["nodes"] = dict(DEFAULTS["nodes"])
     return cfg
 
 

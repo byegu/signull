@@ -39,7 +39,7 @@ powershell -ExecutionPolicy Bypass -File infra\sensor-forwarder\install.ps1
 |---|---|
 | 이름 또는 접속 코드가 맞지 않아요 | "로그인 정보 다시 입력" — 웹 로그인에 쓰는 값. 만료됐으면 새 코드 |
 | 배정된 고사실이 없어요 | 기관에서 감독관 고사실 배정 확인 |
-| 이 고사실에 없는 센서 | 개발 DB 에 `infra/provision-lab-sensors.sql` 실행, 그 고사실(연동 테스트 A실) 감독관으로 로그인 |
+| 이 고사실에 없는 센서 | 개발 DB 에 `psql -v room='<고사실 이름>' -f infra/provision-lab-sensors.sql` 실행 후 그 고사실 감독관으로 로그인 |
 | 포트를 열 수 없어요 | win_relay·net-relay·make live 끄기 (작업 관리자에서 python.exe 확인) |
 | 모두 신호 없음 | 핫스팟 켜짐·센서 전원·방화벽 허용(개인/공용) |
 

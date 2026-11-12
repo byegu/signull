@@ -118,7 +118,7 @@ def main() -> None:
     box = tk.Frame(root)
     box.pack(fill="x", padx=16)
     for i, uid in enumerate(cfg["nodes"]):
-        name = tk.Label(box, text=cfg["nodes"][uid], font=("Malgun Gothic", 14, "bold"), width=4, anchor="w")
+        name = tk.Label(box, text=cfg["nodes"][uid], font=("Malgun Gothic", 14, "bold"), width=5, anchor="w")
         state = tk.Label(box, font=("Malgun Gothic", 13), width=10, anchor="w")
         age = tk.Label(box, font=("Malgun Gothic", 10), fg="#666", width=14, anchor="w")
         name.grid(row=i, column=0, pady=3)

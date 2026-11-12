@@ -41,6 +41,9 @@ describe('installNo', () => {
   it('라벨에서 설치 번호를 읽는다', () => {
     expect(['S1', 's01', '6', '센서 2', ' S5 ', 'W3', 'b04'].map(installNo)).toEqual([1, 1, 6, 2, 5, 3, 4]);
     expect(['', 'A실 센서', 'S0', null, undefined, 'S1-2'].map(installNo)).toEqual([null, null, null, null, null, null]);
+    // 받침 번호 + 종류(BLE·와이파이) 라벨 (S15P31B104-197)
+    expect(['S3-B', 's3-w', 'S03 - B'].map(installNo)).toEqual([3, 3, 3]);
+    expect(['S3-X', 'S3-BW', 'S-B'].map(installNo)).toEqual([null, null, null]);
   });
 });
 
