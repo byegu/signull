@@ -6,7 +6,8 @@ $ErrorActionPreference = 'Stop'
 
 $dest = Join-Path $env:LOCALAPPDATA 'Signull\sensor-agent'
 New-Item -ItemType Directory -Force -Path $dest | Out-Null
-foreach ($f in 'agent.py', 'forward.py', 'signull_sensor.pyw', 'signull.ico') {
+foreach ($f in 'agent.py', 'forward.py', 'signull_sensor.pyw', 'signull.ico',
+          'mqtt_lite.py', 'net_decode.py', 'gateway_publish.py') {   # MQTT 관측 전송(S15P31B104-110)
     Copy-Item -Force (Join-Path $PSScriptRoot $f) $dest
 }
 # 웹에서 받은 zip 을 풀면 '인터넷에서 받은 파일' 표시가 붙는다. 설치한 사본에서는 지운다
