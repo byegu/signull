@@ -37,7 +37,7 @@ const HINT: Record<Tool, string> = {
   select: '좌석을 끌어서 옮겨요. Shift를 누르면 10 cm 단위로 맞춰요. 고른 좌석은 Backspace로 지울 수 있어요.',
   add: '평면도의 빈 곳을 누르면 좌석이 생겨요.',
   // 삭제 모드 안내는 이 한 곳에서. 오른쪽 칸에는 고른 좌석과 버튼만 둔다
-  delete: '지울 좌석을 평면도에서 눌러 고르세요. 여러 개 고를 수 있고, 다시 누르면 선택이 풀려요.',
+  delete: '지울 좌석을 평면도에서 눌러 고르세요. 여러 개 고를 수 있고, 다시 누르면 선택이 풀려요. 시험에 쓰지 않는 좌석은 지워 두세요.',
 };
 
 export function LayoutEditPage() {
@@ -123,7 +123,7 @@ function LayoutEditor({ selectedRoomId }: { selectedRoomId?: string }) {
     setDeleteIds(new Set());
     setSelectedId(null);
     setDeleteOpen(false);
-    setNotice(`자리 ${count}개를 삭제했어요. 실행 취소로 되돌릴 수 있어요.`);
+    setNotice(`좌석 ${count}개를 삭제했어요. 실행 취소로 되돌릴 수 있어요.`);
   };
   /**
    * 삭제 모달을 지우지 않고 닫는다 (취소 버튼·Esc·배경 클릭 공통).
@@ -450,7 +450,7 @@ function LayoutEditor({ selectedRoomId }: { selectedRoomId?: string }) {
               {/* 고르는 방법은 도구 안내 줄 한 곳에서 말한다. 여기는 고른 좌석과 버튼만 */}
               <div className="layout-selection">
                 <b>{deleteIds.size}개 선택됨</b>
-                <p>{deleteLabels.join(' · ') || '평면도에서 삭제할 자리를 눌러 주세요.'}</p>
+                <p>{deleteLabels.join(' · ') || '평면도에서 삭제할 좌석을 눌러 주세요.'}</p>
               </div>
               <div className="layout-delete-actions">
                 <button type="button" className="btn" disabled={!deleteIds.size || busy} onClick={() => setDeleteIds(new Set())}>
@@ -571,7 +571,7 @@ function LayoutEditor({ selectedRoomId }: { selectedRoomId?: string }) {
       {/* 취소 버튼·Esc·배경 클릭 모두 closeDeleteModal 로 닫는다 */}
       <Modal
         open={deleteOpen && !guard.blocked}
-        title={`선택한 자리 ${deleteIds.size}개를 삭제할까요?`}
+        title={`선택한 좌석 ${deleteIds.size}개를 삭제할까요?`}
         className="layout-confirm"
         onClose={closeDeleteModal}
         actions={
@@ -580,13 +580,13 @@ function LayoutEditor({ selectedRoomId }: { selectedRoomId?: string }) {
               취소
             </button>
             <button type="button" className="btn btn-danger" onClick={deleteSelected}>
-              자리 삭제
+              좌석 삭제
             </button>
           </>
         }
       >
-        <p>삭제할 자리 · {deleteLabels.join(', ')}</p>
-        <p>남은 자리의 번호는 바뀌지 않아요.</p>
+        <p>삭제할 좌석 · {deleteLabels.join(', ')}</p>
+        <p>남은 좌석의 번호는 바뀌지 않아요.</p>
         <p>삭제 후에는 실행 취소로 되돌릴 수 있어요.</p>
       </Modal>
       {/* 겹친 좌석이 남은 채 저장하려 할 때. 기본은 계속 고치기 */}
