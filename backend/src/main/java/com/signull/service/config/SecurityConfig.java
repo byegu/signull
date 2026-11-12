@@ -64,6 +64,8 @@ public class SecurityConfig {
                         .requestMatchers(org.springframework.http.HttpMethod.GET,"/api/v1/rooms","/api/v1/rooms/{roomId}").authenticated()
                         .requestMatchers(org.springframework.http.HttpMethod.POST,"/api/v1/rooms").authenticated()
                         .requestMatchers(org.springframework.http.HttpMethod.PUT,"/api/v1/rooms/{roomId}/layout").authenticated()
+                        // 현장 노트북 센서 연결 프로그램의 상태 보고 (감독관 로그인, S15P31B104-197)
+                        .requestMatchers(org.springframework.http.HttpMethod.PUT,"/api/v1/rooms/{roomId}/sensor-heartbeats").authenticated()
                         .requestMatchers("/api/v1/rooms/{roomId}/cloud").authenticated()
                         .requestMatchers(org.springframework.http.HttpMethod.GET,"/api/v1/exams/{examId}/operators").authenticated()
                         .requestMatchers(org.springframework.http.HttpMethod.POST,"/api/v1/exams/{examId}/operators").authenticated()

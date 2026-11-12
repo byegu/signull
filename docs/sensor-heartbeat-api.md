@@ -6,6 +6,7 @@ MQTT 수집(S15P31B104-23·108)이 준비되기 전의 **HTTP 중계 경로**이
 ```
 센서 OBS-B01~B04 ─UDP─▶ 노트북 make live (GET /health)
    └ infra/sensor-forwarder/forward.py (1초) ─PUT /api/v1/collector/sensor-heartbeats─▶ service-api ─▶ sensor_node
+센서 ─UDP─▶ Windows 바탕화면 프로그램(signull_sensor.pyw, 감독관 로그인) ─PUT /api/v1/rooms/{roomId}/sensor-heartbeats─▶ service-api
 frontend 센서 연결 화면 ─GET /api/v1/sensors?roomId= (1초 폴링)─▶ service-api
 ```
 
@@ -39,6 +40,18 @@ Content-Type: application/json
 - `status`: `ONLINE`(live online) / `DELAYED`(live stale) / `OFFLINE`(live offline, `/health` 에 없음, live 조회 실패).
 - `nodeUid`: `[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}`. MAC·기기 이름 원문을 넣지 않는다. 한 요청에 1~100개, 중복 불가.
 - 시각: ISO8601 오프셋 포함. `reportedAt` 필수, `lastReceivedAt` 은 null 가능. 서버 시각 + `control.clock-skew`(기본 5 s)보다 미래면 거부.
+
+## 감독관 로그인 경로 (현장 노트북 프로그램)
+
+```http
+PUT /api/v1/rooms/{roomId}/sensor-heartbeats
+Authorization: Bearer <감독관 접근 토큰>   # POST /api/v1/auth/proctor/login {name, personalCode} 결과
+```
+
+- 서버 전용 키를 현장 노트북에 두지 않으려고 둔 경로다(2026-11-12 사용자 요청). 본문·검증·저장 규칙은 위와 같다.
+- 권한: `ROOM_READ` 로 그 고사실에 접근할 수 있는 주체(기관·배정 본부·배정 감독관·복도). 상태 보고는 배치·설정을 바꾸지 않는 연결 관측 전달이라 시험 중에도 받는다.
+- 범위: 그 고사실·기관의 등록 센서만 갱신한다. 다른 고사실의 같은 UID 는 `unknown` 으로 돌려준다. 접근 불가 고사실 403, 토큰 없음·만료 401.
+- 프로그램은 `/me` 의 `roomIds` 가 하나면 자동으로, 여럿이면 감독관이 고른 고사실로 보낸다. 토큰이 만료되면(개발 서버 15분) 저장된 이름·코드로 다시 로그인하고, 이름·코드가 틀리면 다시 입력할 때까지 로그인을 반복하지 않는다.
 
 ## 저장 규칙
 
