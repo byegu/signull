@@ -130,6 +130,8 @@ export function LoginPage() {
 function OrgLogin({ busy, error, onSubmit }: { busy: boolean; error: string | null; onSubmit: (loginId: string, password: string) => void }) {
   const [loginId, setLoginId] = useState('');
   const [password, setPassword] = useState('');
+  // 빈칸으로 누르면 버튼을 끄는 대신 무엇이 빠졌는지 알려 준다 (감독관 탭과 같은 방식)
+  const [missing, setMissing] = useState<string | null>(null);
   return (
     <form
       id="login-panel-org"
@@ -138,7 +140,13 @@ function OrgLogin({ busy, error, onSubmit }: { busy: boolean; error: string | nu
       noValidate
       onSubmit={(e) => {
         e.preventDefault();
-        if (loginId.trim() && password) onSubmit(loginId.trim(), password);
+        if (busy) return;
+        if (!loginId.trim() || !password) {
+          setMissing(!loginId.trim() && !password ? '기관 아이디와 비밀번호를 입력해 주세요.' : !loginId.trim() ? '기관 아이디를 입력해 주세요.' : '비밀번호를 입력해 주세요.');
+          return;
+        }
+        setMissing(null);
+        onSubmit(loginId.trim(), password);
       }}
     >
       <h1>기관 계정 접속</h1>
@@ -151,12 +159,12 @@ function OrgLogin({ busy, error, onSubmit }: { busy: boolean; error: string | nu
         비밀번호
         <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="비밀번호 입력" autoComplete="current-password" />
       </label>
-      {error && (
+      {(missing ?? error) && (
         <p className="error-text" role="alert">
-          {error}
+          {missing ?? error}
         </p>
       )}
-      <button className="btn btn-primary btn-block" disabled={busy || !loginId.trim() || !password}>
+      <button className="btn btn-primary btn-block" disabled={busy}>
         {busy ? '확인 중…' : '기관 계정으로 접속'}
       </button>
       <p className="login-support">감독관은 위 "감독관" 탭에서 이름과 개인 접속 코드로 접속해 주세요.</p>
