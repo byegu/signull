@@ -64,8 +64,8 @@ class LabSensorProvisionIntegrationTest {
 
     @Test void stopsWithoutChangesForFrozenRoomOrUnknownRoom() throws Exception {
         db.execute("INSERT INTO exam(exam_id,organization_id,name,exam_date,status) VALUES(1,1,'시험',CURRENT_DATE,'PREPARING')");
-        db.execute("INSERT INTO exam_period(period_id,exam_id,period_no,name,scheduled_start,scheduled_end,status) VALUES(1,1,1,'1교시',now(),now()+interval '1 hour','PREPARING')");
-        db.execute("INSERT INTO exam_room_session(session_id,period_id,exam_room_id,state,data_kind) VALUES(1,1,10,'READY','SYNTHETIC')");
+        db.execute("INSERT INTO exam_period(period_id,exam_id,period_no,name,scheduled_start,scheduled_end,status) VALUES(1,1,1,'1교시',now(),now()+interval '1 hour','READY')");   // 교시 확정 → 고사실 센서 변경 금지
+        db.execute("INSERT INTO exam_room_session(session_id,period_id,exam_room_id,state,data_kind) VALUES(1,1,10,'PREPARING','SYNTHETIC')");
         var before=db.queryForList("SELECT node_uid,exam_room_id,label FROM sensor_node ORDER BY node_uid");
         assertThatThrownBy(()->run(ROOM)).hasMessageContaining("확정 구성");
         assertThatThrownBy(()->run("없는 고사실")).hasMessageContaining("정확히 하나");
