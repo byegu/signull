@@ -139,3 +139,7 @@ S15P31B104-102부터 고사실 객체는 [중심 기준 회전 계약](exam-room
 별도 일회용 PostgreSQL에서 dev JAR로 기관 로그인 → 미설치4개 조회 → 새 방 생성 → 미설치 node5 설치 → 해당 방 센서1개 조회를 확인했습니다. 설치 후 UNKNOWN 상태를 유지하고 범위 밖 좌표400/INVALID_PLACEMENT, 무인증401을 확인했습니다. 앱·검증 DB를 종료했고 기존 개발 DB는 변경하지 않았습니다. 첫 실행의 JAR 파일명 오기를 바로잡은 후 검증했으며 제품 결함은 아니었습니다.
 
 독립 Astra 코드 리뷰 결과 Critical/Important0, Minor1입니다. **후속 Minor:** Jackson이 숫자·boolean label을 문자열로 변환하는 점이 남아 있습니다. 실제 문자열 입력을 강제하는 별도 검증은 아직 없으므로 FE는 label을 문자열로 보내야 합니다. roomId·좌표·enabled는 명시적 타입 검증을 수행합니다. 이 알려진 입력 허용 범위는 권한·소유권이나 다른 센서 속성을 변경하지 않습니다.
+
+## 연결 상태 보고
+
+현장 수집기가 올리는 `status`·`observedAt`·`lastSeenAt` 갱신은 [센서 상태 보고 API](sensor-heartbeat-api.md)(S15P31B104-197)를 따른다. 이 목록 API는 저장값을 그대로 반환한다.
