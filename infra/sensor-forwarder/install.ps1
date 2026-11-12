@@ -6,7 +6,7 @@ $ErrorActionPreference = 'Stop'
 
 $dest = Join-Path $env:LOCALAPPDATA 'Signull\sensor-agent'
 New-Item -ItemType Directory -Force -Path $dest | Out-Null
-foreach ($f in 'agent.py', 'forward.py', 'signull_sensor.pyw') {
+foreach ($f in 'agent.py', 'forward.py', 'signull_sensor.pyw', 'signull.ico') {
     Copy-Item -Force (Join-Path $PSScriptRoot $f) $dest
 }
 # 웹에서 받은 zip 을 풀면 '인터넷에서 받은 파일' 표시가 붙는다. 설치한 사본에서는 지운다
@@ -37,6 +37,7 @@ $sc = $shell.CreateShortcut($link)
 $sc.TargetPath = $pythonw
 $sc.Arguments = '"' + (Join-Path $dest 'signull_sensor.pyw') + '"'
 $sc.WorkingDirectory = $dest
+$sc.IconLocation = (Join-Path $dest 'signull.ico') + ',0'
 $sc.Description = 'Signull 센서 연결 (센서 상태를 서버로 보냄)'
 $sc.Save()
 
