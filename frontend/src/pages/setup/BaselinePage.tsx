@@ -189,13 +189,20 @@ export function BaselinePage() {
   // 측정 전에 보여 줄 센서 연결 상태
   const sensors = managed ? serverSensors : usedSensors(home.data?.sensors ?? [], layout);
   const sensorOnline = sensors?.filter((s) => s.status === 'online').length ?? 0;
-  const sensorMissing = sensors ? sensors.filter((s) => s.status !== 'online' && !s.excluded).map((s) => s.name) : [];
+  // 이름이 같은 센서는 (2)·(3)을 붙여 구분한다 (센서 연결 화면과 같다)
+  const seen = new Map<string, number>();
+  const sensorLabel = (s: SensorNode) => {
+    const k = (seen.get(s.name) ?? 0) + 1;
+    seen.set(s.name, k);
+    return k > 1 ? `${s.name} (${k})` : s.name;
+  };
+  const sensorMissing = sensors ? sensors.map((s) => ({ s, name: sensorLabel(s) })).filter(({ s }) => s.status !== 'online' && !s.excluded).map(({ name }) => name) : [];
   const sensorLine = sensors && (
     <p className={`baseline-sensors ${sensorMissing.length ? 'is-warn' : 'is-ok'}`} role="status">
       센서 {sensorOnline} / {sensors.length} 연결됨
       {sensorMissing.length > 0 && (
         <>
-          {' '}· {sensorMissing.join('·')} 응답 없음. 측정 결과가 부정확할 수 있어요. <Link to="/setup/sensors">센서 연결 확인 →</Link>
+          {' '}· {sensorMissing.join('·')} 응답 없음. 측정 결과가 부정확할 수 있으니 이전 단계(센서 연결)에서 확인해 주세요.
         </>
       )}
     </p>
