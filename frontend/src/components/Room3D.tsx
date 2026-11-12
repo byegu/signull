@@ -4,6 +4,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { RoomCloud, RoomLayout, SensorNode, SensorPlacement, WallSegment, Zone } from '../api';
 import { CEILING_H, CHAIR_D, CHAIR_W, DESK_H, seatParts } from '../lib/grid';
 import { decodeCloud, dropSparse, sortByHeight } from '../lib/video/cloud';
+import { visibleZones } from '../lib/zones';
 import type { FloorHit } from './FloorPlan';
 
 interface Props {
@@ -147,7 +148,8 @@ function buildRoom(props: Props): { room: THREE.Group; deskTops: Map<string, THR
   board.position.copy(at(cloud?.board?.[0] ?? W / 2, WALL_T, 1.5));
   room.add(board);
 
-  for (const z of layout.zones) {
+  // 수거함·감독관 위치는 그리지 않는다 (lib/zones, S15P31B104-200)
+  for (const z of visibleZones(layout.zones)) {
     if (z.zoneType === 'door' || z.zoneType === 'window') {
       const isDoor = z.zoneType === 'door';
       const height = z.heightM ?? (isDoor ? 2.1 : 1.2);

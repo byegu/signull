@@ -1,6 +1,7 @@
 import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import type { RoomLayout, Seat, SensorNode, SensorPlacement, WallSegment, Zone } from '../api';
 import { CHAIR_D, CHAIR_GAP, CHAIR_W, DESK_D, DESK_FORWARD, DESK_W, round2 } from '../lib/grid';
+import { visibleZones } from '../lib/zones';
 
 type DragKind = 'seat' | 'sensor' | 'zone';
 
@@ -49,7 +50,8 @@ interface Props {
 const PAD = 0.45;
 
 /** 배치에서 평면도에 바로 넘길 값 (책상 크기·벽·구역) */
-export const layoutPlanProps = (l: RoomLayout) => ({ deskWM: l.deskWM, deskDM: l.deskDM, walls: l.walls, zones: l.zones });
+// 수거함·감독관 위치는 어느 화면에서도 그리지 않는다 (lib/zones, S15P31B104-200)
+export const layoutPlanProps = (l: RoomLayout) => ({ deskWM: l.deskWM, deskDM: l.deskDM, walls: l.walls, zones: visibleZones(l.zones) });
 /** 감독관이 옮길 수 있는 구역. 나머지(문·창문·고정 구역·장애물)는 스캔 결과라 고정 */
 const MOVABLE_ZONES = new Set(['collection', 'proctor', 'lectern']);
 

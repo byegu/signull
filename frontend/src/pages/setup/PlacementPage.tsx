@@ -12,6 +12,7 @@ import { SetupHead } from '../../components/Stepper';
 import { Modal } from '../../components/ui';
 import { useUnsavedChangesGuard } from '../../components/UnsavedChangesGuard';
 import { round2 } from '../../lib/grid';
+import { visibleZones } from '../../lib/zones';
 import { buildTwin } from '../../lib/scan';
 import { loadDraft } from '../../lib/scan/draftStore';
 import { badHeightSensors, heightErrorText, isBadHeight, isPlacementChanged, MAX_SENSOR_HEIGHT_M, MIN_SENSOR_HEIGHT_M } from '../../lib/placement';
@@ -21,11 +22,8 @@ import './placement.css';
 
 const TITLE = '센서·구역 지정';
 
-/**
- * 수거함 구역(S15P31B104-199)과 감독관 위치(S15P31B104-200)는 쓰지 않는다.
- * 저장된 배치에 있어도 이 화면에서 빼고, 저장하면 지워진다
- */
-const withoutUnusedZones = (zones: Zone[]) => zones.filter((z) => z.zoneType !== 'collection' && z.zoneType !== 'proctor');
+/** 수거함·감독관 위치(lib/zones)는 저장된 배치에 있어도 이 화면에서 빼고, 저장하면 지워진다 */
+const withoutUnusedZones = (zones: Zone[]) => visibleZones(zones);
 
 /** 실행 취소 한 단계에 남기는 값 */
 type Snapshot = { sensors: SensorPlacement[]; zones: Zone[] };

@@ -3,7 +3,8 @@ import type { SetupStep, SetupStepKey } from '../api/types';
 /** 고사실 등록: 01 영상 · 02 배치. 배치를 확인·저장하면 등록 완료 */
 export const REGISTRATION_STEPS: readonly SetupStepKey[] = ['room', 'layout'];
 /** 시험 준비: 03 센서·구역 · 04 센서 연결 · 05 기준선. 쓸 센서를 먼저 정해야 연결 확인 대상이 정해진다. 등록 뒤 이어서 하거나 나중에 진행한다 */
-// 05 기준선 측정은 서버 연동 전(목업)이라 흐름·진행 수에서 뺀다 (S15P31B104-200). 단계 상태 자체는 그대로 둔다
+// 05 기준선 측정은 서버 연동 전(목업)이라 흐름·진행 수(n / 2)에서 뺀다 (S15P31B104-200). 단계 상태 자체는 그대로 둔다.
+// 그래서 /setup/baseline 에서 점검을 완료해도 홈 진행 수·카드에는 반영되지 않는다 (의도). 되살릴 때는 아래 baseline 분기도 함께 본다
 export const PREPARATION_STEPS: readonly SetupStepKey[] = ['placement', 'sensors'];
 
 export const SETUP_STEP_PATH: Record<SetupStepKey, string> = {
@@ -125,7 +126,8 @@ export function preparationCard(steps: SetupStep[], offlineSensorNames: string[]
       secondary: null,
     };
   }
-  // 기준선이 남았으면 시험 준비는 미완료다. 머리의 "n / 3 · 나중에 진행"과 어긋나지 않게 완료 배지를 달지 않는다
+  // TODO(S15P31B104-107): 05 기준선을 서버와 연동해 PREPARATION_STEPS 에 되살리면 다시 쓰는 분기. 지금은 baseline 이 준비 단계에서 빠져 있어 닿지 않는다.
+  // (되살렸을 때) 기준선이 남았으면 시험 준비는 미완료다. 머리의 "n / 3 · 나중에 진행"과 어긋나지 않게 완료 배지를 달지 않는다
   if (p.nextPreparation.key === 'baseline')
     return {
       tone: null,
