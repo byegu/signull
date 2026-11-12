@@ -128,3 +128,5 @@
 .baseline-clear .baseline-text-btn { margin-top: 8px; color: #26724c; }
 
 .baseline-preview.has-hits .floor { height: 340px; }
+/* 예외 등록도 다른 작은 버튼과 같은 흰 바탕·테두리로 (버튼 통일, styles/buttons.css) */
+.baseline-signal-actions .btn { border: 1px solid var(--line); background: #fff; }
