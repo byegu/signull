@@ -1,5 +1,5 @@
 """MQTT up 발행(mqtt_out) 테스트: 가짜 클라이언트로 페이로드 규칙·seq·분할·재발행·개인정보 차단·status,
-live 원천별 data_kind 연결(demo = SYNTHETIC).
+live 원천별 data_kind 연결(demo = SYNTHETIC, replay = REPLAY — 77 실측 재생 지원).
 
 브로커 없이 돈다. 실제 브로커(mosquitto) 수신 확인은 수동 절차(mqtt_out 머리말)다. 기록 줄은 모두 합성이다.
 """
@@ -247,3 +247,30 @@ class LiveWiringTest(unittest.TestCase):
         self.assertEqual({p["data_kind"] for p in ps}, {"SYNTHETIC"})
         self.assertEqual(ps[0]["items"][0]["source"], "demo (synthetic)")
         self.assertEqual(hub.out.spool, None)   # 합성은 파일을 남기지 않는다
+
+    def test_replay_publishes_recorded_lines_as_replay(self):
+        """S4-2: 저장된 JSONL 재생 → data_kind=REPLAY, 기록 줄을 순서대로 그대로, 위치 이동으로 다시 보내지 않음."""
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "rec.jsonl"
+            recs = [{"t_host_ms": 1_700_000_000_000, "src": "session", "experiment_id": EXP}]
+            recs += [node(i * 50) for i in range(20)]
+            recs.insert(5, {"t_host_ms": 1_700_000_000_120, "src": "marker", "state": "wearing"})
+            recs.insert(8, {"t_host_ms": 1_700_000_000_200, "src": "dgram", "port": "udp:17777",
+                            "observer_id": "OBS-B01", "boot_id": "3f2a", "seq": 7, "n_msgs": 1, "wire_len": 40,
+                            "raw_len": 40, "bad_lines": 0})
+            path.write_text("".join(json.dumps(r) + "\n" for r in recs), encoding="utf-8")
+            hub, stop = self.run_live("replay", str(path))
+            hub.player.control({"action": "speed", "speed": 16})
+            hub.player.control({"action": "play"})
+            want = sorted((r for r in recs if r["src"] != "session"), key=lambda r: r["t_host_ms"])
+            ps = self.wait_items(lambda ps: sum(len(p["items"]) for p in ps) >= len(want) + 1)
+            hub.player.control({"action": "seek", "pos_ms": 0})   # 되감기: 이미 보낸 줄은 다시 보내지 않음
+            hub.player.control({"action": "play"})
+            time.sleep(1.5)
+            stop.set()
+            hub.out.close()
+        ps = [p for c in FakeClient.instances for p in ups(c)]
+        self.assertEqual({p["data_kind"] for p in ps}, {"REPLAY"})
+        items = [it for p in ps for it in p["items"]]
+        self.assertEqual(items[0]["src"], "session")
+        self.assertEqual(items[1:], want)
