@@ -181,7 +181,7 @@ export function HomePage() {
               <b className={`home-dday ${dday === 0 ? 'is-today' : dday < 0 ? 'is-past' : ''}`}>{dday > 0 ? `D-${dday}` : dday === 0 ? 'D-DAY' : `D+${-dday}`}</b>
               {' '}· {firstPeriod?.periodNo}~{lastPeriod?.periodNo}교시
             </span>
-            <span>감독관 {home.proctorName}{room ? ` · ${room.building}` : ''}</span>
+            <span>감독관 {home.proctorName}{room?.building?.trim() ? ` · ${room.building}` : ''}</span>
           </p>
           <p className="home-help">시험·고사실 정보가 다르면 시험장 본부에 문의해 주세요.</p>
         </div>
