@@ -12,7 +12,7 @@
 .hq-period-pill small { color:#d4d6db; }
 .hq-code { margin-left:auto; background:#eceef2; border-radius:6px; }
 .hq-incident-link { display:flex; gap:10px; align-items:center; text-decoration:none; padding:12px 0; }.hq-incident-link span:last-child { margin-left:auto; }
-.hq-plan-canvas { position:relative; }.hq-plan-canvas.has-alert::after { content:''; pointer-events:none; position:absolute; right:2%; top:22%; width:35%; height:35%; border-radius:50%; background:radial-gradient(ellipse, rgba(229,72,77,.23), transparent 70%); }
+.hq-plan-canvas { position:relative; }
 .hq-tabs { margin-left:auto; display:flex; gap:4px; }.hq-tabs button { background:none; border:1px solid transparent; border-radius:999px; padding:5px 10px; cursor:pointer; color:var(--muted); font-size:12px; }.hq-tabs button.active { border-color:var(--ink); color:var(--ink); }
 .hq-candidate { display:flex; align-items:center; gap:10px; font-size:12px; margin:10px 0; }.hq-candidate>span { background:#e5e6e9; height:3px; flex:1; }.hq-candidate i { display:block; height:3px; background:var(--orange); }.hq-candidate small { min-width:30px; text-align:right; color:var(--muted); }
 .hq-warning { background:var(--red-soft); border:1px dashed var(--red); border-radius:10px; padding:12px; color:var(--red); }.hq-warning p { color:var(--muted); margin:6px 0; font-size:12px; }.hq-end { background:var(--red); color:white; border-color:var(--red); }

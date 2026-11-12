@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { HqEvent } from '../api/hq';
 import type { Seat } from '../api/types';
-import { eventHits } from './RoomEvents';
+import { eventHits, eventSeatIds } from './RoomEvents';
 
 const seat = (label: string, x: number): Seat => ({ seatId: `s-${label}`, label, posXM: x, posYM: 1, rowNo: null, colNo: null, rotDeg: 0 });
 const event = (eventId: string, status: string, lastObservedAt: string, seatLabel?: string): HqEvent => ({
@@ -23,5 +23,19 @@ describe('eventHits', () => {
   });
   it('목록이 없으면 빈 배열', () => {
     expect(eventHits(null, [seat('A1', 1)])).toEqual([]);
+  });
+});
+
+describe('eventSeatIds', () => {
+  it('끝나지 않은 사건의 후보 좌석만 빨간 좌석으로 고르고, 없는 좌석 이름은 버린다', () => {
+    const seats = [seat('A1', 1), seat('A2', 2), seat('C3', 4)];
+    const ids = eventSeatIds([
+      event('1', 'OPEN', '2026-11-10T09:00:00Z', 'A1'),
+      event('2', 'CLOSED', '2026-11-10T09:01:00Z', 'C3'),
+      event('3', 'REVIEWING', '2026-11-10T09:02:00Z', 'Z9'),
+      event('4', 'OPEN', '2026-11-10T09:03:00Z'),
+    ], seats);
+    expect([...ids]).toEqual(['s-A1']);
+    expect(eventSeatIds(null, seats).size).toBe(0);
   });
 });

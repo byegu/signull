@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { ExamPeriod, RoomCloud, RoomLayout } from '../../api';
 import {
   acknowledgeEvent, eventActions, loadHqOverview, roomCloud, roomEvents, roomView, sessionEvents, stopPeriod,
@@ -6,6 +6,7 @@ import {
 } from '../../api/hq';
 import { fromRoom04, hasServiceToken, sensorPlacements } from '../../api/service';
 import { useAuth } from '../../app/authContext';
+import { EVENT_RECEIVED } from '../../app/proctorAlerts';
 import { shortExamName } from '../../lib/reports';
 import { usePolling } from '../../lib/usePolling';
 import {
@@ -156,7 +157,9 @@ function ServerHqView({ organizationId, userKey, children }: { organizationId: s
   const query = usePolling(`hq:${userKey}:${wanted ?? ''}`, (signal) => loadServerHq(wanted, signal));
   const data = query.data;
   const refresh = query.refresh;
-  const act = useCallback(async (work: () => Promise<unknown>) => { await work(); refresh(); }, [refresh]);
+  // 실시간 알림(SSE)을 받으면 5초 폴링을 기다리지 않고 바로 다시 읽어 평면도의 빨간 좌석을 갱신한다
+  useEffect(() => { window.addEventListener(EVENT_RECEIVED, refresh); return () => window.removeEventListener(EVENT_RECEIVED, refresh); }, [refresh]);
+  const act =useCallback(async (work: () => Promise<unknown>) => { await work(); refresh(); }, [refresh]);
   const value = useMemo((): HqView => {
     const rooms = data ? toServerRooms(data.overview) : [];
     const incidents = data ? data.events.map((event) => toServerIncident(event, data.actions[event.eventId] ?? [], rooms.find((r) => r.roomId === event.roomId)))
