@@ -293,15 +293,9 @@ export function PlacementPage() {
               {placedCount} / {total}
             </span>
           </p>
-          {/* 센서 연결 화면과 오갈 수 있게. 저장 안 한 변경이 있으면 이탈 확인 창이 먼저 뜬다 */}
-          <div className="placement-summary-row">
-            <p className="placement-summary">
-              센서 {sensors.length}개 · 감독관 위치 {proctor ? '지정됨' : '미지정'}
-            </p>
-            <Link to="/setup/sensors" className="btn btn-sm">
-              연결 상태 보기 →
-            </Link>
-          </div>
+          <p className="placement-summary">
+            센서 {sensors.length}개 · 감독관 위치 {proctor ? '지정됨' : '미지정'}
+          </p>
           <fieldset disabled={busy} className="placement-fields">
             <ul className="placement-sensor-list" aria-label="센서 목록">
               {sensors.map((s) => {

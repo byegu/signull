@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api, type RoomLayout, type SensorExcludeReason, type SensorExclusion, type SensorNode } from '../../api';
 import { pollUsedRoomSensors } from '../../api/placementSync';
 import { isServerProctor, loadProctorWorkspace, type ProctorWorkspace } from '../../api/service';
@@ -208,13 +208,8 @@ export function SensorConnectPage() {
 
           {nodes.length > 0 && (
             <>
-              {/* 연결과 상관없이 센서를 빼거나 위치를 고치러 바로 갈 수 있게 한다. 거기서 뺀 센서는 이 목록에서 빠진다 */}
-              <div className="sensor-list-head">
-                <p className="sensor-small">센서별 상태 · 응답 없는 센서가 위에 있어요</p>
-                <Link to="/setup/placement" className="btn btn-sm">
-                  ← 센서 빼기·위치 고치기
-                </Link>
-              </div>
+              {/* 센서를 빼거나 위치를 고치는 곳은 앞 단계(03 센서·구역 지정). 아래 "이전" 버튼으로 간다 */}
+              <p className="sensor-small sensor-list-label">센서별 상태 · 응답 없는 센서가 위에 있어요</p>
               <ul className="sensor-list" aria-label="센서별 상태">
                 {sorted.map((node) => {
                   const on = !allOnline && !noSignal && selectedNode?.sensorNodeId === node.sensorNodeId;
@@ -268,7 +263,7 @@ export function SensorConnectPage() {
                 <h2>연결 안내</h2>
                 <p>센서가 모두 연결돼야 다음 단계로 넘어갈 수 있어요.</p>
                 <p>끝내 연결되지 않는 센서가 하나뿐이면, 그 센서 하나만 빼고 진행할 수 있어요.</p>
-                <p>설치하지 않은 센서는 앞 단계 센서·구역 지정에서 빼면 이 목록에서도 빠져요.</p>
+                <p>설치하지 않은 센서는 이전 단계 센서·구역 지정에서 빼면 이 목록에서도 빠져요.</p>
               </>
             )}
             <p className="sensor-small">센서 교체나 계속되는 문제는 운영팀에 문의해 주세요.</p>

@@ -77,6 +77,3 @@
 .placement-page .placement-reset { padding: 8px 4px; border: 0; background: none; color: var(--muted); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .placement-page .placement-reset:hover:not(:disabled) { color: var(--ink); }
 .placement-page .placement-reset:disabled { cursor: default; opacity: .45; text-decoration: none; }
-.placement-summary-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 24px 0 12px; }
-.placement-summary-row .placement-summary { margin: 0; }
-.placement-page .placement-summary-row .btn { min-height: 34px; }
