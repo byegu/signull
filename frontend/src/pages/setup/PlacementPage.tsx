@@ -4,6 +4,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { api, type RoomLayout, type SensorPlacement, type Zone } from '../../api';
 import { FloorPlan, layoutPlanProps } from '../../components/FloorPlan';
 import { Page } from '../../components/Shell';
+import { SetupSteps } from '../../components/SetupSteps';
 import { SetupHead } from '../../components/Stepper';
 import { Modal } from '../../components/ui';
 import { useUnsavedChangesGuard } from '../../components/UnsavedChangesGuard';
@@ -153,9 +154,10 @@ export function PlacementPage() {
   return (
     <Page crumbs={['감독관', TITLE]} className="placement-page">
       <header className="setup-heading placement-heading">
+        {/* 고사실 등록과 같은 단계 표시. 시험 준비 03 센서 연결 → 04 센서·구역 지정 → 05 기준선 측정 */}
+        <SetupSteps current="placement" />
         <h1>{TITLE}</h1>
         <p>평면도에서 센서와 구역을 실제 설치 위치에 맞춰 주세요.</p>
-        <nav aria-label="준비 단계">01 영상 · 02 배치 · 03 센서 · 04 구역 · 05 기준선</nav>
       </header>
       <div className="grid-main placement-grid">
         <section className="card placement-canvas">

@@ -4,6 +4,7 @@ import { api, type RoomLayout, type SensorExcludeReason, type SensorExclusion, t
 import { isServerProctor, loadProctorWorkspace, pollRoomSensors, type ProctorWorkspace } from '../../api/service';
 import { useAuth } from '../../app/authContext';
 import { Page } from '../../components/Shell';
+import { SetupSteps } from '../../components/SetupSteps';
 import { Modal } from '../../components/ui';
 import { affectedSeats, EXCLUDE_REASONS } from '../../lib/sensorExclude';
 import { errorMessage, useAsync } from '../../lib/useAsync';
@@ -142,9 +143,10 @@ export function SensorConnectPage() {
   return (
     <Page crumbs={['감독관', '센서 연결']} className="sensor-connect-page">
       <header className="setup-heading sensor-heading">
+        {/* 고사실 등록과 같은 단계 표시. 시험 준비 03 센서 연결 → 04 센서·구역 지정 → 05 기준선 측정 */}
+        <SetupSteps current="sensors" />
         <h1>센서 연결</h1>
         <p>{heading}</p>
-        <nav aria-label="준비 단계">01 영상 · 02 배치 · 03 센서 · 04 구역 · 05 기준선</nav>
       </header>
       {home.error && (
         <p className="error-text" role="alert">

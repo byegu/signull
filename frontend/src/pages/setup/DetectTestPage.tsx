@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { api, type DetectionTestEvent, type Unsubscribe } from '../../api';
 import { FloorPlan, layoutPlanProps, type FloorHit } from '../../components/FloorPlan';
 import { Page } from '../../components/Shell';
+import { SetupSteps } from '../../components/SetupSteps';
 import { ErrorState } from '../../components/ui';
 import { errorMessage, useAsync } from '../../lib/useAsync';
 import './detection.css';
@@ -18,10 +19,11 @@ function DetectTestHead({ running, failed }: { running?: boolean; failed?: boole
   if (failed) description = '시험 결과를 확인하고 다시 시험해 주세요.';
   return (
     <header className="setup-heading detection-heading">
+      {/* 고사실 등록과 같은 단계 표시. 시험 준비 03 센서 연결 → 04 센서·구역 지정 → 05 기준선 측정 */}
+      <SetupSteps current="baseline" after="준비 완료 후 확인" />
       <h1>탐지 시험</h1>
       <p>{description}</p>
       {/* 탐지 시험은 5단계를 모두 마친 뒤의 확인이라 단계 뒤에 현재 위치를 붙인다 */}
-      <nav aria-label="준비 단계">01 영상 · 02 배치 · 03 센서 · 04 구역 · 05 기준선 · <b aria-current="step">준비 완료 후 확인</b></nav>
     </header>
   );
 }
