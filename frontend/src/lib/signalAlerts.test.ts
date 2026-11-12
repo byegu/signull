@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DefaultSignalParser, InMemorySignalSource, ProctorAlertCenter, ServerEventParser, SseSignalSource, alertText, isNewOrEscalated, readSseFrames, type SignalAlert, type SignalInput } from './signalAlerts';
+import { alertLink } from '../app/proctorAlerts';
 
 const input = (over: Partial<SignalInput> = {}): SignalInput => ({
   alertId: '301', version: 1, roomId: '1', level: 'suspect', detectedAt: '2026-11-10T01:55:10Z',
@@ -88,8 +89,14 @@ describe('ServerEventParser', () => {
   it('서버 사건 메시지를 알림으로 읽는다', () => {
     expect(parser.parse(serverMessage())).toEqual({
       alertId: '301', version: 4, roomId: '1', level: 'suspect', detectedAt: '2026-11-10T01:55:10Z', seatLabel: 'C3',
-      candidates: [{ seatLabel: 'C3', pct: 70 }, { seatLabel: 'C2', pct: 35 }], message: null, closed: false,
+      candidates: [{ seatLabel: 'C3', pct: 70 }, { seatLabel: 'C2', pct: 35 }], message: null, closed: false, roomName: 'A실', examId: null,
     });
+    // 본부는 여러 고사실 알림을 받으므로 문구 앞에 고사실 이름이 붙는다
+    expect(alertText(parser.parse(serverMessage({ examId: '2' }))!)).toEqual({ title: '의심 무선 신호', description: 'A실 · C3·C2번 좌석 주변을 확인해 주세요' });
+    // 누르면 감독관은 그 고사실의 실시간 탐지, 본부는 그 시험·고사실·사건의 실시간 탐지 화면
+    const alert = parser.parse(serverMessage({ roomId: '27', eventId: '9', examId: '2' }))!;
+    expect(alertLink(alert, 'proctor')).toBe('/live?room=27');
+    expect(alertLink(alert, 'hq_admin')).toBe('/hq/live?room=27&incident=9&exam=2');
     expect(parser.parse(serverMessage({ severity: 'HIGH', status: 'CLOSED', seatCandidates: null }))).toMatchObject({ level: 'high', closed: true, seatLabel: null, candidates: [] });
   });
   it('버전·등급·고사실이 형식에 안 맞으면 null', () => {

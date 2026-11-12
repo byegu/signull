@@ -1,6 +1,7 @@
 import { lazy, Suspense, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { FloorPlan } from '../../components/FloorPlan';
+import { FloorPlan, type FloorHit } from '../../components/FloorPlan';
+import { seatHits } from '../../components/RoomEvents';
 import { EmptyState, ErrorState, LevelBadge, Modal, StatusDot } from '../../components/ui';
 import { useAsync } from '../../lib/useAsync';
 import { RESULT_LABEL, STATUS_LABEL, isOpen, locationText, type HqIncident, type RoomId } from './hqModel';
@@ -19,9 +20,11 @@ export function Plan({ roomId, incidents = [], compact = false, view3d = false }
   if (!room) return <div className="hq-plan-canvas center-msg">고사실 불러오는 중…</div>;
   const labels = new Set(incidents.flatMap((incident) => incident.candidates.map((candidate) => candidate.seatLabel)));
   const alerts = new Set(room.layout.seats.filter((seat) => labels.has(seat.label)).map((seat) => seat.seatId));
-  if (view3d) return <Plan3D room={room} alerts={alerts} />;
+  // 사건의 첫 후보 좌석에 빨간 신호 표시(좌석마다 하나, 숫자는 그 좌석 사건 수). 종결 사건은 화면 제목이 "사건 발생 당시"라 그대로 둔다
+  const hits = seatHits(incidents.map((incident) => room.layout.seats.find((s) => s.label === incident.candidates[0]?.seatLabel)));
+  if (view3d) return <Plan3D room={room} alerts={alerts} hits={hits} />;
   return (
-    <div className={`hq-plan-canvas${alerts.size ? ' has-alert' : ''}`}>
+    <div className="hq-plan-canvas">
       <FloorPlan
         widthM={room.widthM}
         depthM={room.depthM}
@@ -31,17 +34,18 @@ export function Plan({ roomId, incidents = [], compact = false, view3d = false }
         zones={room.layout.zones}
         compact={compact}
         alertSeatIds={alerts.size ? alerts : undefined}
+        hits={hits}
       />
     </div>
   );
 }
 
 /** 점군(약 1 MB)은 3D 를 열 때만 받는다 */
-function Plan3D({ room, alerts }: { room: PlanRoom; alerts: Set<string> }) {
+function Plan3D({ room, alerts, hits }: { room: PlanRoom; alerts: Set<string>; hits: FloorHit[] }) {
   const { data: cloud } = useAsync(room.cloud);
   return (
     <Suspense fallback={<div className="room3d center-msg">3D 불러오는 중…</div>}>
-      <Room3D widthM={room.widthM} depthM={room.depthM} layout={room.layout} sensors={room.layout.sensors} alertSeatIds={alerts} cloud={cloud} />
+      <Room3D widthM={room.widthM} depthM={room.depthM} layout={room.layout} sensors={room.layout.sensors} alertSeatIds={alerts} hits={hits} cloud={cloud} />
     </Suspense>
   );
 }

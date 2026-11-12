@@ -70,6 +70,19 @@ class SetupLimitTest(unittest.TestCase):
         self.assertEqual(sorted(sent), ["OBS-B01", "OBS-B02"])
 
 
+class PortConflictTest(unittest.TestCase):
+    @unittest.skipUnless(hasattr(socket, "SO_EXCLUSIVEADDRUSE"), "Windows 전용")
+    def test_fails_when_other_program_holds_specific_address(self):
+        other = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)   # 남아 있는 win_relay 처럼 특정 주소로 잡음
+        other.bind(("127.0.0.1", 0))
+        try:
+            agent = Agent({**load_config(Path("/nonexistent")), "listen_port": other.getsockname()[1]}, log=lambda m: None)
+            with self.assertRaises(OSError):
+                agent.open_socket()
+        finally:
+            other.close()
+
+
 class ConfigTest(unittest.TestCase):
     def test_saves_and_loads_with_defaults(self):
         with tempfile.TemporaryDirectory() as d:
@@ -77,6 +90,8 @@ class ConfigTest(unittest.TestCase):
             self.assertEqual(load_config(p)["listen_port"], 7777)
             save_config({**load_config(p), "name": "감독관", "code": "ABCD1234"}, p)
             self.assertEqual(load_config(p)["code"], "ABCD1234")
+            save_config({**load_config(p), "nodes": {"OBS-B01": "S1", "OBS-B02": "S2", "OBS-B03": "S3", "OBS-B04": "S4"}}, p)
+            self.assertEqual(load_config(p)["nodes"]["OBS-B03"], "B3")  # 예전 기본 이름은 새 이름으로
 
 
 class FakeService:

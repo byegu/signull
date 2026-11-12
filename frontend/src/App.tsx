@@ -15,6 +15,7 @@ import { ProctorManagementPage } from './pages/hq/ProctorManagementPage';
 import { LoginPage } from './pages/LoginPage';
 import { DevSignupPage } from './pages/DevSignupPage';
 import { HomePage } from './pages/HomePage';
+import { ProctorLivePage } from './pages/ProctorLivePage';
 import { AccountPage } from './pages/account/AccountPage';
 import { AccountEditPage } from './pages/account/AccountEditPage';
 import { ScanImportPage } from './pages/setup/ScanImportPage';
@@ -103,6 +104,8 @@ const router = createBrowserRouter(createRoutesFromElements(
       {/* 감독관 · 고사실 사전 세팅 */}
       <Route element={<RequireRole role="proctor" />}>
         <Route index element={<ProctorRoute home><HomePage /></ProctorRoute>} />
+        {/* 실시간 탐지: 배정 고사실만 (api/proctorHome proctorLiveRoom) */}
+        <Route path="live" element={<ProctorLivePage />} />
         <Route path="setup" element={<ProctorRoute home><SetupEntry /></ProctorRoute>} />
         {/* 고사실 스캔은 휴대폰 영상 등록이 기본. LiDAR 스캔 파일은 따로, 사진 등록은 버튼만 내렸다 */}
         <Route path="setup/room" element={<VideoImportPage />} />

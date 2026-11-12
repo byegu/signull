@@ -6,6 +6,7 @@ import { visibleZones } from '../lib/zones';
 type DragKind = 'seat' | 'sensor' | 'zone';
 
 export interface FloorHit {
+  /** 원 안에 쓰는 숫자 (사건 번호, 또는 그 좌석에 잡힌 사건 수) */
   no: number;
   xM: number;
   yM: number;
@@ -260,7 +261,11 @@ export function FloorPlan(props: Props) {
         ))}
 
       {hits.map((h) => (
-        <g key={h.no}>
+        // 숫자는 좌석별 사건 수라 겹칠 수 있어 위치로 구분한다
+        <g key={`${h.xM}:${h.yM}`} className="hit-mark">
+          {/* 신호가 원에서 바깥으로 퍼져 나간다. 두 고리를 반 박자 어긋나게 */}
+          <circle className="hit-wave" cx={h.xM} cy={h.yM} r={0.5} />
+          <circle className="hit-wave hit-wave-late" cx={h.xM} cy={h.yM} r={0.5} />
           <circle className="hit" cx={h.xM} cy={h.yM} r={0.5} />
           <circle className="hit-dot" cx={h.xM} cy={h.yM} r={0.15} />
           <text className="hit-no" x={h.xM} y={h.yM + 0.055} textAnchor="middle">

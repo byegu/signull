@@ -29,6 +29,7 @@ export const ROLE_NAV: Record<Role, NavItem[]> = {
     { to: '/', label: '홈', icon: 'home' },
     // 고사실은 아직 안 끝난 다음 사전 세팅 단계로 보낸다 (pages/setup/SetupEntry)
     { to: '/setup', label: '고사실', icon: 'room', matchPrefix: '/setup' },
+    { to: '/live', label: '실시간 탐지', icon: 'live' },
   ],
   hq_admin: [
     { to: '/hq', label: '대시보드', icon: 'dashboard' },
@@ -61,6 +62,7 @@ const PROCTOR_SHELL = new Map<string, string>([
   ['/setup/detect-test', 'proctor-home-shell detection-shell'],
   // 사이드바 "고사실" 입구. 다음 화면으로 넘어가기 전 잠깐 보이는 동안에도 홈·준비 화면과 같은 사이드바를 쓴다
   ['/setup', 'proctor-home-shell'],
+  ['/live', 'proctor-home-shell'],
 ]);
 
 /** 이 역할·경로에 쓸 사이드바 클래스. 끝 슬래시(/setup/layout/)는 같은 화면으로 본다. 없으면 undefined */

@@ -181,6 +181,11 @@ a { color: inherit; }
 .floor .grab { cursor: grab; }
 .floor.drawing { cursor: crosshair; }
 .floor .hit { fill: var(--red); opacity: .18; }
+/* 신호 퍼짐: 점에서 시작해 원 밖(1.8배)까지 커지며 옅어진다. 평면도 미터 단위라 선 굵기도 미터 */
+.floor .hit-wave { fill: none; stroke: var(--red); stroke-width: 0.05; transform-box: fill-box; transform-origin: center; animation: hit-wave 2s ease-out infinite; pointer-events: none; }
+.floor .hit-wave-late { animation-delay: -1s; }
+@keyframes hit-wave { from { transform: scale(.3); opacity: .9; } to { transform: scale(1.8); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .floor .hit-wave { animation: none; opacity: .35; } .floor .hit-wave-late { display: none; } }
 .floor .hit-dot { fill: var(--red); }
 .floor .hit-no { font-size: 0.16px; fill: #fff; font-weight: 700; }
 /* 기준선 측정에서 목록과 이어진 감지 번호 둘레 (FloorPlan focusHitNo) */
@@ -594,6 +599,8 @@ a { color: inherit; }
 .proctor-home .room-tools { flex-wrap: wrap; gap: 6px; }
 .proctor-home .room-tools .btn { font-size: 11px; padding: 5px 8px; }
 .proctor-home .room-card .room-view { min-height: 144px; flex: none; border-radius: 3px; overflow: hidden; background: #eef0f4; }
+/* 감독관 실시간 탐지: 홈 썸네일과 같은 카드지만 평면도를 화면 높이만큼 크게 본다 */
+.proctor-live .room-card .room-view { height: min(68vh, 640px); }
 .proctor-home .room-facts { flex-wrap: wrap; font-size: 13px; line-height: 1.6; gap: 6px 12px; }
 /* 교시 일정: 시험 전 행도 같은 열에 정렬하고, 시간은 고정폭 숫자로 비교한다. */
 .home-schedule-table { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: 14px; }

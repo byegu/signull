@@ -148,12 +148,12 @@ interface RoomDetail {
 }
 
 /**
- * 센서 라벨의 설치 번호. "S1"·"s01"·"W1"·"B1"·"1"·"센서 1" → 1. 번호가 없으면 null.
+ * 센서 라벨의 설치 번호. "S1"·"s01"·"W1"·"B1"·"1"·"센서 1"·"S1-B"·"S1-W" → 1. 번호가 없으면 null.
  * 센서 보드와 받침 시트를 같은 번호로 짝지어 설치한다(설치 번호 = 시트 번호, 연결 규칙 A).
- * 한 시트에 BLE(S·B)와 와이파이(W) 센서를 함께 두면 둘 다 같은 번호다
+ * 한 시트에 BLE(S·B)와 와이파이(W) 센서를 함께 두면 둘 다 같은 번호다. 개발 DB 는 "B3"·"W3"(종류+받침 번호)를 쓴다
  */
 export function installNo(label: string | null | undefined): number | null {
-  const match = /^\s*(?:s|w|b|센서)?\s*0*([1-9]\d*)\s*$/i.exec(label ?? '');
+  const match = /^\s*(?:s|w|b|센서)?\s*0*([1-9]\d*)\s*(?:-\s*[bw])?\s*$/i.exec(label ?? '');
   return match ? Number(match[1]) : null;
 }
 

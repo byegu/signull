@@ -73,4 +73,6 @@ it('화면 번호는 같은 설치 번호의 두 번째 센서부터 100씩 더�
   expect(displayNumbers(['S1', 'W1', 'S2', '창가', 'B1'])).toEqual([
     { id: 1, anchor: 1, no: 1 }, { id: 101, anchor: 1, no: 1 }, { id: 2, anchor: 2, no: 2 }, { id: 1003, anchor: 1003, no: null }, { id: 201, anchor: 1, no: 1 },
   ]);
+  // 개발 DB 라벨: 받침 S3 의 BLE·와이파이 센서는 같은 받침 번호 (S15P31B104-197)
+  expect(displayNumbers(['S3-B', 'S3-W'])).toEqual([{ id: 3, anchor: 3, no: 3 }, { id: 103, anchor: 3, no: 3 }]);
 });

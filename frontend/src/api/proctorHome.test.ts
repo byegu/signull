@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { db, resetMockDb } from './mock/db';
-import { loadServerProctorHome, rowCount } from './proctorHome';
+import { loadServerProctorHome, proctorLiveRoom, rowCount } from './proctorHome';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -88,4 +88,12 @@ it('홈의 센서 목록과 연결 상태는 목업이 아니라 고사실에 �
   expect(home.sensors.map((n) => [n.name, n.status, n.serverNodeId])).toEqual([['S1', 'online', '73'], ['W1', 'offline', '85'], ['S3', 'offline', '75']]);
   // 평면도에는 꺼지지 않은 센서만, 목록과 같은 화면 번호로 놓인다
   expect(home.layout?.sensors.map((p) => [p.sensorNodeId, p.anchorNo])).toEqual([[1, 1], [101, 1]]);
+});
+
+it('실시간 탐지는 배정 고사실만 연다. 주소의 고사실이 배정이 아니면 요청하지 않고 첫 배정 고사실을 연다', async () => {
+  const urls = stub({ roomId: '3', name: 'A실', layoutVersion: 2, confirmed: true, layout });
+  const room = await proctorLiveRoom('99');
+  expect(room).toMatchObject({ roomId: '3', name: 'A실', rooms: [{ roomId: '3', name: 'A실' }] });
+  expect(urls.some((u) => u.includes('/rooms/99'))).toBe(false);
+  expect((await proctorLiveRoom('3')).roomId).toBe('3');
 });
