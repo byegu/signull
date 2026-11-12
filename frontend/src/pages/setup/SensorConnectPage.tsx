@@ -60,6 +60,8 @@ export function SensorConnectPage() {
   const [checkedAt, setCheckedAt] = useState<number | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [activeId, setActiveId] = useState<number | null>(null);
+  // 상세를 펼친 센서. 상세는 그 줄 아래에 줄 전체 폭으로 연다
+  const [detailId, setDetailId] = useState<number | null>(null);
   const [excluding, setExcluding] = useState(false);
   const [excludeOpen, setExcludeOpen] = useState(false);
   const [reason, setReason] = useState<SensorExcludeReason>('power');
@@ -227,22 +229,36 @@ export function SensorConnectPage() {
                         <span className="sensor-row-status">{statusText(node)}</span>
                         <span className="sensor-row-seen">마지막 응답 {ago(node.lastSeenAt, now)}</span>
                       </button>
-                      <details>
-                        <summary>상세</summary>
-                        <p>
+                      <button
+                        type="button"
+                        className="sensor-row-toggle"
+                        aria-expanded={detailId === node.sensorNodeId}
+                        aria-controls={`sensor-detail-${node.sensorNodeId}`}
+                        onClick={() => setDetailId((id) => (id === node.sensorNodeId ? null : node.sensorNodeId))}
+                      >
+                        {detailId === node.sensorNodeId ? '접기' : '상세'}
+                      </button>
+                      {detailId === node.sensorNodeId && (
+                        <dl className="sensor-row-detail" id={`sensor-detail-${node.sensorNodeId}`}>
                           {/* 끊긴 센서의 마지막 값은 지금 값처럼 보일 수 있어 연결된 센서만 보여 준다 */}
-                          신호 세기 {node.status === 'online' && node.lastRssi !== null ? `${node.lastRssi} dBm` : '연결되면 표시돼요'}
-                          <br />
-                          {deviceTag(node)}
-                          {node.positionHint !== NO_POSITION && ` · ${node.positionHint}`}
-                          {isExcluded(node) && (
+                          <dt>신호 세기</dt>
+                          <dd>{node.status === 'online' && node.lastRssi !== null ? `${node.lastRssi} dBm` : '연결되면 표시돼요'}</dd>
+                          <dt>장치</dt>
+                          <dd>{node.nodeUid ?? `MAC ··:${node.macSuffix}`}</dd>
+                          {node.positionHint !== NO_POSITION && (
                             <>
-                              <br />
-                              제외 · {reasonLabel(node)} · 다시 연결되면 자동 포함
+                              <dt>설치 위치</dt>
+                              <dd>{node.positionHint}</dd>
                             </>
                           )}
-                        </p>
-                      </details>
+                          {isExcluded(node) && (
+                            <>
+                              <dt>제외</dt>
+                              <dd>{reasonLabel(node)} · 다시 연결되면 자동 포함</dd>
+                            </>
+                          )}
+                        </dl>
+                      )}
                     </li>
                   );
                 })}

@@ -86,9 +86,13 @@
 .sensor-row.is-offline .sensor-row-status { color: #b4282d; font-weight: 600; }
 .sensor-row.is-online .sensor-row-status { color: #26724c; }
 .sensor-row-seen { margin-left: auto; color: var(--muted); font-size: 12px; white-space: nowrap; }
-.sensor-row details { flex: none; font-size: 12px; color: var(--muted); }
-.sensor-row summary { padding: 12px 0; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
-.sensor-row details p { margin: 0 0 12px; font-size: 12px; line-height: 1.7; }
+.sensor-row { flex-wrap: wrap; }
+.sensor-row-toggle { flex: none; min-height: 44px; padding: 0 4px; border: 0; background: none; color: var(--muted); font-size: 12px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.sensor-row-toggle:hover { color: var(--ink); }
+/* 펼친 상세: 그 줄 아래 줄 전체 폭. 이름 칸과 왼쪽을 맞춘 항목 · 값 두 칸 */
+.sensor-row-detail { flex: 0 0 100%; display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0 0 12px; padding: 12px 14px; border-radius: 8px; background: #f6f7f9; font-size: 12px; }
+.sensor-row-detail dt { color: var(--muted); }
+.sensor-row-detail dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
 
 .sensor-agent > summary { font-size: 16px; font-weight: 700; cursor: pointer; }
 .sensor-agent[open] > summary { margin-bottom: 16px; }
