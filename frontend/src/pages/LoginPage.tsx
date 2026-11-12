@@ -34,8 +34,8 @@ export function LoginPage() {
     e.preventDefault();
     if (busy) return;
     setError(null);
-    if (!name.trim()) return setError('이름을 입력해 주세요');
-    if (!isPersonalCode(code) && code.replace(/[^0-9a-z]/gi, '').length !== 8) return setError('접속 코드를 다시 확인해 주세요');
+    if (!name.trim()) return setError('이름을 입력해 주세요.');
+    if (!isPersonalCode(code) && code.replace(/[^0-9a-z]/gi, '').length !== 8) return setError('개인 접속 코드는 8자리예요. 다시 확인해 주세요.');
     setBusy(true);
     try {
       const loggedIn = await login(name, code);
@@ -80,7 +80,7 @@ export function LoginPage() {
                 감독관
               </button>
               <button type="button" role="tab" id="login-tab-org" aria-controls="login-panel-org" aria-selected={mode === 'org'} className={mode === 'org' ? 'on' : ''} disabled={busy} onClick={() => changeMode('org')}>
-                시험장 본부 · 기관
+                시험장 본부·기관
               </button>
             </div>
           )}
@@ -93,11 +93,11 @@ export function LoginPage() {
                 <input value={name} onChange={(e) => setName(e.target.value)} placeholder="이름 입력" autoComplete="name" />
               </label>
               <label className="field">
-                접속 코드
+                개인 접속 코드
                 <input
                   value={code}
                   onChange={(e) => setCode(formatCode(e.target.value))}
-                  placeholder="접속 코드 입력"
+                  placeholder="개인 접속 코드 입력"
                   autoComplete="one-time-code"
                 />
                 <span className="help">감독관 등록 후 받은 개인 접속 코드를 입력해 주세요.</span>
@@ -110,7 +110,7 @@ export function LoginPage() {
               <button className="btn btn-primary btn-block" disabled={busy}>
                 {busy ? '확인 중…' : '접속'}
               </button>
-              <p className="login-support">코드를 분실했나요? 시험장 본부에 재발급을 요청해 주세요.</p>
+              <p className="login-support">개인 접속 코드를 잃어버렸나요? 시험장 본부에 재발급을 요청해 주세요.</p>
               <p><Link to="/join">시험 초대 코드로 감독관 등록</Link></p>
             </form>
           ) : (
