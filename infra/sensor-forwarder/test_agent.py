@@ -40,16 +40,34 @@ class TrackerTest(unittest.TestCase):
         self.assertEqual(t.status("OBS-B01", 103.0)[0], "ONLINE")
         self.assertEqual(t.status("OBS-B01", 105.0)[0], "DELAYED")
         self.assertEqual(t.status("OBS-B01", 112.0)[0], "OFFLINE")
-        self.assertEqual(t.status("OBS-B02", 100.0), ("OFFLINE", None))
+        self.assertEqual(t.status("OBS-B02", 100.0), ("OFFLINE", None, None))
 
     def test_report_only_configured_nodes_and_shutdown_offline(self):
         t = Tracker(NODES, 3, 10)
-        t.on_datagram("OBS-B01", 1, ("a", 1), 100.0)
+        t.on_datagram("OBS-B01", 1, ("a", 1), 100.0, wall=1_794_450_000.0)
         t.on_datagram("OBS-B05", 1, ("b", 1), 100.0)
-        r = t.report(100.5)
+        r = t.report(100.5, 1_794_450_000.5)
         self.assertEqual([(n["nodeUid"], n["status"]) for n in r["nodes"]], [("OBS-B01", "ONLINE"), ("OBS-B02", "OFFLINE")])
-        self.assertIsNotNone(r["nodes"][0]["lastReceivedAt"])
-        self.assertTrue(all(n["status"] == "OFFLINE" for n in t.report(100.5, all_offline=True)["nodes"]))
+        self.assertTrue(r["nodes"][0]["lastReceivedAt"].startswith("2026-11-12T"))  # 벽시계로 보고
+        self.assertTrue(all(n["status"] == "OFFLINE" for n in t.report(100.5, 1.0, all_offline=True)["nodes"]))
+
+    def test_age_uses_monotonic_not_wall_clock(self):
+        t = Tracker(NODES, 3, 10)
+        t.on_datagram("OBS-B01", 1, ("a", 1), 50.0, wall=9_999_999_999.0)  # 벽시계가 크게 틀어져도
+        self.assertEqual(t.status("OBS-B01", 51.0)[:2], ("ONLINE", 1.0))
+
+
+class SetupLimitTest(unittest.TestCase):
+    def test_one_setup_per_sensor_and_gap(self):
+        agent = Agent({**load_config(Path("/nonexistent")), "nodes": dict(NODES), "min_setup_gap_s": 5}, log=lambda m: None)
+        sent = []
+        agent.send_setup = lambda oid, addr: sent.append(oid)  # 스레드 안에서 부름
+        self.assertTrue(agent.request_setup("OBS-B01", ("a", 1)))
+        time.sleep(0.05)
+        self.assertFalse(agent.request_setup("OBS-B01", ("a", 1)))  # 간격 안 — 흉내 낸 boot_id 연타
+        self.assertTrue(agent.request_setup("OBS-B02", ("b", 1)))   # 다른 센서는 따로
+        time.sleep(0.05)
+        self.assertEqual(sorted(sent), ["OBS-B01", "OBS-B02"])
 
 
 class ConfigTest(unittest.TestCase):
@@ -82,15 +100,22 @@ class AgentEndToEndTest(unittest.TestCase):
         threading.Thread(target=http.serve_forever, daemon=True).start()
         probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); probe.bind(("127.0.0.1", 0)); port = probe.getsockname()[1]; probe.close()
         cfg = {**load_config(Path("/nonexistent")), "service": f"http://127.0.0.1:{http.server_port}", "token": "t" * 32,
-               "listen_port": port, "nodes": dict(NODES), "report_s": 0.2}
+               "listen_port": port, "nodes": dict(NODES), "report_s": 0.2, "keepalive_s": 0.5}
         agent = Agent(cfg, log=lambda m: None)
         agent.start()
-        sensor = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); sensor.settimeout(2)
+        sensor = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); sensor.settimeout(1)
+        stranger = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); stranger.settimeout(0.8)
         try:
+            stranger.sendto(datagram("OBS-B09"), ("127.0.0.1", port))  # 설정 안 한 ID: 명령을 받지 않는다
+            with self.assertRaises(socket.timeout):
+                stranger.recvfrom(100)
             sensor.sendto(datagram("OBS-B01"), ("127.0.0.1", port))
             got = [sensor.recvfrom(100)[0].decode().strip() for _ in SETUP_COMMANDS]
             self.assertEqual(got, list(SETUP_COMMANDS))
-            time.sleep(0.5)
+            sensor.sendto(datagram("OBS-B01", seq=2), ("127.0.0.1", port))
+            self.assertEqual(sensor.recvfrom(100)[0], b"START\n")  # keepalive 재전송
+            sensor.sendto(datagram("OBS-B01", seq=3), ("127.0.0.1", port))
+            time.sleep(0.3)
             with lock:
                 path, auth, body = reports[-1]
             self.assertEqual(path, "/api/v1/collector/sensor-heartbeats")
@@ -98,11 +123,21 @@ class AgentEndToEndTest(unittest.TestCase):
             self.assertEqual({n["nodeUid"]: n["status"] for n in body["nodes"]}, {"OBS-B01": "ONLINE", "OBS-B02": "OFFLINE"})
             self.assertTrue(agent.server["ok"])
             agent.shutdown()
-            self.assertEqual(sensor.recvfrom(100)[0], b"STOP\n")
+            self.assertFalse(agent.report_thread.is_alive())  # 보고 스레드를 먼저 끝내고 OFFLINE
+            msgs = []
+            while True:
+                try:
+                    msgs.append(sensor.recvfrom(100)[0])
+                except socket.timeout:
+                    break
+            self.assertIn(b"STOP\n", msgs)
             with lock:
                 self.assertTrue(all(n["status"] == "OFFLINE" for n in reports[-1][2]["nodes"]))
+            n = len(reports)
+            time.sleep(0.5)
+            self.assertEqual(len(reports), n)  # 종료 뒤 늦은 보고 없음
         finally:
-            sensor.close(); http.shutdown()
+            sensor.close(); stranger.close(); http.shutdown()
 
     def test_wrong_key_is_shown(self):
         class H(BaseHTTPRequestHandler):

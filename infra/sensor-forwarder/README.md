@@ -14,6 +14,7 @@ powershell -ExecutionPolicy Bypass -File infra\sensor-forwarder\install.ps1
 ```
 → 바탕화면에 **Signull 센서 연결** 아이콘. 처음 열 때 서버 주소(기본 `https://k15b104.p.ssafy.io:8443`)와 접속 키를 넣으면
 `%APPDATA%\Signull\sensor-agent.json` 에 저장된다. Windows 방화벽 창이 뜨면 **허용**.
+접속 키는 이 파일에 **평문**으로 저장되고 Windows 사용자 폴더 기본 권한으로만 보호된다. 여러 사람이 같은 Windows 계정으로 쓰는 노트북이면 쓰지 말고, 키가 새면 서버 `CONTROL_SERVICE_TOKEN` 을 바꾼다.
 
 **매번**
 1. 노트북 인터넷 연결 + 모바일 핫스팟 켜기 (센서에 저장된 핫스팟 그대로)
@@ -24,6 +25,9 @@ powershell -ExecutionPolicy Bypass -File infra\sensor-forwarder\install.ps1
 **동작**
 - 데이터그램 머리말(observer_id·boot_id·seq)만 읽는다. BLE 관측 내용은 해석·저장·출력하지 않는다.
 - 센서가 처음 보이거나 재부팅하면 `STOP · FILTER ALL · DETAIL OFF · START` 를 보낸다(실험실 live 와 같은 설정, ID·키·Wi-Fi 는 보드 저장값).
+  UDP 명령 유실에 대비해 `START` 만 10 s 마다 다시 보낸다(펌웨어는 이미 시작이면 ack 만 함).
+- 설정한 센서 ID(기본 OBS-B01~B04)만 다룬다. 데이터그램에는 인증이 없어 같은 핫스팟 기기가 ID 를 흉내 낼 수 있다 — 현장 핫스팟을 신뢰하는 전제이며, 센서당 설정 전송은 2 s 간격·한 번에 하나로 제한한다.
+- 경과 시간은 단조 시계로 재서 노트북 시각 보정에 흔들리지 않는다. 창을 닫으면 보고를 먼저 멈춘 뒤 OFFLINE 을 보내 늦은 ONLINE 이 덮어쓰지 않게 한다.
 - 마지막 수신 후 3 s 이하 연결됨, 10 s 이하 응답 지연, 그 밖 확인 필요 (실험실 **실측 전 시작값**, G-28 미결정. `sensor-agent.json` 의 `stale_s`·`offline_s`).
 - 같은 포트를 쓰므로 **net-relay·make live 와 동시에 켜지 않는다.** 위치 추정 실험을 할 때는 이 창을 닫고 기존 방식으로.
 

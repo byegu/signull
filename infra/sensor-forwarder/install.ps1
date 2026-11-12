@@ -1,4 +1,5 @@
-# Signull 센서 연결 설치 (Windows, S15P31B104-197)
+﻿# Signull 센서 연결 설치 (Windows, S15P31B104-197)
+# UTF-8 BOM 으로 저장한다 — Windows PowerShell 5.1 은 BOM 없는 파일을 CP949 로 읽어 한글 아이콘 이름이 깨진다
 # 프로그램을 %LOCALAPPDATA%\Signull\sensor-agent 로 복사하고 바탕화면에 "Signull 센서 연결" 아이콘을 만든다.
 # 다시 실행하면 최신 파일로 덮어쓴다(저장된 서버 주소·키는 %APPDATA%\Signull 에 있어 그대로 유지).
 $ErrorActionPreference = 'Stop'
@@ -11,10 +12,16 @@ foreach ($f in 'agent.py', 'forward.py', 'signull_sensor.pyw') {
 
 # 창 없는 pythonw.exe 찾기 (py 런처 → python 순서)
 $python = $null
-foreach ($cmd in @(@('py', '-3'), @('python'))) {
+# 후보마다 실행 파일과 앞 인자를 따로 둔다. 원소 1개 배열에 1..0 범위를 쓰면 $null 인자가 끼어 python 폴백이 깨진다
+$candidates = @(
+    @{ Exe = 'py';     Pre = @('-3') },
+    @{ Exe = 'python'; Pre = @() }
+)
+foreach ($c in $candidates) {
     try {
-        $exe = & $cmd[0] $cmd[1..($cmd.Length - 1)] -c 'import sys, tkinter; print(sys.executable)' 2>$null
-        if ($LASTEXITCODE -eq 0 -and $exe) { $python = $exe.Trim(); break }
+        $pre = $c.Pre
+        $exe = & $c.Exe @pre -c 'import sys, tkinter; print(sys.executable)' 2>$null
+        if ($LASTEXITCODE -eq 0 -and $exe) { $python = ($exe | Select-Object -Last 1).Trim(); break }
     } catch { }
 }
 if (-not $python) { throw 'Python 3 (tkinter 포함)을 찾지 못했어요. python.org 의 Windows 설치본을 설치해 주세요.' }

@@ -4,6 +4,7 @@
 창을 켜 두는 동안 센서 상태를 서버로 보낸다. 창을 닫으면 센서에 STOP, 서버에 OFFLINE 을 알린다.
 """
 import sys
+import threading
 import tkinter as tk
 from pathlib import Path
 from tkinter import messagebox
@@ -100,10 +101,18 @@ def main() -> None:
         root.after(500, refresh)
 
     def close():
+        # 종료(보고 스레드 정리·OFFLINE 보고)는 몇 초 걸릴 수 있어 화면을 멈추지 않게 따로 돌리고 끝나면 닫는다
         root.config(cursor="watch")
-        root.update()
-        agent.shutdown()
-        root.destroy()
+        server.config(text="○ 센서 연결을 끝내는 중…", fg="#666")
+        done = threading.Event()
+        threading.Thread(target=lambda: (agent.shutdown(), done.set()), daemon=True).start()
+
+        def wait():
+            if done.is_set():
+                root.destroy()
+            else:
+                root.after(200, wait)
+        wait()
 
     root.protocol("WM_DELETE_WINDOW", close)
     refresh()
