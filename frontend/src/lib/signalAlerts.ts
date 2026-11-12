@@ -26,6 +26,9 @@ export interface SignalInput {
   message?: string | null;
   /** 이미 종결된 사건이면 true. 처음 받아도 알림을 띄우지 않는다 */
   closed?: boolean;
+  /** 고사실 이름·시험 ID. 서버 사건에만 있다 (알림 문구, 누르면 갈 화면) */
+  roomName?: string | null;
+  examId?: string | null;
 }
 
 export interface SignalCandidate {
@@ -45,6 +48,8 @@ export interface SignalAlert {
   candidates: SignalCandidate[];
   message: string | null;
   closed: boolean;
+  roomName?: string | null;
+  examId?: string | null;
 }
 
 /** 신호를 받는 길. connect 가 돌려준 함수를 부르면 끊는다 */
@@ -75,7 +80,8 @@ export class DefaultSignalParser implements SignalParser {
     const candidates = Array.isArray(r.candidates)
       ? r.candidates.flatMap((c) => (text(c?.seatLabel) && typeof c?.pct === 'number' ? [{ seatLabel: c.seatLabel as string, pct: c.pct as number }] : []))
       : [];
-    return { alertId, version: r.version, roomId, level: r.level as AlertLevel, detectedAt, seatLabel: text(r.seatLabel), candidates, message: text(r.message), closed: r.closed === true };
+    return { alertId, version: r.version, roomId, level: r.level as AlertLevel, detectedAt, seatLabel: text(r.seatLabel), candidates, message: text(r.message), closed: r.closed === true,
+      roomName: text(r.roomName), examId: text(r.examId) };
   }
 }
 
@@ -102,6 +108,8 @@ export class ServerEventParser implements SignalParser {
       candidates: seats.map((c) => ({ seatLabel: c.seatLabel, pct: typeof c.score === 'number' ? Math.round(c.score * 100) : null })),
       message: r.message,
       closed: r.status === 'CLOSED',
+      roomName: r.roomName,
+      examId: r.examId,
     });
   }
 }
@@ -255,5 +263,7 @@ export function isNewOrEscalated(alert: SignalAlert, previous: SignalAlert | nul
 export function alertText(alert: SignalAlert) {
   const title = alert.level === 'high' ? '높은 등급 무선 신호' : alert.level === 'suspect' ? '의심 무선 신호' : '무선 신호 참고';
   const seats = alert.candidates.length ? alert.candidates.map((c) => c.seatLabel).join('·') : alert.seatLabel;
-  return { title, description: alert.message ?? (seats ? `${seats}번 좌석 주변을 확인해 주세요` : '고사실 안을 확인해 주세요') };
+  const what = alert.message ?? (seats ? `${seats}번 좌석 주변을 확인해 주세요` : '고사실 안을 확인해 주세요');
+  // 본부는 여러 고사실 알림을 받으므로 어느 고사실인지 앞에 붙인다
+  return { title, description: alert.roomName ? `${alert.roomName} · ${what}` : what };
 }

@@ -7,6 +7,8 @@ export interface ToastInput {
   level?: AlertLevel;
   /** 자동으로 닫히는 시간. 기본 6초 (Figma 의심 알림 기준) */
   durationMs?: number;
+  /** 누르면 할 일 (예: 사건 화면으로 이동). 하고 나서 닫힌다 */
+  onClick?: () => void;
 }
 
 export interface ToastValue {

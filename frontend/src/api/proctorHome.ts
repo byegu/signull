@@ -108,6 +108,41 @@ export const syncServerRoomToMock = async () => { await loadServerProctorHome();
 /** 감독관 홈 자료. 로그인은 서버 계정뿐이라 서버에서 읽는다 */
 export const proctorHome = (): Promise<ProctorHome> => loadServerProctorHome();
 
+/** 감독관 실시간 탐지 화면의 고사실 */
+export interface ProctorLiveRoom {
+  /** 배정 고사실 (ID·이름). 감독관은 이 고사실만 볼 수 있다 */
+  rooms: { roomId: string; name: string }[];
+  roomId: string;
+  name: string;
+  widthM: number;
+  depthM: number;
+  /** 배치를 저장하기 전이면 null */
+  layout: RoomLayout | null;
+  sensors: ProctorHome['sensors'];
+}
+
+/**
+ * 감독관 실시간 탐지 화면 자료. /me 의 배정 고사실만 연다. 주소의 고사실이 배정이 아니면 첫 배정 고사실을 연다
+ * (서버도 배정 밖 고사실 조회를 막는다)
+ */
+export async function proctorLiveRoom(wanted: string | null): Promise<ProctorLiveRoom> {
+  const me = await serviceRequest<Me>('GET', '/me');
+  if (me.role !== 'PROCTOR' || !me.roomIds.length) throw new ApiError(403, '배정된 고사실이 없어요. 본부에 확인해 주세요.');
+  const roomId = wanted && me.roomIds.includes(wanted) ? wanted : me.roomIds[0];
+  const details = await Promise.all(me.roomIds.map((id) => serviceRequest<RoomDetail>('GET', `/rooms/${encodeURIComponent(id)}`)));
+  const room = details[me.roomIds.indexOf(roomId)];
+  const sensors = await roomSensors(roomId).catch(() => ({ nodes: [], placements: [] }));
+  return {
+    rooms: details.map((d, i) => ({ roomId: me.roomIds[i], name: d.name })),
+    roomId,
+    name: room.name,
+    widthM: room.layout.width,
+    depthM: room.layout.depth,
+    layout: room.layoutVersion > 0 ? fromRoom04(room.layout, room.layoutVersion, sensors.placements) : null,
+    sensors: sensors.nodes,
+  };
+}
+
 /** 배정 고사실의 저장 점군. 없으면 null */
 export async function proctorCloud(): Promise<RoomCloud | null> {
   const { roomId } = await firstRoom();

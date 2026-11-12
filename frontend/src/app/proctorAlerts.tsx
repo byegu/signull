@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { USE_MOCK, type User } from '../api';
 import type { AlertLevel } from '../components/ui';
 import { SERVICE_API, hasServiceToken, serviceToken } from '../api/service';
-import { InMemorySignalSource, ProctorAlertCenter, ServerEventParser, SseSignalSource, alertText, isNewOrEscalated } from '../lib/signalAlerts';
+import { InMemorySignalSource, ProctorAlertCenter, ServerEventParser, SseSignalSource, alertText, isNewOrEscalated, type SignalAlert } from '../lib/signalAlerts';
 import { useToast } from './toastContext';
 
 /**
@@ -93,8 +94,21 @@ export function playAlertSound(level: AlertLevel) {
 }
 
 /** 감독관·본부(서버 계정)로 로그인해 있는 동안 신호를 받아 오른쪽 위 알림으로 띄운다. 화면에는 아무것도 그리지 않는다 */
+/** 알림을 누르면 갈 실시간 탐지 화면. 감독관은 그 배정 고사실, 본부는 그 사건(다른 시험이면 그 시험으로 바꾼다) */
+export function alertLink(alert: SignalAlert, role: User['role']) {
+  if (role === 'proctor') return `/live?${new URLSearchParams({ room: alert.roomId })}`;
+  const q = new URLSearchParams({ room: alert.roomId, incident: alert.alertId });
+  if (alert.examId) q.set('exam', alert.examId);
+  return `/hq/live?${q}`;
+}
+
 export function ProctorAlertListener({ user }: { user: User }) {
   const toast = useToast();
+  // navigate 는 화면을 옮길 때마다 바뀔 수 있다. 효과 의존성에 두면 스트림을 끊고 다시 붙으므로 ref 로 최신 값만 쓴다
+  const nav = useNavigate();
+  const navigate = useRef(nav);
+  navigate.current = nav;
+  const role = user.role;
   // 배정 고사실은 로그인 응답에 있다. 목업 감독관은 배정 정보가 없어 모든 고사실을 받는다.
   // 본부·기관 계정은 roomIds 가 비어 있고 서버가 이미 범위대로 보내므로 거르지 않는다
   const rooms = user.role === 'proctor' ? user.roomIds?.join(',') ?? null : null;
@@ -108,7 +122,7 @@ export function ProctorAlertListener({ user }: { user: User }) {
       window.dispatchEvent(new Event(EVENT_RECEIVED));
       if (!isNewOrEscalated(alert, previous)) return;
       // 높음은 감독관이 놓치지 않게 더 오래 둔다 (누르면 바로 닫힌다)
-      toast.show({ ...alertText(alert), level: alert.level, durationMs: alert.level === 'high' ? 20000 : undefined });
+      toast.show({ ...alertText(alert), level: alert.level, durationMs: alert.level === 'high' ? 20000 : undefined, onClick: () => navigate.current(alertLink(alert, role)) });
       playAlertSound(alert.level);
     });
     center.start();
@@ -116,6 +130,6 @@ export function ProctorAlertListener({ user }: { user: User }) {
       center.stop();
       unsubscribe();
     };
-  }, [rooms, toast]);
+  }, [rooms, toast, role]);
   return null;
 }

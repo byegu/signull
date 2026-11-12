@@ -16,9 +16,9 @@ const ordered = (events: HqEvent[]) => [...events].sort((a, b) => Number(a.statu
 
 type EventsQuery = { data: HqEvent[] | null; error: string | null; refresh: () => void };
 
-/** 고사실에 저장된 사건을 5초마다, 실시간 알림(SSE)이 오면 바로 다시 읽는다. 감독관 접속·시험 선택과 상관없이 DB에서 읽는다 */
-export function useRoomEvents(roomId: string): EventsQuery {
-  const query = usePolling(`events:${roomId}`, s => roomEvents(roomId, s));
+/** 고사실에 저장된 사건을 5초마다, 실시간 알림(SSE)이 오면 바로 다시 읽는다. 감독관 접속·시험 선택과 상관없이 DB에서 읽는다. roomId 가 없으면 읽지 않는다 */
+export function useRoomEvents(roomId: string | null): EventsQuery {
+  const query = usePolling(`events:${roomId}`, s => roomId ? roomEvents(roomId, s) : Promise.resolve([]));
   const refresh = query.refresh;
   useEffect(() => { window.addEventListener(EVENT_RECEIVED, refresh); return () => window.removeEventListener(EVENT_RECEIVED, refresh); }, [refresh]);
   return query;
@@ -31,6 +31,12 @@ export function eventHits(events: HqEvent[] | null, seats: Seat[]): FloorHit[] {
     const seat = c && seats.find(s => (c.seatLabel && s.label === c.seatLabel) || (c.seatId && s.seatId === c.seatId));
     return seat ? [{ no: i + 1, xM: seat.posXM, yM: seat.posYM }] : [];
   });
+}
+
+/** 끝나지 않은 사건의 후보 좌석 ID. 평면도·3D 가 빨간 책상으로 그린다 (본부 Plan 과 같은 규칙: 후보 전부) */
+export function eventSeatIds(events: HqEvent[] | null, seats: Seat[]): Set<string> {
+  const open = (events ?? []).filter(e => e.status !== 'CLOSED').flatMap(e => e.seatCandidates ?? []);
+  return new Set(seats.filter(s => open.some(c => (c.seatLabel && c.seatLabel === s.label) || (c.seatId && c.seatId === s.seatId))).map(s => s.seatId));
 }
 
 export function RoomEvents({ query }: { query: EventsQuery }) {

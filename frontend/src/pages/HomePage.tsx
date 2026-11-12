@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import type { SetupStep, SetupStepKey } from '../api';
 import { proctorCloud, proctorHome } from '../api/proctorHome';
 import { FloorPlan, layoutPlanProps } from '../components/FloorPlan';
+import { RoomEvents, eventHits, eventSeatIds, useRoomEvents } from '../components/RoomEvents';
 import { Page } from '../components/Shell';
 import { PREPARATION_STEPS, REGISTRATION_STEPS, preparationCard, registrationCard, setupProgress, type HomeCard } from '../lib/setupProgress';
 import { usedSensors } from '../lib/sensorUse';
@@ -97,6 +98,8 @@ export function HomePage() {
   // 영상으로 등록한 교실은 실제 교실 점군을 3D 배경으로 쓴다
   const { data: cloud } = useAsync(proctorCloud);
   const [expanded, setExpanded] = useState(false);
+  // 탐지 사건이 저장되면(실시간 알림을 받으면 바로) 후보 좌석을 빨간 책상으로 보인다
+  const events = useRoomEvents(home?.room?.examRoomId != null ? String(home.room.examRoomId) : null);
 
   useEffect(() => {
     if (!expanded) return;
@@ -124,6 +127,9 @@ export function HomePage() {
   const firstPeriod = periods.find((p) => p.periodNo === 1);
   const lastPeriod = periods[periods.length - 1];
   const dday = daysUntil(exam.examDate);
+  // 후보 좌석은 빨간 책상, 사건마다 첫 후보 좌석에 빨간 신호 표시(번호)
+  const alerts = layout ? eventSeatIds(events.data, layout.seats) : new Set<string>();
+  const hits = layout ? eventHits(events.data, layout.seats) : [];
 
   /**
    * link: 단계로 들어가는 링크. 카드의 주요 버튼(primaryPath)과 같은 곳이면 링크를 겹쳐 두지 않는다
@@ -163,7 +169,7 @@ export function HomePage() {
   const room3d =
     room && layout ? (
       <Suspense fallback={<div className="room3d center-msg">3D 불러오는 중…</div>}>
-        <Room3D widthM={room.widthM} depthM={room.depthM} layout={layout} sensors={layout.sensors} sensorNodes={sensors} cloud={cloud} />
+        <Room3D widthM={room.widthM} depthM={room.depthM} layout={layout} sensors={layout.sensors} sensorNodes={sensors} cloud={cloud} alertSeatIds={alerts} hits={hits} />
       </Suspense>
     ) : null;
 
@@ -221,7 +227,7 @@ export function HomePage() {
                 <>
                   {/* 2D 평면도 썸네일. 누르면 3D 크게 보기가 열린다 */}
                   <button type="button" className="room-view home-room-thumb" onClick={() => setExpanded(true)} aria-label={`${room.name} 3D로 크게 보기`}>
-                    <FloorPlan widthM={room.widthM} depthM={room.depthM} {...layoutPlanProps(layout)} seats={layout.seats} sensors={layout.sensors} sensorNodes={sensors} />
+                    <FloorPlan widthM={room.widthM} depthM={room.depthM} {...layoutPlanProps(layout)} seats={layout.seats} sensors={layout.sensors} sensorNodes={sensors} alertSeatIds={alerts.size ? alerts : undefined} hits={hits} />
                     <span className="home-room-thumb-hint">⤢ 3D로 보기</span>
                   </button>
                   <p className="room-facts">
@@ -246,6 +252,12 @@ export function HomePage() {
                   </Link>
                 </div>
               )}
+            </section>
+          )}
+          {/* 알림을 놓쳐도 다시 볼 수 있게 배정 고사실의 사건 목록을 둔다. 번호는 평면도 빨간 표시 번호와 같다 */}
+          {room && (
+            <section className="card home-events">
+              <RoomEvents query={events} />
             </section>
           )}
           <section className="card home-schedule" id="home-schedule">

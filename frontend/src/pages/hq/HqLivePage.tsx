@@ -22,6 +22,10 @@ export function HqLivePage() {
   const [params] = useSearchParams();
   const view = useHqView();
   const { incidents, rooms, ended } = view;
+  // 알림을 눌러 다른 시험의 고사실로 들어오면 그 시험으로 바꾼다 (주소가 바뀔 때만. 이후 직접 고른 시험은 그대로)
+  const exam = params.get('exam');
+  const selectExam = view.selectExam;
+  useEffect(() => { if (exam) selectExam(exam); }, [exam, selectExam]);
   const fallback = incidents.find(isOpen) ?? incidents[0];
   const roomId = rooms.find((item) => item.roomId === params.get('room'))?.roomId ?? fallback?.roomId ?? rooms[0]?.roomId;
   const room = roomId ? view.room(roomId) : null;

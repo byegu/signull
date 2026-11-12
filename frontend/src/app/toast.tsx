@@ -27,7 +27,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {children}
       <div className="toasts" role="status" aria-live="polite">
         {items.map((t) => (
-          <button key={t.id} type="button" className={`toast ${t.level ?? 'info'}`} onClick={() => dismiss(t.id)}>
+          <button key={t.id} type="button" className={`toast ${t.level ?? 'info'}`} onClick={() => { t.onClick?.(); dismiss(t.id); }}>
             {t.level === 'suspect' || t.level === 'high' ? <small>{t.level === 'high' ? '높음' : '의심'}</small> : null}
             <b>{t.title}</b>
             {t.description && <span>{t.description}</span>}
