@@ -55,8 +55,9 @@ powershell -ExecutionPolicy Bypass -File infra\sensor-forwarder\install.ps1
 |---|---|
 | `host` · `port` · `tls` | 브로커 주소, 포트(기본 8883), TLS 사용(기본 켬). `host` 를 비우면 꺼짐 |
 | `env` | `local` `dev` `prod` — 토픽 `signull/{env}/v1/gw/{gateway_id}/up·status` |
-| `gateway_id` | 이 노트북의 게이트웨이 ID(영문·숫자·`_`·`-` 1~32자, 예 `OBS-GW-1`) |
-| `username` · `password` | 게이트웨이별 브로커 계정. **이 파일에만 평문 저장**되고 창·로그에 표시하지 않는다(접속 코드와 같은 주의) |
+| `gateway_id` | 이 노트북의 게이트웨이 ID(영문·숫자·`_`·`-` 1~32자, 예 `OBS-GW-1`). **브로커 사용자명으로도 쓴다** |
+| `username` | 비워 둔다(기본). 비면 `gateway_id` 를 사용자명으로 쓴다. 브로커 ACL 이 `signull/+/v1/gw/%u/up·status`(사용자명=게이트웨이 ID)만 허용하므로, 값을 넣었는데 `gateway_id` 와 다르면 설정 오류로 보고 관측 전송을 켜지 않는다(창에 이유 표시). 설정 창에는 입력란이 없고 저장하면 비운다 |
+| `password` | 게이트웨이별 브로커 비밀번호. **이 파일에만 평문 저장**되고 창·로그에 표시하지 않는다(접속 코드와 같은 주의) |
 | `record_dir`(최상위) | 관측 원본 JSONL 폴더. 비면 `%APPDATA%\Signull\records` |
 
 **동작**

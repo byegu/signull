@@ -11,8 +11,8 @@ import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
-from agent import (HEADER, SETUP_COMMANDS, Agent, Tracker, load_config, mqtt_config_error, mqtt_enabled, parse_header,
-                   save_config)
+from agent import (HEADER, SETUP_COMMANDS, Agent, Tracker, load_config, mqtt_config_error, mqtt_enabled, mqtt_username,
+                   parse_header, save_config)
 
 NODES = {"OBS-B01": "S1", "OBS-B02": "S2"}
 
@@ -116,6 +116,27 @@ class MqttConfigTest(unittest.TestCase):
                 msg = mqtt_config_error({**ok, **bad})
                 self.assertTrue(msg)
                 self.assertNotIn("secret-pw", msg)
+
+    def test_empty_username_uses_gateway_id(self):
+        m = {"host": "b", "port": 8883, "env": "dev", "gateway_id": "OBS-GW-1", "username": "", "password": "secret-pw"}
+        self.assertEqual(mqtt_username(m), "OBS-GW-1")
+        self.assertIsNone(mqtt_config_error(m))
+        self.assertIsNone(mqtt_config_error({**m, "username": "OBS-GW-1"}))
+
+    def test_username_mismatch_turns_mqtt_off(self):
+        """브로커 ACL(%u=게이트웨이 ID) 때문에 다르면 발행이 계속 막히므로 켜지 않고 이유를 화면·로그에 남긴다."""
+        m = {"host": "127.0.0.1", "port": 8883, "env": "dev", "gateway_id": "OBS-GW-1", "username": "gw-other",
+             "password": "secret-pw"}
+        msg = mqtt_config_error(m)
+        self.assertIn("사용자명", msg)
+        self.assertNotIn("secret-pw", msg)
+        logs = []
+        a = Agent({**load_config(Path("/nonexistent")), "mqtt": m}, log=logs.append)
+        a.start_gateway()
+        self.assertIsNone(a.gateway)
+        self.assertEqual(a.mqtt_status(), {"connected": False, "error": msg})
+        self.assertTrue(any(msg in line for line in logs))
+        self.assertFalse(any("secret-pw" in line for line in logs))
 
     def test_mqtt_modules_not_imported_when_off(self):
         """J-7: 설정이 비면 MQTT 모듈을 불러오지 않는다(설치본에 파일이 없어도 그대로 동작)."""
@@ -296,7 +317,7 @@ class AgentMqttTest(unittest.TestCase):
 
     def agent(self, broker_port: int) -> Agent:
         mqtt = {"host": "127.0.0.1", "port": broker_port, "tls": False, "env": "local", "gateway_id": "OBS-GW-T",
-                "username": "gw", "password": "pw-test"}
+                "username": "", "password": "pw-test"}
         return agent_for(self.fake, listen_port=self.port, report_s=0.2, mqtt=mqtt, record_dir=self.tmp.name)
 
     def test_datagram_recorded_and_published(self):
@@ -320,6 +341,7 @@ class AgentMqttTest(unittest.TestCase):
             self.assertTrue(self.broker.wait(lambda: len(self.fake.reports) > 0, 3))   # heartbeat 도 그대로
             st = agent.mqtt_status()
             self.assertTrue(st["connected"])
+            self.assertEqual(agent.gateway.cfg["username"], "OBS-GW-T")   # 빈 사용자명 → 게이트웨이 ID
             self.assertEqual(len(list(Path(self.tmp.name).glob("*.jsonl"))), 1)
             agent.shutdown()
             self.assertEqual(json.loads(self.broker.retained["signull/local/v1/gw/OBS-GW-T/status"])["state"], "offline")

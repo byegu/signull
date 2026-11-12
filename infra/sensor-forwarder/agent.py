@@ -54,7 +54,8 @@ DEFAULTS = {
     "report_s": 1.0,
     "keepalive_s": 10.0,
     "min_setup_gap_s": 2.0,
-    # MQTT 관측 전송. host·gateway_id 가 비면 꺼짐. password 는 이 설정 파일에만 두고 화면·로그에 내지 않는다
+    # MQTT 관측 전송. host·gateway_id 가 비면 꺼짐. password 는 이 설정 파일에만 두고 화면·로그에 내지 않는다.
+    # username 은 비우면 gateway_id 를 쓴다. 브로커 ACL 이 `signull/+/v1/gw/%u/...`(사용자명=게이트웨이 ID)만 허용하기 때문
     "mqtt": {"host": "", "port": 8883, "tls": True, "env": "dev", "gateway_id": "", "username": "", "password": ""},
     "record_dir": "",    # 관측 원본 JSONL 폴더. 비면 설정 파일 옆 records
 }
@@ -103,12 +104,21 @@ def mqtt_enabled(cfg: dict) -> bool:
     return bool(str(m.get("host", "")).strip() and str(m.get("gateway_id", "")).strip())
 
 
+def mqtt_username(m: dict) -> str:
+    """브로커 사용자명. 비어 있으면 게이트웨이 ID 를 쓴다(브로커 ACL 의 %u 가 게이트웨이 ID 와 같아야 발행된다)."""
+    return str(m.get("username") or "").strip() or str(m.get("gateway_id", "")).strip()
+
+
 def mqtt_config_error(m: dict) -> str | None:
-    """MQTT 설정 확인(화면 입력용). 꺼짐(host 빈 값)이면 None. 비밀번호 값은 메시지에 넣지 않는다."""
+    """MQTT 설정 확인(화면 입력·시작 때). 꺼짐(host 빈 값)이면 None. 비밀번호 값은 메시지에 넣지 않는다."""
     if not str(m.get("host", "")).strip():
         return None
     if not GATEWAY_ID.fullmatch(str(m.get("gateway_id", ""))):
         return "게이트웨이 ID 는 영문·숫자·_·- 1~32자예요"
+    if mqtt_username(m) != str(m.get("gateway_id", "")):
+        # 다르면 브로커가 발행을 계속 거부한다(PUBACK 0x87). 비밀값이 아닌 두 ID 만 알려 준다
+        return (f"브로커 사용자명({mqtt_username(m)})이 게이트웨이 ID({m.get('gateway_id')})와 달라요. "
+                "브로커는 사용자명이 게이트웨이 ID 와 같을 때만 발행을 받아요 — 사용자명을 비우거나 같게 맞춰 주세요")
     if m.get("env") not in MQTT_ENVS:
         return "환경은 local·dev·prod 중 하나예요"
     try:
@@ -327,7 +337,9 @@ class Agent:
         err = mqtt_config_error(m)
         if err:
             self.mqtt_error = err
+            self.log(f"관측 전송을 켜지 않았어요: {err}")
             return
+        m["username"] = mqtt_username(m)
         try:
             import gateway_publish   # J-7: MQTT 를 켰을 때만 불러온다
             import net_decode
