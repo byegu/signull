@@ -2,6 +2,13 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import './index.css';
+import { reloadOnce } from './lib/staleChunk';
+
+// 재배포로 옛 파일(예: 3D 보기)이 사라졌으면 한 번 새로고침해 새 파일을 받는다.
+// 기본 동작(오류 던지기)은 그대로 둬서, 새로고침을 못 하면 라우터 오류 화면(AppError)이 안내한다
+window.addEventListener('vite:preloadError', () => {
+  reloadOnce();
+});
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

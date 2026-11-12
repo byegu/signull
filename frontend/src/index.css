@@ -253,6 +253,9 @@ a { color: inherit; }
 .state-box b { color: var(--ink); font-size: 15px; }
 .state-box p { margin: 0; font-size: 13px; line-height: 1.6; }
 .state-box.error b { color: var(--red); }
+/* 라우터 오류 화면 (components/AppError) */
+.app-error { min-height: 60vh; justify-content: center; }
+.app-error-actions { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; justify-content: center; }
 .scrim { position: fixed; inset: 0; background: var(--scrim); display: grid; place-items: center; padding: 16px; z-index: 50; }
 .modal { background: var(--card); border-radius: 16px; box-shadow: var(--shadow-pop); width: 100%; max-width: 520px; padding: 28px; display: flex; flex-direction: column; gap: 16px; }
 /* 세로가 낮은 화면(가로로 든 휴대폰 등)에서도 버튼까지 닿게 모달 안에서 스크롤한다 */
