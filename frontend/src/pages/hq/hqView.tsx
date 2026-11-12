@@ -62,7 +62,7 @@ export function HqViewProvider({ children }: { children: ReactNode }) {
 }
 
 const SEVERITY = { INFO: 'info', SUSPICIOUS: 'suspect', HIGH: 'high' } as const;
-const ACTION: Record<string, string> = { HQ_ACK: '시험장 본부 확인', HALLWAY_ACK: '복도 감독관 확인', RELAY: '전달', FIELD_RESULT: '결과 기록', CORRECTION: '정정' };
+const ACTION: Record<string, string> = { HQ_ACK: '시험장 본부 확인', HALLWAY_ACK: '복도 감독관 확인', PROCTOR_ACK: '고사실 감독관 확인', RELAY: '전달', FIELD_RESULT: '결과 기록', CORRECTION: '정정' };
 const LIVE_PERIOD = new Set(['STARTING', 'RUNNING', 'STOPPING']);
 const KST = 'Asia/Seoul';
 const hhmm = (iso: string) => new Intl.DateTimeFormat('en-GB', { timeZone: KST, hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(iso)).replace(/^24:/, '00:');

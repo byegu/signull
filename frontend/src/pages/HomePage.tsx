@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import type { SetupStep, SetupStepKey } from '../api';
 import { proctorCloud, proctorHome } from '../api/proctorHome';
+import { useAuth } from '../app/authContext';
 import { FloorPlan, layoutPlanProps } from '../components/FloorPlan';
 import { RoomEvents, eventHits, eventSeatIds, useRoomEvents } from '../components/RoomEvents';
 import { Page } from '../components/Shell';
@@ -100,6 +101,7 @@ export function HomePage() {
   const [expanded, setExpanded] = useState(false);
   // 탐지 사건이 저장되면(실시간 알림을 받으면 바로) 후보 좌석을 빨간 책상으로 보인다
   const events = useRoomEvents(home?.room?.examRoomId != null ? String(home.room.examRoomId) : null);
+  const { user } = useAuth();
 
   useEffect(() => {
     if (!expanded) return;
@@ -257,7 +259,7 @@ export function HomePage() {
           {/* 알림을 놓쳐도 다시 볼 수 있게 배정 고사실의 사건 목록을 둔다 */}
           {room && (
             <section className="card home-events">
-              <RoomEvents query={events} />
+              <RoomEvents query={events} ackAs={user?.subjectId} />
             </section>
           )}
           <section className="card home-schedule" id="home-schedule">

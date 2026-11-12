@@ -22,7 +22,7 @@ public enum Permission {
     /** 기관 본부의 교시 시작·종료. 기존 HQ 담당자도 호환합니다. */ PERIOD_CONTROL(ORG,HQ),
     /** 기관 본부·복도의 실시간 모니터링. */ DASHBOARD_READ(ORG,HQ,HALLWAY),
     /** 기관 본부·복도·배정 감독관의 의심 사건 조회. */ EVENT_READ(ORG,HQ,HALLWAY,PROCTOR),
-    /** 기관 본부·복도의 확인·전달·결과 기록. */ ACTION_WRITE(ORG,HQ,HALLWAY),
+    /** 기관 본부·복도의 확인·전달·결과 기록, 배정 감독관의 사건 확인(PROCTOR_ACK만). */ ACTION_WRITE(ORG,HQ,HALLWAY,PROCTOR),
     /** 기관·본부·배정 복도의 종료 보고서 조회. */ REPORT_READ(ORG,HQ,HALLWAY),
     /** 기관 본부의 종료 보고서 생성·개정. 기존 HQ 담당자도 호환합니다. */ REPORT_CREATE(ORG,HQ);
 

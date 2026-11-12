@@ -283,10 +283,11 @@ function buildCloud(cloud: RoomCloud, W: number, D: number): THREE.Points {
 function hitMarker(h: FloorHit, at: ReturnType<typeof toScene>) {
   const g = new THREE.Group();
   // 바닥 점군·책상에 묻히지 않게 깊이 검사 없이 맨 위에 그린다
-  const flat = { color: COLOR.alert, transparent: true, side: THREE.DoubleSide, depthTest: false, depthWrite: false };
+  // 감독관이 확인한 신호(quiet)는 회색으로 멈춰 있다
+  const flat = { color: h.quiet ? 0x9aa1b1 : COLOR.alert, transparent: true, side: THREE.DoubleSide, depthTest: false, depthWrite: false };
   const disk = new THREE.Mesh(new THREE.CircleGeometry(0.5, 48), new THREE.MeshBasicMaterial({ ...flat, opacity: 0.28 }));
   // 2D 평면도처럼 두 고리가 반 박자 어긋나게 원 밖으로 퍼진다 (pulse = 시작 위상)
-  const rings = [0, 0.5].map((phase) => {
+  const rings = (h.quiet ? [] : [0, 0.5]).map((phase) => {
     const ring = new THREE.Mesh(new THREE.RingGeometry(0.44, 0.5, 64), new THREE.MeshBasicMaterial({ ...flat, opacity: 0.9 }));
     ring.userData.pulse = phase;
     return ring;
@@ -297,7 +298,7 @@ function hitMarker(h: FloorHit, at: ReturnType<typeof toScene>) {
     g.add(m);
   }
   g.position.copy(at(h.xM, h.yM, 0.015));
-  const tag = label(String(h.no), '#e5484d', 0.32);
+  const tag = label(String(h.no), h.quiet ? '#9aa1b1' : '#e5484d', 0.32);
   tag.position.y = 1.3;
   g.add(tag);
   return g;
