@@ -12,7 +12,7 @@ from pathlib import Path
 from tkinter import messagebox
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from agent import Agent, load_config, save_config  # noqa: E402
+from agent import MQTT_ENVS, Agent, load_config, mqtt_config_error, save_config  # noqa: E402
 
 ICON = Path(__file__).resolve().parent / "signull.ico"
 CODE = re.compile(r"[0-9A-F]{8}|P[0-9A-F]{32}")
@@ -66,6 +66,57 @@ def ask_settings(root: tk.Tk, cfg: dict) -> bool:
     win.protocol("WM_DELETE_WINDOW", win.destroy)
     win.grab_set()
     fields["name" if cfg.get("service") else "service"].focus_set()
+    root.wait_window(win)
+    return result["ok"]
+
+
+def ask_mqtt(root: tk.Tk, cfg: dict) -> bool:
+    """관측 전송(MQTT) 설정 입력 창. 서버 주소를 비우면 꺼진다. 저장하면 True(프로그램을 다시 열면 적용).
+    비밀번호는 화면에 채워 보여 주지 않는다 — 비워 두면 저장된 값을 그대로 쓴다."""
+    m = dict(cfg.get("mqtt") or {})
+    win = tk.Toplevel(root)
+    win.title("Signull 센서 연결 · 관측 전송 설정")
+    win.resizable(False, False)
+    tk.Label(win, text="운영팀이 알려 준 MQTT 브로커 정보를 넣어 주세요. 브로커 주소를 비우면 관측 전송을 끕니다.").grid(
+        row=0, column=0, columnspan=2, sticky="w", padx=12, pady=(12, 8))
+    fields = {}
+    for row, (key, label, show) in enumerate((("host", "브로커 주소", ""), ("port", "포트", ""),
+                                              ("gateway_id", "게이트웨이 ID", ""), ("username", "사용자명", ""),
+                                              ("password", "비밀번호", "•")), start=1):
+        tk.Label(win, text=label).grid(row=row, column=0, sticky="w", padx=12, pady=4)
+        e = tk.Entry(win, width=42, show=show)
+        if key != "password":
+            e.insert(0, str(m.get(key, "")))
+        e.grid(row=row, column=1, padx=12, pady=4)
+        fields[key] = e
+    tk.Label(win, text="비워 두면 저장된 비밀번호를 그대로 써요." if m.get("password") else "",
+             fg="#666").grid(row=6, column=1, sticky="w", padx=12)
+    tls = tk.BooleanVar(value=bool(m.get("tls", True)))
+    tk.Checkbutton(win, text="TLS 사용", variable=tls).grid(row=7, column=1, sticky="w", padx=12)
+    env = tk.StringVar(value=m.get("env") if m.get("env") in MQTT_ENVS else "dev")
+    tk.Label(win, text="환경").grid(row=8, column=0, sticky="w", padx=12, pady=4)
+    tk.OptionMenu(win, env, *MQTT_ENVS).grid(row=8, column=1, sticky="w", padx=12)
+    tk.Label(win, text="이 노트북 사용자 폴더에만 저장돼요. 저장한 뒤 이 창을 닫고 다시 열면 적용돼요.", fg="#666").grid(
+        row=9, column=0, columnspan=2, sticky="w", padx=12)
+    result = {"ok": False}
+
+    def ok():
+        new = {k: fields[k].get().strip() for k in ("host", "port", "gateway_id", "username")}
+        new.update(tls=tls.get(), env=env.get(), password=fields["password"].get() or m.get("password", ""))
+        err = mqtt_config_error(new)
+        if err:
+            messagebox.showerror("관측 전송 설정", err, parent=win)
+            return
+        new["port"] = int(new["port"]) if new["port"].isdigit() else 8883
+        cfg["mqtt"] = new
+        save_config(cfg)
+        result["ok"] = True
+        win.destroy()
+
+    tk.Button(win, text="저장", width=10, command=ok).grid(row=10, column=1, sticky="e", padx=12, pady=12)
+    win.protocol("WM_DELETE_WINDOW", win.destroy)
+    win.grab_set()
+    fields["host"].focus_set()
     root.wait_window(win)
     return result["ok"]
 
@@ -132,7 +183,10 @@ def main() -> None:
         if ask_settings(root, cfg):
             agent.set_credentials(cfg["service"], cfg["name"], cfg["code"])
 
-    tk.Button(root, text="로그인 정보 다시 입력", command=relogin).pack(anchor="e", padx=16, pady=(0, 12))
+    buttons = tk.Frame(root)
+    buttons.pack(fill="x", padx=16, pady=(0, 12))
+    tk.Button(buttons, text="로그인 정보 다시 입력", command=relogin).pack(side="right")
+    tk.Button(buttons, text="관측 전송 설정", command=lambda: ask_mqtt(root, cfg)).pack(side="right", padx=(0, 6))
     picking = {"open": False}
 
     def pick_room():
