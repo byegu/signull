@@ -36,8 +36,8 @@
 }
 /* S15P31B104-194: 평면도 카드 제목, 영상 다시 등록은 설명 줄 끝 글자 링크로 */
 .layout-canvas-label { align-items: center; }
-.layout-editor-page .card-label > .layout-canvas-title { font-size: 16px; color: var(--ink); }
-.layout-canvas-title small { margin-left: 6px; font-size: 12px; color: var(--muted); }
+.layout-editor-page .card-label > .layout-canvas-title { font-size: 18px; font-weight: 700; color: var(--ink); }
+.layout-canvas-title small { margin-left: 6px; font-size: 12px; font-weight: 400; color: var(--muted); }
 /* 오른쪽 칸 겹친 좌석 칩: 누르면 그 좌석 선택, 다시 누르면 해제 */
 .layout-editor-page .layout-inspector .card-label { align-items: center; }
 .layout-deselect { font-size: 12px; color: var(--muted); }
@@ -69,3 +69,9 @@
 .layout-toolbar .tool-action:not(:disabled):hover { background: #ebebe8; }
 .layout-toolbar .tool:disabled { cursor: default; opacity: .45; }
 @media (max-width: 760px) { .layout-toolbar .tool-divider { display: none; } }
+/* 글자 크기를 감독관 홈·영상 등록과 같은 단계로 (S15P31B104-194): 제목 28 · 카드 제목 18 굵게 · 본문·버튼 14 · 안내 13 · 작은 글자 12 */
+.layout-editor-page .setup-heading h1 { font-size: 28px; }
+.layout-editor-page .card-label, .layout-editor-page .layout-toolbar > .card-label { font-size: 18px; font-weight: 700; color: var(--ink); }
+.layout-editor-page .btn, .layout-confirm .btn, .layout-toolbar .tool { font-size: 14px; }
+.layout-toolbar .tool kbd { font-size: 12px; }
+.layout-toolbar .tool-hint { font-size: 13px; }
