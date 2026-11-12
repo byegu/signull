@@ -114,7 +114,8 @@ class SensorHeartbeatIntegrationTest {
     private static List<String> texts(JsonNode a){var out=new ArrayList<String>();a.forEach(n->out.add(n.asText()));return out;}
     private static Instant instant(Object v){return v instanceof java.sql.Timestamp t?t.toInstant():v instanceof OffsetDateTime o?o.toInstant():null;}
     private String token(String type,long id){
-        var now=Instant.now();var claims=JwtClaimsSet.builder().issuer("signull-service-api").audience(List.of("signull-web")).subject(Long.toString(id))
+        // JWT 검증도 고정 Clock 을 쓰므로 실제 현재 시각으로 발급하면 미래 토큰으로 거부된다
+        var now=NOW;var claims=JwtClaimsSet.builder().issuer("signull-service-api").audience(List.of("signull-web")).subject(Long.toString(id))
             .issuedAt(now).notBefore(now).expiresAt(now.plusSeconds(300)).claim("principalType",type).build();
         return encoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(),claims)).getTokenValue();
     }
