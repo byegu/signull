@@ -683,3 +683,51 @@ for p in 8100 3389 445 22; do nc -z "$gpu" $p && echo "$p 열림" || echo "$p �
 - 브로커 동작(허용·거부·TLS)은 **실제 서버에서 아직 확인하지 않았습니다.** 작성 환경에 docker가 없었습니다.
 - 인증서 갱신 뒤 브로커 재시작이 자동이 아닙니다.
 - 중계기(`sensor-bridge`)를 Compose에 넣는 일, 운영 브로커 위치는 별도 결정입니다.
+
+## 12. 센서 중계기 (sensor-bridge)
+
+브로커의 게이트웨이 `up` 묶음을 서비스 서버 `PUT /internal/v1/sensor-batches`로 넘기는
+**임시** 중계기입니다(S15P31B104-205). 분석 서버가 MQTT 구독을 맡으면 없앱니다.
+코드·동작·환경변수는 [`infra/sensor-bridge/README.md`](../infra/sensor-bridge/README.md).
+
+> 제안·팀 확인 필요. 검증·저장은 서비스 서버(S15P31B104-23)가 하고, 중계기는 이름 변환·전달·재시도만 합니다.
+
+```
+게이트웨이 ──TLS 8883──▶ mosquitto ◀──1883(Compose 내부망)── sensor-bridge ──http://api:8080──▶ api
+```
+
+| 항목 | 값 |
+|---|---|
+| Compose 서비스 | `sensor-bridge` (`python:3.12-slim`, 전용 이미지 없음. 시작할 때 고정 버전 `paho-mqtt`를 받음) |
+| 켜고 끄기 | Compose profile `sensor-bridge`. 지금 `deploy.sh`는 이 profile을 켜지 않습니다(아래 "아직 안 된 것") |
+| 브로커 접속 | `mosquitto:1883`, 계정 `sensor-bridge` (ACL: `up`·`status` 구독만) |
+| 서비스 접속 | `http://api:8080`, `Authorization: Bearer $CONTROL_SERVICE_TOKEN` |
+| CI | `sensor-bridge-test` — `infra/sensor-bridge/**`가 바뀐 MR·develop·master에서 단위 시험 |
+
+### 서버 `.env`에 둘 값 (사람 작업)
+
+```sh
+# /srv/signull/dev/.env — 레포에는 없습니다
+SIGNULL_ENV=dev                       # 토픽 signull/{env}/v1/gw/+/up 의 {env}
+SENSOR_BRIDGE_MQTT_PASSWORD=...       # 브로커 비밀번호 파일의 sensor-bridge 계정과 같은 값
+# CONTROL_SERVICE_TOKEN 은 api 가 이미 쓰는 값을 그대로 씁니다
+```
+
+### 확인
+
+```sh
+cd /srv/signull/dev && docker compose logs --tail=50 sensor-bridge
+```
+
+- `브로커 연결 … session_present=…`이 찍히면 구독 중입니다.
+- `전달 gateway=… seq=… accepted=…`이 묶음마다 찍힙니다. 60초마다 `계수 {...}` 한 줄이 나옵니다.
+- `전달 실패, … status=404`가 반복되면 서비스 서버에 수신 API(!137)가 아직 없는 것입니다. 중계기는 ACK 하지 않고
+  재시도만 하므로 브로커 세션(최대 1시간)에 묶음이 남습니다.
+
+### 아직 안 된 것
+
+- **`deploy.sh`가 중계기를 띄우지 않습니다.** `infra/sensor-bridge/`의 `bridge.py`·`requirements.txt`를
+  `/srv/signull/<env>/sensor-bridge/`로 복사하고 `COMPOSE_PROFILES`에 `sensor-bridge`를 더하는 후속 변경이 필요합니다.
+  파일 없이 profile만 켜면 Docker가 root 소유 빈 폴더를 만들어 다음 복사가 막힙니다.
+- 실제 서버·브로커·서비스 서버를 잇는 통합 확인은 하지 않았습니다(작성 환경에 Docker 없음).
+- 중계기 계수는 로그로만 나옵니다. 게이트웨이 상태 저장·`data_kind_mismatch`·보존 기간은 정책 미정이라 하지 않습니다.
