@@ -699,10 +699,20 @@ for p in 8100 3389 445 22; do nc -z "$gpu" $p && echo "$p 열림" || echo "$p �
 | 항목 | 값 |
 |---|---|
 | Compose 서비스 | `sensor-bridge` (`python:3.12-slim`, 전용 이미지 없음. 시작할 때 고정 버전 `paho-mqtt`를 받음) |
-| 켜고 끄기 | Compose profile `sensor-bridge`. 지금 `deploy.sh`는 이 profile을 켜지 않습니다(아래 "아직 안 된 것") |
+| 켜고 끄기 | Compose profile `sensor-bridge`. `deploy.sh`가 정합니다(아래) |
 | 브로커 접속 | `mosquitto:1883`, 계정 `sensor-bridge` (ACL: `up`·`status` 구독만) |
 | 서비스 접속 | `http://api:8080`, `Authorization: Bearer $CONTROL_SERVICE_TOKEN` |
 | CI | `sensor-bridge-test` — `infra/sensor-bridge/**`가 바뀐 MR·develop·master에서 단위 시험 |
+
+### deploy.sh 동작
+
+- 브로커가 켜지는 배포(11절)에서만 중계기를 켭니다. 이때 `COMPOSE_PROFILES=mqtt,sensor-bridge`가 되고
+  `infra/sensor-bridge/`의 `bridge.py`·`requirements.txt`를 `/srv/signull/<env>/sensor-bridge/`로 복사한 뒤
+  `docker compose restart sensor-bridge`로 새 코드를 읽힙니다.
+- `.env`에 `SIGNULL_ENV`·`CONTROL_SERVICE_TOKEN`·`SENSOR_BRIDGE_MQTT_PASSWORD` 중 빈 값이 있거나,
+  레포에 `infra/sensor-bridge/` 파일이 없거나, 복사에 실패하면 **경고만** 찍고 브로커만 띄웁니다.
+  경고에는 빈 키 이름만 나오고 값은 출력하지 않습니다.
+- 브로커나 중계기를 끈 배포에서는 남아 있던 `sensor-bridge` 컨테이너를 치웁니다.
 
 ### 서버 `.env`에 둘 값 (사람 작업)
 
@@ -726,8 +736,7 @@ cd /srv/signull/dev && docker compose logs --tail=50 sensor-bridge
 
 ### 아직 안 된 것
 
-- **`deploy.sh`가 중계기를 띄우지 않습니다.** `infra/sensor-bridge/`의 `bridge.py`·`requirements.txt`를
-  `/srv/signull/<env>/sensor-bridge/`로 복사하고 `COMPOSE_PROFILES`에 `sensor-bridge`를 더하는 후속 변경이 필요합니다.
-  파일 없이 profile만 켜면 Docker가 root 소유 빈 폴더를 만들어 다음 복사가 막힙니다.
+- 중계기 코드(`infra/sensor-bridge/`)는 별도 브랜치(S15P31B104-205 `sensor-bridge`)에 있습니다. 그것이
+  develop에 들어오기 전까지 `deploy.sh`는 파일이 없다는 경고만 찍고 중계기를 띄우지 않습니다.
 - 실제 서버·브로커·서비스 서버를 잇는 통합 확인은 하지 않았습니다(작성 환경에 Docker 없음).
 - 중계기 계수는 로그로만 나옵니다. 게이트웨이 상태 저장·`data_kind_mismatch`·보존 기간은 정책 미정이라 하지 않습니다.
