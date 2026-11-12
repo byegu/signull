@@ -78,4 +78,4 @@
 | M3 | 시뮬레이터 어댑터(2D, 4센서, 주소 회전, 제3자 기기) — `example_data.py` 확장 | seed 고정 시나리오가 결정적으로 재현 |
 | M4 | 위치 추정기·위치 지표·보고서 절 | 손계산 테스트, 시나리오 회귀 통과 |
 | M5 | 수신 서버(ingest)·시각 정렬·대시보드 | 하드웨어 없이 시뮬레이터 → 서버 → 지표 종단 실행 |
-| M6 | 실기 어댑터(직렬 JSONL → MQTT) 연결, 펌웨어 SELFTEST 로 토큰 일치 확인 | `firmware/README.md` 검증 상태 갱신 |
+| M6 | 실기 어댑터(직렬 JSONL → MQTT) 연결, 펌웨어 SELFTEST 로 토큰 일치 확인 — **진행 중(2026-11-13)**: `make live … MQTT=호스트:포트 GATEWAY_ID=…` 로 기록 줄을 MQTT `up` 묶음으로 발행(`tools/aiglass/mqtt_out.py`, 팀 저장소 `docs/sensor-mqtt-contract.md` v1 초안, 제안·팀 확인 필요). 가짜 클라이언트 테스트만 통과, 실제 브로커·실기 수신과 SELFTEST 토큰 확인은 미실행 | `firmware/README.md` 검증 상태 갱신 |
