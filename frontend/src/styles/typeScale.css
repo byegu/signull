@@ -1,0 +1,95 @@
+/*
+ * 앱 전체 글자 크기 단계 (S15P31B104-194)
+ * 제목 28 · 카드 제목 18 · 강조 15/16 · 본문 14(보조 13) · 작은 글자 12. 12px 보다 작은 글자는 쓰지 않는다.
+ *
+ * 화면마다 흩어진 기존 규칙은 그대로 두고, 여기서 한 번에 덮어쓴다.
+ * 화면 CSS 는 화면을 열 때 나중에 불러오므로, 같은 선택자 앞에 `html body` 를 붙여 항상 이 파일이 이기게 한다.
+ */
+
+/* ── 페이지 제목 28px (좁은 화면 24px) ── */
+html body .page-head h1,
+html body .setup-heading h1,
+html body .hq-dashboard-heading h1,
+html body .hq-report-detail-heading h1,
+html body .hq-report-list-heading h1,
+html body .hq-summary-heading h1,
+html body .hq-server-heading h1 { font-size: 28px; }
+@media (max-width: 760px) {
+  html body .page-head h1,
+  html body .setup-heading h1,
+  html body .hq-dashboard-heading h1,
+  html body .hq-report-detail-heading h1,
+  html body .hq-report-list-heading h1,
+  html body .hq-summary-heading h1,
+  html body .hq-server-heading h1,
+  html body .account-heading h1 { font-size: 24px; }
+}
+
+/* ── 카드 제목 18px 굵게 ── */
+html body .account-card h2,
+html body .assigned-room h2,
+html body .hq-dashboard-room h3,
+html body .hq-live-plan-head h2,
+html body .hq-report-incident-title h2,
+html body .hq-report-expanded h2,
+html body .hq-summary-main h2,
+html body .baseline-card-title,
+html body .detection-card-title,
+html body .detect-title,
+html body .placement-page .card-label,
+html body .sensor-connect-page h2 { font-size: 18px; font-weight: 700; }
+
+/* ── 강조 16px (17px 은 16px 로) ── */
+html body .signal-head b,
+html body .dropzone b,
+html body .detection-notice > b { font-size: 16px; }
+
+/* ── 작은 글자 최소 12px (9~11px 은 12px 로) ── */
+html body .side-logout,
+html body .side-user span,
+html body .badge,
+html body .notice b,
+html body .tool kbd,
+html body .node-top,
+html body .node-status,
+html body .node .kv span:first-child,
+html body .signal-pos small,
+html body .toast small,
+html body .mock-tag,
+html body .seg-sm button,
+html body .detect-steps li,
+html body .detect-step-no,
+html body .report-stats span,
+html body .signal-grid span,
+html body .memo small,
+html body .proctor-home .step-body .badge,
+html body .proctor-home .room-tools .btn,
+html body .video-workflow-link small,
+html body .home-room-thumb-hint,
+html body .layout-toolbar .tool kbd,
+html body .video-route-board,
+html body .video-route figcaption,
+html body .hq-dashboard-shell .hq-top .hq-pill,
+html body .hq-dashboard-summary dt,
+html body .hq-dashboard-featured dt,
+html body .hq-dashboard-featured-plan > p,
+html body .hq-live-shell .hq-pill,
+html body .hq-live-rooms span,
+html body .hq-live-plan-caption,
+html body .hq-live-case-meta .badge,
+html body .hq-live-demo,
+html body .hq-live-incidents small,
+html body .hq-report-incident-picker button > span:first-child,
+html body .hq-report-incident-picker small,
+html body .hq-report-timeline time,
+html body .hq-report-timeline li > span,
+html body .hq-report-detail-body figcaption,
+html body .hq-report-memo-title time,
+html body .hq-report-signal dt,
+html body .hq-report-detail-note,
+html body .hq-report-list-table th,
+html body .hq-report-list-note,
+html body .hq-report-list-table td[data-label]::before,
+html body .hq-summary-room-detail,
+html body .hq-summary-note,
+html body .hq-server-badge { font-size: 12px; }

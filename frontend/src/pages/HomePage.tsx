@@ -175,13 +175,14 @@ export function HomePage() {
           <p className="home-exam-name">{exam.name}</p>
           <h1>{room?.name ?? home.assignedRoomName ?? '담당 고사실'}</h1>
           <p className="home-exam-detail">
-            <span>{exam.examDate.slice(5).replace('-', '.')} ({weekday(exam.examDate)}) · {firstPeriod?.periodNo}~{lastPeriod?.periodNo}교시</span>
-            <span>감독관 {home.proctorName}{room ? ` · ${room.building}` : ''}</span>
+            {/* D-day 는 시험 날짜를 다르게 말한 것이라 날짜 바로 옆 배지로 둔다. 시험 당일은 강조색 */}
+            <span>
+              {exam.examDate.slice(5).replace('-', '.')} ({weekday(exam.examDate)}){' '}
+              <b className={`home-dday ${dday === 0 ? 'is-today' : dday < 0 ? 'is-past' : ''}`}>{dday > 0 ? `D-${dday}` : dday === 0 ? 'D-DAY' : `D+${-dday}`}</b>
+              {' '}· {firstPeriod?.periodNo}~{lastPeriod?.periodNo}교시
+            </span>
+            <span>감독관 {home.proctorName}{room?.building?.trim() ? ` · ${room.building}` : ''}</span>
           </p>
-          <p className="home-help">시험·고사실 정보가 다르면 시험장 본부에 문의해 주세요.</p>
-        </div>
-        <div className="dday">
-          <b>{dday > 0 ? `D-${dday}` : dday === 0 ? 'D-DAY' : `D+${-dday}`}</b>
         </div>
       </div>
       <div className="home-grid">

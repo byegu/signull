@@ -157,3 +157,11 @@
 }
 /* 펼친 촬영 가이드와 아래 영상 칸 사이 구분선 (S15P31B104-112) */
 .video-import-page .video-guide-more[open] { padding-bottom: 16px; margin-bottom: 16px; border-bottom: 1px solid var(--line); }
+/* 글자 크기를 감독관 홈과 같은 단계로 (S15P31B104-194): 제목 28 · 카드 제목 18 · 본문·버튼 14 · 작은 글자 12 (10·11px 없앰) */
+.video-import-page .setup-heading h1 { font-size: 28px; }
+.video-import-page h2 { font-size: 18px; }
+.video-import-page .btn { font-size: 14px; }
+.video-import-page .badge { font-size: 12px; }
+.video-route-board { font-size: 12px; }
+/* 촬영 가이드의 주의 갈색은 하나로 */
+.video-route figcaption { font-size: 12px; color: #a45e2c; }

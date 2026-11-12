@@ -663,9 +663,8 @@ a { color: inherit; }
 /* 감독관 홈: D-day 크게, 오른쪽 여백 넓게 (S15P31B104-188) */
 .proctor-home .dday b { font-size: 36px; line-height: 1; }
 @media (min-width: 761px) { .proctor-home { padding-right: 48px; } }
-/* 감독관 홈: 시험 전체 이름을 제목 위 작은 줄로, 문의 안내는 머리 아래 한 줄 (S15P31B104-112) */
+/* 감독관 홈: 시험 전체 이름을 제목 위 작은 줄로 (S15P31B104-112) */
 .proctor-home .home-exam-name { margin: 0 0 4px; font-size: 14px; font-weight: 600; color: var(--muted); word-break: keep-all; }
-.proctor-home .home-help { margin: 6px 0 0; font-size: 12px; color: var(--muted); word-break: keep-all; }
 /* 사이드바 영상 분석 현황: 메뉴와 구분되는 작은 카드 + 상태 점 + 진행 막대 (S15P31B104-112)
    색은 감독관 화면 톤: 진행 남색(영상 등록 진행 막대와 같음) · 완료 녹회색 · 확인 필요 적갈색(영상 오류 안내와 같음) */
 .sidebar .video-workflow-link { position: relative; margin: 12px 0 0; padding: 10px 12px 10px 26px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--ink); gap: 6px; }
@@ -706,3 +705,27 @@ a { color: inherit; }
   .sidebar .side-sound, .sidebar .side-user .side-logout { min-height: 44px; }
   .sidebar .side-user .side-sound + .side-logout { margin-top: 0; }
 }
+/* 감독관 홈: D-day 를 시험 날짜 바로 옆 배지로 (S15P31B104-194). 당일은 강조색, 지난 시험은 옅게 */
+.proctor-home .home-dday { display: inline-block; margin: 0 2px; padding: 0 8px; border-radius: 999px; background: var(--ink); color: white; font-size: 12px; font-weight: 700; line-height: 20px; vertical-align: 1px; font-variant-numeric: tabular-nums; }
+.proctor-home .home-dday.is-today { background: #c7472d; }
+.proctor-home .home-dday.is-past { background: #e4e4e2; color: var(--muted); }
+/* 감독관 홈 글자 크기 5단계 (S15P31B104-194): 제목 28 · 카드 제목 18 · 강조 15/16 · 본문 14(보조 13) · 작은 글자 12.
+   카드 제목이 그 안의 경고 문장보다 작던 순서를 바로잡고, 11px 은 12px 로 올린다 */
+.proctor-home .home-steps-heading h2 { font-size: 18px; }
+.proctor-home .home-next h3 { font-size: 16px; line-height: 1.5; }
+.proctor-home .home-schedule-table caption { font-size: 18px; line-height: 1.4; }
+.proctor-home .badge, .proctor-home .step-body .badge { font-size: 12px; }
+.proctor-home .home-room-thumb-hint { font-size: 12px; }
+/* 줄 간격: 같은 크기 글자는 같은 줄 간격으로 */
+.proctor-home .home-exam-name, .proctor-home .link, .proctor-home .btn { line-height: 1.5; }
+/* 주의 색은 적갈색 하나로 (센서 연결·경고 문장과 같은 색). 빨강·주황을 홈 안에서만 맞춘다 */
+.proctor-home { --red: #c7472d; --orange: #c7472d; --orange-soft: var(--red-soft); }
+/* 로그인: 감독관 / 시험장 본부·기관 접속 방법을 같은 무게의 탭으로 (S15P31B104-194) */
+.login-form .login-panel { width: 100%; max-width: 460px; }
+.login-form .login-panel form { max-width: none; }
+.login-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; margin-bottom: 36px; border-radius: 12px; background: #f1f2f4; }
+.login-tabs button { height: 44px; border: 0; border-radius: 9px; background: transparent; color: var(--muted); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.login-tabs button.on { background: #fff; color: var(--ink); box-shadow: 0 1px 3px rgba(14, 27, 52, .12); }
+.login-tabs button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+/* 탭을 바꿔도 탭 위치가 움직이지 않게 두 폼 중 긴 쪽 높이를 기본으로 둔다 */
+@media (min-width: 761px) { .login-form .login-panel { min-height: 560px; } }

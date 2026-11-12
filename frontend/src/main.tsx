@@ -2,6 +2,10 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import './index.css';
+// 앱 전체 글자 크기 단계. 화면별 규칙을 마지막에 덮어쓴다 (S15P31B104-194)
+import './styles/typeScale.css';
+// 본부 화면 바깥 틀·카드·버튼을 대시보드 모양으로 통일 (S15P31B104-194)
+import './styles/hqUnify.css';
 import { reloadOnce } from './lib/staleChunk';
 
 // 재배포로 옛 파일(예: 3D 보기)이 사라졌으면 한 번 새로고침해 새 파일을 받는다.
