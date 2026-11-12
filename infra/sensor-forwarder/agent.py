@@ -200,7 +200,16 @@ class Agent:
     # --- 수신 ---
     def open_socket(self) -> None:
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        s.bind(("0.0.0.0", int(self.cfg["listen_port"])))
+        # Windows 는 다른 프로그램이 192.168.137.1:7777 처럼 특정 주소로 잡고 있어도 0.0.0.0:7777 을 허락하고,
+        # 센서 데이터그램은 더 구체적인 쪽(예: 남아 있는 win_relay)으로만 간다. 그러면 창은 열리지만 신호가 없다.
+        # 배타 사용으로 열어 그런 경우 바로 실패하게 한다.
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        try:
+            s.bind(("0.0.0.0", int(self.cfg["listen_port"])))
+        except OSError:
+            s.close()
+            raise
         s.settimeout(0.5)
         self.sock = s
 

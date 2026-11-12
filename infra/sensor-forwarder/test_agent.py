@@ -70,6 +70,19 @@ class SetupLimitTest(unittest.TestCase):
         self.assertEqual(sorted(sent), ["OBS-B01", "OBS-B02"])
 
 
+class PortConflictTest(unittest.TestCase):
+    @unittest.skipUnless(hasattr(socket, "SO_EXCLUSIVEADDRUSE"), "Windows 전용")
+    def test_fails_when_other_program_holds_specific_address(self):
+        other = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)   # 남아 있는 win_relay 처럼 특정 주소로 잡음
+        other.bind(("127.0.0.1", 0))
+        try:
+            agent = Agent({**load_config(Path("/nonexistent")), "listen_port": other.getsockname()[1]}, log=lambda m: None)
+            with self.assertRaises(OSError):
+                agent.open_socket()
+        finally:
+            other.close()
+
+
 class ConfigTest(unittest.TestCase):
     def test_saves_and_loads_with_defaults(self):
         with tempfile.TemporaryDirectory() as d:

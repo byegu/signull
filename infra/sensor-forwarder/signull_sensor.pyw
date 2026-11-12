@@ -107,7 +107,7 @@ def main() -> None:
     except OSError:
         messagebox.showerror("Signull 센서 연결",
                              f"센서 수신 포트 {cfg['listen_port']} 을(를) 열 수 없어요.\n"
-                             "다른 센서 프로그램(net-relay·make live)이 켜져 있으면 끄고 다시 열어 주세요.")
+                             "다른 센서 프로그램(win_relay·net-relay·make live)이 켜져 있으면 끄고 다시 열어 주세요.")
         root.destroy()
         return
     root.deiconify()
