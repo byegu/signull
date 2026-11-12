@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SensorNode } from '../../api/types';
-import { foundPlacements, videoSensors } from './sensors';
+import { foundPlacements, installNo, matchSheets, videoSensors } from './sensors';
 
 const node = (id: number, name: string): SensorNode => ({
   sensorNodeId: id,
@@ -25,12 +25,29 @@ describe('videoSensors', () => {
 });
 
 describe('foundPlacements', () => {
-  it('찾은 센서만 목록 순서 번호로, 목록에 없는 마커는 뺀다', () => {
+  it('찾은 시트는 등록 센서가 없어도 모두 그리고, 번호는 시트 번호다', () => {
     const found = [
       { sensorNodeId: 3, posXM: 1, posYM: 2, heightM: 0.7 },
-      { sensorNodeId: 99, posXM: 5, posYM: 5, heightM: 0.7 },
+      { sensorNodeId: 6, posXM: 5, posYM: 5, heightM: 0.7 },
     ];
-    const nodes = [node(1, 'S1'), node(2, 'S2'), node(3, 'S3'), node(4, 'S4')];
-    expect(foundPlacements(found, nodes)).toEqual([{ sensorNodeId: 3, posXM: 1, posYM: 2, heightM: 0.7, anchorNo: 3 }]);
+    expect(foundPlacements(found)).toEqual([
+      { sensorNodeId: 3, posXM: 1, posYM: 2, heightM: 0.7, anchorNo: 3 },
+      { sensorNodeId: 6, posXM: 5, posYM: 5, heightM: 0.7, anchorNo: 6 },
+    ]);
+  });
+});
+
+describe('installNo', () => {
+  it('라벨에서 설치 번호를 읽는다', () => {
+    expect(['S1', 's01', '6', '센서 2', ' S5 ', 'W3', 'b04'].map(installNo)).toEqual([1, 1, 6, 2, 5, 3, 4]);
+    expect(['', 'A실 센서', 'S0', null, undefined, 'S1-2'].map(installNo)).toEqual([null, null, null, null, null, null]);
+  });
+});
+
+describe('matchSheets', () => {
+  it('시트 번호와 같은 설치 번호의 등록 센서와 짝짓고, 없으면 null', () => {
+    const found = [{ sensorNodeId: 1, posXM: 1, posYM: 1, heightM: 0.7 }, { sensorNodeId: 5, posXM: 2, posYM: 2, heightM: 0.7 }];
+    const nodes = [{ ...node(1, 'S1'), serverNodeId: '41' }, { ...node(2, 'S2'), serverNodeId: '42' }];
+    expect(matchSheets(found, nodes).map(({ sheet, node: n }) => [sheet.sensorNodeId, n?.serverNodeId ?? null])).toEqual([[1, '41'], [5, null]]);
   });
 });

@@ -27,6 +27,11 @@ describe('shellClassFor', () => {
     expect(shellClassFor('proctor', '/setup/detect-test/')).toBe('proctor-home-shell detection-shell');
   });
 
+  it('LiDAR 로 등록은 영상 등록과 같은 화면 틀·사이드바를 쓴다', () => {
+    expect(shellClassFor('proctor', '/setup/room/lidar')).toBe('proctor-home-shell video-import-shell');
+    expect(shellClassesFor('proctor', '/setup/room/lidar/')).toContain('proctor-flow-shell');
+  });
+
   it('사이드바 "고사실" 입구(/setup)도 홈·준비 화면과 같은 사이드바를 쓴다', () => {
     expect(shellClassFor('proctor', '/setup')).toBe('proctor-home-shell');
     expect(shellClassFor('proctor', '/setup/')).toBe('proctor-home-shell');
@@ -34,7 +39,7 @@ describe('shellClassFor', () => {
   });
 
   it('하위 화면·다른 화면은 기존 사이드바 그대로', () => {
-    expect(shellClassFor('proctor', '/setup/room/lidar')).toBeUndefined();
+    expect(shellClassFor('proctor', '/setup/room/photo')).toBeUndefined();
     expect(shellClassFor('proctor', '/setup/baseline/unknown')).toBeUndefined();
     expect(shellClassFor('proctor', '/account/unknown')).toBeUndefined();
   });
@@ -80,20 +85,25 @@ describe('shellClassFor', () => {
 });
 
 describe('shellClassesFor', () => {
-  it('내 정보·종료 요약·리포트 목록/상세에 compact 화면 틀을 함께 붙인다', () => {
+  it('내 정보에 compact 화면 틀을 함께 붙인다', () => {
     for (const role of ['proctor', 'hq_admin'] as const) {
       expect(shellClassesFor(role, '/account')).toBe('design-shell design-shell--compact account-shell');
       expect(shellClassesFor(role, '/account/edit/')).toBe('design-shell design-shell--compact account-shell');
     }
-    expect(shellClassesFor('hq_admin', '/hq/summary/2')).toBe('design-shell design-shell--compact hq-summary-shell');
-    expect(shellClassesFor('hq_admin', '/hq/reports')).toBe('design-shell design-shell--compact hq-report-list-shell');
-    expect(shellClassesFor('hq_admin', '/hq/reports/r-2-B')).toBe('design-shell design-shell--compact hq-report-detail-shell');
   });
 
-  it('감독관 홈·준비 화면과 본부 대시보드·실시간에는 공통 틀만 붙이고 compact는 제외한다', () => {
-    expect(shellClassesFor('proctor', '/setup/detect-test')).toBe('design-shell proctor-home-shell detection-shell');
+  // 본부 화면은 모두 대시보드와 같은 사이드바·위쪽 바(hq-dashboard-shell)를 함께 쓴다 (S15P31B104-194)
+  it('본부 화면은 모두 대시보드 틀을 함께 붙이고 compact는 쓰지 않는다', () => {
     expect(shellClassesFor('hq_admin', '/hq')).toBe('design-shell hq-dashboard-shell');
-    expect(shellClassesFor('hq_admin', '/hq/live')).toBe('design-shell hq-live-shell');
+    expect(shellClassesFor('hq_admin', '/hq/live')).toBe('design-shell hq-dashboard-shell hq-live-shell');
+    expect(shellClassesFor('hq_admin', '/hq/proctors')).toBe('design-shell hq-dashboard-shell hq-proctors-shell');
+    expect(shellClassesFor('hq_admin', '/hq/summary/2')).toBe('design-shell hq-dashboard-shell hq-summary-shell');
+    expect(shellClassesFor('hq_admin', '/hq/reports')).toBe('design-shell hq-dashboard-shell hq-report-list-shell');
+    expect(shellClassesFor('hq_admin', '/hq/reports/r-2-B')).toBe('design-shell hq-dashboard-shell hq-report-detail-shell');
+  });
+
+  it('감독관 탐지 시험에는 공통 틀만 붙이고 compact는 제외한다', () => {
+    expect(shellClassesFor('proctor', '/setup/detect-test')).toBe('design-shell proctor-home-shell detection-shell');
   });
 
   it('감독관 홈과 01~05 준비 화면에만 공통 사이드바를 붙인다', () => {
@@ -117,7 +127,6 @@ describe('shellClassesFor', () => {
 
   it('시안 미적용 경로에는 화면 틀 클래스를 붙이지 않는다', () => {
     for (const [role, path] of [
-      ['proctor', '/setup/room/lidar'],
       ['proctor', '/setup/room/photo'],
       ['proctor', '/account/unknown'],
       ['proctor', '/hq/reports'],

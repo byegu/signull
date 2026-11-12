@@ -1,17 +1,15 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { api, USE_MOCK, type Exam, type User } from '../api';
-import { resetMockDb } from '../api/mock/db';
-import { setToken } from '../api/token';
-import { saveDraft } from '../lib/scan/draftStore';
+import type { Exam, User } from '../api';
 import { useAuth } from '../app/authContext';
 import { useEditProtection } from '../app/editProtection';
 import { ROLE_HOME, ROLE_LABEL, ROLE_NAV, shellClassFor, shellClassesFor, type NavIcon } from '../app/roles';
 import { Logo } from './Logo';
 import { Modal } from './ui';
-import { HQ_ROOMS, isOpen, resetHqState } from '../pages/hq/hqMock';
-import { useHq } from '../pages/hq/HqState';
-import { SERVICE_API, hasServiceToken, isServerProctor } from '../api/service';
+import { isOpen } from '../pages/hq/hqModel';
+import { useHqView } from '../pages/hq/hqView';
+import { SERVICE_API, hasServiceToken } from '../api/service';
+import { proctorHome } from '../api/proctorHome';
 import { useVideoWorkflow } from '../app/videoWorkflow';
 import { AlertSoundToggle, ProctorAlertListener } from '../app/proctorAlerts';
 
@@ -94,7 +92,7 @@ export function Shell() {
         <Link to={home} aria-label="홈">
           {shellClass ? <img className="home-logo" src="/images/signull-logo.png" width="82" height="48" alt="Signull" /> : <Logo />}
         </Link>
-        <p className="side-label">{shellClass === 'hq-dashboard-shell' ? '메뉴' : 'MENU'}</p>
+        <p className="side-label">{shellClass === 'hq-dashboard-shell' || shellClass?.startsWith('hq-') ? '메뉴' : 'MENU'}</p>
         <nav className="side-nav">
           {ROLE_NAV[user.role].map((item) => {
             const Icon = NAV_ICON[item.icon];
@@ -105,41 +103,34 @@ export function Shell() {
                 end={!item.matchPrefix}
                 className={item.matchPrefix ? () => (pathname.startsWith(item.matchPrefix!) ? 'active' : '') : undefined}
               >
-                <Icon /> {user.role === 'hq_admin' && SERVICE_API && hasServiceToken() && item.to === '/hq/live' ? '고사실 상세' : item.label}
+                <Icon /> {item.label}
               </NavLink>
             );
           })}
         </nav>
         {user.role === 'proctor' && (video.extracting || video.analyzing || video.result || video.error) && (
-          <Link className="video-workflow-link" to={video.roomScope?.startsWith('server:') ? `/setup/room?room=${encodeURIComponent(video.roomScope.slice(7))}` : '/setup/room'} aria-live="polite">
+          // 메뉴와 구분되는 작은 카드: 상태 점(진행 파랑·완료 초록·확인 필요 빨강) + 분석 중이면 진행 막대. 카드 전체가 영상 등록으로 가는 링크
+          <Link
+            className={`video-workflow-link video-workflow--${video.error && !video.analyzing && !video.extracting ? 'error' : video.extracting || video.analyzing ? 'busy' : 'done'}`}
+            to={video.roomScope?.startsWith('server:') ? `/setup/room?room=${encodeURIComponent(video.roomScope.slice(7))}` : '/setup/room'}
+            aria-live="polite"
+          >
             <span>{video.extracting ? '영상 준비 중' : video.analyzing ? '영상 배치 분석 중' : video.error ? '영상 등록 확인 필요' : '영상 분석 완료'}</span>
-            <small>{video.analyzing ? `${Math.round((video.job?.progress ?? 0) * 100)}% · 진행 확인` : '영상 등록으로 돌아가기'}</small>
+            {video.analyzing && (
+              <i className="video-workflow-bar" aria-hidden="true">
+                <b style={{ width: `${Math.round(Math.min(1, Math.max(0, video.job?.progress ?? 0)) * 100)}%` }} />
+              </i>
+            )}
+            <small>{video.analyzing ? `${Math.round((video.job?.progress ?? 0) * 100)}% · 진행 보기 →` : video.extracting ? '진행 보기 →' : video.error ? '다시 확인 →' : '결과 확인 →'}</small>
           </Link>
         )}
         <hr className="side-sep" />
-        {user.role === 'proctor' ? isServerProctor(user) ? <div className="upcoming">{user.examName}</div> : <ProctorSide /> : <HqSide />}
+        {user.role === 'proctor' ? <ProctorSide /> : <HqSide />}
         <SideUser user={user} />
       </aside>
       <div className="main">
         <Outlet />
       </div>
-      {USE_MOCK && !hasServiceToken() && (
-        <button
-          className="mock-tag"
-          title="목업 데이터를 처음 상태로 되돌립니다"
-          onClick={() => {
-            if (confirm('목업 데이터를 초기화할까요? (로그아웃됩니다)')) {
-              resetMockDb();
-              resetHqState();
-              saveDraft(null);
-              setToken(null);
-              location.href = '/login';
-            }
-          }}
-        >
-          MOCK · 초기화
-        </button>
-      )}
     </div>
   );
 }
@@ -149,7 +140,7 @@ function ProctorSide() {
   const [exam, setExam] = useState<Exam | null>(null);
 
   useEffect(() => {
-    api.getHome().then((h) => setExam(h.exam)).catch(() => setExam(null));
+    proctorHome().then((h) => setExam(h.exam)).catch(() => setExam(null));
   }, []);
 
   return (
@@ -169,16 +160,14 @@ function ProctorSide() {
 
 /** 시험장 본부: 고사실 목록과 상태가 들어갈 자리. 본부 API 계약(교시·고사실 상태)이 정해지면 채운다 */
 function HqSide() {
-  const { state } = useHq();
-  if (SERVICE_API && hasServiceToken()) return <><p className="side-label">서버 데이터</p><Link className="hq-side-room" to="/hq"><span>기관 고사실 현황</span><small>저장 정보 자동 갱신</small></Link></>;
-  if (!USE_MOCK) return null;
+  const view = useHqView();
   return (
     <>
-      <p className="side-label">고사실 · {HQ_ROOMS.length}</p>
-      {HQ_ROOMS.map((room) => {
-        const warning = state.incidents.some((incident) => incident.roomId === room.roomId && isOpen(incident));
+      <p className="side-label">고사실 · {view.rooms.length}</p>
+      {view.rooms.map((room) => {
+        const warning = view.incidents.some((incident) => incident.roomId === room.roomId && isOpen(incident));
         return (
-          <Link key={room.roomId} className="hq-side-room" to={`/hq/live?room=${room.roomId}`}>
+          <Link key={room.roomId} className="hq-side-room" to={`/hq/live?room=${encodeURIComponent(room.roomId)}`}>
             <span>{warning ? '🔴' : '🟢'}　{room.label}</span>
             <small>{warning ? '확인 필요' : '정상'}</small>
           </Link>
@@ -207,6 +196,10 @@ function SideUser({ user }: { user: User }) {
         className="link side-logout"
         onClick={() => setConfirmLogout(true)}
       >
+        {/* 문 밖으로 나가는 화살표. 글자만 있던 로그아웃을 알림음 줄과 같은 모양으로 맞춘다 (S15P31B104-112) */}
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+          <path d="M6.5 2.5H3.5v11h3M10 5l3 3-3 3M13 8H6.5" />
+        </svg>
         로그아웃
       </button>
       <LogoutDialog open={confirmLogout} onClose={() => setConfirmLogout(false)} />

@@ -82,7 +82,10 @@ public class RoomService {
         var placements=jdbc.sql("SELECT placement_json::text FROM sensor_node WHERE exam_room_id=:room AND organization_id=(SELECT organization_id FROM exam_room WHERE exam_room_id=:room)")
                 .param("room",roomId).query(String.class).list();
         for(var placement:placements) {
-            try { validator.validatePlacement(input.layout(),read(placement)); }
+            var node=read(placement);
+            // 꺼진 센서는 설치 위치로 쓰지 않습니다. 다시 켤 때 센서 저장 API가 그때의 배치로 검사합니다.
+            if(!node.path("enabled").isBoolean() || !node.path("enabled").booleanValue()) continue;
+            try { validator.validatePlacement(input.layout(),node); }
             catch(ApiProblem error) { throw new ApiProblem(HttpStatus.CONFLICT,"SENSOR_PLACEMENT_CONFLICT","설치된 센서 위치가 새 배치의 경계를 벗어나거나 유효하지 않습니다.",Map.of()); }
         }
         jdbc.sql("UPDATE exam_room SET layout_json=CAST(:layout AS jsonb),layout_version=layout_version+1,layout_confirmed=:confirmed,updated_at=now() WHERE exam_room_id=:id")

@@ -1,6 +1,6 @@
-import { DESK_FORWARD } from '../lib/grid';
+import { DESK_D, DESK_FORWARD, DESK_W } from '../lib/grid';
 import { setToken } from './token';
-import { ApiError, type ProctorHome, type RoomLayout, type ScanLayoutInput, type SensorPlacement, type User, type Zone, type ZoneType } from './types';
+import { ApiError, type MarkerSensor, type ProctorHome, type RoomLayout, type ScanLayoutInput, type SensorNode, type SensorPlacement, type User, type Zone, type ZoneType } from './types';
 
 /**
  * service-api(/api/v1) 직접 연결. 로그인·감독관 등록/관리·고사실 배치·점군 계약을 연결한다.
@@ -142,7 +142,144 @@ interface RoomDetail {
   roomId: string;
   name: string;
   layoutVersion: number;
+  /** 배치 확인(02)을 마쳤는지. 서버 GET /rooms/{id} 응답에 들어 있다 */
+  confirmed?: boolean;
   layout: Room04;
+}
+
+/**
+ * 센서 라벨의 설치 번호. "S1"·"s01"·"W1"·"B1"·"1"·"센서 1" → 1. 번호가 없으면 null.
+ * 센서 보드와 받침 시트를 같은 번호로 짝지어 설치한다(설치 번호 = 시트 번호, 연결 규칙 A).
+ * 한 시트에 BLE(S·B)와 와이파이(W) 센서를 함께 두면 둘 다 같은 번호다
+ */
+export function installNo(label: string | null | undefined): number | null {
+  const match = /^\s*(?:s|w|b|센서)?\s*0*([1-9]\d*)\s*$/i.exec(label ?? '');
+  return match ? Number(match[1]) : null;
+}
+
+/**
+ * 화면용 센서 번호. 설치 번호가 처음 나오면 그 번호, 같은 번호의 다음 센서는 100·200…을 더하고(한 시트의 BLE·와이파이),
+ * 번호가 없으면 1000번대. 평면도 이름표(anchorNo)는 설치 번호로 둔다
+ */
+export function displayNumbers(labels: string[]): { id: number; anchor: number; no: number | null }[] {
+  const seen = new Map<number, number>();
+  return labels.map((label, i) => {
+    const no = installNo(label);
+    if (no === null) return { id: 1000 + i, anchor: 1000 + i, no };
+    const k = seen.get(no) ?? 0;
+    seen.set(no, k + 1);
+    return { id: no + 100 * k, anchor: no, no };
+  });
+}
+
+/** 센서 목록의 설치 위치를 평면도용으로. 화면 번호는 라벨의 설치 번호(없으면 1000번대)라 목록 순서가 바뀌어도 같다 */
+export function sensorPlacements(sensors: { label: string; roomId: string | null; placement: { x?: number; y?: number; z?: number; enabled?: boolean } | null }[], roomId: string): SensorPlacement[] {
+  const inRoom = sensors.filter((s) => s.roomId === roomId);
+  const numbers = displayNumbers(inRoom.map((s) => s.label));
+  return inRoom.flatMap((s, i) => {
+    const p = s.placement;
+    return typeof p?.x === 'number' && typeof p.y === 'number' && p.enabled !== false
+      ? [{ sensorNodeId: numbers[i].id, anchorNo: numbers[i].anchor, posXM: p.x, posYM: p.y, heightM: p.z ?? 1.2 }] : [];
+  });
+}
+
+interface ServerSensor {
+  nodeId: string; nodeUid?: string; label: string; status: string; roomId: string | null; observedAt: string | null;
+  placement: { x?: number; y?: number; z?: number; enabled?: boolean } | null;
+}
+/**
+ * 고사실에 등록된 서버 센서 → 화면용 센서 목록과 저장된 설치 위치.
+ * 화면 번호(sensorNodeId)는 DB ID가 아니라 라벨의 설치 번호다. 번호가 없는 센서는 시트와 짝지을 수 없게 1000번대를 준다
+ */
+async function listRoomSensors(roomId: string, signal?: AbortSignal): Promise<ServerSensor[]> {
+  const items: ServerSensor[] = [];
+  let cursor: string | null = null;
+  do {
+    const query: string = `/sensors?roomId=${encodeURIComponent(roomId)}&limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
+    const page: { items: ServerSensor[]; nextCursor: string | null } = await call('GET', query, undefined, signal);
+    items.push(...page.items);
+    cursor = page.nextCursor;
+  } while (cursor);
+  return items;
+}
+/** 서버 sensor_node.status → 화면 상태. UNKNOWN(보고 전)·OFFLINE 은 확인 필요 */
+export function sensorStatus(status: string): SensorNode['status'] {
+  return status === 'ONLINE' ? 'online' : status === 'DELAYED' ? 'delayed' : 'offline';
+}
+
+/**
+ * 고사실 센서 상태를 주기적으로 다시 읽는다 (S15P31B104-197).
+ * 상태는 현장 노트북 전달기가 PUT /api/v1/collector/sensor-heartbeats 로 올린 값이다. 서버 푸시 계약이 없어 폴링한다.
+ * 이전 요청이 끝나기 전에는 다음 요청을 보내지 않는다. 반환 함수로 멈춘다
+ */
+export function pollRoomSensors(roomId: string, onChange: (nodes: SensorNode[]) => void, onError: (err: unknown) => void, intervalMs = 1000): () => void {
+  const abort = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const tick = async () => {
+    try {
+      onChange((await roomSensors(roomId, abort.signal)).nodes);
+    } catch (err) {
+      if (abort.signal.aborted) return;
+      onError(err);
+    }
+    if (!abort.signal.aborted) timer = setTimeout(tick, intervalMs);
+  };
+  void tick();
+  return () => {
+    abort.abort();
+    clearTimeout(timer);
+  };
+}
+
+export async function roomSensors(roomId: string, signal?: AbortSignal): Promise<{ nodes: SensorNode[]; placements: SensorPlacement[] }> {
+  const items = await listRoomSensors(roomId, signal);
+  const numbers = displayNumbers(items.map((s) => s.label));
+  const nodes: SensorNode[] = items.map((s, i) => ({
+    sensorNodeId: numbers[i].id, name: s.label, positionHint: '', macSuffix: '', status: sensorStatus(s.status),
+    lastRssi: null, lastSeenAt: s.observedAt, serverNodeId: s.nodeId, nodeUid: s.nodeUid,
+  }));
+  return { nodes, placements: sensorPlacements(items, roomId) };
+}
+
+/**
+ * 영상 등록으로 찾은 센서 시트 위치를 같은 설치 번호의 고사실 센서에 저장한다(SENSOR-02). 배치를 먼저 저장해야 새 경계로 검사된다.
+ * - 번호가 있는 센서 중 시트를 못 찾은 센서는 배치에서 뺀다(enabled: false). 시트를 하나도 못 찾았으면(시트 없이 찍은 영상) 센서를 건드리지 않는다
+ * - 서버는 빼는 센서도 새 배치 안의 좌표를 요구하고 경계 위 점은 거절할 수 있어 벽에서 1 cm 안쪽으로 둔다
+ * 같은 번호의 등록 센서가 없는 시트 번호를 돌려준다
+ */
+export async function saveSensorPlacements(roomId: string, found: MarkerSensor[], room: { widthM: number; depthM: number; heightM: number }, signal?: AbortSignal) {
+  if (!found.length) return { missing: [] as number[] };
+  const sensors = await listRoomSensors(roomId, signal);
+  // 한 시트에 BLE·와이파이 센서를 함께 두면 같은 번호의 센서가 여럿이라 모두 같은 위치로 저장한다
+  const byNo = new Map<number, ServerSensor[]>();
+  for (const s of sensors) {
+    const no = installNo(s.label);
+    if (no !== null) byNo.set(no, [...(byNo.get(no) ?? []), s]);
+  }
+  const inside = (v: number, max: number) => r3(clamp(v, 0.01, max - 0.01));
+  const put = (s: ServerSensor, x: number, y: number, z: number, enabled: boolean) => {
+    signal?.throwIfAborted();
+    return call('PUT', `/sensors/${encodeURIComponent(s.nodeId)}/placement`, {
+      roomId, label: s.label,
+      placement: { x: inside(x, room.widthM), y: inside(y, room.depthM), z: inside(z, room.heightM), enabled, ...(enabled ? {} : { reason: '영상 등록에서 센서 시트를 못 찾음' }) },
+    }, signal);
+  };
+  const missing: number[] = [];
+  for (const sheet of found) {
+    const group = byNo.get(sheet.sensorNodeId);
+    if (!group) { missing.push(sheet.sensorNodeId); continue; }
+    for (const sensor of group) await put(sensor, sheet.posXM, sheet.posYM, sheet.heightM ?? 1.2, true);
+  }
+  for (const [no, group] of byNo) {
+    if (found.some((f) => f.sensorNodeId === no)) continue;
+    for (const sensor of group) {
+      const p = sensor.placement;
+      if (p?.enabled === false) continue;
+      // 좌표가 없던 센서는 방 가운데에 둔 채로 뺀다 (화면에는 안 그려진다)
+      await put(sensor, p?.x ?? room.widthM / 2, p?.y ?? room.depthM / 2, p?.z ?? room.heightM / 2, false);
+    }
+  }
+  return { missing };
 }
 
 const ZONE_TYPES: ZoneType[] = ['collection', 'proctor', 'lectern', 'door', 'window', 'fixed', 'obstacle'];
@@ -154,18 +291,18 @@ const r3 = (v: number) => Math.round(v * 1000) / 1000;
 const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), Math.max(lo, hi));
 const median = (v: number[], fallback: number) => (v.length ? [...v].sort((a, b) => a - b)[v.length >> 1] : fallback);
 
-/** BE 배치 → 화면 배치. 좌석 회전은 연결된 책상 회전. 구역은 다각형을 감싸는 사각형 */
+/** BE 배치 → 화면 배치. 책상은 모두 칠판 쪽을 보게 그린다(저장된 책상 회전은 쓰지 않음). 구역은 다각형을 감싸는 사각형 */
 export function fromRoom04(l: Room04, versionNo: number, sensors: SensorPlacement[]): RoomLayout {
   const desks = new Map(l.objects.filter((o) => o.type === 'DESK').map((o) => [o.id, o]));
   return {
     roomLayoutId: 0,
     versionNo,
     source: 'scan',
-    deskWM: median([...desks.values()].map((d) => d.width), 0.6),
-    deskDM: median([...desks.values()].map((d) => d.depth), 0.45),
+    deskWM: median([...desks.values()].map((d) => d.width), DESK_W),
+    deskDM: median([...desks.values()].map((d) => d.depth), DESK_D),
     heightM: l.height,
     walls: [],
-    seats: l.seats.map((s) => ({ seatId: s.id, label: s.label, posXM: s.x, posYM: s.y, rowNo: null, colNo: null, rotDeg: desks.get(s.deskId ?? '')?.rotation ?? 0 })),
+    seats: l.seats.map((s) => ({ seatId: s.id, label: s.label, posXM: s.x, posYM: s.y, rowNo: null, colNo: null, rotDeg: 0 })),
     zones: l.zones.map((z) => {
       const xs = z.polygon.map((p) => p[0]);
       const ys = z.polygon.map((p) => p[1]);
@@ -202,6 +339,12 @@ function toZone(z: Zone, W: number, D: number): Room04['zones'][number] {
  * 영상·스캔 등록 결과 → BE 배치. 좌석(책상+의자 중심)에서 책상 중심을 되돌리고, 책상이 벽을 넘지 않게 안쪽으로 붙인다.
  * ponytail: 경계는 교실 사각형. 벽 선분(walls)을 다각형으로 잇는 건 오목한 교실 스캔이 생기면 한다
  */
+/**
+ * 벽에 붙인 책상·좌석을 이만큼 안쪽에 둔다 (m). 좌표를 mm로 반올림하면 최대 0.5 mm 밀리는데,
+ * 서버는 회전 책상이 벽을 1e-9 m만 넘어도 배치 전체를 거절한다(INVALID_LAYOUT)
+ */
+const WALL_GAP = 0.005;
+
 export function toRoom04(input: ScanLayoutInput): Room04 {
   const { widthM: W, depthM: D, deskWM: w, deskDM: d } = input;
   const objects: Room04['objects'] = [];
@@ -209,12 +352,12 @@ export function toRoom04(input: ScanLayoutInput): Room04 {
     const rad = (s.rotDeg * Math.PI) / 180;
     const hx = (Math.abs(Math.cos(rad)) * w + Math.abs(Math.sin(rad)) * d) / 2;
     const hy = (Math.abs(Math.sin(rad)) * w + Math.abs(Math.cos(rad)) * d) / 2;
-    const cx = clamp(s.posXM + Math.sin(rad) * DESK_FORWARD, hx, W - hx);
-    const cy = clamp(s.posYM - Math.cos(rad) * DESK_FORWARD, hy, D - hy);
+    const cx = clamp(s.posXM + Math.sin(rad) * DESK_FORWARD, hx + WALL_GAP, W - hx - WALL_GAP);
+    const cy = clamp(s.posYM - Math.cos(rad) * DESK_FORWARD, hy + WALL_GAP, D - hy - WALL_GAP);
     const rotation = ((((s.rotDeg + 180) % 360) + 360) % 360) - 180;
     const id = `desk-${String(i + 1).padStart(3, '0')}`;
     objects.push({ id, type: 'DESK', x: r3(cx - w / 2), y: r3(cy - d / 2), width: w, depth: d, rotation: rotation === -180 ? 180 : rotation });
-    return { id: s.seatId, label: s.label, x: r3(clamp(s.posXM, 0, W)), y: r3(clamp(s.posYM, 0, D)), deskId: id };
+    return { id: s.seatId, label: s.label, x: r3(clamp(s.posXM, WALL_GAP, W - WALL_GAP)), y: r3(clamp(s.posYM, WALL_GAP, D - WALL_GAP)), deskId: id };
   });
   return {
     schemaVersion: 1,
@@ -299,9 +442,11 @@ export async function loadProctorWorkspace(selectedRoomId?: string): Promise<Pro
   if (selectedRoomId && !me.roomIds.includes(selectedRoomId)) throw new ApiError(403, '선택한 고사실의 배정이 없어요. 본부에 확인해 주세요.');
   const rooms = await Promise.all(me.roomIds.map(id => call<RoomDetail>('GET', `/rooms/${encodeURIComponent(id)}`)));
   const room = rooms.find(item => item.roomId === selectedRoomId) ?? rooms[0]; const raw = room.layout;
+  // 고사실에 등록된 센서와 저장된 설치 위치. 측정 결과는 목업으로 채우지 않는다
+  const sensors = await roomSensors(room.roomId).catch(() => ({ nodes: [] as SensorNode[], placements: [] as SensorPlacement[] }));
   return { serverRoom: room, assignedRooms: rooms, canPrepare: me.permissions?.includes('PREPARATION_WRITE') ?? true, exam: { examId: me.examId ?? '', name: me.examName ?? '', examDate: '' }, proctorName: me.name,
     room: { examRoomId: room.roomId, name: room.name, building: '', widthM: raw.width, depthM: raw.depth },
-    layout: fromRoom04(raw, room.layoutVersion, []), periods: [], steps: [], sensors: [] };
+    layout: fromRoom04(raw, room.layoutVersion, sensors.placements), periods: [], steps: [], sensors: sensors.nodes };
 }
 /** 화면에서 읽은 버전을 사용해 타 사용자의 수정 덮어쓰기를 막고 기존 경계·구역을 보존한다. */
 export async function saveProctorLayout(workspace: ProctorWorkspace, layout: RoomLayout) {
@@ -338,6 +483,7 @@ export async function saveProctorLayout(workspace: ProctorWorkspace, layout: Roo
     const delta = movements.get(object.id);
     return delta && (delta.x || delta.y) ? { ...object, x: r3(object.x + delta.x), y: r3(object.y + delta.y) } : object;
   });
-  return call<{ roomId: string; layoutVersion: number; confirmed: boolean }>('PUT', `/rooms/${encodeURIComponent(currentRoom)}/layout`, { expectedVersion: workspace.serverRoom.layoutVersion, confirmed: false,
+  // 배치 확인(02) 화면의 저장은 감독관이 배치를 확인했다는 뜻이라 confirmed:true. 영상 등록 저장(saveServerRoom)은 확인 전이라 false 그대로 (S15P31B104-112)
+  return call<{ roomId: string; layoutVersion: number; confirmed: boolean }>('PUT', `/rooms/${encodeURIComponent(currentRoom)}/layout`, { expectedVersion: workspace.serverRoom.layoutVersion, confirmed: true,
     layout: { ...raw, seats, objects: [...objects, ...additions] } });
 }

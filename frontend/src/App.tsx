@@ -2,7 +2,7 @@
 import './styles/shell.css';
 import type { ReactNode } from 'react';
 import { createBrowserRouter, createRoutesFromElements, Navigate, Outlet, Route, RouterProvider, useLocation } from 'react-router-dom';
-import { USE_MOCK, type Role } from './api';
+import type { Role } from './api';
 import { AuthProvider } from './app/auth';
 import { VideoWorkflowProvider } from './app/videoWorkflow';
 import { EditProtectionProvider } from './app/editProtection';
@@ -11,7 +11,6 @@ import { ROLE_HOME } from './app/roles';
 import { ToastProvider } from './app/toast';
 import { Shell } from './components/Shell';
 import { JoinPage, WaitingPage } from './pages/OnboardingPages';
-import { ServerProctorHome, ManagedFeatureUnavailable } from './pages/ServerProctorHome';
 import { ProctorManagementPage } from './pages/hq/ProctorManagementPage';
 import { LoginPage } from './pages/LoginPage';
 import { DevSignupPage } from './pages/DevSignupPage';
@@ -27,26 +26,36 @@ import { SensorConnectPage } from './pages/setup/SensorConnectPage';
 import { PlacementPage } from './pages/setup/PlacementPage';
 import { BaselinePage } from './pages/setup/BaselinePage';
 import { DetectTestPage } from './pages/setup/DetectTestPage';
-import { HqPlaceholderPage } from './pages/hq/HqPlaceholderPage';
 import { PeriodSummaryPage } from './pages/hq/report/PeriodSummaryPage';
 import { ReportDetailPage } from './pages/hq/report/ReportDetailPage';
 import { ReportListPage } from './pages/hq/report/ReportListPage';
-import { HqProvider } from './pages/hq/HqState';
 import { HqDashboardPage } from './pages/hq/HqPages';
 import { HqLivePage } from './pages/hq/HqLivePage';
-import { SERVICE_API, hasServiceToken, isServerProctor } from './api/service';
-import { HqServerPage } from './pages/hq/HqServerPage';
+import { isServerProctor } from './api/service';
+import { syncServerRoomToMock } from './api/proctorHome';
+import { useAsync } from './lib/useAsync';
+import { Page } from './components/Shell';
+import { AppError } from './components/AppError';
+import { HqViewProvider } from './pages/hq/hqView';
 
+/**
+ * 서버 계정 감독관도 목업 계정과 같은 화면을 쓴다. 서버와 아직 연동되지 않은 세팅 화면(03~05)은 목업 세션으로 동작하므로,
+ * 들어가기 전에 서버 배치를 목업에 맞춘다(홈은 스스로 맞춘다)
+ */
 function ProctorRoute({ children, home = false }: { children: ReactNode; home?: boolean }) {
   const { user } = useAuth();
-  if (isServerProctor(user)) return home ? <ServerProctorHome /> : <ManagedFeatureUnavailable />;
+  return isServerProctor(user) && !home ? <ServerRoomSync>{children}</ServerRoomSync> : children;
+}
+function ServerRoomSync({ children }: { children: ReactNode }) {
+  const sync = useAsync(syncServerRoomToMock);
+  if (sync.error) return <Page crumbs={['감독관', '고사실']}><p className="error-text">{sync.error}</p></Page>;
+  if (!sync.data) return <Page crumbs={['감독관', '고사실']}><p className="muted">고사실 배치를 맞추는 중…</p></Page>;
   return children;
 }
 
+/** 본부 대시보드·실시간 탐지. 자료는 HqViewProvider가 서버에서 채운다 */
 function HqRoute({ detail = false }: { detail?: boolean }) {
-  const { user } = useAuth();
-  if (user && SERVICE_API && hasServiceToken()) return <HqServerPage detail={detail} />;
-  return USE_MOCK ? detail ? <HqLivePage /> : <HqDashboardPage /> : <HqPlaceholderPage title={detail ? '실시간 탐지' : '대시보드'} figma={detail ? 'C-02' : 'C-01'} />;
+  return detail ? <HqLivePage /> : <HqDashboardPage />;
 }
 
 export function RequireAuth({ children }: { children: ReactNode }) {
@@ -66,7 +75,8 @@ function RequireRole({ role }: { role: Role }) {
 }
 
 const router = createBrowserRouter(createRoutesFromElements(
-  <>
+  // 화면을 그리다 난 오류(재배포로 사라진 3D 파일 등)는 기본 오류 화면 대신 AppError 가 안내한다
+  <Route errorElement={<AppError />}>
     <Route path="/login" element={<LoginPage />} />
     <Route path="/join" element={<JoinPage />} />
     <Route path="/waiting" element={<WaitingPage />} />
@@ -75,7 +85,9 @@ const router = createBrowserRouter(createRoutesFromElements(
     <Route
       element={
         <RequireAuth>
-          <Shell />
+          <HqViewProvider>
+            <Shell />
+          </HqViewProvider>
         </RequireAuth>
       }
     >
@@ -111,18 +123,16 @@ const router = createBrowserRouter(createRoutesFromElements(
       </Route>
     </Route>
     <Route path="*" element={<Navigate to="/" replace />} />
-  </>,
+  </Route>,
 ));
 
 export function App() {
   return (
     <AuthProvider>
       <ToastProvider>
-        <HqProvider>
-          <EditProtectionProvider>
-            <RouterProvider router={router} />
-          </EditProtectionProvider>
-        </HqProvider>
+        <EditProtectionProvider>
+          <RouterProvider router={router} />
+        </EditProtectionProvider>
       </ToastProvider>
     </AuthProvider>
   );

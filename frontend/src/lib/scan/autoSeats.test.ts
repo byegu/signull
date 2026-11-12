@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import test3 from './__fixtures__/classroom-test3.json';
 import test4 from './__fixtures__/classroom-test4.json';
 import separatedDesks from './samples/classroom-3x3.json';
+import { DESK_D, DESK_W } from '../grid';
 import { buildTwin, chairForward, deskStats, EMPTY_EDITS, expandAutoSeats, parseScan, scanToTwin, type ScanEdits, type TwinDraft } from '.';
 
 // 픽스처: 같은 교실(의자 19개)을 책상·의자 배치를 바꿔 가며 스캔한 room.json 에서 coreModel 만 뺀 것
@@ -37,7 +38,7 @@ describe('책상·의자 쌍 통계', () => {
     expect(s.pairs).toBeGreaterThan(5);
     expect(s.offset).toBeCloseTo(0.27, 1);
     expect(s.w).toBeCloseTo(0.8, 1);
-    expect(deskStats([])).toMatchObject({ offset: 0.3, w: 0.65, d: 0.45, pairs: 0 });
+    expect(deskStats([])).toMatchObject({ offset: 0.3, w: DESK_W, d: DESK_D, pairs: 0 });
   });
 });
 

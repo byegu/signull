@@ -1,9 +1,9 @@
 import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { api, type SetupStep, type SetupStepKey } from '../api';
+import type { SetupStep, SetupStepKey } from '../api';
+import { proctorCloud, proctorHome } from '../api/proctorHome';
 import { FloorPlan, layoutPlanProps } from '../components/FloorPlan';
 import { Page } from '../components/Shell';
-import { shortExamName } from '../lib/reports';
 import { PREPARATION_STEPS, REGISTRATION_STEPS, preparationCard, registrationCard, setupProgress, type HomeCard } from '../lib/setupProgress';
 import { usedSensors } from '../lib/sensorUse';
 import { useAsync } from '../lib/useAsync';
@@ -15,8 +15,8 @@ const Room3D = lazy(() => import('../components/Room3D').then((m) => ({ default:
 const STEP_META: Record<SetupStepKey, { no: string; title: string; path: string; doneLink: string; todoLink: string }> = {
   room: { no: '01', title: '영상 등록', path: '/setup/room', doneLink: '다시 등록', todoLink: '가져오기' },
   layout: { no: '02', title: '배치 확인', path: '/setup/layout', doneLink: '배치 편집', todoLink: '배치 확인' },
-  sensors: { no: '03', title: '센서 연결', path: '/setup/sensors', doneLink: '보기', todoLink: '센서 연결' },
-  placement: { no: '04', title: '센서 · 구역 지정', path: '/setup/placement', doneLink: '보기', todoLink: '지정하기' },
+  placement: { no: '03', title: '센서 · 구역 지정', path: '/setup/placement', doneLink: '보기', todoLink: '지정하기' },
+  sensors: { no: '04', title: '센서 연결', path: '/setup/sensors', doneLink: '보기', todoLink: '센서 연결' },
   baseline: { no: '05', title: '기준선 측정', path: '/setup/baseline', doneLink: '결과 보기', todoLink: '시험 당일 진행' },
 };
 
@@ -92,9 +92,10 @@ function weekday(date: string) {
 }
 
 export function HomePage() {
-  const { data: home, error } = useAsync(() => api.getHome());
+  // 서버 계정은 서버의 배정 고사실·시험을, 목업 계정은 목업을 같은 화면으로 보여 준다
+  const { data: home, error } = useAsync(proctorHome);
   // 영상으로 등록한 교실은 실제 교실 점군을 3D 배경으로 쓴다
-  const { data: cloud } = useAsync(() => api.getRoomCloud());
+  const { data: cloud } = useAsync(proctorCloud);
   const [expanded, setExpanded] = useState(false);
 
   useEffect(() => {
@@ -170,15 +171,18 @@ export function HomePage() {
     <Page crumbs={['감독관', '감독관 홈']} className={`proctor-home ${firstVisit ? 'home-first' : ''}`}>
       <div className="home-head">
         <div>
-          <h1>{room?.name ?? '담당 고사실'}</h1>
+          {/* 시험 이름은 제목 위 작은 줄로 전체 이름을, 제목은 배정 고사실(영상 등록 전에도 서버 배정 이름) */}
+          <p className="home-exam-name">{exam.name}</p>
+          <h1>{room?.name ?? home.assignedRoomName ?? '담당 고사실'}</h1>
           <p className="home-exam-detail">
-            <span>{shortExamName(exam.name)}</span>
-            <span>{exam.examDate.slice(5).replace('-', '.')} ({weekday(exam.examDate)}) · {firstPeriod?.periodNo}~{lastPeriod?.periodNo}교시</span>
-            <span>감독관 {home.proctorName}{room ? ` · ${room.building}` : ''}</span>
+            {/* D-day 는 시험 날짜를 다르게 말한 것이라 날짜 바로 옆 배지로 둔다. 시험 당일은 강조색 */}
+            <span>
+              {exam.examDate.slice(5).replace('-', '.')} ({weekday(exam.examDate)}){' '}
+              <b className={`home-dday ${dday === 0 ? 'is-today' : dday < 0 ? 'is-past' : ''}`}>{dday > 0 ? `D-${dday}` : dday === 0 ? 'D-DAY' : `D+${-dday}`}</b>
+              {' '}· {firstPeriod?.periodNo}~{lastPeriod?.periodNo}교시
+            </span>
+            <span>감독관 {home.proctorName}{room?.building?.trim() ? ` · ${room.building}` : ''}</span>
           </p>
-        </div>
-        <div className="dday">
-          <b>{dday > 0 ? `D-${dday}` : dday === 0 ? 'D-DAY' : `D+${-dday}`}</b>
         </div>
       </div>
       <div className="home-grid">
@@ -205,16 +209,8 @@ export function HomePage() {
           </SetupCard>
         </div>
         <div className="home-secondary">
-          {firstVisit ? (
-            <section className="card assigned-room">
-              <h2>담당 고사실</h2>
-              <b>고사실 등록 전</b>
-              <p>정보가 다르면 운영팀에 문의해 주세요.</p>
-              <a className="link" href="#home-schedule">
-                시험 일정 보기
-              </a>
-            </section>
-          ) : (
+          {/* 등록 전에는 고사실 정보 카드를 두지 않는다. 등록 상태는 고사실 등록 카드에, 배정 정보는 머리에 있다 */}
+          {!firstVisit && (
             <section className="card room-card">
               <div className="room-card-head">
                 <p className="card-label" style={{ margin: 0 }}>

@@ -141,3 +141,27 @@
   .video-lidar-link { display: inline-flex; align-items: center; justify-content: flex-end; min-height: 44px; flex-basis: 100%; }
   .video-import-page .actions .right .btn { flex: 1 1 140px; }
 }
+/* 터치 기기에서는 끌어다 놓기 안내를 숨긴다. 입력 카드는 카드 전체가 펼치기 줄이고 접혀도 넣은 값을 보인다 (S15P31B104-112) */
+@media (hover: none) and (pointer: coarse) { .video-drop-desc { display: none; } }
+.video-import-page .video-options summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; padding: 0; border: 0; min-height: 44px; }
+.video-import-page .video-options summary::-webkit-details-marker { display: none; }
+.video-import-page .video-options summary::after { grid-column: 2; grid-row: 1 / span 2; float: none; font-size: 18px; color: var(--muted); }
+.video-options-title { display: inline-flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 700; color: var(--ink); }
+.video-options-value { grid-column: 1; font-size: 13px; color: var(--muted); word-break: keep-all; }
+.video-import-page .scan-guide { margin: 0 0 12px; padding-left: 20px; font-size: 14px; line-height: 1.8; word-break: keep-all; }
+/* 두 열일 때 버튼 줄은 왼쪽 열 아래(2행). 오른쪽 열은 두 행에 걸쳐 늘어나므로 펼쳐도 버튼이 내려가지 않는다 (S15P31B104-112) */
+@media (min-width: 1001px) {
+  .video-import-page .video-import-grid { grid-template-rows: auto 1fr; }
+  .video-import-grid > .video-column + .video-column { grid-column: 2; grid-row: 1 / span 2; }
+  .video-import-grid > .actions { grid-column: 1; grid-row: 2; align-self: start; }
+}
+/* 펼친 촬영 가이드와 아래 영상 칸 사이 구분선 (S15P31B104-112) */
+.video-import-page .video-guide-more[open] { padding-bottom: 16px; margin-bottom: 16px; border-bottom: 1px solid var(--line); }
+/* 글자 크기를 감독관 홈과 같은 단계로 (S15P31B104-194): 제목 28 · 카드 제목 18 · 본문·버튼 14 · 작은 글자 12 (10·11px 없앰) */
+.video-import-page .setup-heading h1 { font-size: 28px; }
+.video-import-page h2 { font-size: 18px; }
+.video-import-page .btn { font-size: 14px; }
+.video-import-page .badge { font-size: 12px; }
+.video-route-board { font-size: 12px; }
+/* 촬영 가이드의 주의 갈색은 하나로 */
+.video-route figcaption { font-size: 12px; color: #a45e2c; }

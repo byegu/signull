@@ -2,8 +2,8 @@ import type { SetupStep, SetupStepKey } from '../api/types';
 
 /** 고사실 등록: 01 영상 · 02 배치. 배치를 확인·저장하면 등록 완료 */
 export const REGISTRATION_STEPS: readonly SetupStepKey[] = ['room', 'layout'];
-/** 시험 준비: 03 센서 연결 · 04 센서·구역 · 05 기준선. 등록 뒤 이어서 하거나 나중에 진행한다 */
-export const PREPARATION_STEPS: readonly SetupStepKey[] = ['sensors', 'placement', 'baseline'];
+/** 시험 준비: 03 센서·구역 · 04 센서 연결 · 05 기준선. 쓸 센서를 먼저 정해야 연결 확인 대상이 정해진다. 등록 뒤 이어서 하거나 나중에 진행한다 */
+export const PREPARATION_STEPS: readonly SetupStepKey[] = ['placement', 'sensors', 'baseline'];
 
 export const SETUP_STEP_PATH: Record<SetupStepKey, string> = {
   room: '/setup/room',
@@ -98,7 +98,7 @@ export function preparationCard(steps: SetupStep[], offlineSensorNames: string[]
       tone: null,
       label: null,
       title: '고사실 등록 후 진행해요',
-      description: '고사실 등록을 마치면 센서 연결, 센서·구역 지정, 기준선 측정을 진행할 수 있어요.',
+      description: '고사실 등록을 마치면 센서·구역 지정, 센서 연결, 기준선 측정을 진행할 수 있어요.',
       primary: null,
       secondary: null,
     };
@@ -138,7 +138,7 @@ export function preparationCard(steps: SetupStep[], offlineSensorNames: string[]
       tone: null,
       label: null,
       title: '시험 준비를 시작해요',
-      description: '센서 연결, 센서·구역 지정, 기준선 측정은 지금 시작하거나 나중에 진행할 수 있어요.',
+      description: '센서·구역 지정, 센서 연결, 기준선 측정은 지금 시작하거나 나중에 진행할 수 있어요.',
       primary: { label: '시험 준비 시작하기', path: SETUP_STEP_PATH[p.nextPreparation.key] },
       secondary: null,
     };

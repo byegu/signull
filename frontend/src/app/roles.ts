@@ -52,6 +52,8 @@ export function homeAfterLogin(role: Role, from: string | undefined) {
 const PROCTOR_SHELL = new Map<string, string>([
   ['/', 'proctor-home-shell'],
   ['/setup/room', 'proctor-home-shell video-import-shell'],
+  // LiDAR 로 등록은 영상 등록의 다른 방법이라 같은 화면 틀을 쓴다 (S15P31B104-112)
+  ['/setup/room/lidar', 'proctor-home-shell video-import-shell'],
   ['/setup/layout', 'proctor-home-shell layout-editor-shell'],
   ['/setup/sensors', 'proctor-home-shell sensor-connect-shell'],
   ['/setup/placement', 'proctor-home-shell placement-shell'],
@@ -71,6 +73,8 @@ export function shellClassFor(role: Role, pathname: string) {
     if (path === '/hq/reports') return 'hq-report-list-shell';
     if (/^\/hq\/reports\/[^/]+$/.test(path)) return 'hq-report-detail-shell';
     if (/^\/hq\/summary\/[1-9]\d*$/.test(path)) return 'hq-summary-shell';
+    // 감독관 관리도 대시보드와 같은 새 틀을 쓴다 (예전 사이드바·로고가 남아 있던 화면, S15P31B104-194)
+    if (path === '/hq/proctors') return 'hq-proctors-shell';
     return undefined;
   }
   if (role !== 'proctor') return undefined;
@@ -92,6 +96,8 @@ const COMPACT_SHELLS = new Set(['account-shell', 'hq-summary-shell', 'hq-report-
 export function shellClassesFor(role: Role, pathname: string) {
   const shellClass = shellClassFor(role, pathname);
   if (!shellClass) return undefined;
+  // 본부 화면은 모두 대시보드와 같은 사이드바(메뉴·고사실 목록)와 위쪽 바 모양(hq-dashboard-shell)을 함께 쓴다 (S15P31B104-194)
+  if (role === 'hq_admin' && shellClass.startsWith('hq-')) return shellClass === 'hq-dashboard-shell' ? `design-shell ${shellClass}` : `design-shell hq-dashboard-shell ${shellClass}`;
   if (COMPACT_SHELLS.has(shellClass)) return `design-shell design-shell--compact ${shellClass}`;
   return PROCTOR_FLOW_SHELLS.has(shellClass) ? `design-shell ${shellClass} proctor-flow-shell` : `design-shell ${shellClass}`;
 }
