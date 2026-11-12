@@ -709,3 +709,14 @@ a { color: inherit; }
 .proctor-home .home-dday { display: inline-block; margin: 0 2px; padding: 0 8px; border-radius: 999px; background: var(--ink); color: white; font-size: 12px; font-weight: 700; line-height: 20px; vertical-align: 1px; font-variant-numeric: tabular-nums; }
 .proctor-home .home-dday.is-today { background: #c7472d; }
 .proctor-home .home-dday.is-past { background: #e4e4e2; color: var(--muted); }
+/* 감독관 홈 글자 크기 5단계 (S15P31B104-194): 제목 28 · 카드 제목 18 · 강조 15/16 · 본문 14(보조 13) · 작은 글자 12.
+   카드 제목이 그 안의 경고 문장보다 작던 순서를 바로잡고, 11px 은 12px 로 올린다 */
+.proctor-home .home-steps-heading h2 { font-size: 18px; }
+.proctor-home .home-next h3 { font-size: 16px; line-height: 1.5; }
+.proctor-home .home-schedule-table caption { font-size: 18px; line-height: 1.4; }
+.proctor-home .badge, .proctor-home .step-body .badge { font-size: 12px; }
+.proctor-home .home-room-thumb-hint { font-size: 12px; }
+/* 줄 간격: 같은 크기 글자는 같은 줄 간격으로 */
+.proctor-home .home-exam-name, .proctor-home .link, .proctor-home .btn { line-height: 1.5; }
+/* 주의 색은 적갈색 하나로 (센서 연결·경고 문장과 같은 색). 빨강·주황을 홈 안에서만 맞춘다 */
+.proctor-home { --red: #c7472d; --orange: #c7472d; --orange-soft: var(--red-soft); }
