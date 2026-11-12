@@ -10,7 +10,7 @@ import type { Plugin } from 'vite';
 export const SENSOR_AGENT_ZIP = 'downloads/signull-sensor.zip';
 const SOURCE = resolve(dirname(fileURLToPath(import.meta.url)), '../infra/sensor-forwarder');
 // 압축을 풀면 signull-sensor 폴더 하나가 생긴다. install.cmd 를 더블클릭하면 install.ps1 이 설치한다
-const FILES = ['install.cmd', 'install.ps1', 'agent.py', 'forward.py', 'signull_sensor.pyw', 'README.md'];
+const FILES = ['install.cmd', 'install.ps1', 'agent.py', 'forward.py', 'signull_sensor.pyw', 'signull.ico', 'README.md'];
 const FOLDER = 'signull-sensor/';
 
 const CRC_TABLE = Array.from({ length: 256 }, (_, n) => {

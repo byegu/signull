@@ -230,7 +230,7 @@ export function SensorConnectPage() {
               <h2>현장 노트북 프로그램</h2>
               <p>센서 신호는 노트북의 ‘Signull 센서 연결’ 창이 받아 서버로 보내요. 창을 켜 둔 채 이 화면에서 확인하세요.</p>
               <p className="sensor-small">
-                처음 쓰는 노트북(Windows, Python 3 필요)이면 받아서 압축을 풀고 install.cmd 를 더블클릭하세요. 처음 열 때 운영팀에게 받은 접속 키를 넣어요.
+                처음 쓰는 노트북(Windows, Python 3 필요)이면 받아서 압축을 풀고 install.cmd 를 더블클릭하세요. 처음 열 때 이 화면에 로그인한 이름과 개인 접속 코드를 넣어요.
               </p>
               <a className="btn" href={`${import.meta.env.BASE_URL}${SENSOR_AGENT_DOWNLOAD}`} download>
                 노트북 프로그램 받기

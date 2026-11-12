@@ -75,33 +75,80 @@ class ConfigTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / "Signull" / "sensor-agent.json"
             self.assertEqual(load_config(p)["listen_port"], 7777)
-            save_config({**load_config(p), "token": "k" * 32}, p)
-            self.assertEqual(load_config(p)["token"], "k" * 32)
+            save_config({**load_config(p), "name": "감독관", "code": "ABCD1234"}, p)
+            self.assertEqual(load_config(p)["code"], "ABCD1234")
 
 
-class AgentEndToEndTest(unittest.TestCase):
-    """가짜 센서(UDP)와 가짜 서버(HTTP)로 START 전송·서버 보고·종료 처리를 확인한다."""
+class FakeService:
+    """감독관 로그인·/me·고사실·상태 보고를 흉내 내는 서버."""
 
-    def test_sensor_to_server(self):
-        reports, lock = [], threading.Lock()
+    def __init__(self, rooms=(("1", "연동 테스트 A실"),), code="ABCD1234"):
+        self.rooms, self.code = dict(rooms), code
+        self.reports, self.logins, self.lock = [], 0, threading.Lock()
+        self.expire_next = False   # 다음 보고를 401(토큰 만료)로 돌려준다
+        fake = self
 
         class H(BaseHTTPRequestHandler):
+            def reply(self, status, data=None):
+                out = json.dumps({"data": data}).encode() if data is not None else b""
+                self.send_response(status); self.send_header("Content-Length", str(len(out))); self.end_headers(); self.wfile.write(out)
+
+            def body(self):
+                return json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"null")
+
+            def authed(self):
+                return self.headers.get("Authorization") == f"Bearer tok{fake.logins}"
+
+            def do_POST(self):
+                b = self.body()
+                if self.path == "/api/v1/auth/proctor/login":
+                    with fake.lock:
+                        fake.logins += 1
+                    if b == {"name": "감독관", "personalCode": fake.code}:
+                        return self.reply(200, {"accessToken": f"tok{fake.logins}"})
+                    return self.reply(401)
+                self.reply(404)
+
+            def do_GET(self):
+                if not self.authed():
+                    return self.reply(401)
+                if self.path == "/api/v1/me":
+                    return self.reply(200, {"roomIds": list(fake.rooms)})
+                rid = self.path.rsplit("/", 1)[-1]
+                self.reply(200, {"roomId": rid, "name": fake.rooms[rid]})
+
             def do_PUT(self):
-                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-                with lock:
-                    reports.append((self.path, self.headers["Authorization"], body))
-                out = json.dumps({"data": {"updated": [n["nodeUid"] for n in body["nodes"]], "unknown": []}}).encode()
-                self.send_response(200); self.send_header("Content-Length", str(len(out))); self.end_headers(); self.wfile.write(out)
+                b = self.body()
+                if fake.expire_next or not self.authed():
+                    fake.expire_next = False
+                    return self.reply(401)
+                with fake.lock:
+                    fake.reports.append((self.path, b))
+                self.reply(200, {"updated": [n["nodeUid"] for n in b["nodes"]], "unknown": []})
 
             def log_message(self, *a):
                 pass
 
-        http = HTTPServer(("127.0.0.1", 0), H)
-        threading.Thread(target=http.serve_forever, daemon=True).start()
+        self.http = HTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=self.http.serve_forever, daemon=True).start()
+        self.url = f"http://127.0.0.1:{self.http.server_port}"
+
+    def close(self):
+        self.http.shutdown()
+
+
+def agent_for(fake: FakeService, **extra) -> Agent:
+    cfg = {**load_config(Path("/nonexistent")), "service": fake.url, "name": "감독관", "code": "ABCD1234", "nodes": dict(NODES), **extra}
+    return Agent(cfg, log=lambda m: None)
+
+
+class AgentEndToEndTest(unittest.TestCase):
+    """가짜 센서(UDP)와 가짜 서버(HTTP)로 START 전송·감독관 로그인·서버 보고·종료 처리를 확인한다."""
+
+    def test_sensor_to_server(self):
+        fake = FakeService()
         probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); probe.bind(("127.0.0.1", 0)); port = probe.getsockname()[1]; probe.close()
-        cfg = {**load_config(Path("/nonexistent")), "service": f"http://127.0.0.1:{http.server_port}", "token": "t" * 32,
-               "listen_port": port, "nodes": dict(NODES), "report_s": 0.2, "keepalive_s": 0.5}
-        agent = Agent(cfg, log=lambda m: None)
+        agent = agent_for(fake, listen_port=port, report_s=0.2, keepalive_s=0.5)
         agent.start()
         sensor = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); sensor.settimeout(1)
         stranger = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); stranger.settimeout(0.8)
@@ -116,12 +163,13 @@ class AgentEndToEndTest(unittest.TestCase):
             self.assertEqual(sensor.recvfrom(100)[0], b"START\n")  # keepalive 재전송
             sensor.sendto(datagram("OBS-B01", seq=3), ("127.0.0.1", port))
             time.sleep(0.3)
-            with lock:
-                path, auth, body = reports[-1]
-            self.assertEqual(path, "/api/v1/collector/sensor-heartbeats")
-            self.assertEqual(auth, "Bearer " + "t" * 32)
+            with fake.lock:
+                path, body = fake.reports[-1]
+            self.assertEqual(path, "/api/v1/rooms/1/sensor-heartbeats")  # 배정 고사실 하나 → 자동 선택
             self.assertEqual({n["nodeUid"]: n["status"] for n in body["nodes"]}, {"OBS-B01": "ONLINE", "OBS-B02": "OFFLINE"})
             self.assertTrue(agent.server["ok"])
+            self.assertEqual(agent.room_name, "연동 테스트 A실")
+            self.assertEqual(fake.logins, 1)
             agent.shutdown()
             self.assertFalse(agent.report_thread.is_alive())  # 보고 스레드를 먼저 끝내고 OFFLINE
             msgs = []
@@ -131,30 +179,57 @@ class AgentEndToEndTest(unittest.TestCase):
                 except socket.timeout:
                     break
             self.assertIn(b"STOP\n", msgs)
-            with lock:
-                self.assertTrue(all(n["status"] == "OFFLINE" for n in reports[-1][2]["nodes"]))
-            n = len(reports)
+            with fake.lock:
+                self.assertTrue(all(n["status"] == "OFFLINE" for n in fake.reports[-1][1]["nodes"]))
+            n = len(fake.reports)
             time.sleep(0.5)
-            self.assertEqual(len(reports), n)  # 종료 뒤 늦은 보고 없음
+            self.assertEqual(len(fake.reports), n)  # 종료 뒤 늦은 보고 없음
         finally:
-            sensor.close(); stranger.close(); http.shutdown()
+            sensor.close(); stranger.close(); fake.close()
 
-    def test_wrong_key_is_shown(self):
-        class H(BaseHTTPRequestHandler):
-            def do_PUT(self):
-                self.rfile.read(int(self.headers["Content-Length"]))
-                self.send_response(401); self.send_header("Content-Length", "0"); self.end_headers()
+    def test_wrong_code_is_shown_and_not_retried(self):
+        fake = FakeService(code="FFFF0000")
+        agent = agent_for(fake)
+        try:
+            for _ in range(3):
+                agent.report_once()
+            self.assertFalse(agent.server["ok"])
+            self.assertIn("접속 코드", agent.server["message"])
+            self.assertEqual(fake.logins, 1)   # 로그인 시도 제한에 걸리지 않게 다시 입력할 때까지 멈춘다
+            fake.code = "ABCD1234"
+            agent.set_credentials(fake.url, "감독관", "ABCD1234")
+            agent.report_once()
+            self.assertTrue(agent.server["ok"])
+        finally:
+            fake.close()
 
-            def log_message(self, *a):
-                pass
+    def test_expired_token_relogs_in(self):
+        fake = FakeService()
+        agent = agent_for(fake)
+        try:
+            agent.report_once()
+            fake.expire_next = True
+            agent.report_once()
+            self.assertEqual(agent.server["message"], "다시 로그인하는 중")
+            agent.report_once()
+            self.assertTrue(agent.server["ok"])
+            self.assertEqual(fake.logins, 2)
+        finally:
+            fake.close()
 
-        http = HTTPServer(("127.0.0.1", 0), H)
-        threading.Thread(target=http.serve_forever, daemon=True).start()
-        agent = Agent({**load_config(Path("/nonexistent")), "service": f"http://127.0.0.1:{http.server_port}", "token": "x" * 32}, log=lambda m: None)
-        agent.report_once()
-        http.shutdown()
-        self.assertFalse(agent.server["ok"])
-        self.assertIn("접속 키", agent.server["message"])
+    def test_several_rooms_wait_for_choice(self):
+        fake = FakeService(rooms=(("1", "A실"), ("2", "B실")))
+        agent = agent_for(fake)
+        try:
+            agent.report_once()
+            self.assertEqual(agent.rooms, [("1", "A실"), ("2", "B실")])
+            self.assertEqual(fake.reports, [])
+            agent.choose_room("2")
+            agent.report_once()
+            self.assertEqual(fake.reports[-1][0], "/api/v1/rooms/2/sensor-heartbeats")
+            self.assertEqual(agent.room_name, "B실")
+        finally:
+            fake.close()
 
 
 if __name__ == "__main__":
