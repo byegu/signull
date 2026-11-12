@@ -720,3 +720,12 @@ a { color: inherit; }
 .proctor-home .home-exam-name, .proctor-home .link, .proctor-home .btn { line-height: 1.5; }
 /* 주의 색은 적갈색 하나로 (센서 연결·경고 문장과 같은 색). 빨강·주황을 홈 안에서만 맞춘다 */
 .proctor-home { --red: #c7472d; --orange: #c7472d; --orange-soft: var(--red-soft); }
+/* 로그인: 감독관 / 시험장 본부·기관 접속 방법을 같은 무게의 탭으로 (S15P31B104-194) */
+.login-form .login-panel { width: 100%; max-width: 460px; }
+.login-form .login-panel form { max-width: none; }
+.login-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; margin-bottom: 36px; border-radius: 12px; background: #f1f2f4; }
+.login-tabs button { height: 44px; border: 0; border-radius: 9px; background: transparent; color: var(--muted); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.login-tabs button.on { background: #fff; color: var(--ink); box-shadow: 0 1px 3px rgba(14, 27, 52, .12); }
+.login-tabs button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+/* 탭을 바꿔도 탭 위치가 움직이지 않게 두 폼 중 긴 쪽 높이를 기본으로 둔다 */
+@media (min-width: 761px) { .login-form .login-panel { min-height: 560px; } }
