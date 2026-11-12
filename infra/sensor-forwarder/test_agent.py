@@ -91,7 +91,7 @@ class ConfigTest(unittest.TestCase):
             save_config({**load_config(p), "name": "감독관", "code": "ABCD1234"}, p)
             self.assertEqual(load_config(p)["code"], "ABCD1234")
             save_config({**load_config(p), "nodes": {"OBS-B01": "S1", "OBS-B02": "S2", "OBS-B03": "S3", "OBS-B04": "S4"}}, p)
-            self.assertEqual(load_config(p)["nodes"]["OBS-B03"], "S3-B")  # 예전 기본 이름은 새 이름으로
+            self.assertEqual(load_config(p)["nodes"]["OBS-B03"], "B3")  # 예전 기본 이름은 새 이름으로
 
 
 class FakeService:

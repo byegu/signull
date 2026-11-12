@@ -6,6 +6,7 @@ import { useAuth } from '../../app/authContext';
 import { Page } from '../../components/Shell';
 import { Modal } from '../../components/ui';
 import { affectedSeats, EXCLUDE_REASONS } from '../../lib/sensorExclude';
+import { groupByStand } from '../../lib/sensorStands';
 import { errorMessage, useAsync } from '../../lib/useAsync';
 import './sensors.css';
 
@@ -183,17 +184,26 @@ export function SensorConnectPage() {
             <>
               {selectedNode && <SensorFocus node={selectedNode} now={now} online={online} pending={pending} busy={busy} onReconnect={reconnect} />}
               <p className="sensor-small">센서별 연결 상태</p>
-              <div className="sensor-status-chips">
-                {nodes.map((node) => (
-                  <button
-                    key={node.sensorNodeId}
-                    type="button"
-                    aria-pressed={selectedNode?.sensorNodeId === node.sensorNodeId}
-                    disabled={excluding}
-                    onClick={() => setActiveId(node.sensorNodeId)}
-                  >
-                    {node.name} {statusText(node)}
-                  </button>
+              {/* 받침마다 BLE(B)·와이파이(W) 센서가 함께 있어 받침별로 묶어 보여 준다 */}
+              <div className="sensor-stands">
+                {groupByStand(nodes).map((group) => (
+                  <div key={group.stand ?? 'etc'} className="sensor-stand">
+                    <span className="sensor-stand-name">{group.stand === null ? '기타' : `받침 ${group.stand}`}</span>
+                    <div className="sensor-status-chips">
+                      {group.nodes.map((node) => (
+                        <button
+                          key={node.sensorNodeId}
+                          type="button"
+                          className={`st-${isExcluded(node) ? 'excluded' : node.status}`}
+                          aria-pressed={selectedNode?.sensorNodeId === node.sensorNodeId}
+                          disabled={excluding}
+                          onClick={() => setActiveId(node.sensorNodeId)}
+                        >
+                          <b>{node.name}</b> {statusText(node)}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 ))}
               </div>
               {excluded.map((node) => (

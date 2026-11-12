@@ -12,8 +12,8 @@ frontend 센서 연결 화면 ─GET /api/v1/sensors?roomId= (1초 폴링)─▶
 
 ## 결정(사용자 확인, 2026-11-12)
 
-- `nodeUid` = 실험실 `observer_id`(예: `OBS-B01`). 받침 `S1`~`S4` 마다 BLE `OBS-B0k`(라벨 `Sk-B`)와 와이파이 `OBS-W0k`(라벨 `Sk-W`). 화면은 라벨의 받침 번호로 짝짓는다(`installNo`).
-- 개발 DB 정리: `psql -v room='<고사실 이름>' -f infra/provision-lab-sensors.sql` — B 센서는 지정 고사실, W 센서와 받침 밖 보드는 기관 재고(2026-11-12 결정, 지금은 B 센서만 시험).
+- `nodeUid` = 실험실 `observer_id`(예: `OBS-B01`). 받침 `S1`~ 마다 BLE `OBS-B0k`(라벨 `Bk`)와 와이파이 `OBS-W0k`(라벨 `Wk`). 화면은 라벨 숫자를 받침 번호로 읽어 같은 받침으로 묶는다(`installNo`·`groupByStand`).
+- 개발 DB 정리: `psql -v room='<고사실 이름>' -f infra/provision-lab-sensors.sql` — 장부 보드(B·W)를 지정 고사실에 `Bk`·`Wk` 로, 장부 밖 센서는 고사실에서 뺌(2026-11-12 결정).
 - 노트북이 판정한 상태를 그대로 저장한다. 서버는 지연·오프라인 임계값을 계산하지 않는다(live `live.health` 의 stale 3 s·offline 10 s 는 **실측 전 시작값**, G-28 미결정).
 - 재연결·센서 제외는 서버 계약이 없어 화면 상태로만 처리한다(세션 센서 제외 API는 501).
 
