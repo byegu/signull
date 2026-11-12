@@ -82,6 +82,7 @@
 .sensor-row.is-online .sensor-row-dot { background: var(--green); }
 .sensor-row.is-offline .sensor-row-dot { background: var(--red); }
 .sensor-row.is-delayed .sensor-row-dot, .sensor-row.is-connecting .sensor-row-dot { background: var(--orange); }
+.sensor-row-stand { flex: none; padding: 2px 8px; border-radius: 10px; background: #eef0f4; color: var(--muted); font-size: 11px; }
 .sensor-row-status { min-width: 64px; color: var(--muted); }
 .sensor-row.is-offline .sensor-row-status { color: #b4282d; font-weight: 600; }
 .sensor-row.is-online .sensor-row-status { color: #26724c; }

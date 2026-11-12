@@ -107,7 +107,7 @@ def main() -> None:
     except OSError:
         messagebox.showerror("Signull 센서 연결",
                              f"센서 수신 포트 {cfg['listen_port']} 을(를) 열 수 없어요.\n"
-                             "다른 센서 프로그램(net-relay·make live)이 켜져 있으면 끄고 다시 열어 주세요.")
+                             "다른 센서 프로그램(win_relay·net-relay·make live)이 켜져 있으면 끄고 다시 열어 주세요.")
         root.destroy()
         return
     root.deiconify()
@@ -118,7 +118,7 @@ def main() -> None:
     box = tk.Frame(root)
     box.pack(fill="x", padx=16)
     for i, uid in enumerate(cfg["nodes"]):
-        name = tk.Label(box, text=cfg["nodes"][uid], font=("Malgun Gothic", 14, "bold"), width=4, anchor="w")
+        name = tk.Label(box, text=cfg["nodes"][uid], font=("Malgun Gothic", 14, "bold"), width=5, anchor="w")
         state = tk.Label(box, font=("Malgun Gothic", 13), width=10, anchor="w")
         age = tk.Label(box, font=("Malgun Gothic", 10), fg="#666", width=14, anchor="w")
         name.grid(row=i, column=0, pady=3)

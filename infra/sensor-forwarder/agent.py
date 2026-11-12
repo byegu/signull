@@ -40,7 +40,9 @@ DEFAULTS = {
     "code": "",          # 개인 접속 코드 (웹 로그인과 같음)
     "room_id": "",       # 고른 고사실. 비면 배정 고사실이 하나일 때 자동 선택
     "listen_port": 7777,
-    "nodes": {"OBS-B01": "S1", "OBS-B02": "S2", "OBS-B03": "S3", "OBS-B04": "S4"},
+    # 받침 S1~S4 마다 BLE(OBS-B0x, C3)·와이파이(OBS-W0x, C5) 센서가 하나씩. 이 프로그램은 UDP 로 오는 BLE 센서만 받는다
+    # (와이파이 센서는 BLE 게이트웨이 경유라 아직 못 받음). 표시 이름은 개발 DB 라벨과 같은 "종류+받침 번호"
+    "nodes": {"OBS-B01": "B1", "OBS-B02": "B2", "OBS-B03": "B3", "OBS-B04": "B4"},
     "stale_s": 3.0,
     "offline_s": 10.0,
     "report_s": 1.0,
@@ -54,6 +56,10 @@ def config_path() -> Path:
     return Path(base) / "Signull" / "sensor-agent.json"
 
 
+OLD_NODES = ({"OBS-B01": "S1", "OBS-B02": "S2", "OBS-B03": "S3", "OBS-B04": "S4"},       # 2026-11-12 이전 기본값
+             {"OBS-B01": "S1-B", "OBS-B02": "S2-B", "OBS-B03": "S3-B", "OBS-B04": "S4-B"})
+
+
 def load_config(path: Path | None = None) -> dict:
     path = path or config_path()
     cfg = dict(DEFAULTS)
@@ -61,6 +67,8 @@ def load_config(path: Path | None = None) -> dict:
         cfg.update(json.loads(path.read_text(encoding="utf-8")))
     except (OSError, ValueError):
         pass
+    if cfg.get("nodes") in OLD_NODES:   # 예전 기본 이름으로 저장된 설정은 새 이름으로
+        cfg["nodes"] = dict(DEFAULTS["nodes"])
     return cfg
 
 
@@ -200,7 +208,16 @@ class Agent:
     # --- 수신 ---
     def open_socket(self) -> None:
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        s.bind(("0.0.0.0", int(self.cfg["listen_port"])))
+        # Windows 는 다른 프로그램이 192.168.137.1:7777 처럼 특정 주소로 잡고 있어도 0.0.0.0:7777 을 허락하고,
+        # 센서 데이터그램은 더 구체적인 쪽(예: 남아 있는 win_relay)으로만 간다. 그러면 창은 열리지만 신호가 없다.
+        # 배타 사용으로 열어 그런 경우 바로 실패하게 한다.
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        try:
+            s.bind(("0.0.0.0", int(self.cfg["listen_port"])))
+        except OSError:
+            s.close()
+            raise
         s.settimeout(0.5)
         self.sock = s
 

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api, type RoomLayout, type SensorExcludeReason, type SensorExclusion, type SensorNode } from '../../api';
 import { pollUsedRoomSensors } from '../../api/placementSync';
-import { isServerProctor, loadProctorWorkspace, type ProctorWorkspace } from '../../api/service';
+import { installNo, isServerProctor, loadProctorWorkspace, type ProctorWorkspace } from '../../api/service';
 import { useAuth } from '../../app/authContext';
 import { Page } from '../../components/Shell';
 import { SetupSteps } from '../../components/SetupSteps';
@@ -226,6 +226,8 @@ export function SensorConnectPage() {
                       >
                         <span className="sensor-row-dot" aria-hidden />
                         <b>{node.name}</b>
+                        {/* 받침마다 BLE(B)·와이파이(W) 센서가 함께 있어 어느 받침인지 붙인다 (S15P31B104-197) */}
+                        {installNo(node.name) !== null && <span className="sensor-row-stand">받침 {installNo(node.name)}</span>}
                         <span className="sensor-row-status">{statusText(node)}</span>
                         <span className="sensor-row-seen">마지막 응답 {ago(node.lastSeenAt, now)}</span>
                       </button>
