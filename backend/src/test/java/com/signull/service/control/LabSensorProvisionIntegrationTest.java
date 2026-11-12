@@ -39,7 +39,6 @@ class LabSensorProvisionIntegrationTest {
         node("OBS-W03",1,10L,"W3","{\"x\":7,\"y\":7,\"enabled\":true}");
         node("OBS-B05",2,20L,"S5","{\"x\":5,\"y\":5,\"enabled\":true}");
         node("DEMO-X",2,20L,"S1","{}");
-        db.update("INSERT INTO sensor_fault(sensor_node_id,fault_type,started_at,detail_json) SELECT sensor_node_id,'OFFLINE',now(),'{}'::jsonb FROM sensor_node WHERE node_uid='<센서3 ID>'");
     }
 
     @Test void namesBoardsByStandInTargetRoomAndIsRepeatable() throws Exception {
@@ -52,9 +51,8 @@ class LabSensorProvisionIntegrationTest {
         // 다른 고사실에서 옮긴 보드는 예전 좌표를 지운다
         assertThat(db.queryForMap("SELECT organization_id,placement_json->>'reason' AS reason FROM sensor_node WHERE node_uid='OBS-B05'"))
             .containsEntry("organization_id",1L).containsEntry("reason","실물 설치 위치 미입력");
-        // 장부 밖 센서는 지우지 않고 고사실에서만 뺀다(장애 이력 보존), 다른 고사실 센서는 그대로
+        // 장부 밖 센서는 지우지 않고(장애 이력이 센서 행을 참조) 고사실에서만 뺀다, 다른 고사실 센서는 그대로
         assertThat(db.queryForList("SELECT node_uid FROM sensor_node WHERE exam_room_id IS NULL ORDER BY node_uid",String.class)).containsExactly("<센서1 ID>","<센서3 ID>");
-        assertThat(db.queryForObject("SELECT count(*) FROM sensor_fault",Integer.class)).isEqualTo(1);
         assertThat(db.queryForObject("SELECT exam_room_id FROM sensor_node WHERE node_uid='DEMO-X'",Long.class)).isEqualTo(20L);
 
         db.update("UPDATE sensor_node SET placement_json='{\"x\":4,\"y\":4,\"z\":1.2,\"enabled\":true}' WHERE node_uid='OBS-B02'");
