@@ -47,3 +47,33 @@
   .placement-modal { padding: 24px; }
   .placement-page input, .placement-page .btn, .placement-modal .btn { min-height: 44px; }
 }
+
+/* S15P31B104-199: 평면도 머리 도구, 오른쪽 목록을 화면 높이 안에, 저장 줄 고정, 목록·평면도 선택 연동, 높이 입력 */
+.placement-canvas-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.placement-canvas-head .card-label { margin: 0; }
+.placement-page .placement-canvas-head .btn { min-height: 36px; }
+
+/* 넓은 화면에서는 위치 설정을 화면에 붙이고 안에서만 내린다 */
+@media (min-width: 1101px) {
+  .placement-page .placement-settings { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; }
+}
+
+.placement-sensor-list { margin: 0; padding: 0; list-style: none; }
+.placement-settings .placement-sensor { align-items: center; gap: 8px; margin: 0 -10px; padding: 12px 10px; border-radius: 8px; cursor: pointer; }
+.placement-settings .placement-sensor:hover { background: #f6f7f9; }
+.placement-settings .placement-sensor.on { background: var(--blue-soft); border-bottom-color: transparent; }
+.placement-sensor-name { display: flex; align-items: center; gap: 8px; color: var(--ink) !important; font-size: 14px !important; font-weight: 600; }
+.placement-sensor-dot { width: 6px; height: 6px; border-radius: 3px; background: var(--blue); }
+.placement-sensor-height { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+.placement-sensor-height label { display: flex; align-items: center; gap: 6px; }
+.placement-height-field { display: inline-flex; align-items: center; gap: 4px; padding: 0 8px 0 2px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--muted); }
+.placement-height-field.bad { border-color: var(--red); background: var(--red-soft); }
+.placement-height-field:focus-within { border-color: var(--blue); }
+.placement-height-field.bad:focus-within { border-color: var(--red); }
+.placement-settings .placement-height { width: 52px; min-height: 32px; padding: 0 4px; border: 0; background: transparent; font-size: 12px; text-align: right; outline: none; }
+.placement-check { display: inline-flex; width: 12px; }
+.placement-height-error { margin: 8px 0 0; font-size: 12px; }
+.placement-help { margin: 14px 0 0; font-size: 12px; line-height: 1.6; }
+.placement-page .placement-reset { padding: 8px 4px; border: 0; background: none; color: var(--muted); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.placement-page .placement-reset:hover:not(:disabled) { color: var(--ink); }
+.placement-page .placement-reset:disabled { cursor: default; opacity: .45; text-decoration: none; }
