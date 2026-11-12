@@ -13,11 +13,11 @@ describe('고사실 등록·시험 준비 진행', () => {
     expect(p.nextRegistration?.key).toBe('layout');
   });
 
-  it('배치까지 저장하면 센서·기준선을 안 했어도 등록 완료이고, 시험 준비는 0 / 3 에 03 부터 이어진다', () => {
+  it('배치까지 저장하면 센서를 안 했어도 등록 완료이고, 시험 준비는 0 / 2 에 03 부터 이어진다 (05 기준선은 숨김)', () => {
     const p = setupProgress(steps({ room: 'done', layout: 'done' }));
     expect(p.registered).toBe(true);
     expect(p.nextRegistration).toBeNull();
-    expect([p.preparationDone, p.preparationTotal]).toEqual([0, 3]);
+    expect([p.preparationDone, p.preparationTotal]).toEqual([0, 2]);
     expect(p.preparationStarted).toBe(false);
     expect(p.nextPreparation?.key).toBe('placement');
   });
@@ -29,12 +29,13 @@ describe('고사실 등록·시험 준비 진행', () => {
   });
 
   it('앞 단계가 끝난 만큼 다음 준비 단계로 넘어가고, 다 끝나면 이어갈 단계가 없다', () => {
-    // 03 센서·구역 지정 → 04 센서 연결 → 05 기준선 (S15P31B104-199)
+    // 03 센서·구역 지정 → 04 센서 연결 (S15P31B104-199). 05 기준선은 서버 연동 전이라 숨김 (S15P31B104-200)
     const mid = setupProgress(steps({ room: 'done', layout: 'done', placement: 'done' }));
     expect(mid.preparationStarted).toBe(true);
     expect(mid.nextPreparation?.key).toBe('sensors');
-    const all = setupProgress(steps({ room: 'done', layout: 'done', sensors: 'done', placement: 'done', baseline: 'done' }));
-    expect(all.preparationDone).toBe(3);
+    // 기준선을 안 했어도 03·04 를 마치면 준비가 끝난다
+    const all = setupProgress(steps({ room: 'done', layout: 'done', sensors: 'done', placement: 'done' }));
+    expect(all.preparationDone).toBe(2);
     expect(all.nextPreparation).toBeNull();
   });
 
@@ -114,18 +115,17 @@ describe('홈 시험 준비 카드 (분기 우선순위)', () => {
     expect(c.title).toBe('센서와 구역 위치를 지정해 주세요');
   });
 
-  it('03·04 를 마치고 기준선만 남으면 시험 당일 기준선 측정으로 안내하고, 준비 미완료라 완료 배지는 달지 않는다', () => {
+  it('03·04 를 마치면 기준선을 안 했어도 준비 완료로 안내하고, 기준선으로 보내지 않는다 (05 숨김)', () => {
     const c = preparationCard(steps({ ...REGISTERED, sensors: 'done', placement: 'done' }));
-    expect(c.title).toBe('사전 점검을 마쳤어요');
-    expect(c.primary).toEqual({ label: '기준선 측정', path: '/setup/baseline' });
-    expect(c.tone).toBeNull();
-    expect(c.label).toBeNull();
+    expect(c.title).toBe('시험 전 준비를 마쳤어요');
+    expect(c.tone).toBe('done');
+    expect(c.primary?.path).not.toBe('/setup/baseline');
   });
 
-  it('준비를 모두 마치면 기준선 결과 보기와 탐지 시험 경로를 준다', () => {
+  it('준비를 모두 마치면 센서 연결 상태 보기와 탐지 시험 경로를 준다', () => {
     const c = preparationCard(steps({ ...REGISTERED, sensors: 'done', placement: 'done', baseline: 'done' }));
     expect(c.tone).toBe('done');
-    expect(c.primary).toEqual({ label: '기준선 결과 보기', path: '/setup/baseline' });
+    expect(c.primary).toEqual({ label: '센서 연결 상태 보기', path: '/setup/sensors' });
     expect(c.secondary).toEqual({ label: '탐지 시험 해보기', path: '/setup/detect-test' });
   });
 

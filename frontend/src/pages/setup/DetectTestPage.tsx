@@ -19,8 +19,8 @@ function DetectTestHead({ running, failed }: { running?: boolean; failed?: boole
   if (failed) description = '시험 결과를 확인하고 다시 시험해 주세요.';
   return (
     <header className="setup-heading detection-heading">
-      {/* 고사실 등록과 같은 단계 표시. 시험 준비 03 센서·구역 지정 → 04 센서 연결 → 05 기준선 측정 */}
-      <SetupSteps current="baseline" after="준비 완료 후 확인" />
+      {/* 고사실 등록과 같은 단계 표시. 시험 준비 03 센서·구역 지정 → 04 센서 연결 (05 기준선은 숨김) */}
+      <SetupSteps current="sensors" after="준비 완료 후 확인" />
       <h1>탐지 시험</h1>
       <p>{description}</p>
       {/* 탐지 시험은 5단계를 모두 마친 뒤의 확인이라 단계 뒤에 현재 위치를 붙인다 */}
@@ -235,7 +235,7 @@ export function DetectTestPage() {
         </aside>
       </div>
       <div className="actions detection-actions">
-        <button type="button" className="btn" disabled={running} onClick={() => navigate('/setup/baseline')}>← 이전</button>
+        <button type="button" className="btn" disabled={running} onClick={() => navigate('/setup/sensors')}>← 이전 · 센서 연결</button>
         <div className="right">
           <p className="detection-hint">{running ? '시험을 중단한 뒤 이동할 수 있어요.' : verdict === 'ok' ? '시험 기기를 회수하고 점검을 마쳐 주세요.' : '위치가 맞게 뜨면 점검을 완료할 수 있어요.'}</p>
           <button type="button" className={`btn ${verdict === 'ok' ? 'btn-primary' : ''}`} disabled={running} onClick={() => navigate('/')}>

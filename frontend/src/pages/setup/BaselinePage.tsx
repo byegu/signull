@@ -231,7 +231,8 @@ export function BaselinePage() {
     <Page crumbs={['감독관', '기준선 측정']} className="baseline-page">
       <header className="setup-heading baseline-heading">
         {/* 고사실 등록과 같은 단계 표시. 시험 준비 03 센서·구역 지정 → 04 센서 연결 → 05 기준선 측정 */}
-        <SetupSteps current="baseline" />
+        {/* 05 기준선은 흐름에서 숨겨져 있어 단계 뒤에 붙여 보여 준다 (주소로만 들어온다) */}
+        <SetupSteps current="sensors" after="기준선 측정" />
         <h1>기준선 측정</h1>
         <p>시험 전 교실에 원래 있던 신호를 기록하고, 입실 뒤 새로 생긴 기기를 찾아요.</p>
       </header>
