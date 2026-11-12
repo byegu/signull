@@ -92,7 +92,7 @@ export function Shell() {
         <Link to={home} aria-label="홈">
           {shellClass ? <img className="home-logo" src="/images/signull-logo.png" width="82" height="48" alt="Signull" /> : <Logo />}
         </Link>
-        <p className="side-label">{shellClass === 'hq-dashboard-shell' ? '메뉴' : 'MENU'}</p>
+        <p className="side-label">{shellClass === 'hq-dashboard-shell' || shellClass?.startsWith('hq-') ? '메뉴' : 'MENU'}</p>
         <nav className="side-nav">
           {ROLE_NAV[user.role].map((item) => {
             const Icon = NAV_ICON[item.icon];

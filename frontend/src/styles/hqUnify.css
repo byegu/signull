@@ -1,0 +1,30 @@
+/*
+ * 본부 화면 디자인 통일 (S15P31B104-194)
+ * 대시보드(hq-dashboard-shell)의 사이드바·위쪽 바·카드·버튼 모양을 감독관 관리·리포트 화면에도 맞춘다.
+ * roles.ts 가 모든 본부 화면에 hq-dashboard-shell 을 붙이고, 여기서는 그 화면들에 남아 있던 예전 모양만 덮어쓴다.
+ * 기존 화면 CSS 는 그대로 둔다.
+ */
+
+/* 위쪽 바: 대시보드처럼 "본부 / 화면 이름" 한 줄, 날짜 없음, 같은 높이·여백 */
+.hq-dashboard-shell .topbar { min-height: 64px; height: auto; padding: 12px 28px; }
+.hq-dashboard-shell .topbar-date { display: none; }
+.hq-dashboard-shell .crumbs { font-size: 13px; color: var(--muted); }
+.hq-dashboard-shell .crumbs b { margin-left: 4px; font-size: inherit; font-weight: 400; color: var(--muted); }
+
+/* 카드·버튼: 대시보드와 같은 모서리 (카드 10px, 버튼 8px) */
+.hq-dashboard-shell .main .card { border-radius: 10px; }
+.hq-dashboard-shell .main .btn { border-radius: 8px; }
+
+/* 감독관 관리: 카드 사이 간격은 화면 기본 간격(20px)만 쓰고, 등록 카드·선택 칸도 같은 모서리 */
+.hq-proctors-shell .proctors-page > .card,
+.hq-proctors-shell .proctors-page > section { margin: 0; }
+.hq-proctors-shell .proctor-list { display: grid; gap: 12px; }
+.hq-proctors-shell .proctor-registration { border-radius: 10px; border-color: var(--line); }
+.hq-proctors-shell .proctors-page select { border-radius: 8px; border-color: var(--line); }
+/* 감독관 관리 제목은 공통 제목 틀이 아니라 그냥 h1 이라 여기서 크기를 맞춘다 */
+.hq-proctors-shell .proctors-page h1 { font-size: 28px; }
+
+@media (max-width: 700px) {
+  .hq-dashboard-shell .topbar { padding: 12px 16px; }
+  .hq-proctors-shell .proctors-page h1 { font-size: 24px; }
+}
