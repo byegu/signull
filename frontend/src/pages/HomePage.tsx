@@ -254,7 +254,7 @@ export function HomePage() {
               )}
             </section>
           )}
-          {/* 알림을 놓쳐도 다시 볼 수 있게 배정 고사실의 사건 목록을 둔다. 번호는 평면도 빨간 표시 번호와 같다 */}
+          {/* 알림을 놓쳐도 다시 볼 수 있게 배정 고사실의 사건 목록을 둔다 */}
           {room && (
             <section className="card home-events">
               <RoomEvents query={events} />

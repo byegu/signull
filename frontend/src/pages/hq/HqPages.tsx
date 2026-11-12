@@ -1,6 +1,7 @@
 import { lazy, Suspense, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { FloorPlan, type FloorHit } from '../../components/FloorPlan';
+import { seatHits } from '../../components/RoomEvents';
 import { EmptyState, ErrorState, LevelBadge, Modal, StatusDot } from '../../components/ui';
 import { useAsync } from '../../lib/useAsync';
 import { RESULT_LABEL, STATUS_LABEL, isOpen, locationText, type HqIncident, type RoomId } from './hqModel';
@@ -19,11 +20,8 @@ export function Plan({ roomId, incidents = [], compact = false, view3d = false }
   if (!room) return <div className="hq-plan-canvas center-msg">고사실 불러오는 중…</div>;
   const labels = new Set(incidents.flatMap((incident) => incident.candidates.map((candidate) => candidate.seatLabel)));
   const alerts = new Set(room.layout.seats.filter((seat) => labels.has(seat.label)).map((seat) => seat.seatId));
-  // 사건마다 첫 후보 좌석에 빨간 신호 표시(번호). 종결 사건은 화면 제목이 "사건 발생 당시"라 그대로 둔다
-  const hits: FloorHit[] = incidents.flatMap((incident, i) => {
-    const seat = room.layout.seats.find((s) => s.label === incident.candidates[0]?.seatLabel);
-    return seat ? [{ no: i + 1, xM: seat.posXM, yM: seat.posYM }] : [];
-  });
+  // 사건의 첫 후보 좌석에 빨간 신호 표시(좌석마다 하나, 숫자는 그 좌석 사건 수). 종결 사건은 화면 제목이 "사건 발생 당시"라 그대로 둔다
+  const hits = seatHits(incidents.map((incident) => room.layout.seats.find((s) => s.label === incident.candidates[0]?.seatLabel)));
   if (view3d) return <Plan3D room={room} alerts={alerts} hits={hits} />;
   return (
     <div className="hq-plan-canvas">
