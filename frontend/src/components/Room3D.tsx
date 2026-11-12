@@ -285,9 +285,13 @@ function hitMarker(h: FloorHit, at: ReturnType<typeof toScene>) {
   // 바닥 점군·책상에 묻히지 않게 깊이 검사 없이 맨 위에 그린다
   const flat = { color: COLOR.alert, transparent: true, side: THREE.DoubleSide, depthTest: false, depthWrite: false };
   const disk = new THREE.Mesh(new THREE.CircleGeometry(0.5, 48), new THREE.MeshBasicMaterial({ ...flat, opacity: 0.28 }));
-  const ring = new THREE.Mesh(new THREE.RingGeometry(0.44, 0.5, 64), new THREE.MeshBasicMaterial({ ...flat, opacity: 0.9 }));
-  ring.userData.pulse = true;
-  for (const m of [disk, ring]) {
+  // 2D 평면도처럼 두 고리가 반 박자 어긋나게 원 밖으로 퍼진다 (pulse = 시작 위상)
+  const rings = [0, 0.5].map((phase) => {
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.44, 0.5, 64), new THREE.MeshBasicMaterial({ ...flat, opacity: 0.9 }));
+    ring.userData.pulse = phase;
+    return ring;
+  });
+  for (const m of [disk, ...rings]) {
     m.rotation.x = -Math.PI / 2;
     m.renderOrder = 5;
     g.add(m);
@@ -509,11 +513,12 @@ export function Room3D(props: Props) {
       const tilt = eye.length() / Math.max(camera.position.length(), 1e-6);
       eye.normalize();
       for (const o of cutaways) o.visible = tilt < 0.3 || (o.userData.outward as THREE.Vector2).dot(eye) < CUTAWAY;
-      // 신호 위치 고리는 1.25초마다 바깥으로 퍼지며 옅어진다
-      const t = (performance.now() / 1250) % 1;
+      // 신호 위치 고리는 2초마다 점에서 원 밖(1.8배)까지 퍼지며 옅어진다 (2D 평면도와 같은 박자)
+      const now = performance.now() / 2000;
       overlay.traverse((o) => {
-        if (!o.userData.pulse) return;
-        o.scale.set(1 + t * 0.4, 1 + t * 0.4, 1);
+        if (typeof o.userData.pulse !== 'number') return;
+        const t = (now + o.userData.pulse) % 1;
+        o.scale.set(0.3 + t * 1.5, 0.3 + t * 1.5, 1);
         ((o as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = 0.9 * (1 - t);
       });
       if (edl && points?.visible) edl.render(renderer, scene);

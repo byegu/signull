@@ -181,6 +181,11 @@ a { color: inherit; }
 .floor .grab { cursor: grab; }
 .floor.drawing { cursor: crosshair; }
 .floor .hit { fill: var(--red); opacity: .18; }
+/* 신호 퍼짐: 점에서 시작해 원 밖(1.8배)까지 커지며 옅어진다. 평면도 미터 단위라 선 굵기도 미터 */
+.floor .hit-wave { fill: none; stroke: var(--red); stroke-width: 0.05; transform-box: fill-box; transform-origin: center; animation: hit-wave 2s ease-out infinite; pointer-events: none; }
+.floor .hit-wave-late { animation-delay: -1s; }
+@keyframes hit-wave { from { transform: scale(.3); opacity: .9; } to { transform: scale(1.8); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .floor .hit-wave { animation: none; opacity: .35; } .floor .hit-wave-late { display: none; } }
 .floor .hit-dot { fill: var(--red); }
 .floor .hit-no { font-size: 0.16px; fill: #fff; font-weight: 700; }
 
