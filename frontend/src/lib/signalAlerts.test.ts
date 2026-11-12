@@ -93,9 +93,9 @@ describe('ServerEventParser', () => {
     });
     // 본부는 여러 고사실 알림을 받으므로 문구 앞에 고사실 이름이 붙는다
     expect(alertText(parser.parse(serverMessage({ examId: '2' }))!)).toEqual({ title: '의심 무선 신호', description: 'A실 · C3·C2번 좌석 주변을 확인해 주세요' });
-    // 누르면 감독관은 홈, 본부는 그 시험·고사실·사건의 실시간 탐지 화면
+    // 누르면 감독관은 그 고사실의 실시간 탐지, 본부는 그 시험·고사실·사건의 실시간 탐지 화면
     const alert = parser.parse(serverMessage({ roomId: '27', eventId: '9', examId: '2' }))!;
-    expect(alertLink(alert, 'proctor')).toBe('/');
+    expect(alertLink(alert, 'proctor')).toBe('/live?room=27');
     expect(alertLink(alert, 'hq_admin')).toBe('/hq/live?room=27&incident=9&exam=2');
     expect(parser.parse(serverMessage({ severity: 'HIGH', status: 'CLOSED', seatCandidates: null }))).toMatchObject({ level: 'high', closed: true, seatLabel: null, candidates: [] });
   });

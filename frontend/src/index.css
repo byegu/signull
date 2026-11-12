@@ -592,6 +592,8 @@ a { color: inherit; }
 .proctor-home .room-tools { flex-wrap: wrap; gap: 6px; }
 .proctor-home .room-tools .btn { font-size: 11px; padding: 5px 8px; }
 .proctor-home .room-card .room-view { min-height: 144px; flex: none; border-radius: 3px; overflow: hidden; background: #eef0f4; }
+/* 감독관 실시간 탐지: 홈 썸네일과 같은 카드지만 평면도를 화면 높이만큼 크게 본다 */
+.proctor-live .room-card .room-view { height: min(68vh, 640px); }
 .proctor-home .room-facts { flex-wrap: wrap; font-size: 13px; line-height: 1.6; gap: 6px 12px; }
 /* 교시 일정: 시험 전 행도 같은 열에 정렬하고, 시간은 고정폭 숫자로 비교한다. */
 .home-schedule-table { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: 14px; }

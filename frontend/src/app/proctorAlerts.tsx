@@ -94,9 +94,9 @@ export function playAlertSound(level: AlertLevel) {
 }
 
 /** 감독관·본부(서버 계정)로 로그인해 있는 동안 신호를 받아 오른쪽 위 알림으로 띄운다. 화면에는 아무것도 그리지 않는다 */
-/** 알림을 누르면 갈 화면. 감독관은 배정 고사실 평면도가 있는 홈, 본부는 그 사건의 실시간 탐지 화면(다른 시험이면 그 시험으로 바꾼다) */
+/** 알림을 누르면 갈 실시간 탐지 화면. 감독관은 그 배정 고사실, 본부는 그 사건(다른 시험이면 그 시험으로 바꾼다) */
 export function alertLink(alert: SignalAlert, role: User['role']) {
-  if (role === 'proctor') return '/';
+  if (role === 'proctor') return `/live?${new URLSearchParams({ room: alert.roomId })}`;
   const q = new URLSearchParams({ room: alert.roomId, incident: alert.alertId });
   if (alert.examId) q.set('exam', alert.examId);
   return `/hq/live?${q}`;
