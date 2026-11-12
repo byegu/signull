@@ -63,3 +63,9 @@
  .layout-editor-page .layout-actions .layout-status:empty { display: none; }
  .layout-editor-page .layout-actions .layout-status { margin: 0; line-height: 1.5; }
 }
+/* S15P31B104-194 편집 도구: 모드(선택·추가·삭제)와 동작(번호 정렬·실행 취소)을 구분선으로 나누고, 동작은 켜짐 상태가 없는 옅은 버튼으로 */
+.layout-toolbar .tool-divider { align-self: stretch; width: 1px; margin: 4px 0; background: var(--line); }
+.layout-toolbar .tool-action { border-color: transparent; background: #f4f4f2; }
+.layout-toolbar .tool-action:not(:disabled):hover { background: #ebebe8; }
+.layout-toolbar .tool:disabled { cursor: default; opacity: .45; }
+@media (max-width: 760px) { .layout-toolbar .tool-divider { display: none; } }

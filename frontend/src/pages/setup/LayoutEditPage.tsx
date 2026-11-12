@@ -23,14 +23,21 @@ type Tool = 'select' | 'add' | 'delete';
 const TOOLS: { key: Tool | 'renumber'; kbd: string; label: string }[] = [
   { key: 'select', kbd: 'V', label: '선택 · 이동' },
   { key: 'add', kbd: 'S', label: '좌석 추가' },
-  { key: 'delete', kbd: '⌫', label: '삭제' },
+  { key: 'delete', kbd: 'D', label: '삭제' },
   { key: 'renumber', kbd: 'R', label: '번호 정렬' },
 ];
 
+/** 글자 단축키를 자판 위치로 찾는다. 한글·다른 자판 입력 상태에서도 같은 키로 동작한다 */
+const KEY_BY_CODE: Record<string, string> = { KeyV: 'v', KeyS: 's', KeyD: 'd', KeyR: 'r', KeyZ: 'z' };
+/** 실행 취소 단축키 표시. Mac 은 ⌘ */
+const UNDO_KBD = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘Z' : 'Ctrl Z';
+
 const HINT: Record<Tool, string> = {
-  select: '좌석을 끌어서 옮겨요. Shift 를 누르면 10 cm 단위로 맞춰요.',
+  // 삭제 버튼 단축키가 D 로 바뀌어, 고른 좌석을 바로 지우는 Backspace 는 여기서 알린다
+  select: '좌석을 끌어서 옮겨요. Shift를 누르면 10 cm 단위로 맞춰요. 고른 좌석은 Backspace로 지울 수 있어요.',
   add: '평면도의 빈 곳을 누르면 좌석이 생겨요.',
-  delete: '삭제할 자리를 선택해 주세요. 다시 누르면 선택이 해제돼요.',
+  // 삭제 모드 안내는 이 한 곳에서. 오른쪽 칸에는 고른 좌석과 버튼만 둔다
+  delete: '지울 좌석을 평면도에서 눌러 고르세요. 여러 개 고를 수 있고, 다시 누르면 선택이 풀려요.',
 };
 
 export function LayoutEditPage() {
@@ -130,11 +137,12 @@ function LayoutEditor({ selectedRoomId }: { selectedRoomId?: string }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // 모달이 열려 있으면 배경 편집을 막는다 (모달의 Esc·Tab 은 Modal 이 처리)
-      if (busy || deleteOpen || guard.blocked || saved) return;
+      if (busy || deleteOpen || guard.blocked || saved || overlapSaveOpen) return;
       // 글자를 넣는 칸에서는 지우기·되돌리기를 그 칸이 쓰게 둔다. 도구 버튼에 포커스가 남아 있어도 단축키는 동작한다
       const t = e.target;
       if (t instanceof HTMLElement && (t.isContentEditable || t.closest('input, textarea, select'))) return;
-      const k = e.key.toLowerCase();
+      // 글자 단축키는 자판 위치(e.code)로 본다. 한글 입력 상태에서는 e.key 가 'ㅍ' 처럼 들어온다
+      const k = KEY_BY_CODE[e.code] ?? e.key.toLowerCase();
       if ((e.ctrlKey || e.metaKey) && k === 'z') {
         e.preventDefault();
         undo();
@@ -148,6 +156,7 @@ function LayoutEditor({ selectedRoomId }: { selectedRoomId?: string }) {
       }
       if (k === 'v') changeTool('select');
       else if (k === 's') changeTool('add');
+      else if (k === 'd') changeTool('delete');
       else if (k === 'r') renumber();
       else if (k === 'backspace' || k === 'delete') {
         const ids = tool === 'delete' ? deleteIds : new Set(selectedId ? [selectedId] : []);
@@ -317,8 +326,9 @@ function LayoutEditor({ selectedRoomId }: { selectedRoomId?: string }) {
       <div className="grid-editor">
         <section className="card layout-toolbar">
           <p className="card-label">편집 도구</p>
-          <div className="tools">
-            {TOOLS.map((t) => (
+          {/* 눌러 두는 모드(선택·추가·삭제)와 한 번 실행하는 동작(번호 정렬·실행 취소)을 구분선으로 나눈다 */}
+          <div className="tools" role="group" aria-label="편집 모드">
+            {TOOLS.filter((t) => t.key !== 'renumber').map((t) => (
               <button
                 key={t.key}
                 type="button"
@@ -336,9 +346,17 @@ function LayoutEditor({ selectedRoomId }: { selectedRoomId?: string }) {
               </button>
             ))}
           </div>
-          <button type="button" className="btn" disabled={busy || history.length === 0} onClick={undo}>
-            실행 취소
-          </button>
+          <span className="tool-divider" aria-hidden="true" />
+          <div className="tools tool-actions" role="group" aria-label="편집 동작">
+            <button type="button" className="tool tool-action" disabled={busy} onClick={renumber}>
+              <kbd>R</kbd>
+              번호 정렬
+            </button>
+            <button type="button" className="tool tool-action" disabled={busy || history.length === 0} onClick={undo}>
+              <kbd>{UNDO_KBD}</kbd>
+              실행 취소
+            </button>
+          </div>
           <p className="tool-hint">{HINT[tool]}</p>
         </section>
 
@@ -389,7 +407,7 @@ function LayoutEditor({ selectedRoomId }: { selectedRoomId?: string }) {
 
         <section className="card fields layout-inspector">
           <p className="card-label" style={{ margin: 0 }}>
-            {tool === 'delete' ? '삭제할 자리를 선택해 주세요' : selected ? `선택한 좌석 · ${selected.label}` : '선택한 좌석'}
+            {tool === 'delete' ? '삭제할 좌석' : selected ? `선택한 좌석 · ${selected.label}` : '선택한 좌석'}
             {/* 고른 좌석을 바로 풀 수 있게 한다 (평면도 빈 곳 클릭·Esc 와 같음) */}
             {tool !== 'delete' && selected && (
               <button type="button" className="link layout-deselect" disabled={busy} onClick={() => setSelectedId(null)}>
@@ -429,13 +447,7 @@ function LayoutEditor({ selectedRoomId }: { selectedRoomId?: string }) {
           )}
           {tool === 'delete' ? (
             <>
-              <p>
-                한 자리 또는 여러 자리를 선택할 수 있어요.
-                <br />
-                다시 누르면 선택이 해제돼요.
-                <br />
-                빈자리는 좌석을 삭제해 표시할 수 있어요.
-              </p>
+              {/* 고르는 방법은 도구 안내 줄 한 곳에서 말한다. 여기는 고른 좌석과 버튼만 */}
               <div className="layout-selection">
                 <b>{deleteIds.size}개 선택됨</b>
                 <p>{deleteLabels.join(' · ') || '평면도에서 삭제할 자리를 눌러 주세요.'}</p>
