@@ -411,16 +411,16 @@ a { color: inherit; }
 .room-view > .floor { min-height: 0; max-height: none; }
 /* 평면도 공통 모양 (S15P31B104-206). 감독관·준비·본부·리포트·가져오기 화면의 평면도를 모두 같은 모양으로 맞춘다.
    팀원 줄은 그대로 두고 여기서 덮어쓴다. 화면 CSS 의 회색 바탕을 이기도록 바탕은 svg.floor.floor 로 쓴다.
-   - 바깥: 흰색, 테두리 없음. 교실 바닥만 옅은 따뜻한 회색이라 흰 책상이 또렷하다 */
+   - 바깥: 흰색, 테두리 없음. 교실 바닥만 옅은 중립 회색이라 흰 책상이 또렷하다 */
 svg.floor.floor { background: #fff; border-color: transparent; }
 .room-view > .floor { border: 0; border-radius: 0; background: transparent; }
-.floor .room-floor { fill: #f5f5f2; }
-.floor .dots { fill: #e2e2dc; }
+.floor .room-floor { fill: #f4f4f5; }
+.floor .dots { fill: #e4e4e7; }
 /* - 벽 윤곽이 없을 때 그리는 교실 사각형(fill="none")을 조금 진하게 */
-.floor > rect[fill='none'] { stroke: #c9c9c3; stroke-width: 0.03; }
-/* - 책상 테두리는 바닥과 3:1 넘게, 의자는 바닥과 같은 따뜻한 회색. 선택·경보 좌석 색은 그대로 둔다 */
+.floor > rect[fill='none'] { stroke: #cfd0d4; stroke-width: 0.03; }
+/* - 책상 테두리는 바닥과 3:1 넘게, 의자는 바닥과 같은 중립 회색. 선택·경보 좌석 색은 그대로 둔다 */
 .floor .seat:not(.alert):not(.selected) .desk { stroke: #80838c; stroke-width: 0.03; }
-.floor .seat .chair { fill: #e9e8e3; stroke: #c4c3bc; }
+.floor .seat .chair { fill: #ebebed; stroke: #c8c9ce; }
 /* - 칠판: 굵은 남색 선 + 이름 */
 .floor .board { stroke: var(--ink); stroke-width: max(0.06px, calc(var(--mpp, 0) * 3px)); stroke-linecap: round; }
 .floor .board-label { font-size: max(0.14px, calc(var(--mpp, 0) * 10px)); fill: var(--muted); pointer-events: none; }
@@ -429,7 +429,7 @@ svg.floor.floor { background: #fff; border-color: transparent; }
 .floor .window { stroke: #7d93a8; }
 .floor .fixed rect { fill: url(#floor-hatch); stroke: #8a8d96; }
 .floor .fixed text { fill: var(--muted); }
-.floor .floor-hatch-line { stroke: #c4c3bc; stroke-width: 0.02; }
+.floor .floor-hatch-line { stroke: #c8c9ce; stroke-width: 0.02; }
 /* - 글자: 미터 크기와 화면 최소 크기(--mpp, FloorPlan useFloorScale) 중 큰 쪽 */
 .floor .seat text { font-size: max(0.16px, calc(var(--mpp, 0) * 11px)); }
 .floor .sensor text { font-size: max(0.17px, calc(var(--mpp, 0) * 11px)); }
