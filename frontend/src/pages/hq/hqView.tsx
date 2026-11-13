@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import type { ExamPeriod, RoomCloud, RoomLayout } from '../../api';
 import {
   acknowledgeEvent, eventActions, loadHqOverview, roomCloud, roomEvents, roomView, sessionEvents, stopPeriod,
-  type HqEvent, type HqEventAction, type HqOverview, type HqPeriod,
+  FIELD_RESULTS, type FieldResult, type HqEvent, type HqEventAction, type HqOverview, type HqPeriod,
 } from '../../api/hq';
 import { fromRoom04, hasServiceToken, sensorPlacements } from '../../api/service';
 import { useAuth } from '../../app/authContext';
@@ -62,7 +62,7 @@ export function HqViewProvider({ children }: { children: ReactNode }) {
 }
 
 const SEVERITY = { INFO: 'info', SUSPICIOUS: 'suspect', HIGH: 'high' } as const;
-const ACTION: Record<string, string> = { HQ_ACK: '시험장 본부 확인', HALLWAY_ACK: '복도 감독관 확인', RELAY: '전달', FIELD_RESULT: '결과 기록', CORRECTION: '정정' };
+const ACTION: Record<string, string> = { HQ_ACK: '시험장 본부 확인', HALLWAY_ACK: '복도 감독관 확인', PROCTOR_ACK: '고사실 감독관 확인', RELAY: '전달', FIELD_RESULT: '현장 확인 결과', CORRECTION: '정정' };
 const LIVE_PERIOD = new Set(['STARTING', 'RUNNING', 'STOPPING']);
 const KST = 'Asia/Seoul';
 const hhmm = (iso: string) => new Intl.DateTimeFormat('en-GB', { timeZone: KST, hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(iso)).replace(/^24:/, '00:');
@@ -129,7 +129,7 @@ export function toServerIncident(event: HqEvent, actions: HqEventAction[], room:
   // 본부 확인 중 현장 전달 메모로 남긴 것만 전달로 센다
   const delivered = actions.filter((a) => a.actionType === 'HQ_ACK' && a.note?.startsWith(RELAY_NOTE)).at(-1);
   const closed = event.status === 'CLOSED';
-  const steps: IncidentStep[] = actions.map((a) => ({ at: hhmmss(a.actedAt), title: ACTION[a.actionType] ?? a.actionType, detail: a.note ?? '' }));
+  const steps: IncidentStep[] = actions.map((a) => ({ at: hhmmss(a.actedAt), title: ACTION[a.actionType] ?? a.actionType, detail: [a.result && (FIELD_RESULTS[a.result as FieldResult] ?? a.result), a.note].filter(Boolean).join(' · ') }));
   const place = seatLabel ? `${seatLabel}번 좌석 주변` : '위치 추정 전';
   return {
     incidentId: event.eventId,

@@ -24,7 +24,7 @@
 | BASE-01 | POST `/sessions/{sessionId}/baseline-measurements` | 기존 `BaselineService.request` 보존. 요청 영속 접수이며 실제 측정 자동 실행이 아님 |
 | BASE-02 | GET `/sessions/{sessionId}/baseline` | 기존 `BaselineService.detail` 보존. 미산출/검증 증거 구분 |
 | BASE-03 | POST `/sessions/{sessionId}/baseline/reviews` | 기존 `SignalManagementService` 보존. 신호 검토·이력/멱등 처리 |
-| ACTION-01 | POST `/events/{eventId}/actions` | 기존 `EventActionService` 보존. ORG/HQ_ACK·HALLWAY_ACK·메모 구현. RELAY/FIELD_RESULT/CORRECTION은 기존 409 POLICY_UNRESOLVED |
+| ACTION-01 | POST `/events/{eventId}/actions` | 기존 `EventActionService` 보존. ORG/HQ_ACK·HALLWAY_ACK·PROCTOR_ACK·FIELD_RESULT(현장 결과→field_result)·메모 구현. RELAY/CORRECTION은 기존 409 POLICY_UNRESOLVED |
 | EVENT-01 | GET `/sessions/{sessionId}/events` | 신규 경계. `EventQueryService.fetchList` 내부 미구현 |
 | EVENT-02 | GET `/events/{eventId}` | 신규 경계. `fetchDetail` 내부 미구현 |
 
@@ -133,7 +133,7 @@ ID는 JSON 문자열 양의 BIGINT, 서로 같은 old/new는 400입니다. `expe
 
 - 기준선 요청은 접수까지만 제공하며 실제 분석 측정 실행·관측 결과/검토 신호 공급은 후속 작업입니다. `docs/baseline-api.md`, `baseline-signal-api.md`, `service-interface.md`를 따릅니다.
 - READY/실교시 lifecycle은 이미 구현되어 있습니다. `docs/control-mvp-policy.md`의 현재 기본값과 증거/명령 계약을 보존합니다. RF 분석 서버의 수신·영속 접수·실측·결과 콜백을 연결하고 실물로 검증하는 작업이 남습니다.
-- ACTION-01의 ACK와 메모는 이미 저장됩니다. RELAY/FIELD_RESULT/CORRECTION은 409 유지. 이것을 신규 501로 바꾸거나 동작하는 ACK를 비우지 않습니다.
+- ACTION-01의 ACK·현장 결과(FIELD_RESULT)와 메모는 이미 저장됩니다. RELAY/CORRECTION은 409 유지. 이것을 신규 501로 바꾸거나 동작하는 ACK를 비우지 않습니다.
 - 사건 ingest·실시간 발행/구독은 이번 7개 공개 경로와 별개이며 Jira26/27 소유입니다. SecurityConfig에 내부 wildcard를 추가하지 않습니다.
 - 보드 하드웨어 지원과 현재 펌웨어 실측 능력은 다릅니다. LED 식별 가능 여부는 `capabilities.validated.ledIdentify` 및 실제 펌웨어 지원을 확인해야 하며 C3/C5 모델명만 보고 지원한다고 응답하지 않습니다.
 

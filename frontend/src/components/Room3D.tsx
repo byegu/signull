@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { RoomCloud, RoomLayout, SensorNode, SensorPlacement, WallSegment, Zone } from '../api';
+import { SENSOR_TONE_COLOR, sensorTone } from '../lib/sensorTone';
 import { CEILING_H, CHAIR_D, CHAIR_W, DESK_H, seatParts } from '../lib/grid';
 import { decodeCloud, dropSparse, sortByHeight } from '../lib/video/cloud';
 import { visibleZones } from '../lib/zones';
@@ -231,6 +232,24 @@ function buildRoom(props: Props): { room: THREE.Group; deskTops: Map<string, THR
     const tag = label(node?.name ?? `S${p.anchorNo}`, node && node.status !== 'online' ? '#e5484d' : '#3b6fd8', 0.26);
     tag.position.copy(at(p.posXM, p.posYM, p.heightM + 0.25));
     room.add(tag);
+    // 연결 상태별 색을 2D 평면도와 맞춘다: 빨강은 신호에만 쓰고, 연결 중·지연은 주황, 응답 없음·제외는 흐린 회색 (S15P31B104-206)
+    const tone = sensorTone(node);
+    if (tone && tone !== 'online') {
+      const hex = SENSOR_TONE_COLOR[tone];
+      ball.material.color.set(hex);
+      ball.material.emissive.set(hex);
+      pole.material.color.set(hex);
+      if (tone !== 'waiting') {
+        ball.material.transparent = true;
+        ball.material.opacity = 0.55;
+      }
+      // 이름표 캔버스가 좁아 상태 문구는 붙이지 않고 색만 바꾼다
+      const recolored = label(node?.name ?? `S${p.anchorNo}`, hex, 0.26);
+      tag.material.map?.dispose();
+      tag.material.map = recolored.material.map;
+      tag.material.needsUpdate = true;
+      recolored.material.dispose();
+    }
   }
 
   // 좌석이 아닌 책상: 좌석 책상과 같은 크기의 회색 점선 상자 (실제 좌석인데 빠졌는지 검수할 때 본다)
@@ -285,10 +304,11 @@ function buildCloud(cloud: RoomCloud, W: number, D: number): THREE.Points {
 function hitMarker(h: FloorHit, at: ReturnType<typeof toScene>) {
   const g = new THREE.Group();
   // 바닥 점군·책상에 묻히지 않게 깊이 검사 없이 맨 위에 그린다
-  const flat = { color: COLOR.alert, transparent: true, side: THREE.DoubleSide, depthTest: false, depthWrite: false };
+  // 감독관이 확인한 신호(quiet)는 회색으로 멈춰 있다
+  const flat = { color: h.quiet ? 0x9aa1b1 : COLOR.alert, transparent: true, side: THREE.DoubleSide, depthTest: false, depthWrite: false };
   const disk = new THREE.Mesh(new THREE.CircleGeometry(0.5, 48), new THREE.MeshBasicMaterial({ ...flat, opacity: 0.28 }));
   // 2D 평면도처럼 두 고리가 반 박자 어긋나게 원 밖으로 퍼진다 (pulse = 시작 위상)
-  const rings = [0, 0.5].map((phase) => {
+  const rings = (h.quiet ? [] : [0, 0.5]).map((phase) => {
     const ring = new THREE.Mesh(new THREE.RingGeometry(0.44, 0.5, 64), new THREE.MeshBasicMaterial({ ...flat, opacity: 0.9 }));
     ring.userData.pulse = phase;
     return ring;
@@ -299,7 +319,7 @@ function hitMarker(h: FloorHit, at: ReturnType<typeof toScene>) {
     g.add(m);
   }
   g.position.copy(at(h.xM, h.yM, 0.015));
-  const tag = label(String(h.no), '#e5484d', 0.32);
+  const tag = label(String(h.no), h.quiet ? '#9aa1b1' : '#e5484d', 0.32);
   tag.position.y = 1.3;
   g.add(tag);
   return g;
@@ -395,6 +415,8 @@ export function Room3D(props: Props) {
   const overlayRef = useRef<(alerts: Set<string> | undefined, hits: FloorHit[] | undefined) => void>(() => {});
   const latest = useRef(props);
   latest.current = props;
+  // 장면을 다시 만들 때(3D 를 연 뒤 점군이 늦게 도착할 때 등) 보던 시점을 이어 쓴다 (S15P31B104-206)
+  const keptCamera = useRef<{ pos: THREE.Vector3; target: THREE.Vector3; view: View; touched: boolean } | null>(null);
   const [view, setView] = useState<View>('angle');
   // 평소에는 모형만 깔끔하게 보이고, "실제 교실"을 켜면 점군을 깐다
   const [showCloud, setShowCloud] = useState(!!props.cloudOn);
@@ -490,6 +512,9 @@ export function Room3D(props: Props) {
     };
     // 사용자가 돌리거나 확대한 뒤에는 칸 크기가 바뀌어도 시점을 건드리지 않는다
     controls.addEventListener('start', () => (touched = true));
+    // 다시 만든 장면이면 고른 보기(비스듬히·위에서)를 이어 쓴다
+    const kept = keptCamera.current;
+    if (kept) current = kept.view;
 
     const resize = () => {
       const w = host.clientWidth;
@@ -502,6 +527,13 @@ export function Room3D(props: Props) {
       if (!touched) viewRef.current(current);
     };
     resize();
+    // 사용자가 돌리거나 확대해 둔 시점이면 그 자리로 돌려놓는다
+    if (kept?.touched) {
+      camera.position.copy(kept.pos);
+      controls.target.copy(kept.target);
+      controls.update();
+      touched = true;
+    }
     const ro = new ResizeObserver(resize);
     ro.observe(host);
 
@@ -530,6 +562,7 @@ export function Room3D(props: Props) {
     loop();
 
     return () => {
+      keptCamera.current = { pos: camera.position.clone(), target: controls.target.clone(), view: current, touched };
       cancelAnimationFrame(frame);
       ro.disconnect();
       controls.dispose();

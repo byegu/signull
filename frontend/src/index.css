@@ -170,6 +170,41 @@ a { color: inherit; }
 .floor .sensor-dot { fill: var(--blue); }
 .floor .sensor-dot.offline { fill: var(--red); }
 .floor .sensor text, .floor .marker text { font-size: 0.17px; fill: var(--blue); }
+/* 센서 이름 글자는 바닥(중립 회색)과 4.5:1 넘게 조금 더 진한 파랑 (S15P31B104-206) */
+.floor .sensor text { fill: #3563c9; }
+/* 센서 연결 상태 (FloorPlan data-tone, S15P31B104-206). 빨강은 신호에만 쓰고, 상태는 파랑·호박색·회색 + 테두리 모양으로 나눈다.
+   감독관 화면(.proctor-home)은 --orange 를 적갈색(신호 색)으로 덮어써서, 연결 중·지연 색은 따로 둔다 */
+:root { --sensor-wait: #d48a00; }
+.floor .sensor[data-tone='online'] .sensor-ring { stroke: var(--blue); stroke-width: 0.03; }
+.floor .sensor[data-tone='online'] .sensor-dot { fill: var(--blue); }
+.floor .sensor[data-tone='waiting'] .sensor-ring { stroke: var(--sensor-wait); stroke-width: 0.03; stroke-dasharray: 0.09 0.06; }
+.floor .sensor[data-tone='waiting'] .sensor-dot { fill: var(--sensor-wait); }
+.floor .sensor[data-tone='waiting'] text { fill: #9a6000; } /* 글자는 바닥과 4.5:1 넘게 더 진한 호박색 */
+/* 응답 없음은 감독관이 알아야 하는 문제라 진한 회청색(--muted, 글자 대비 6:1), 제외는 일부러 뺀 센서라 흐린 회색 */
+.floor .sensor[data-tone='offline'] .sensor-ring, .floor .sensor[data-tone='excluded'] .sensor-ring { fill: #f3f4f6; stroke: var(--muted); stroke-width: 0.03; stroke-dasharray: 0.09 0.06; }
+.floor .sensor[data-tone='offline'] .sensor-dot, .floor .sensor[data-tone='excluded'] .sensor-dot { fill: #fff; stroke: var(--muted); stroke-width: 0.03; }
+.floor .sensor[data-tone='offline'] text { fill: var(--muted); }
+.floor .sensor[data-tone='excluded'] .sensor-ring, .floor .sensor[data-tone='excluded'] .sensor-dot { stroke: #c3c7cf; }
+.floor .sensor[data-tone='excluded'] text { fill: #6f7380; }
+.floor .sensor .sensor-state { font-size: 0.13px; font-weight: 600; }
+
+/* 평면도 범례 (SensorLegend). 모양은 위 .sensor[data-tone] 과 같다 */
+.sensor-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0; padding: 0; list-style: none; font-size: 12px; color: var(--muted); }
+.sensor-legend li { display: inline-flex; align-items: center; gap: 6px; }
+.sensor-legend-mark { flex: none; overflow: visible; }
+.sensor-legend-mark .legend-ring { fill: #fff; stroke-width: 0.18; }
+.sensor-legend-mark .legend-hit { fill: var(--red); }
+.sensor-legend-mark.tone-online .legend-ring { stroke: var(--blue); }
+.sensor-legend-mark.tone-online .legend-dot { fill: var(--blue); }
+.sensor-legend-mark.tone-waiting .legend-ring { stroke: var(--sensor-wait); stroke-dasharray: 0.45 0.3; }
+.sensor-legend-mark.tone-waiting .legend-dot { fill: var(--sensor-wait); }
+.sensor-legend-mark.tone-offline .legend-ring { fill: #f3f4f6; stroke: var(--muted); stroke-dasharray: 0.45 0.3; }
+.sensor-legend-mark.tone-offline .legend-dot { fill: #fff; stroke: var(--muted); stroke-width: 0.18; }
+/* 센서가 모두 응답 없을 때 평면도 위 경고 띠 (SilentSensorBanner). 빨강은 신호 전용이라 노랑 경고 색 */
+.sensor-silent-banner { display: flex; align-items: flex-start; gap: 10px; padding: 10px 14px; border-radius: 8px; background: var(--yellow-soft); color: var(--yellow-ink); font-size: 13px; line-height: 1.5; }
+.sensor-silent-banner .sensor-legend-mark { margin-top: 3px; }
+.sensor-silent-banner p { margin: 0; display: flex; flex-wrap: wrap; column-gap: 8px; }
+.sensor-silent-banner strong { font-weight: 700; }
 /* 센서·구역 지정에서 목록과 이어진 센서 둘레 (FloorPlan focusSensorId) */
 .floor .sensor-focus { fill: none; stroke: var(--blue); stroke-width: 0.04; }
 .floor .zone rect { fill: var(--orange-soft); stroke: #a5571b; stroke-width: 0.03; stroke-dasharray: 0.08 0.06; }
@@ -182,6 +217,27 @@ a { color: inherit; }
 /* 신호 퍼짐: 점에서 시작해 원 밖(1.8배)까지 커지며 옅어진다. 평면도 미터 단위라 선 굵기도 미터 */
 .floor .hit-wave { fill: none; stroke: var(--red); stroke-width: 0.05; transform-box: fill-box; transform-origin: center; animation: hit-wave 2s ease-out infinite; pointer-events: none; }
 .floor .hit-wave-late { animation-delay: -1s; }
+/* 감독관이 확인한 신호: 회색 정지 표시 */
+.floor .hit-mark.quiet .hit { fill: var(--muted); opacity: .12; }
+.floor .hit-mark.quiet .hit-dot { fill: #9aa1b1; }
+/* 탐지 사건 목록: 미확인은 빨간 테두리, 확인함은 회색, 종료는 흐리게 */
+.room-events h3 { display: flex; align-items: center; gap: 8px; }
+.room-events li.room-event { padding: 10px 12px; border: 1px solid #e8ecf2; border-left-width: 4px; border-radius: 8px; }
+.room-events li.room-event.unconfirmed { border-color: var(--red); border-left-color: var(--red); background: var(--red-soft); }
+.room-events li.room-event.confirmed { border-left-color: #9aa1b1; background: #f4f5f7; }
+.room-events li.room-event.closed { opacity: .6; }
+.room-event-ack { color: var(--green); font-weight: 600; font-size: 12px; }
+.room-event-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.room-event-result { font-size: 12px; font-weight: 600; }
+.room-event-result.DEVICE_FOUND { color: var(--red); }
+.field-result-form { display: grid; gap: 8px; padding: 10px; border-radius: 8px; background: #fff; border: 1px solid #e8ecf2; }
+.field-result-form fieldset { display: flex; gap: 6px; flex-wrap: wrap; border: 0; margin: 0; padding: 0; }
+.field-result-form legend { font-size: 12px; font-weight: 600; margin-bottom: 6px; padding: 0; }
+.field-result-option { display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; border: 1px solid #d5dae3; border-radius: 999px; font-size: 13px; cursor: pointer; }
+.field-result-option.on { border-color: #0f1b33; background: #eef1f6; font-weight: 600; }
+.field-result-note { display: grid; gap: 4px; font-size: 12px; font-weight: 600; }
+.field-result-note textarea { font: inherit; font-weight: 400; font-size: 13px; padding: 6px 8px; border: 1px solid #d5dae3; border-radius: 6px; resize: vertical; }
+.field-result-buttons { display: flex; gap: 6px; }
 @keyframes hit-wave { from { transform: scale(.3); opacity: .9; } to { transform: scale(1.8); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .floor .hit-wave { animation: none; opacity: .35; } .floor .hit-wave-late { display: none; } }
 .floor .hit-dot { fill: var(--red); }
@@ -376,6 +432,41 @@ a { color: inherit; }
 .room-view > .floor, .room-view > .room3d { position: absolute; inset: 0; width: 100%; height: 100%; aspect-ratio: auto; }
 /* 상자 높이에 맞춰 평면도 전체를 보인다. .floor의 최소·최대 높이가 있으면 작은 미리보기(홈 180px)에서 아래가 잘린다 */
 .room-view > .floor { min-height: 0; max-height: none; }
+/* 평면도 공통 모양 (S15P31B104-206). 감독관·준비·본부·리포트·가져오기 화면의 평면도를 모두 같은 모양으로 맞춘다.
+   팀원 줄은 그대로 두고 여기서 덮어쓴다. 화면 CSS 의 회색 바탕을 이기도록 바탕은 svg.floor.floor 로 쓴다.
+   - 바깥: 흰색, 테두리 없음. 교실 바닥만 옅은 중립 회색이라 흰 책상이 또렷하다 */
+svg.floor.floor { background: #fff; border-color: transparent; }
+.room-view > .floor { border: 0; border-radius: 0; background: transparent; }
+.floor .room-floor { fill: #f4f4f5; }
+.floor .dots { fill: #e4e4e7; }
+/* - 벽 윤곽이 없을 때 그리는 교실 사각형(fill="none")을 조금 진하게 */
+.floor > rect[fill='none'] { stroke: #cfd0d4; stroke-width: 0.03; }
+/* - 책상 테두리는 바닥과 3:1 넘게, 의자는 바닥과 같은 중립 회색. 선택·경보 좌석 색은 그대로 둔다 */
+.floor .seat:not(.alert):not(.selected) .desk { stroke: #80838c; stroke-width: 0.03; }
+.floor .seat .chair { fill: #ebebed; stroke: #c8c9ce; }
+/* - 칠판: 굵은 남색 선 + 이름 */
+.floor .board { stroke: var(--ink); stroke-width: max(0.06px, calc(var(--mpp, 0) * 3px)); stroke-linecap: round; }
+.floor .board-label { font-size: max(0.14px, calc(var(--mpp, 0) * 10px)); fill: var(--muted); pointer-events: none; }
+/* - 문·창문·고정 구역은 신호(빨강·적갈색)와 센서(파랑) 색을 쓰지 않는다 */
+.floor .door { stroke: #8a6a3e; }
+.floor .window { stroke: #7d93a8; }
+.floor .fixed rect { fill: url(#floor-hatch); stroke: #8a8d96; }
+.floor .fixed text { fill: var(--muted); }
+.floor .floor-hatch-line { stroke: #c8c9ce; stroke-width: 0.02; }
+/* - 글자: 미터 크기와 화면 최소 크기(--mpp, FloorPlan useFloorScale) 중 큰 쪽 */
+.floor .seat text { font-size: max(0.16px, calc(var(--mpp, 0) * 11px)); }
+.floor .sensor text { font-size: max(0.17px, calc(var(--mpp, 0) * 11px)); }
+.floor .sensor .sensor-state { font-size: max(0.13px, calc(var(--mpp, 0) * 10px)); }
+/* - 작은 미리보기(홈 고사실 정보·본부 대시보드)는 글자를 키우면 겹쳐서 미터 크기 그대로, 칠판 이름·점 격자는 뺀다 */
+:is(.home-room-thumb, .hq-dashboard-featured-plan) .floor .seat text { font-size: 0.16px; }
+:is(.home-room-thumb, .hq-dashboard-featured-plan) .floor .sensor text { font-size: 0.17px; }
+:is(.home-room-thumb, .hq-dashboard-featured-plan) .floor .sensor .sensor-state { font-size: 0.13px; }
+:is(.home-room-thumb, .hq-dashboard-featured-plan) .floor :is(.board-label, .dots) { display: none; }
+/* - 좌석 배치·센서 배치(준비 화면)는 센서를 위치로만 보인다. 연결 상태 색·문구는 빼고 예전 파란 표시로 (화면 안내 "파란 점은 센서"·범례와 맞춤) */
+:is(.layout-canvas, .placement-canvas) .floor .sensor[data-tone] .sensor-ring { fill: #fff; stroke: #c9d6f2; stroke-width: 0.02; stroke-dasharray: none; }
+:is(.layout-canvas, .placement-canvas) .floor .sensor[data-tone] .sensor-dot { fill: var(--blue); stroke: none; }
+:is(.layout-canvas, .placement-canvas) .floor .sensor[data-tone] text { fill: #3563c9; }
+:is(.layout-canvas, .placement-canvas) .floor .sensor .sensor-state { display: none; }
 .room-facts { display: flex; flex-wrap: wrap; gap: 6px 0; margin: 0; font-size: 13px; color: var(--muted); }
 .room-facts span + span::before { content: '·'; margin: 0 12px; color: #c3c6cc; }
 .room-facts .room-edit-link { margin-left: auto; font-size: 13px; color: var(--ink); }
@@ -597,7 +688,14 @@ a { color: inherit; }
 .proctor-home .room-card .room-view { min-height: 144px; flex: none; border-radius: 3px; overflow: hidden; background: #eef0f4; }
 /* 감독관 실시간 탐지: 홈 썸네일과 같은 카드지만 평면도를 화면 높이만큼 크게 본다 */
 .proctor-live .room-card .room-view { height: min(68vh, 640px); }
+/* 평면도 바깥은 카드와 같은 흰색 — 교실 바닥만 옅은 회색으로 둔다 (S15P31B104-206, 위 .room-view > .floor) */
+.proctor-home .room-card .room-view { background: #fff; }
 .proctor-home .room-facts { flex-wrap: wrap; font-size: 13px; line-height: 1.6; gap: 6px 12px; }
+/* 고사실 정보: 크기·좌석은 한 줄, 센서는 다음 줄. 좁은 칸에서 가운데점(·)이 줄 앞에 걸리며 어색하게 접히던 것을 막는다 (S15P31B104-206) */
+.proctor-home .room-facts { gap: 2px 0; }
+.proctor-home .room-facts span:nth-child(2)::before { content: '·'; margin: 0 8px; }
+.proctor-home .room-facts span:nth-child(3) { flex-basis: 100%; }
+.proctor-home .room-facts span:nth-child(3)::before { content: none; }
 /* 교시 일정: 시험 전 행도 같은 열에 정렬하고, 시간은 고정폭 숫자로 비교한다. */
 .home-schedule-table { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: 14px; }
 .home-schedule-table caption { text-align: left; font-size: 18px; font-weight: 700; margin-bottom: 12px; }

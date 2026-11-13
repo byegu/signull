@@ -98,7 +98,7 @@ Content-Type: application/json
 | 끊김 뒤 재발행 겹침 | `(gatewayId, recordFile, recordFrom + 순번)` | 이미 저장한 줄은 버리고 `overlapped`로 셈 |
 | 게이트웨이 끊김 | 같은 `gwBootId`의 직전 최대 `seq` | 사이에 빠진 묶음 수를 `missingBefore`로 남김. 늦게 도착한 작은 seq는 0(빠진 수를 다시 빼지 않음) |
 
-- 겹침 키에 `gwBootId`를 넣지 않습니다. 게이트웨이를 다시 켠 뒤 같은 파일의 미전송 줄부터 다시 보내도 한 번만 저장하기 위해서입니다. 그래서 **`recordFile`은 게이트웨이 실행마다 유일해야 합니다**(현행 `data/raw/<EXP>/live/<run_id>.jsonl`). 고정 파일 이름을 쓰면 새 데이터가 `overlapped`로 버려집니다.
+- 겹침 키에 `gwBootId`를 넣지 않습니다. 게이트웨이를 다시 켠 뒤 같은 파일의 미전송 줄부터 다시 보내도 한 번만 저장하기 위해서입니다. 그래서 **`recordFile`은 게이트웨이 실행마다 유일해야 합니다**(실장비 게이트웨이는 `<gwBootId>.jsonl`). 기록 재생은 원본 파일 이름을 그대로 쓰므로 원래 게이트웨이마다 다른 `gatewayId`(`REPLAY-<원래 ID>`)로 보냅니다([실측 로그 재생](sensor-replay.md)). 고정 파일 이름을 쓰면 새 데이터가 `overlapped`로 버려집니다.
 - `dataKind = LIVE`인 묶음의 센서 `hb`만 `sensor_node.heartbeat_at`을 게이트웨이 수신 시각으로 **앞으로만** 옮깁니다. 재생·시뮬레이터 묶음은 센서를 살아 있는 것으로 만들지 않습니다.
 - 세션 출처와 묶음 출처가 다른지(`data_kind_mismatch`)는 아직 검사하지 않습니다. 게이트웨이와 진행 중 세션을 잇는 규칙이 정해지면 추가합니다.
 
@@ -120,6 +120,6 @@ Content-Type: application/json
 ## 남은 것
 
 - 분석 서버의 MQTT 구독자·이 API 호출부(분석 서버 담당), 브로커 배포(M-04)
-- 실측 로그 재생(S15P31B104-77): 저장된 게이트웨이 JSONL을 `REPLAY`로 다시 발행하면 같은 경로로 들어옵니다
+- 실측 로그 재생(S15P31B104-77): 저장된 게이트웨이 JSONL을 `REPLAY`로 다시 발행하면 같은 경로로 들어옵니다. 절차·추적 예제는 [실측 로그 재생](sensor-replay.md)
 - 보존 기간: 원소 1줄 = 1행이라 실측 후 양을 보고 정리 정책을 정합니다. 머리말 거부(`batch_id = NULL`)도 인증된 호출마다 1행이라 같은 정책에 포함합니다
 - 오탐 확인: 실제 게이트웨이 샘플(M-03)로 `mac_like_value`가 정상 줄을 막지 않는지 봅니다. 12자리 hex 문자열이면 어떤 필드든 MAC으로 봅니다(`schema.py`와 같은 기준). 숫자 `boot_id`는 해당 없습니다

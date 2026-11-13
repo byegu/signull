@@ -8,7 +8,7 @@
 
 | 항목 | 현재 동작 |
 | --- | --- |
-| 확인·메모 저장 | `POST /api/v1/events/{eventId}/actions`. 기관 ORG와 기존 담당 시험 HQ는 `HQ_ACK`, 현재 배정 고사실의 HALLWAY는 `HALLWAY_ACK`를 기록합니다. PROCTOR는 거부합니다. |
+| 확인·메모 저장 | `POST /api/v1/events/{eventId}/actions`. 기관 ORG와 기존 담당 시험 HQ는 `HQ_ACK`, 현재 배정 고사실의 HALLWAY는 `HALLWAY_ACK`, 배정 고사실의 PROCTOR는 `PROCTOR_ACK`(시험 중 포함, 상태 변경 없음)만 기록합니다. |
 | 조치 이력 조회 | `GET /api/v1/events/{eventId}/actions?limit=20&cursor=…`. 같은 기관·시험·고사실 권한을 적용합니다. actionId 오름차순, 최대 100개, 사건에 귀속된 커서입니다. |
 | 인증과 기록자 | 기관의 `actor.organizationId` 또는 담당자의 `actor.operatorId`를 문자열로 보내며 둘 중 하나만 지정합니다. 서버가 현재 DB 주체를 확인하고 기록자 FK와 이름·역할 스냅샷을 저장합니다. 기관과 담당자의 숫자 ID가 같아도 다른 주체입니다. |
 | 재시도 | 같은 사건의 같은 `requestId`·기록자·정규화 요청이면 최초 201 영수증을 재사용합니다. 새 조치만 사건 자원 버전을 올립니다. 영수증의 `eventStatus`는 최초 기록 당시 상태입니다. |
@@ -40,7 +40,7 @@
 | 401 | AUTH_REQUIRED | 인증 없음 또는 유효하지 않은 인증 |
 | 403 | ACCESS_DENIED | 범위·역할·실제 수행자 불일치 또는 접근할 수 없는 사건 |
 | 409 | COMMAND_PAYLOAD_CONFLICT | 같은 사건/requestId에 기록자 또는 요청 내용이 다름 |
-| 409 | POLICY_UNRESOLVED | RELAY·FIELD_RESULT·CORRECTION 정책 미정 또는 영수증 형식 미지원 |
+| 409 | POLICY_UNRESOLVED | RELAY·CORRECTION 정책 미정 또는 영수증 형식 미지원 |
 | 409 | EVENT_STATE_CONFLICT | 사건 버전 포화로 새 조치 저장 불가 |
 
 ## 기존 명세에 있으나 구현 전인 계약

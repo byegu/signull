@@ -60,21 +60,36 @@ export const roomView = (roomId: string, signal?: AbortSignal) => serviceRequest
 /** 고사실 사건 목록. 서버는 사건 ID 오름차순으로 준다. seatCandidates 가 null 이면 위치 미산출 */
 export interface HqEvent {
   eventId: string; sessionId: string; roomId: string; eventVersion: string; revision: number; severity: 'INFO' | 'SUSPICIOUS' | 'HIGH'; status: string;
+  /** 마지막 현장 확인 결과(FIELD_RESULT). 아직 없으면 null */
+  fieldResult: string | null;
   firstObservedAt: string; lastObservedAt: string; seatCandidates: { seatId?: string; seatLabel?: string; score?: number }[] | null; message: string | null;
 }
 export const roomEvents = (roomId: string, signal?: AbortSignal) => allPages<HqEvent>(`/rooms/${id(roomId)}/events`, signal);
 export const roomCloud = (roomId: string, signal?: AbortSignal) => serviceRequest<RoomCloud | null>('GET', `/rooms/${id(roomId)}/cloud`, undefined, signal);
 
 /** 사건 조치 이력(ACTION). 서버는 actionId 오름차순으로 준다 */
-export interface HqEventAction { actionId: string; eventId: string; actionType: string; note: string | null; actedAt: string; recordedAt: string }
+export interface HqEventAction { actionId: string; eventId: string; actionType: string; result: string | null; note: string | null; actedAt: string; recordedAt: string }
 export const eventActions = (eventId: string, signal?: AbortSignal) => allPages<HqEventAction>(`/events/${id(eventId)}/actions`, signal);
 /**
- * 본부 확인(HQ_ACK) 기록. 서버가 지금 받는 조치는 확인뿐이라(RELAY·FIELD_RESULT는 정책 미정 409) 현장 전달도 확인 메모로 남긴다.
+ * 본부 확인(HQ_ACK) 기록. 서버가 전달(RELAY)은 아직 받지 않아(정책 미정 409) 현장 전달도 확인 메모로 남긴다.
  * docs/event-action-api.md
  */
 export const acknowledgeEvent = (eventId: string, organizationId: string, note: string) =>
   serviceRequest<{ actionId: string; recordedAt: string; eventStatus: string }>('POST', `/events/${id(eventId)}/actions`, {
     requestId: crypto.randomUUID(), actionType: 'HQ_ACK', actedAt: new Date().toISOString(), actor: { organizationId: id(organizationId) }, note,
+  });
+/** 배정 고사실 감독관의 사건 확인(PROCTOR_ACK). 이력만 남고 사건 상태는 바뀌지 않는다. docs/event-action-api.md */
+export const proctorAcknowledgeEvent = (eventId: string, operatorId: string) =>
+  serviceRequest<{ actionId: string; recordedAt: string; eventStatus: string }>('POST', `/events/${id(eventId)}/actions`, {
+    requestId: crypto.randomUUID(), actionType: 'PROCTOR_ACK', actedAt: new Date().toISOString(), actor: { operatorId: id(operatorId) },
+  });
+/** 현장 확인 결과 값. 서버 FIELD_RESULT 와 종료 보고서 집계가 같은 값을 쓴다 */
+export const FIELD_RESULTS = { DEVICE_FOUND: '기기 발견', NO_DEVICE: '기기 없음', INCONCLUSIVE: '판단 불가' } as const;
+export type FieldResult = keyof typeof FIELD_RESULTS;
+/** 현장 확인 결과(FIELD_RESULT)와 메모. 마지막 기록이 사건 결과가 되어 리포트에 들어가고, 사건 상태는 그대로다. docs/event-action-api.md */
+export const recordFieldResult = (eventId: string, operatorId: string, result: FieldResult, note: string | null) =>
+  serviceRequest<{ actionId: string; recordedAt: string; eventStatus: string }>('POST', `/events/${id(eventId)}/actions`, {
+    requestId: crypto.randomUUID(), actionType: 'FIELD_RESULT', actedAt: new Date().toISOString(), actor: { operatorId: id(operatorId) }, result, note,
   });
 /** 교시 종료 접수(202). 실제 종료는 분석 서버 확인 뒤 세션별로 반영된다. docs/period-control-api.md */
 export const stopPeriod = (periodId: string) => serviceRequest<unknown>('POST', `/periods/${id(periodId)}/stop`, { commandId: crypto.randomUUID() });
