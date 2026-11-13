@@ -21,9 +21,13 @@ if (typeof registerHooks !== 'function') {
   );
 }
 
+// typescript-eslint 와 그 의존성(@typescript-eslint/*, typescript-eslint, ts-api-utils)이 부를 때만 바꾼다.
+// 나중에 `typescript` 를 직접 읽는 다른 플러그인이 들어와도 그쪽은 원래 패키지를 받는다.
+const TS_ESLINT = /[\\/]node_modules[\\/](@typescript-eslint|typescript-eslint|ts-api-utils)[\\/]/;
+
 registerHooks({
   resolve(specifier, context, nextResolve) {
-    if (specifier === 'typescript') {
+    if (specifier === 'typescript' && TS_ESLINT.test(decodeURIComponent(context.parentURL ?? ''))) {
       return nextResolve('@typescript/typescript6', context);
     }
     return nextResolve(specifier, context);
