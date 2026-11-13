@@ -85,7 +85,9 @@ function LiveRoom({ wanted }: { wanted: string | null }) {
 
 /** 점군은 3D 를 열 때만 받는다 */
 function Room3DView({ room, alerts, hits }: { room: ProctorLiveRoom; alerts: Set<string>; hits: ReturnType<typeof eventHits> }) {
-  const { data: cloud } = useAsync(() => roomCloud(room.roomId));
+  const { data: cloud, loading } = useAsync(() => roomCloud(room.roomId));
+  // 점군을 받기 전에 그리면 장면을 한 번 더 만들며 시점이 바뀌어 보여서, 받은 뒤(없거나 실패해도)에 그린다 (S15P31B104-206)
+  if (loading) return <div className="room3d center-msg">3D 불러오는 중…</div>;
   return (
     <Suspense fallback={<div className="room3d center-msg">3D 불러오는 중…</div>}>
       <Room3D widthM={room.widthM} depthM={room.depthM} layout={room.layout!} sensors={room.layout!.sensors} sensorNodes={room.sensors} cloud={cloud} alertSeatIds={alerts} hits={hits} />
