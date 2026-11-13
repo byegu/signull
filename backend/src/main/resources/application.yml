@@ -62,6 +62,17 @@ signull:
     invitation-ttl: ${PROCTOR_INVITATION_TTL:PT24H}
     credential-ttl: ${PROCTOR_CREDENTIAL_TTL:P7D}
     max-registrations: ${PROCTOR_MAX_REGISTRATIONS:200}
+  # 현장 노트북 MQTT 계정 자동 발급(S15P31B104-207). 관리자 비밀번호·공개 주소·환경 이름 중 하나라도 비면 기능 꺼짐(503).
+  gateway-credential:
+    admin-url: ${MQTT_ADMIN_URL:tcp://mosquitto:1883}
+    admin-username: ${MQTT_ADMIN_USERNAME:signull-api}
+    admin-password: ${MQTT_ADMIN_PASSWORD:}
+    public-host: ${MQTT_PUBLIC_HOST:}
+    public-port: ${MQTT_PUBLIC_PORT:8883}
+    public-tls: ${MQTT_PUBLIC_TLS:true}
+    env: ${SIGNULL_ENV:}
+    admin-timeout: ${MQTT_ADMIN_TIMEOUT:PT3S}
+    sweep-interval: ${MQTT_CREDENTIAL_SWEEP:PT60S}
 
 control:
   minimum-sensors: ${CONTROL_MINIMUM_SENSORS:4}
