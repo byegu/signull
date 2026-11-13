@@ -5,7 +5,8 @@
 서버 인증은 웹 로그인과 같은 감독관 이름·개인 접속 코드로 한다. 로그인한 감독관이 볼 수 있는 고사실의 센서만
 PUT /api/v1/rooms/{roomId}/sensor-heartbeats 로 올라간다(서버 전용 키를 노트북에 두지 않는다).
 
-- 데이터그램은 머리말(observer_id·boot_id·seq)만 읽는다. BLE 관측 내용은 해석·저장·출력하지 않는다.
+- 상태 판정은 데이터그램 머리말(observer_id·boot_id·seq)만 읽는다. 관측 내용은 MQTT 관측 전송을 켰을 때만 해석·기록·발행하고
+  화면·로그에는 출력하지 않는다.
 - 센서가 처음 보이거나 재부팅(boot_id 변경)하면 실험실 live 와 같은 설정 명령과 START 를 그 센서 주소로 보낸다.
   (센서 ID·키·Wi-Fi 는 보드에 저장된 값을 쓴다. 네트워크로 KEY·NET 명령은 보내지 않는다.)
 - UDP 명령은 유실될 수 있어 START 를 keepalive_s 마다 다시 보낸다. 펌웨어는 이미 시작된 상태의 START 에 ack 만 한다
@@ -14,12 +15,17 @@ PUT /api/v1/rooms/{roomId}/sensor-heartbeats 로 올라간다(서버 전용 키�
   센서당 설정 전송은 한 번에 하나·min_setup_gap_s 간격으로 제한한다. 현장 핫스팟을 신뢰하는 전제다.
 - 상태: 마지막 수신 후 stale_s 이하 ONLINE, offline_s 이하 DELAYED, 그 밖 OFFLINE.
   기본 3 s·10 s 는 실험실 live.health 의 **실측 전 시작값**(G-28 미결정)이다.
+- MQTT 관측 전송(S15P31B104-110)은 설정 "mqtt" 의 host·gateway_id 가 있을 때만 켠다. 켜면 데이터그램 본문을 해석해
+  (net_decode) 사용자 폴더의 <gw_boot_id>.jsonl 에 기록하고 108 계약 `up`·`status` 로 발행한다(gateway_publish).
+  꺼져 있으면 그 모듈들을 import 하지 않고 위의 머리말 처리만 한다(지시서 J-7, 제안·팀 확인 필요).
+  발행은 별도 스레드·큐라 브로커가 없거나 느려도 서버 보고(heartbeat)는 그대로 간다.
 Python 표준 라이브러리만 쓴다.
 """
 from __future__ import annotations
 
 import json
 import os
+import re
 import socket
 import struct
 import threading
@@ -48,7 +54,13 @@ DEFAULTS = {
     "report_s": 1.0,
     "keepalive_s": 10.0,
     "min_setup_gap_s": 2.0,
+    # MQTT 관측 전송. host·gateway_id 가 비면 꺼짐. password 는 이 설정 파일에만 두고 화면·로그에 내지 않는다.
+    # username 은 비우면 gateway_id 를 쓴다. 브로커 ACL 이 `signull/+/v1/gw/%u/...`(사용자명=게이트웨이 ID)만 허용하기 때문
+    "mqtt": {"host": "", "port": 8883, "tls": True, "env": "dev", "gateway_id": "", "username": "", "password": ""},
+    "record_dir": "",    # 관측 원본 JSONL 폴더. 비면 설정 파일 옆 records
 }
+MQTT_ENVS = ("local", "dev", "prod")
+GATEWAY_ID = re.compile(r"[A-Za-z0-9_-]{1,32}")
 
 
 def config_path() -> Path:
@@ -67,6 +79,7 @@ def load_config(path: Path | None = None) -> dict:
         cfg.update(json.loads(path.read_text(encoding="utf-8")))
     except (OSError, ValueError):
         pass
+    cfg["mqtt"] = {**DEFAULTS["mqtt"], **(cfg.get("mqtt") if isinstance(cfg.get("mqtt"), dict) else {})}
     if cfg.get("nodes") in OLD_NODES:   # 예전 기본 이름으로 저장된 설정은 새 이름으로
         cfg["nodes"] = dict(DEFAULTS["nodes"])
     return cfg
@@ -84,6 +97,41 @@ def save_config(cfg: dict, path: Path | None = None) -> None:
     except OSError:
         pass
     os.replace(tmp, path)
+
+
+def mqtt_enabled(cfg: dict) -> bool:
+    m = cfg.get("mqtt") or {}
+    return bool(str(m.get("host", "")).strip() and str(m.get("gateway_id", "")).strip())
+
+
+def mqtt_username(m: dict) -> str:
+    """브로커 사용자명. 비어 있으면 게이트웨이 ID 를 쓴다(브로커 ACL 의 %u 가 게이트웨이 ID 와 같아야 발행된다)."""
+    return str(m.get("username") or "").strip() or str(m.get("gateway_id", "")).strip()
+
+
+def mqtt_config_error(m: dict) -> str | None:
+    """MQTT 설정 확인(화면 입력·시작 때). 꺼짐(host 빈 값)이면 None. 비밀번호 값은 메시지에 넣지 않는다."""
+    if not str(m.get("host", "")).strip():
+        return None
+    if not GATEWAY_ID.fullmatch(str(m.get("gateway_id", ""))):
+        return "게이트웨이 ID 는 영문·숫자·_·- 1~32자예요"
+    if mqtt_username(m) != str(m.get("gateway_id", "")):
+        # 다르면 브로커가 발행을 계속 거부한다(PUBACK 0x87). 비밀값이 아닌 두 ID 만 알려 준다
+        return (f"브로커 사용자명({mqtt_username(m)})이 게이트웨이 ID({m.get('gateway_id')})와 달라요. "
+                "브로커는 사용자명이 게이트웨이 ID 와 같을 때만 발행을 받아요 — 사용자명을 비우거나 같게 맞춰 주세요")
+    if m.get("env") not in MQTT_ENVS:
+        return "환경은 local·dev·prod 중 하나예요"
+    try:
+        port = int(m.get("port"))
+    except (TypeError, ValueError):
+        port = 0
+    if not 1 <= port <= 65535:
+        return "포트는 1~65535 예요"
+    return None
+
+
+def record_dir(cfg: dict) -> Path:
+    return Path(cfg.get("record_dir") or config_path().parent / "records")
 
 
 def parse_header(data: bytes) -> tuple[str, int, int] | None:
@@ -204,6 +252,10 @@ class Agent:
         self.setup_lock = threading.Lock()
         self.setup_busy: set[str] = set()
         self.setup_at: dict[str, float] = {}
+        self.gateway = None          # MQTT 를 켰을 때만 gateway_publish.GatewayPublisher
+        self.net_decode = None
+        self.mqtt_error: str | None = None
+        self.decode_errors = 0
 
     # --- 수신 ---
     def open_socket(self) -> None:
@@ -273,6 +325,47 @@ class Agent:
                 continue
             if self.tracker.on_datagram(oid, boot, addr, time.monotonic()):
                 self.request_setup(oid, addr)
+            if self.gateway is not None:
+                self.forward(data)
+
+    # --- MQTT 관측 전송 (켰을 때만) ---
+    def start_gateway(self) -> None:
+        """설정이 있으면 기록·발행 스레드를 시작한다. 실패해도 heartbeat 보고는 계속한다(화면에 이유만)."""
+        if not mqtt_enabled(self.cfg):
+            return
+        m = dict(self.cfg["mqtt"])
+        err = mqtt_config_error(m)
+        if err:
+            self.mqtt_error = err
+            self.log(f"관측 전송을 켜지 않았어요: {err}")
+            return
+        m["username"] = mqtt_username(m)
+        try:
+            import gateway_publish   # J-7: MQTT 를 켰을 때만 불러온다
+            import net_decode
+            self.net_decode = net_decode
+            self.gateway = gateway_publish.GatewayPublisher(
+                m, record_dir(self.cfg), {"listen_port": int(self.cfg["listen_port"]), "nodes": list(self.tracker.nodes)},
+                log=self.log)
+            self.gateway.start()
+        except Exception as e:  # noqa: BLE001 — 설치본에 파일이 빠졌거나 기록 폴더를 못 만든 경우
+            self.gateway, self.mqtt_error = None, f"관측 전송을 시작하지 못했어요 ({e.__class__.__name__})"
+
+    def forward(self, data: bytes) -> None:
+        """데이터그램 본문 → 기록 줄 → 기록·발행 큐. 큐에 넣기만 하므로 수신 루프를 막지 않는다."""
+        nd = self.net_decode
+        try:
+            dg = nd.parse(data)
+            self.gateway.add_lines(nd.datagram_lines(dg, nd.port_name(self.cfg["listen_port"], dg.observer_id),
+                                                     int(time.time() * 1000)))
+        except Exception:  # noqa: BLE001 — 해석 못 한 데이터그램은 세기만 한다(내용은 출력하지 않음)
+            self.decode_errors += 1
+
+    def mqtt_status(self) -> dict | None:
+        """화면용. MQTT 를 켜지 않았으면 None."""
+        if self.gateway is None:
+            return {"connected": False, "error": self.mqtt_error} if self.mqtt_error else None
+        return {**self.gateway.snapshot(), "decode_errors": self.decode_errors}
 
     # --- 로그인 ---
     def set_credentials(self, service: str, name: str, code: str) -> None:
@@ -353,6 +446,7 @@ class Agent:
 
     def start(self) -> None:
         self.open_socket()
+        self.start_gateway()
         threading.Thread(target=self.receive_loop, daemon=True).start()
         self.report_thread = threading.Thread(target=self.report_loop, daemon=True)
         self.report_thread.start()
@@ -372,6 +466,11 @@ class Agent:
             except OSError:
                 pass
         self.report_once(all_offline=True)
+        if self.gateway is not None:     # 남은 줄을 기록·발행하고 status offline 을 알린 뒤 끊는다
+            try:
+                self.gateway.stop(timeout=3)
+            except Exception:  # noqa: BLE001
+                pass
         if self.sock:
             self.sock.close()
 

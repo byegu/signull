@@ -2,6 +2,8 @@
 import json
 import socket
 import struct
+import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -9,7 +11,8 @@ import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
-from agent import HEADER, SETUP_COMMANDS, Agent, Tracker, load_config, parse_header, save_config
+from agent import (HEADER, SETUP_COMMANDS, Agent, Tracker, load_config, mqtt_config_error, mqtt_enabled, mqtt_username,
+                   parse_header, save_config)
 
 NODES = {"OBS-B01": "S1", "OBS-B02": "S2"}
 
@@ -92,6 +95,57 @@ class ConfigTest(unittest.TestCase):
             self.assertEqual(load_config(p)["code"], "ABCD1234")
             save_config({**load_config(p), "nodes": {"OBS-B01": "S1", "OBS-B02": "S2", "OBS-B03": "S3", "OBS-B04": "S4"}}, p)
             self.assertEqual(load_config(p)["nodes"]["OBS-B03"], "B3")  # 예전 기본 이름은 새 이름으로
+
+
+class MqttConfigTest(unittest.TestCase):
+    def test_off_by_default_and_partial_settings_merge(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "sensor-agent.json"
+            self.assertFalse(mqtt_enabled(load_config(p)))
+            p.write_text(json.dumps({"mqtt": {"host": "broker.example", "gateway_id": "OBS-GW-1"}}), encoding="utf-8")
+            cfg = load_config(p)
+            self.assertTrue(mqtt_enabled(cfg))
+            self.assertEqual((cfg["mqtt"]["port"], cfg["mqtt"]["tls"], cfg["mqtt"]["env"]), (8883, True, "dev"))
+
+    def test_config_errors(self):
+        ok = {"host": "b", "port": 8883, "env": "dev", "gateway_id": "OBS-GW-1", "password": "secret-pw"}
+        self.assertIsNone(mqtt_config_error(ok))
+        self.assertIsNone(mqtt_config_error({"host": ""}))   # 꺼짐
+        for bad in ({"gateway_id": "a/b"}, {"env": "stage"}, {"port": "x"}, {"port": 0}):
+            with self.subTest(bad=bad):
+                msg = mqtt_config_error({**ok, **bad})
+                self.assertTrue(msg)
+                self.assertNotIn("secret-pw", msg)
+
+    def test_empty_username_uses_gateway_id(self):
+        m = {"host": "b", "port": 8883, "env": "dev", "gateway_id": "OBS-GW-1", "username": "", "password": "secret-pw"}
+        self.assertEqual(mqtt_username(m), "OBS-GW-1")
+        self.assertIsNone(mqtt_config_error(m))
+        self.assertIsNone(mqtt_config_error({**m, "username": "OBS-GW-1"}))
+
+    def test_username_mismatch_turns_mqtt_off(self):
+        """브로커 ACL(%u=게이트웨이 ID) 때문에 다르면 발행이 계속 막히므로 켜지 않고 이유를 화면·로그에 남긴다."""
+        m = {"host": "127.0.0.1", "port": 8883, "env": "dev", "gateway_id": "OBS-GW-1", "username": "gw-other",
+             "password": "secret-pw"}
+        msg = mqtt_config_error(m)
+        self.assertIn("사용자명", msg)
+        self.assertNotIn("secret-pw", msg)
+        logs = []
+        a = Agent({**load_config(Path("/nonexistent")), "mqtt": m}, log=logs.append)
+        a.start_gateway()
+        self.assertIsNone(a.gateway)
+        self.assertEqual(a.mqtt_status(), {"connected": False, "error": msg})
+        self.assertTrue(any(msg in line for line in logs))
+        self.assertFalse(any("secret-pw" in line for line in logs))
+
+    def test_mqtt_modules_not_imported_when_off(self):
+        """J-7: 설정이 비면 MQTT 모듈을 불러오지 않는다(설치본에 파일이 없어도 그대로 동작)."""
+        code = ("import sys; from pathlib import Path; from agent import Agent, load_config;"
+                "a = Agent(load_config(Path('/nonexistent')), log=lambda m: None); a.start_gateway();"
+                "print(sorted(m for m in ('gateway_publish', 'net_decode', 'mqtt_lite') if m in sys.modules), a.gateway)")
+        out = subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).resolve().parent, capture_output=True,
+                             text=True, timeout=30)
+        self.assertEqual(out.stdout.strip(), "[] None", out.stderr)
 
 
 class FakeService:
@@ -245,6 +299,70 @@ class AgentEndToEndTest(unittest.TestCase):
             self.assertEqual(agent.room_name, "B실")
         finally:
             fake.close()
+
+
+class AgentMqttTest(unittest.TestCase):
+    """MQTT 를 켰을 때: 데이터그램 → 기록·up 발행, heartbeat 는 브로커와 무관하게 계속."""
+
+    def setUp(self):
+        from test_mqtt_lite import FakeBroker
+        self.broker = FakeBroker()
+        self.addCleanup(self.broker.stop)
+        self.fake = FakeService()
+        self.addCleanup(self.fake.close)
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); probe.bind(("127.0.0.1", 0))
+        self.port = probe.getsockname()[1]; probe.close()
+
+    def agent(self, broker_port: int) -> Agent:
+        mqtt = {"host": "127.0.0.1", "port": broker_port, "tls": False, "env": "local", "gateway_id": "OBS-GW-T",
+                "username": "", "password": "pw-test"}
+        return agent_for(self.fake, listen_port=self.port, report_s=0.2, mqtt=mqtt, record_dir=self.tmp.name)
+
+    def test_datagram_recorded_and_published(self):
+        agent = self.agent(self.broker.port)
+        agent.start()
+        sensor = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); sensor.settimeout(1)
+        try:
+            body = b'{"type":"hb","observer_id":"OBS-B01","t_dev_ms":5000}\n{"type":"obs","t_dev_ms":5001}\n'
+            sensor.sendto(datagram("OBS-B01", body=body), ("127.0.0.1", self.port))
+            sensor.sendto(datagram("OBS-B09", body=body), ("127.0.0.1", self.port))   # 설정 안 한 ID 는 보내지 않음
+            sensor.sendto(b"AG\x01junk", ("127.0.0.1", self.port))
+
+            def items():
+                return [i for x in self.broker.all_publishes() if x["topic"] == "signull/local/v1/gw/OBS-GW-T/up"
+                        for i in json.loads(x["payload"])["items"]]
+            self.assertTrue(self.broker.wait(lambda: len(items()) >= 4, 5))
+            got = items()
+            self.assertEqual([i["src"] for i in got], ["session", "dgram", "node", "node"])
+            self.assertEqual((got[1]["observer_id"], got[1]["port"], got[1]["n_msgs"]), ("OBS-B01", f"udp:{self.port}/OBS-B01", 2))
+            self.assertEqual(got[2]["msg"]["type"], "hb")
+            self.assertTrue(self.broker.wait(lambda: len(self.fake.reports) > 0, 3))   # heartbeat 도 그대로
+            st = agent.mqtt_status()
+            self.assertTrue(st["connected"])
+            self.assertEqual(agent.gateway.cfg["username"], "OBS-GW-T")   # 빈 사용자명 → 게이트웨이 ID
+            self.assertEqual(len(list(Path(self.tmp.name).glob("*.jsonl"))), 1)
+            agent.shutdown()
+            self.assertEqual(json.loads(self.broker.retained["signull/local/v1/gw/OBS-GW-T/status"])["state"], "offline")
+        finally:
+            sensor.close()
+
+    def test_heartbeat_continues_when_broker_down(self):
+        self.broker.stop()
+        agent = self.agent(self.broker.port)
+        agent.start()
+        sensor = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            sensor.sendto(datagram("OBS-B01"), ("127.0.0.1", self.port))
+            self.assertTrue(self.broker.wait(lambda: any(
+                {n["nodeUid"]: n["status"] for n in b["nodes"]}.get("OBS-B01") == "ONLINE" for _, b in self.fake.reports), 3))
+            self.assertTrue(self.broker.wait(lambda: agent.mqtt_status()["recorded_lines"] >= 3, 3))
+            self.assertFalse(agent.mqtt_status()["connected"])
+            self.assertNotIn("pw-test", json.dumps(agent.mqtt_status()))
+            agent.shutdown()
+        finally:
+            sensor.close()
 
 
 if __name__ == "__main__":
