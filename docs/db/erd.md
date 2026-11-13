@@ -25,6 +25,8 @@ V5는 [시험 초대·등록 계약](../exam-proctor-onboarding.md)에 따라 `e
 
 V6([S15P31B104-23](https://ssafy.atlassian.net/browse/S15P31B104-23))는 센서 수신 테이블 3개를 추가합니다. 분석 서버가 MQTT로 받은 게이트웨이 묶음을 [내부 수신 API](../sensor-ingest-api.md)로 넘기면 묶음(`sensor_ingest_batch`), 검증을 통과한 원소(`sensor_ingest_message`), 거부 이유(`sensor_ingest_rejection`)로 나눠 저장합니다. 측정 시각(센서 부팅 후 ms)·게이트웨이 수신 시각·서버 수신 시각을 따로 보존하고, 거부한 원소는 원본 내용 없이 이유 코드만 남깁니다.
 
+V7([S15P31B104-203](https://ssafy.atlassian.net/browse/S15P31B104-203))은 `event_action.action_type` CHECK에 감독관 확인 `PROCTOR_ACK`를 더합니다. 테이블·컬럼은 그대로입니다. 생성기가 `DROP CONSTRAINT`를 아직 변환하지 못해 `schema.sql`·`erdcloud-import.sql`의 이 CHECK·COMMENT는 V6 기준으로 남아 있습니다. 실제 제약은 V7 파일을 확인합니다.
+
 V2는 기존 V1과 데이터를 수정하지 않고 제어용 테이블3개만 추가합니다. [MVP 정책](../control-mvp-policy.md)과 [내부 연동 계약](../service-interface.md)을 함께 확인합니다.
 
 V3([S15P31B104-157](https://ssafy.atlassian.net/browse/S15P31B104-157))는 영상 등록 점군 테이블 `exam_room_cloud`만 추가합니다. 고사실마다 1행이며 화면 3D 배경용입니다. 세션 snapshot·분석 입력에 쓰지 않습니다. ERDCloud 다이어그램에는 생성된 `erdcloud-import.sql`을 다시 가져와야 반영됩니다.
