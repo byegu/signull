@@ -47,6 +47,7 @@ class FakeBroker:
     connack_reason: CONNACK reason. puback: packet 순번(1부터, 연결 무관 누적) → None(응답 안 함)·reason 정수.
     drop_after: 이 개수만큼 PUBLISH 를 받으면 PUBACK 없이 연결을 끊는다(끊김 재현). retained: 토픽별 마지막 retain 값.
     Will 은 DISCONNECT 없이 끊긴 연결의 Will 을 retained·will_published 에 반영한다.
+    auth: (사용자명, 비밀번호) → CONNACK reason. 있으면 connack_reason 대신 쓴다(자격 증명 교체 시험).
     """
 
     def __init__(self, connack_reason: int = 0, connack_props: bytes = b""):
@@ -58,6 +59,7 @@ class FakeBroker:
         self.connack_reason, self.connack_props = connack_reason, connack_props
         self.puback: dict[int, int | None] = {}
         self.drop_after: int | None = None
+        self.auth = None
         self.conns: list[Conn] = []
         self.retained: dict[str, bytes] = {}
         self.will_published: list[tuple[str, bytes]] = []
@@ -139,9 +141,11 @@ class FakeBroker:
                 c.packets.append((kind, flags, body))
                 if kind == 1:
                     c.connect = parse_connect(body)
-                    c.sock.sendall(bytes([0x20, 3 + len(self.connack_props), 0, self.connack_reason,
+                    reason = (self.auth(c.connect.get("username"), c.connect.get("password")) if self.auth
+                              else self.connack_reason)
+                    c.sock.sendall(bytes([0x20, 3 + len(self.connack_props), 0, reason,
                                           len(self.connack_props)]) + self.connack_props)
-                    if self.connack_reason >= 0x80:
+                    if reason >= 0x80:
                         return
                 elif kind == 3:
                     qos, retain = (flags >> 1) & 3, flags & 1
