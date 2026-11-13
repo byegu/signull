@@ -142,4 +142,4 @@ S15P31B104-102부터 고사실 객체는 [중심 기준 회전 계약](exam-room
 
 ## 연결 상태 보고
 
-현장 수집기가 올리는 `status`·`observedAt`·`lastSeenAt` 갱신은 [센서 상태 보고 API](sensor-heartbeat-api.md)(S15P31B104-197)를 따른다. 이 목록 API는 저장값을 그대로 반환한다.
+현장 수집기가 올리는 `status`·`observedAt`·`lastSeenAt` 갱신은 [센서 상태 보고 API](sensor-heartbeat-api.md)(S15P31B104-197)를 따른다. `heartbeatAt`은 분석 서버가 넘긴 실장비 센서 `hb` 줄의 게이트웨이 수신 시각이다([센서 메시지 수신 API](sensor-ingest-api.md), S15P31B104-23). 이 목록 API는 저장값을 그대로 반환한다.

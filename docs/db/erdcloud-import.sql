@@ -238,6 +238,51 @@ CREATE TABLE `exam_proctor_registration` (
     `updated_at` DATETIME NOT NULL COMMENT '가입 또는 마지막 관리 변경 시각'
 ) COMMENT = '공개 초대 가입 감독관의 승인 상태와 개인 자격. 동명이인 허용';
 
+CREATE TABLE `sensor_ingest_batch` (
+    `batch_id` BIGINT NOT NULL COMMENT '묶음 ID',
+    `gateway_id` VARCHAR(32) NOT NULL COMMENT '현장 게이트웨이 ID. MQTT 토픽의 gatewayId',
+    `gw_boot_id` VARCHAR(32) NOT NULL COMMENT '게이트웨이 프로세스 시작마다 바뀌는 값',
+    `seq` BIGINT NOT NULL COMMENT '같은 gw_boot_id 안에서 PUBLISH 마다 1씩 늘어나는 번호',
+    `data_kind` VARCHAR(20) NOT NULL COMMENT 'LIVE 실장비, REPLAY 저장 로그 재생, SYNTHETIC 시뮬레이터',
+    `record_file` VARCHAR(128) NOT NULL COMMENT '게이트웨이 로컬 JSONL 파일 이름(경로 없음). 원본 추적용',
+    `record_from` BIGINT NOT NULL COMMENT '이 묶음 첫 원소의 JSONL 줄 번호(0부터)',
+    `published_at` DATETIME NOT NULL COMMENT '게이트웨이 발행 시각(t_publish_ms)',
+    `received_at` DATETIME NOT NULL COMMENT '서비스 서버 수신 시각',
+    `item_count` INTEGER NOT NULL COMMENT '묶음의 원소 수',
+    `accepted_count` INTEGER NOT NULL COMMENT '검증을 통과해 새로 저장한 원소 수',
+    `overlapped_count` INTEGER NOT NULL COMMENT '재발행 겹침으로 이미 저장된 줄이라 버린 원소 수',
+    `rejected_count` INTEGER NOT NULL COMMENT '검증에서 거부한 원소 수',
+    `missing_before` BIGINT NOT NULL COMMENT '같은 gw_boot_id 의 직전 최대 seq 와 사이에 빠진 묶음 수(게이트웨이 끊김)',
+    `request_hash` VARCHAR(64) NOT NULL COMMENT '요청 본문 SHA-256. 같은 키에 다른 내용이 오면 거부'
+) COMMENT = '분석 서버가 넘긴 게이트웨이 MQTT up 묶음 하나. (gateway_id, gw_boot_id, seq) 로 재전송을 한 번만 받는다';
+
+CREATE TABLE `sensor_ingest_message` (
+    `message_id` BIGINT NOT NULL COMMENT '저장 원소 ID',
+    `batch_id` BIGINT NOT NULL COMMENT '처음 이 줄을 받은 묶음',
+    `gateway_id` VARCHAR(32) NOT NULL COMMENT '게이트웨이 ID. 재발행 겹침 판정 키',
+    `record_file` VARCHAR(128) NOT NULL COMMENT '게이트웨이 JSONL 파일 이름. 재발행 겹침 판정 키',
+    `record_line` BIGINT NOT NULL COMMENT '게이트웨이 JSONL 줄 번호. 원본 로그 추적·재발행 겹침 판정 키',
+    `src` VARCHAR(20) NOT NULL COMMENT 'session·node·dgram·marker·pin',
+    `msg_type` VARCHAR(20) NOT NULL COMMENT 'src=node 이면 펌웨어 msg.type(obs·hb 등), 아니면 src',
+    `sensor_node_id` BIGINT NULL COMMENT 'observer_id 가 등록 센서이면 그 센서',
+    `node_uid` VARCHAR(100) NULL COMMENT '원소의 observer_id(장치 ID). 기기 주소 원문이 아님',
+    `device_boot_id` VARCHAR(32) NULL COMMENT '센서 boot_id',
+    `device_ms` BIGINT NULL COMMENT '측정 시각: 센서 부팅 후 ms(t_dev_ms). 절대 시각이 아님',
+    `gateway_at` DATETIME NOT NULL COMMENT '게이트웨이 수신 시각(t_host_ms)',
+    `body` JSON NOT NULL COMMENT '게이트웨이 JSONL 원소 원본. 금지 키·MAC 형태 값이 없는 것만 저장'
+) COMMENT = '검증을 통과한 게이트웨이 JSONL 원소 하나. 측정·게이트웨이·서버 수신 시각을 따로 보존한다';
+
+CREATE TABLE `sensor_ingest_rejection` (
+    `rejection_id` BIGINT NOT NULL COMMENT '거부 기록 ID',
+    `batch_id` BIGINT NULL COMMENT '원소 거부면 그 묶음, 묶음 전체 거부면 NULL',
+    `gateway_id` VARCHAR(32) NULL COMMENT '형식이 맞을 때만 기록',
+    `record_file` VARCHAR(128) NULL COMMENT '원소 거부면 그 게이트웨이 JSONL 파일 이름. 원본 줄 추적용',
+    `record_line` BIGINT NULL COMMENT '원소 거부면 JSONL 줄 번호',
+    `reason` VARCHAR(40) NOT NULL COMMENT '거부 이유 코드(docs/sensor-ingest-api.md)',
+    `node_uid` VARCHAR(100) NULL COMMENT '형식이 맞는 observer_id 만 기록',
+    `received_at` DATETIME NOT NULL COMMENT '서비스 서버 수신 시각'
+) COMMENT = '저장하지 않은 묶음·원소와 그 이유. 원본 내용은 남기지 않는다';
+
 ALTER TABLE organization ADD CONSTRAINT pk_organization PRIMARY KEY (organization_id);
 ALTER TABLE exam ADD CONSTRAINT pk_exam PRIMARY KEY (exam_id);
 ALTER TABLE exam ADD CONSTRAINT fk_exam_organization_id FOREIGN KEY (organization_id) REFERENCES organization (organization_id);
@@ -303,3 +348,11 @@ ALTER TABLE exam_proctor_registration ADD CONSTRAINT pk_exam_proctor_registratio
 ALTER TABLE exam_proctor_registration ADD CONSTRAINT fk_exam_proctor_registration_operator FOREIGN KEY (operator_id) REFERENCES exam_operator (operator_id);
 ALTER TABLE exam_proctor_registration ADD CONSTRAINT fk_exam_proctor_registration_actor FOREIGN KEY (changed_by) REFERENCES organization (organization_id);
 ALTER TABLE exam_proctor_registration ADD CONSTRAINT uq_exam_proctor_registration_digest UNIQUE (code_digest);
+ALTER TABLE sensor_ingest_batch ADD CONSTRAINT pk_sensor_ingest_batch PRIMARY KEY (batch_id);
+ALTER TABLE sensor_ingest_batch ADD CONSTRAINT uq_sensor_ingest_batch_key UNIQUE (gateway_id, gw_boot_id, seq);
+ALTER TABLE sensor_ingest_message ADD CONSTRAINT pk_sensor_ingest_message PRIMARY KEY (message_id);
+ALTER TABLE sensor_ingest_message ADD CONSTRAINT fk_sensor_ingest_message_batch FOREIGN KEY (batch_id) REFERENCES sensor_ingest_batch (batch_id);
+ALTER TABLE sensor_ingest_message ADD CONSTRAINT fk_sensor_ingest_message_node FOREIGN KEY (sensor_node_id) REFERENCES sensor_node (sensor_node_id);
+ALTER TABLE sensor_ingest_message ADD CONSTRAINT uq_sensor_ingest_message_line UNIQUE (gateway_id, record_file, record_line);
+ALTER TABLE sensor_ingest_rejection ADD CONSTRAINT pk_sensor_ingest_rejection PRIMARY KEY (rejection_id);
+ALTER TABLE sensor_ingest_rejection ADD CONSTRAINT fk_sensor_ingest_rejection_batch FOREIGN KEY (batch_id) REFERENCES sensor_ingest_batch (batch_id);
