@@ -40,7 +40,7 @@
 | 401 | AUTH_REQUIRED | 인증 없음 또는 유효하지 않은 인증 |
 | 403 | ACCESS_DENIED | 범위·역할·실제 수행자 불일치 또는 접근할 수 없는 사건 |
 | 409 | COMMAND_PAYLOAD_CONFLICT | 같은 사건/requestId에 기록자 또는 요청 내용이 다름 |
-| 409 | POLICY_UNRESOLVED | RELAY·FIELD_RESULT·CORRECTION 정책 미정 또는 영수증 형식 미지원 |
+| 409 | POLICY_UNRESOLVED | RELAY·CORRECTION 정책 미정 또는 영수증 형식 미지원 |
 | 409 | EVENT_STATE_CONFLICT | 사건 버전 포화로 새 조치 저장 불가 |
 
 ## 기존 명세에 있으나 구현 전인 계약

@@ -136,6 +136,32 @@ class EventActionApiIntegrationTest {
         code(post(ack("PROCTOR_ACK",2),token("OPERATOR",2)),403,"ACCESS_DENIED");
         assertThat(count()).isEqualTo(1);
     }
+    @Test void fieldResultUpdatesEventResultKeepsHistoryAndLeavesStatus() {
+        var proctor=token("OPERATOR",3);
+        jdbc.execute("UPDATE exam SET status='RUNNING' WHERE exam_id=1");
+        var found=field("DEVICE_FOUND",3).put("note","AI 글래스 발견, 응시자 가방 안");
+        var response=post(found,proctor);code(response,201,null);
+        assertThat(response.getBody().at("/data/eventStatus").asText()).isEqualTo("OPEN");
+        assertThat(event().get("field_result")).isEqualTo("DEVICE_FOUND");assertThat(event().get("status")).isEqualTo("OPEN");assertThat(version()).isEqualTo(1);
+        var row=list(proctor).getBody().at("/data/items/0");
+        assertThat(row.path("actionType").asText()).isEqualTo("FIELD_RESULT");assertThat(row.path("result").asText()).isEqualTo("DEVICE_FOUND");
+        assertThat(row.path("note").asText()).isEqualTo("AI 글래스 발견, 응시자 가방 안");
+        code(post(found,proctor),201,null);assertThat(count()).isEqualTo(1);
+        // 다른 담당자가 나중에 남긴 결과가 사건 결과가 되고 앞선 기록은 이력으로 남는다. 확인(ACK)은 결과를 지우지 않는다
+        code(post(field("NO_DEVICE",1),token("OPERATOR",1)),201,null);
+        code(post(ack("PROCTOR_ACK",3),proctor),201,null);
+        assertThat(event().get("field_result")).isEqualTo("NO_DEVICE");assertThat(version()).isEqualTo(3);
+        assertThat(jdbc.queryForList("SELECT result_value FROM event_action ORDER BY event_action_id",String.class)).containsExactly("DEVICE_FOUND","NO_DEVICE",null);
+    }
+    @Test void fieldResultRequiresKnownValueAndRejectsUnrelatedFields() {
+        var bearer=token("OPERATOR",3);
+        var missing=field("DEVICE_FOUND",3);missing.remove("result");code(post(missing,bearer),400,"INVALID_REQUEST");
+        for(String value:List.of("FOUND","device_found"," ")) code(post(field(value,3),bearer),400,"INVALID_REQUEST");
+        code(post(field("DEVICE_FOUND",3).put("result",1),bearer),400,"INVALID_REQUEST");
+        for(String extra:List.of("recipient","channel","correctsActionId")) code(post(field("DEVICE_FOUND",3).put(extra,"x"),bearer),400,"INVALID_REQUEST");
+        code(call(HttpMethod.POST,"/api/v1/events/4/actions",field("DEVICE_FOUND",3),bearer),403,"ACCESS_DENIED");
+        assertThat(count()).isZero();assertThat(event().get("field_result")).isNull();
+    }
     @Test void organizationAcknowledgementKeepsActualRecorderAndOriginalReceipt() {
         var before=event();var input=organizationAck();
         var first=post(input,org);code(first,201,null);
@@ -203,7 +229,7 @@ class EventActionApiIntegrationTest {
         input=ack("HQ_ACK",1);input.withObject("actor").put("role","HALLWAY");code(post(input,bearer),400,"INVALID_REQUEST");
         input=ack("HQ_ACK",1);input.withObject("actor").put("name","사칭");code(post(input,bearer),400,"INVALID_REQUEST");assertThat(count()).isZero();
     }
-    @ParameterizedTest @ValueSource(strings={"RELAY","FIELD_RESULT","CORRECTION"})
+    @ParameterizedTest @ValueSource(strings={"RELAY","CORRECTION"})
     void undecidedActionsAreExplicitlyBlockedAndDoNotChangeState(String type) {
         var before=event();var response=post(ack(type,1),token("OPERATOR",1));code(response,409,"POLICY_UNRESOLVED");assertPreserved(before,0);assertThat(count()).isZero();
     }
@@ -285,6 +311,7 @@ class EventActionApiIntegrationTest {
     }
 
     ObjectNode ack(String type,long actor) {var value=json.createObjectNode().put("requestId",UUID.randomUUID().toString()).put("actionType",type).put("actedAt","2026-10-29T01:00:00.123456Z").put("note","현장 전달 전 확인");value.putObject("actor").put("operatorId",Long.toString(actor));return value;}
+    ObjectNode field(String result,long actor) {var value=ack("FIELD_RESULT",actor).put("result",result);value.remove("note");return value;}
     int count() {return jdbc.queryForObject("SELECT count(*) FROM event_action",Integer.class);}
     long version() {return jdbc.queryForObject("SELECT version FROM detection_event WHERE detection_event_id=1",Long.class);}
     Map<String,Object> event() {return jdbc.queryForMap("SELECT session_id,source_event_id,revision,signal_key,severity,status,field_result,analysis_json::text,first_observed_at,last_observed_at,version FROM detection_event WHERE detection_event_id=1");}

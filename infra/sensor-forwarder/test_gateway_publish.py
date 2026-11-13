@@ -185,6 +185,36 @@ class PublishTest(Base):
         self.assertIn("0x86", p.snapshot()["error"])
 
 
+    def test_update_credentials_reconnects_with_new_password(self):
+        """207: 자격 증명만 바꾸면 정상 종료(Will 없음) 뒤 새 값으로 바로 다시 연결하고 seq·gw_boot_id 는 이어진다."""
+        pw = {"gw1": "pw-test"}
+        self.b.auth = lambda u, p: 0 if pw.get(u) == p else 0x86
+        refused = []
+        p = self.pub(reconnect_s=(30.0, 30.0), on_auth_refused=lambda: refused.append(1))
+        p.add_lines([line(0)])
+        self.step(p)
+        pw["gw1"] = "pw-new"
+        p.update_credentials({"password": "pw-new", "gateway_id": "ignored"})
+        p.add_lines([line(1)])
+        self.step(p)                        # 재시도 간격(30 s)을 기다리지 않는다
+        self.assertEqual([c.connect["password"] for c in self.b.conns], ["pw-test", "pw-new"])
+        self.assertTrue(self.b.conns[0].closed.wait(2))
+        self.assertEqual(self.b.will_published, [])
+        self.assertEqual([u["seq"] for u in self.ups()], [0, 1])
+        self.assertEqual({u["gw_boot_id"] for u in self.ups()}, {"20261113T000000Z-ab12"})
+        self.assertEqual(p.gateway_id, "OBS-GW-1")
+        self.assertEqual(refused, [])
+
+    def test_auth_refused_callback(self):
+        self.b.connack_reason = 0x86
+        refused = []
+        p = self.pub(on_auth_refused=lambda: refused.append(1))
+        self.step(p)
+        self.assertEqual(refused, [1])
+        self.b.connack_reason = 0x88        # 서버 사용 불가는 인증 거부가 아니다
+        self.step(p)
+        self.assertEqual(refused, [1])
+
 class SyncWithIotSchemaTest(unittest.TestCase):
     def test_forbidden_keys_and_mac_re_same_as_schema(self):
         sys.path.insert(0, str(IOT_TOOLS))

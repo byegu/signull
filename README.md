@@ -35,6 +35,7 @@ sh .githooks/setup.sh
 - 시험·고사실 API: [구현·배치 계약·미정 항목](docs/exam-room-api.md)
 - 담당자·배정 API: [등록·권한·미정 교시 제한](docs/operator-api.md)
 - 센서 API: [조회·설치 위치·장비 사양과 미정 정책](docs/sensor-api.md)
+- 센서 MQTT 계약: [게이트웨이→sensor-bridge→서비스 서버 v1 확정 계약(토픽·페이로드·시각·heartbeat)과 남은 미정 항목](docs/sensor-mqtt-contract.md)
 - 세션 API: [교시별 생성·조회·명시적 데이터 구분·미정 준비 기준](docs/session-api.md)
 - 준비 완료 요청: [검증·버전·미정 기준 blocker](docs/session-preparation-api.md)
 - 기준선 API: [영속 측정 요청 접수·조회·멱등성·미산출 결과](docs/baseline-api.md)
