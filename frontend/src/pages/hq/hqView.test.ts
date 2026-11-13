@@ -3,10 +3,10 @@ import type { HqEvent, HqEventAction, HqOverview, HqPeriod } from '../../api/hq'
 import { RELAY_NOTE, activePeriod, pickExam, toServerIncident, toServerRooms } from './hqView';
 
 const event: HqEvent = {
-  eventId: '31', sessionId: '7', roomId: '3', eventVersion: '1', revision: 1, severity: 'HIGH', status: 'OPEN',
+  eventId: '31', sessionId: '7', roomId: '3', eventVersion: '1', revision: 1, severity: 'HIGH', status: 'OPEN', fieldResult: null,
   firstObservedAt: '2026-11-19T00:10:05Z', lastObservedAt: '2026-11-19T00:12:00Z', seatCandidates: [{ seatLabel: 'C3', score: 0.62 }, { seatLabel: 'C2', score: 21 }], message: null,
 };
-const action = (note: string, actedAt = '2026-11-19T00:11:00Z'): HqEventAction => ({ actionId: '1', eventId: '31', actionType: 'HQ_ACK', note, actedAt, recordedAt: actedAt });
+const action = (note: string, actedAt = '2026-11-19T00:11:00Z'): HqEventAction => ({ actionId: '1', eventId: '31', actionType: 'HQ_ACK', result: null, note, actedAt, recordedAt: actedAt });
 const period = (periodNo: number, status: string): HqPeriod => ({ periodId: String(periodNo), periodNo, name: `${periodNo}교시`, status, scheduledStart: '2026-11-19T00:00:00Z', scheduledEnd: '2026-11-19T01:00:00Z', sessions: [] });
 
 it('서버 사건을 화면 사건으로 옮긴다: 한국 시각, 후보 점수 %, 신호 상세 없음', () => {

@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { eventActions, proctorAcknowledgeEvent, roomEvents, type HqEvent } from '../api/hq';
+import { useEffect, useState, type FormEvent } from 'react';
+import { FIELD_RESULTS, eventActions, proctorAcknowledgeEvent, recordFieldResult, roomEvents, type FieldResult, type HqEvent } from '../api/hq';
 import type { Seat } from '../api/types';
 import { EVENT_RECEIVED } from '../app/proctorAlerts';
 import { usePolling } from '../lib/usePolling';
@@ -14,12 +14,12 @@ const HQ_STATUS: Record<string, string> = { REVIEWING: '본부 확인 중', RELA
 const time = (value: string) => new Date(value).toLocaleString('ko-KR');
 const hhmm = (value: string) => new Date(value).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
 
-/** 고사실 사건 + 감독관 확인(PROCTOR_ACK) 시각. 확인해도 사건 상태는 그대로라 화면이 따로 구분한다 */
-export type RoomEvent = HqEvent & { proctorAckAt: string | null };
+/** 고사실 사건 + 감독관 확인(PROCTOR_ACK) 시각 + 마지막 현장 결과 메모. 확인해도 사건 상태는 그대로라 화면이 따로 구분한다 */
+export type RoomEvent = HqEvent & { proctorAckAt: string | null; fieldNote: string | null };
 
 const open = (e: RoomEvent) => e.status !== 'CLOSED';
-/** 화면이 경고로 그리는 사건: 끝나지 않았고 감독관이 아직 확인하지 않은 것 */
-const unconfirmed = (e: RoomEvent) => open(e) && !e.proctorAckAt;
+/** 화면이 경고로 그리는 사건: 끝나지 않았고 감독관이 확인도, 현장 결과 기록도 하지 않은 것 */
+const unconfirmed = (e: RoomEvent) => open(e) && !e.proctorAckAt && !e.fieldResult;
 const newest = (a: HqEvent, b: HqEvent) => b.lastObservedAt.localeCompare(a.lastObservedAt);
 /** 미확인 → 확인함 → 종료 순, 같은 묶음 안에서는 최근 관측 순. 확인한 사건도 목록에 남는다 */
 const rank = (e: RoomEvent) => (unconfirmed(e) ? 0 : open(e) ? 1 : 2);
@@ -28,14 +28,15 @@ const ordered = (events: RoomEvent[]) => [...events].sort((a, b) => rank(a) - ra
 type EventsQuery = { data: RoomEvent[] | null; error: string | null; refresh: () => void };
 
 /**
- * 끝나지 않은 사건마다 조치 이력을 읽어 감독관 확인 시각을 붙인다.
+ * 끝나지 않았거나 현장 결과가 있는 사건마다 조치 이력을 읽어 감독관 확인 시각과 마지막 현장 결과 메모를 붙인다.
  * ponytail: 사건 수만큼 요청한다. 고사실 사건이 수십 건을 넘으면 사건 목록 API 가 확인 여부를 같이 주게 바꾼다
  */
 async function withAcks(events: HqEvent[], signal: AbortSignal): Promise<RoomEvent[]> {
   return Promise.all(events.map(async (e) => {
-    if (e.status === 'CLOSED') return { ...e, proctorAckAt: null };
-    const acks = (await eventActions(e.eventId, signal)).filter((a) => a.actionType === 'PROCTOR_ACK');
-    return { ...e, proctorAckAt: acks.at(-1)?.actedAt ?? null };
+    if (e.status === 'CLOSED' && !e.fieldResult) return { ...e, proctorAckAt: null, fieldNote: null };
+    const actions = await eventActions(e.eventId, signal);
+    const last = (type: string) => actions.filter((a) => a.actionType === type).at(-1);
+    return { ...e, proctorAckAt: last('PROCTOR_ACK')?.actedAt ?? null, fieldNote: last('FIELD_RESULT')?.note ?? null };
   }));
 }
 
@@ -77,15 +78,50 @@ export function eventSeatIds(events: RoomEvent[] | null, seats: Seat[]): Set<str
   return new Set(seats.filter(s => cands.some(c => (c.seatLabel && c.seatLabel === s.label) || (c.seatId && c.seatId === s.seatId))).map(s => s.seatId));
 }
 
+/** 현장 결과 입력. 결과 하나는 꼭 고르고, 메모(예: AI 글래스 발견)는 선택이다. 저장하면 리포트에 들어간다 */
+function FieldResultForm({ eventId, onSave, onCancel }: { eventId: string; onSave(result: FieldResult, note: string | null): Promise<void>; onCancel(): void }) {
+  const [result, setResult] = useState<FieldResult | null>(null);
+  const [note, setNote] = useState('');
+  const [saving, setSaving] = useState(false);
+  const submit = async (ev: FormEvent) => {
+    ev.preventDefault();
+    if (!result) return;
+    setSaving(true);
+    try { await onSave(result, note.trim() || null); } finally { setSaving(false); }
+  };
+  return <form className="field-result-form" onSubmit={(ev) => void submit(ev)}>
+    <fieldset>
+      <legend>현장 확인 결과</legend>
+      {(Object.keys(FIELD_RESULTS) as FieldResult[]).map((value) => <label key={value} className={`field-result-option ${result === value ? 'on' : ''}`}>
+        <input type="radio" name={`field-result-${eventId}`} value={value} checked={result === value} onChange={() => setResult(value)} /> {FIELD_RESULTS[value]}
+      </label>)}
+    </fieldset>
+    <label className="field-result-note">메모 <small>(선택 · 리포트에 들어가요)</small>
+      <textarea rows={2} maxLength={4000} value={note} onChange={(ev) => setNote(ev.target.value)} placeholder="예: AI 글래스 발견. 응시자 가방 안에 있었음" />
+    </label>
+    <div className="field-result-buttons">
+      <button type="submit" className="btn btn-sm btn-primary" disabled={!result || saving}>{saving ? '저장 중…' : '결과 저장'}</button>
+      <button type="button" className="btn btn-sm" disabled={saving} onClick={onCancel}>취소</button>
+    </div>
+  </form>;
+}
+
 /**
- * 사건 목록. ackAs(감독관 ID)를 주면 미확인 사건에 "확인했어요" 버튼을 둔다(PROCTOR_ACK, 사건 상태는 그대로).
- * 미확인은 빨간 테두리, 확인한 사건은 회색으로 "확인함 시각"을 보이고 목록에 남는다
+ * 사건 목록. ackAs(감독관 ID)를 주면 미확인 사건에 "확인했어요" 버튼(PROCTOR_ACK)과, 모든 사건에 "현장 결과 기록" 버튼(FIELD_RESULT)을 둔다.
+ * 둘 다 사건 상태는 그대로다. 미확인은 빨간 테두리, 확인했거나 결과를 남긴 사건은 회색으로 목록에 남는다
  */
 export function RoomEvents({ query, ackAs }: { query: EventsQuery; ackAs?: string | null }) {
   const events = ordered(query.data ?? []);
   const waiting = events.filter(unconfirmed).length;
   const [busy, setBusy] = useState<string | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
   const [ackError, setAckError] = useState<string | null>(null);
+  const saveResult = async (eventId: string, result: FieldResult, note: string | null) => {
+    if (!ackAs) return;
+    setAckError(null);
+    try { await recordFieldResult(eventId, ackAs, result, note); setEditing(null); query.refresh(); }
+    catch (e) { setAckError(e instanceof Error ? e.message : '현장 결과를 저장하지 못했어요'); }
+  };
   const confirm = async (eventId: string) => {
     if (!ackAs) return;
     setBusy(eventId); setAckError(null);
@@ -103,10 +139,16 @@ export function RoomEvents({ query, ackAs }: { query: EventsQuery; ackAs?: strin
           <b><LevelBadge level={LEVEL[e.severity] ?? 'info'} /> {STATE[state]}{HQ_STATUS[e.status] ? ` · ${HQ_STATUS[e.status]}` : ''} · {seat ? `${seat} 좌석 주변 추정` : '위치 미산출'}</b>
           {e.message && <span>{e.message}</span>}
           <small>사건 #{e.eventId} · 세션 {e.sessionId} · 최근 관측 {time(e.lastObservedAt)}{e.revision > 1 ? ` · 갱신 ${e.revision - 1}회` : ''}</small>
-          {e.proctorAckAt ? <span className="room-event-ack">✓ 감독관 확인함 {hhmm(e.proctorAckAt)}</span>
-            : state === 'unconfirmed' && ackAs && <button type="button" className="btn btn-sm btn-primary room-event-confirm" disabled={busy !== null} onClick={() => void confirm(e.eventId)}>
-              {busy === e.eventId ? '저장 중…' : '확인했어요'}
-            </button>}
+          {e.proctorAckAt && <span className="room-event-ack">✓ 감독관 확인함 {hhmm(e.proctorAckAt)}</span>}
+          {e.fieldResult && <span className={`room-event-result ${e.fieldResult}`}>현장 결과 · {FIELD_RESULTS[e.fieldResult as FieldResult] ?? e.fieldResult}{e.fieldNote ? ` — ${e.fieldNote}` : ''}</span>}
+          {ackAs && (editing === e.eventId
+            ? <FieldResultForm eventId={e.eventId} onSave={(result, note) => saveResult(e.eventId, result, note)} onCancel={() => setEditing(null)} />
+            : <div className="room-event-actions">
+              {state === 'unconfirmed' && <button type="button" className="btn btn-sm btn-primary" disabled={busy !== null} onClick={() => void confirm(e.eventId)}>
+                {busy === e.eventId ? '저장 중…' : '확인했어요'}
+              </button>}
+              <button type="button" className="btn btn-sm" onClick={() => setEditing(e.eventId)}>{e.fieldResult ? '현장 결과 고치기' : '현장 결과 기록'}</button>
+            </div>)}
         </li>;
       })}</ul>
       : <p>{query.data ? '저장된 사건이 없습니다.' : '사건을 불러오는 중이에요'}</p>}

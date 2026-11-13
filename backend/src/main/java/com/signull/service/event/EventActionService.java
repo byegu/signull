@@ -21,14 +21,19 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 기관 본부·기존 본부, 복도 담당자, 배정 고사실 감독관의 확인과 선택 메모를 변경 불가능한 이력으로 저장합니다.
- * <p>확인 종류는 기록자 역할마다 하나입니다: 본부 HQ_ACK, 복도 HALLWAY_ACK, 감독관 PROCTOR_ACK(감독관은 이것만 기록).
+ * <p>확인 종류는 기록자 역할마다 하나입니다: 본부 HQ_ACK, 복도 HALLWAY_ACK, 감독관 PROCTOR_ACK.
+ * <p>현장 확인 결과(FIELD_RESULT)는 사건에 조치를 기록할 수 있는 역할 누구나 남기며, 마지막 기록이 사건의 field_result가 됩니다.
+ * 앞선 결과는 이력으로 남고, 결과는 종료 보고서 집계에 들어갑니다. 사건 상태(status)는 바꾸지 않습니다.
  * <p>사건 행 잠금 후 권한을 다시 검사하고 동일 requestId의 원 응답을 DB에 함께 보관합니다.
  * 확인을 분석 판정·전달·종결로 해석하지 않으며 분석 revision과 원본 JSON을 변경하지 않습니다.
  */
 @Service
 public class EventActionService {
-    /** 지금 저장하는 확인 종류. 나머지(RELAY·FIELD_RESULT·CORRECTION)는 정책 미정으로 409입니다. */
+    /** 지금 저장하는 확인 종류. FIELD_RESULT 외 나머지(RELAY·CORRECTION)는 정책 미정으로 409입니다. */
     private static final Set<String> ACKS=Set.of("HQ_ACK","HALLWAY_ACK","PROCTOR_ACK");
+    /** 현장 확인 결과 값. 종료 보고서(ReportService) 집계와 같은 값입니다. */
+    private static final Set<String> FIELD_RESULTS=Set.of("DEVICE_FOUND","NO_DEVICE","INCONCLUSIVE");
+    private static final String FIELD_RESULT="FIELD_RESULT";
     private final JdbcClient jdbc;
     private final AccessPolicy access;
     private final AuthStore auth;
@@ -49,7 +54,9 @@ public class EventActionService {
         var request=validate(input);
         if(request.type().equals("HQ_ACK") && principal.role()!=SignullPrincipal.Role.HQ && principal.role()!=SignullPrincipal.Role.ORG
                 || request.type().equals("HALLWAY_ACK") && principal.role()!=SignullPrincipal.Role.HALLWAY
-                || request.type().equals("PROCTOR_ACK") != (principal.role()==SignullPrincipal.Role.PROCTOR)) throw denied();
+                || request.type().equals("PROCTOR_ACK") && principal.role()!=SignullPrincipal.Role.PROCTOR
+                // 감독관은 자기 확인과 현장 결과만 기록합니다.
+                || principal.role()==SignullPrincipal.Role.PROCTOR && !Set.of("PROCTOR_ACK",FIELD_RESULT).contains(request.type())) throw denied();
         if(request.actorType()!=principal.type() || request.actorId()!=principal.subjectId()) throw denied();
 
         var existing=jdbc.sql("SELECT recorder_operator_id,recorder_organization_id,actor_json::text AS metadata FROM event_action WHERE detection_event_id=:event AND request_id=:request")
@@ -57,7 +64,7 @@ public class EventActionService {
                 .query((r,n)->new Existing(r.getObject("recorder_operator_id",Long.class),r.getObject("recorder_organization_id",Long.class),r.getString("metadata"))).optional();
         if(existing.isPresent()) return replay(existing.get(),request,principal);
 
-        if(!ACKS.contains(request.type())) throw unresolved("EVENT_ACTION_POLICY");
+        if(!ACKS.contains(request.type()) && !request.type().equals(FIELD_RESULT)) throw unresolved("EVENT_ACTION_POLICY");
         if(request.actorName()!=null && !request.actorName().equals(principal.displayName())
                 || request.actorRole()!=null && !request.actorRole().equals(principal.role().name())) throw ApiProblem.invalid();
         if(event.version()==Long.MAX_VALUE) throw new ApiProblem(HttpStatus.CONFLICT,"EVENT_STATE_CONFLICT","사건 버전을 갱신할 수 없습니다.",Map.of("reason","VERSION_EXHAUSTED"));
@@ -68,19 +75,21 @@ public class EventActionService {
                 .put("name",principal.displayName()).put("role",principal.role().name());
         metadata.set("canonicalRequest",request.canonical());
         var receipt=jdbc.sql("""
-                INSERT INTO event_action(detection_event_id,request_id,action_type,recorder_operator_id,recorder_organization_id,actor_json,note,acted_at,recorded_at)
-                VALUES (:event,:request,:type,:operator,:organization,CAST(:metadata AS jsonb),:note,:acted,:recorded)
+                INSERT INTO event_action(detection_event_id,request_id,action_type,recorder_operator_id,recorder_organization_id,actor_json,result_value,note,acted_at,recorded_at)
+                VALUES (:event,:request,:type,:operator,:organization,CAST(:metadata AS jsonb),:result,:note,:acted,:recorded)
                 RETURNING event_action_id,recorded_at
                 """).param("event",eventId).param("request",request.id()).param("type",request.type())
                 .param("operator",organization?null:principal.subjectId(),java.sql.Types.BIGINT)
                 .param("organization",organization?principal.subjectId():null,java.sql.Types.BIGINT)
-                .param("metadata",metadata.toString()).param("note",request.note(),java.sql.Types.VARCHAR)
+                .param("metadata",metadata.toString()).param("result",request.result(),java.sql.Types.VARCHAR).param("note",request.note(),java.sql.Types.VARCHAR)
                 .param("acted",java.sql.Timestamp.from(request.actedAt())).param("recorded",java.sql.Timestamp.from(clock.instant()))
                 .query((r,n)->new Receipt(r.getString("event_action_id"),r.getTimestamp("recorded_at").toInstant(),event.status())).single();
         metadata.set("receipt",json.valueToTree(receipt));
         jdbc.sql("UPDATE event_action SET actor_json=CAST(:metadata AS jsonb) WHERE event_action_id=:id")
                 .param("metadata",metadata.toString()).param("id",Long.parseLong(receipt.actionId())).update();
-        jdbc.sql("UPDATE detection_event SET version=version+1,updated_at=:at WHERE detection_event_id=:id")
+        // 현장 결과만 사건의 field_result를 바꿉니다(확인은 이력만). 결과가 null이면 기존 값을 유지합니다.
+        jdbc.sql("UPDATE detection_event SET version=version+1,field_result=COALESCE(:result,field_result),updated_at=:at WHERE detection_event_id=:id")
+                .param("result",request.result(),java.sql.Types.VARCHAR)
                 .param("at",java.sql.Timestamp.from(clock.instant())).param("id",eventId).update();
         return receipt;
     }
@@ -140,6 +149,12 @@ public class EventActionService {
         if(ACKS.contains(type)) {
             for(var field:Arrays.asList(input.recipient(),input.channel(),input.result(),input.correctsActionId())) if(present(field)) throw ApiProblem.invalid();
         }
+        String result=null;
+        if(type.equals(FIELD_RESULT)) {
+            result=text(input.result(),30);
+            if(!FIELD_RESULTS.contains(result)) throw ApiProblem.invalid();
+            for(var field:Arrays.asList(input.recipient(),input.channel(),input.correctsActionId())) if(present(field)) throw ApiProblem.invalid();
+        }
         var canonical=json.createObjectNode().put("actionType",type).put("actedAt",actedAt.toString()).put("note",note);
         canonical.putObject("actor").put(actorIdField,Long.toString(actor)).put("name",actorName).put("role",actorRole);
         // 미정 조치는 저장하지 않으며 기존 requestId의 다른 내용은 충돌로 구분합니다.
@@ -147,7 +162,7 @@ public class EventActionService {
         canonical.set("channel",input.channel()==null?json.nullNode():input.channel());
         canonical.set("result",input.result()==null?json.nullNode():input.result());
         canonical.set("correctsActionId",input.correctsActionId()==null?json.nullNode():input.correctsActionId());
-        return new Validated(request,type,actedAt,organization?SignullPrincipal.Type.ORG:SignullPrincipal.Type.OPERATOR,actor,actorName,actorRole,note,canonical);
+        return new Validated(request,type,actedAt,organization?SignullPrincipal.Type.ORG:SignullPrincipal.Type.OPERATOR,actor,actorName,actorRole,result,note,canonical);
     }
     private Action action(ResultSet r) throws SQLException {
         var metadata=object(r.getString("actor_json"));Actor actor=null;
@@ -182,5 +197,5 @@ public class EventActionService {
     private static AccessDeniedException denied() {return new AccessDeniedException("Event action access denied");}
     private record EventState(String status,long version) { }
     private record Existing(Long operatorId,Long organizationId,String metadata) { }
-    private record Validated(UUID id,String type,Instant actedAt,SignullPrincipal.Type actorType,long actorId,String actorName,String actorRole,String note,ObjectNode canonical) { }
+    private record Validated(UUID id,String type,Instant actedAt,SignullPrincipal.Type actorType,long actorId,String actorName,String actorRole,String result,String note,ObjectNode canonical) { }
 }
