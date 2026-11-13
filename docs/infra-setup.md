@@ -612,7 +612,7 @@ for p in 8100 3389 445 22; do nc -z "$gpu" $p && echo "$p 열림" || echo "$p �
 | 항목 | 값 |
 |---|---|
 | 외부 포트 | `8883` (TLS, `k15b104.p.ssafy.io` 인증서). 평문 1883은 호스트로 열지 않음 |
-| 인증 | 게이트웨이별 사용자·비밀번호. 익명 거부 |
+| 인증 | 게이트웨이별 사용자·비밀번호. 익명 거부. 현장 노트북 계정은 서비스 API가 자동 발급(dynamic security 플러그인, S15P31B104-207) |
 | 토픽 ACL | 게이트웨이는 `signull/+/v1/gw/<자기 이름>/up`·`status` 발행만, `sensor-bridge`는 구독만 |
 | 켜고 끄기 | Compose profile `mqtt`. `deploy.sh`가 정합니다 |
 
@@ -620,15 +620,16 @@ for p in 8100 3389 445 22; do nc -z "$gpu" $p && echo "$p 열림" || echo "$p �
 
 | 환경 | 비밀번호 파일 있음 | 없음 |
 |---|---|---|
-| dev | 브로커 기동, 계정·ACL 다시 읽기(HUP) | **경고만** 찍고 브로커 없이 배포 계속 |
+| dev | 브로커 기동. `mosquitto.server.conf`가 직전 배포본과 다르면(처음이면) 재시작, 같으면 계정·ACL 다시 읽기(HUP) | **경고만** 찍고 브로커 없이 배포 계속 |
 | prod | 기본 끔. `.env`에 `MQTT_ENABLED=true`가 있을 때만 기동 | `MQTT_ENABLED=true`면 배포 실패, 아니면 끔 |
 
 - `deploy.sh`가 `COMPOSE_PROFILES`를 직접 정하므로 `.env`의 `COMPOSE_PROFILES`는 무시됩니다.
 - 브로커를 끄는 배포에서는 남아 있던 브로커 컨테이너를 치웁니다. 데이터 볼륨은 남깁니다.
 - 브로커가 안 떠도 API 배포는 실패시키지 않고 경고와 로그만 찍습니다.
 - `infra/mosquitto/mosquitto.server.conf`·`acl.server`는 배포 때마다 `/srv/signull/<env>/mosquitto/`로
-  복사됩니다. ACL·계정은 HUP으로 반영되지만 **리스너·TLS 설정을 바꾸면** 서버에서
-  `docker compose restart mosquitto`를 한 번 해야 합니다.
+  복사됩니다. 복사 전에 `mosquitto.server.conf`를 직전 배포본과 비교(`cmp`)해서 바뀌었으면
+  `docker compose restart mosquitto`(플러그인·리스너·TLS 반영, 게이트웨이 연결이 잠깐 끊김),
+  같으면 HUP(ACL·비밀번호 파일만 다시 읽음, 연결 유지)을 합니다. 재시작이 실패해도 경고만 찍습니다.
 - dev와 prod가 같은 EC2라 둘 다 켜면 8883이 겹칩니다. prod를 켤 일이 생기면 prod `.env`에
   `MQTT_TLS_PORT`를 다른 값으로 둡니다.
 
@@ -659,11 +660,83 @@ for p in 8100 3389 445 22; do nc -z "$gpu" $p && echo "$p 열림" || echo "$p �
    cd /srv/signull/dev && docker compose ps mosquitto && docker compose logs --tail=30 mosquitto
    ```
 
-### 게이트웨이 계정 발급
+### 자동 발급 준비 (S15P31B104-207, 사람 작업 1회)
 
-발급 API는 없습니다(담당자 인증 정책 미정). 운영자가 서버에서 직접 만듭니다.
+현장 노트북 계정은 서비스 API가 감독관 로그인 뒤 만듭니다(`infra/mosquitto/README.md`의 "자동 발급 계정").
+API는 브로커의 dynamic security 플러그인 관리자 `signull-api`로 내부 `mosquitto:1883`에 붙습니다.
+아래를 하기 전에도 배포는 안전합니다. 플러그인 파일이 없으면 브로커는 경고만 찍고 기존 계정으로 돌고,
+API는 발급 요청에 503(`MQTT_CREDENTIAL_UNAVAILABLE`)을 줍니다.
 
-1. gatewayId를 정합니다. `[A-Za-z0-9_-]{1,32}`, `sensor-bridge`는 쓸 수 없습니다.
+1. 플러그인 줄이 들어간 `mosquitto.server.conf`가 dev에 배포됐는지 확인합니다. 로그에
+   `Error loading Dynamic security plugin config`가 보이면 아직 파일이 없는 정상 상태입니다.
+   `Error: Unable to load auth plugin "/usr/lib/mosquitto_dynamic_security.so"`가 보이고 브로커가 계속 재시작되면
+   이미지 안 플러그인 경로가 다른 것입니다(로컬 2.0.22에서 경로가 틀리면 브로커가 바로 종료됨을 확인).
+   경로는 공식 Dockerfile 기준이고 서버 이미지에서는 **미확인**입니다. 이때 API 배포는 경고만 찍고 계속되며,
+   `docker compose exec mosquitto ls /usr/lib/ | grep dynamic`(브로커가 떠 있을 때) 또는
+   `docker run --rm eclipse-mosquitto:2 ls /usr/lib/`로 실제 경로를 확인해 conf를 고칩니다.
+
+   ```sh
+   cd /srv/signull/dev && docker compose ps mosquitto && docker compose logs --tail=50 mosquitto
+   ```
+
+2. 데이터 볼륨 안에 계정 파일을 만듭니다. 이미 떠 있는 브로커 컨테이너에 **uid 1883(mosquitto)으로** 들어가
+   만들므로 볼륨 이름을 몰라도 되고 파일 소유자가 처음부터 1883입니다. 비밀번호는 프롬프트로만
+   입력합니다(명령줄 인자로 주면 셸 기록·프로세스 목록에 남습니다). 긴 무작위 값을 쓰고 4번의 `.env`에
+   같은 값을 넣습니다.
+
+   ```sh
+   cd /srv/signull/dev
+   docker compose exec -u 1883:1883 mosquitto \
+     mosquitto_ctrl dynsec init /mosquitto/data/dynamic-security.json signull-api
+   docker compose exec -u 1883:1883 mosquitto chmod 600 /mosquitto/data/dynamic-security.json
+   docker compose exec mosquitto ls -ln /mosquitto/data/dynamic-security.json   # -rw------- 1883 1883
+   ```
+
+   - `The client 'signull-api' has been created in the file ...` 문구가 나오면 성공입니다. 파일이 이미 있으면
+     덮어쓰지 않고 `Unable to open ... (File exists)`를 찍습니다. 두 경우 모두 종료 코드가 0이라(로컬 2.0.22 확인)
+     문구로 판단합니다.
+   - root로 만들면(`-u` 없이) 파일이 root 소유가 됩니다. 공식 이미지 시작 스크립트가 root로 시작할 때
+     `/mosquitto`를 `mosquitto` 소유로 바꾸긴 하지만(Dockerfile 기준, 서버 미확인) 그에 기대지 않고 1883으로 만듭니다.
+     1883으로 `Permission denied`가 나면 `docker compose exec mosquitto ls -ldn /mosquitto/data`로 소유자를 보고,
+     1883이 아니면 `docker compose exec mosquitto chown 1883:1883 /mosquitto/data` 뒤 다시 합니다.
+   - Compose profile 때문에 `no such service`가 나오면 `docker compose --profile mqtt exec ...`로 합니다(서버 미확인).
+
+3. 브로커를 한 번 다시 시작해 플러그인이 파일을 읽게 하고 관리자 접속을 확인합니다.
+
+   ```sh
+   docker compose restart mosquitto
+   docker compose logs --tail=30 mosquitto | grep -i dynamic   # 아무것도 안 나와야 정상
+   # 비밀번호 프롬프트. signull-api 만 보이면 정상입니다.
+   docker compose exec mosquitto mosquitto_ctrl -h localhost -p 1883 -u signull-api dynsec listClients
+   ```
+
+4. `/srv/signull/dev/.env`에 두 줄을 더합니다(따옴표 없이). `SIGNULL_ENV=dev`는 중계기 설정으로 이미 있습니다.
+
+   ```sh
+   MQTT_ADMIN_PASSWORD=<2번에서 입력한 비밀번호>
+   MQTT_PUBLIC_HOST=k15b104.p.ssafy.io
+   ```
+
+   api 컨테이너는 `env_file: .env`로 읽으므로 다음 dev 배포(또는 `deploy-dev` 수동 실행) 뒤 반영됩니다.
+   나머지(`MQTT_ADMIN_URL`=`tcp://mosquitto:1883`, `MQTT_ADMIN_USERNAME`=`signull-api`, `MQTT_PUBLIC_PORT`=`8883`)는
+   API 기본값을 씁니다.
+
+5. 확인: 감독관으로 노트북 프로그램에 로그인해 관측 전송 상태에 gatewayId(`pr<숫자>-<16진수 8자리>`)가
+   보이는지, `listClients`에 그 이름이 생기는지, 중계기 로그에 수신이 찍히는지 봅니다.
+
+- 회수: `mosquitto_ctrl ... dynsec disableClient <이름>`(연결 끊고 재접속 막음) 또는 `deleteClient <이름>`.
+  명령은 `infra/mosquitto/README.md`의 "자동 발급 계정 회수". 만료된 계정은 API가 주기적으로 끕니다.
+- 관리자 비밀번호를 바꾸려면 `mosquitto_ctrl ... dynsec setClientPassword signull-api`(프롬프트) 뒤 `.env`를 같은
+  값으로 고치고 api를 다시 띄웁니다.
+- 파일을 지우거나 볼륨을 지우면 자동 발급 계정이 모두 사라집니다. 노트북은 다음 요청 때 다시 받습니다.
+
+### 게이트웨이 계정 수동 발급
+
+현장 노트북은 위의 자동 발급을 씁니다. 감독관 로그인 없이 쓰는 실험실 게이트웨이처럼 수동 계정이 필요할 때만
+운영자가 서버에서 직접 만듭니다.
+
+1. gatewayId를 정합니다. `[A-Za-z0-9_-]{1,32}`, `sensor-bridge`와 자동 발급 형식
+   `^pr[0-9]{1,19}-[0-9a-f]{8}$`는 쓸 수 없습니다(같은 이름이 플러그인에 생기면 플러그인 쪽이 먼저 인증됩니다).
 2. 비밀번호 파일에 계정을 추가합니다(`-c` 없이). 비밀번호는 프롬프트로 입력하고
    셸 기록·Mattermost·Jira에 남기지 않습니다.
 
@@ -681,6 +754,8 @@ for p in 8100 3389 445 22; do nc -z "$gpu" $p && echo "$p 열림" || echo "$p �
 ### 아직 안 된 것
 
 - 브로커 동작(허용·거부·TLS)은 **실제 서버에서 아직 확인하지 않았습니다.** 작성 환경에 docker가 없었습니다.
+  S15P31B104-207에서 같은 설정 파일을 로컬 빌드 mosquitto 2.0.22·자체 서명 인증서로 돌려 비밀번호 파일·자동 발급
+  계정의 허용·거부를 확인했습니다. 서버 이미지의 플러그인 경로와 위 1회 준비 명령은 서버에서 미확인입니다.
 - 인증서 갱신 뒤 브로커 재시작이 자동이 아닙니다.
 - 중계기(`sensor-bridge`)를 Compose에 넣는 일, 운영 브로커 위치는 별도 결정입니다.
 
