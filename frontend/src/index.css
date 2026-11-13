@@ -170,6 +170,8 @@ a { color: inherit; }
 .floor .sensor-dot { fill: var(--blue); }
 .floor .sensor-dot.offline { fill: var(--red); }
 .floor .sensor text, .floor .marker text { font-size: 0.17px; fill: var(--blue); }
+/* 센서 이름 글자는 바닥(중립 회색)과 4.5:1 넘게 조금 더 진한 파랑 (S15P31B104-206) */
+.floor .sensor text { fill: #3563c9; }
 /* 센서 연결 상태 (FloorPlan data-tone, S15P31B104-206). 빨강은 신호에만 쓰고, 상태는 파랑·호박색·회색 + 테두리 모양으로 나눈다.
    감독관 화면(.proctor-home)은 --orange 를 적갈색(신호 색)으로 덮어써서, 연결 중·지연 색은 따로 둔다 */
 :root { --sensor-wait: #d48a00; }
@@ -177,13 +179,13 @@ a { color: inherit; }
 .floor .sensor[data-tone='online'] .sensor-dot { fill: var(--blue); }
 .floor .sensor[data-tone='waiting'] .sensor-ring { stroke: var(--sensor-wait); stroke-width: 0.03; stroke-dasharray: 0.09 0.06; }
 .floor .sensor[data-tone='waiting'] .sensor-dot { fill: var(--sensor-wait); }
-.floor .sensor[data-tone='waiting'] text { fill: var(--sensor-wait); }
+.floor .sensor[data-tone='waiting'] text { fill: #9a6000; } /* 글자는 바닥과 4.5:1 넘게 더 진한 호박색 */
 /* 응답 없음은 감독관이 알아야 하는 문제라 진한 회청색(--muted, 글자 대비 6:1), 제외는 일부러 뺀 센서라 흐린 회색 */
 .floor .sensor[data-tone='offline'] .sensor-ring, .floor .sensor[data-tone='excluded'] .sensor-ring { fill: #f3f4f6; stroke: var(--muted); stroke-width: 0.03; stroke-dasharray: 0.09 0.06; }
 .floor .sensor[data-tone='offline'] .sensor-dot, .floor .sensor[data-tone='excluded'] .sensor-dot { fill: #fff; stroke: var(--muted); stroke-width: 0.03; }
 .floor .sensor[data-tone='offline'] text { fill: var(--muted); }
 .floor .sensor[data-tone='excluded'] .sensor-ring, .floor .sensor[data-tone='excluded'] .sensor-dot { stroke: #c3c7cf; }
-.floor .sensor[data-tone='excluded'] text { fill: #8a8d96; }
+.floor .sensor[data-tone='excluded'] text { fill: #6f7380; }
 .floor .sensor .sensor-state { font-size: 0.13px; font-weight: 600; }
 
 /* 평면도 범례 (SensorLegend). 모양은 위 .sensor[data-tone] 과 같다 */
