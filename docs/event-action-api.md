@@ -4,7 +4,7 @@ S15P31B104-28 · ACTION-01 중 확인 기록 범위. 기존 상세 명세 v0.1�
 
 ## 제공 범위와 미정 사항
 
-- 본부의 `HQ_ACK`, 복도 담당자의 `HALLWAY_ACK`를 서로 다른 이력으로 저장합니다. 메모는 각 확인 이력의 선택 필드이며 별도 `NOTE` 조치나 메모 수정·삭제 API를 추가하지 않습니다. 메모를 추가하려면 새 requestId로 새 확인 기록을 남깁니다.
+- 본부의 `HQ_ACK`, 복도 담당자의 `HALLWAY_ACK`, 배정 고사실 감독관의 `PROCTOR_ACK`(S15P31B104-203)를 서로 다른 이력으로 저장합니다. 메모는 각 확인 이력의 선택 필드이며 별도 `NOTE` 조치나 메모 수정·삭제 API를 추가하지 않습니다. 메모를 추가하려면 새 requestId로 새 확인 기록을 남깁니다.
 - 화면 조회는 확인을 기록하지 않습니다. 화면 진입/버튼 중 POST를 호출할 시점은 팀 결정 사항입니다.
 - 확인 기록과 사건 상태는 별개입니다. `OPEN → REVIEWING`을 포함한 상태 전이·종결 정책은 아직 적용하지 않습니다. 확인 기록 저장만으로 `CLOSED`, 현장 결과, 부정행위를 확정하지 않습니다.
 - `RELAY`, `FIELD_RESULT`, `CORRECTION`은 기존 명세의 종류를 보존하되 처리 계약 미정으로 `409 POLICY_UNRESOLVED`입니다. 전달 채널·현장 결과 enum·직접 확인 예외·정정 규칙을 임의로 확정하지 않습니다.
@@ -12,7 +12,7 @@ S15P31B104-28 · ACTION-01 중 확인 기록 범위. 기존 상세 명세 v0.1�
 
 ## 권한
 
-두 경로 모두 Bearer 인증, 현재 DB 역할과 기관·시험·고사실 배정을 확인합니다. **기관 계정이 본부**이며 자기 기관의 사건에 `HQ_ACK`를 기록합니다. 기존 해당 시험 HQ도 호환합니다. `HALLWAY_ACK`는 해당 고사실에 현재 배정된 HALLWAY만 기록합니다. PROCTOR는 본부 확인·조치 조회 기능을 사용할 수 없습니다.
+두 경로 모두 Bearer 인증, 현재 DB 역할과 기관·시험·고사실 배정을 확인합니다. **기관 계정이 본부**이며 자기 기관의 사건에 `HQ_ACK`를 기록합니다. 기존 해당 시험 HQ도 호환합니다. `HALLWAY_ACK`는 해당 고사실에 현재 배정된 HALLWAY만 기록합니다. `PROCTOR_ACK`는 해당 고사실에 배정된 PROCTOR만 기록하며 시험 중에도 열려 있습니다(감독관 실시간 탐지 화면의 "확인했어요"). PROCTOR는 `PROCTOR_ACK` 외의 조치를 기록할 수 없고, 다른 역할은 `PROCTOR_ACK`를 기록할 수 없습니다. 확인은 이력만 남기며 사건 `status`·분석 결과를 바꾸지 않습니다. PROCTOR는 배정 고사실 사건의 조치 이력을 조회할 수 있습니다.
 
 ACK의 실제 수행자는 로그인한 본인으로 제한합니다. 기관은 `actor.organizationId`, 담당자는 `actor.operatorId`를 사용하며 둘 중 하나만 non-null로 전송합니다. ID와 유형이 인증 주체와 같아야 합니다. `actor.name/role`을 전송했다면 최초 저장 시 현재 DB 값과 같아야 하며 기관의 role은 ORG입니다. 저장 스냅샷과 recorder FK는 서버가 만듭니다. 요청의 `recorderOperatorId/recorderOrganizationId` 같은 추가 필드로 기록자를 지정할 수 없습니다. 알 수 없는 접근/배정 정책은 기존 권한 경계대로 거부합니다. 별도 본부 로그인은 만들지 않습니다.
 
@@ -32,7 +32,7 @@ ACK의 실제 수행자는 로그인한 본인으로 제한합니다. 기관은 
 |---|---|
 | eventId, actor.operatorId, actor.organizationId | 양의 BIGINT를 십진 문자열로 전송. 숫자 JSON, 0, 부호, 앞자리 0 거부 |
 | requestId | 표준 하이픈 형식 UUID. 같은 사건의 같은 요청 재시도에는 같은 값을 유지 |
-| actionType | 현재 저장 가능한 값은 HQ_ACK / HALLWAY_ACK |
+| actionType | 현재 저장 가능한 값은 HQ_ACK / HALLWAY_ACK / PROCTOR_ACK |
 | actedAt | 실제 행위 시각. 0001~9999년의 ISO 8601 UTC `Z` 문자열, 소수 초 1~9자리 허용. 기록 시각과 별도로 저장하며 시계 오차/허용 과거·미래 구간 정책은 추가하지 않음 |
 | actor | 객체, 기관은 organizationId/담당자는 operatorId 중 정확히 하나가 non-null. name(최대100자)/role(최대30자)은 선택 검증용 값. 서버 DB 값으로 스냅샷 생성 |
 | note | 생략/null 가능. 전송하면 비어 있지 않은 문자열, 최대4000 UTF-16 코드 단위. NUL 거부. 문자열 내용을 임의 trim/변경하지 않음 |

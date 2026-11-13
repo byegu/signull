@@ -2,6 +2,7 @@ import { lazy, Suspense, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { roomCloud } from '../api/hq';
 import { proctorLiveRoom, type ProctorLiveRoom } from '../api/proctorHome';
+import { useAuth } from '../app/authContext';
 import { FloorPlan, layoutPlanProps } from '../components/FloorPlan';
 import { RoomEvents, eventHits, eventSeatIds, useRoomEvents } from '../components/RoomEvents';
 import { Page } from '../components/Shell';
@@ -19,6 +20,8 @@ export function ProctorLivePage() {
 
 function LiveRoom({ wanted }: { wanted: string | null }) {
   const { data: room, error } = useAsync(() => proctorLiveRoom(wanted));
+  // 확인 기록(PROCTOR_ACK)은 로그인한 감독관 이름으로 남는다
+  const { user } = useAuth();
   // 새 사건은 실시간 알림을 받으면 바로, 아니면 5초마다 다시 읽는다
   const events = useRoomEvents(room?.roomId ?? null);
   const [view3d, setView3d] = useState(false);
@@ -70,7 +73,7 @@ function LiveRoom({ wanted }: { wanted: string | null }) {
           <p className="muted" style={{ margin: 0, fontSize: 12 }}>빨간 좌석은 신호가 잡힌 추정 위치예요. 실제 위치는 현장에서 확인해 주세요.</p>
         </section>
         <section className="card home-events">
-          <RoomEvents query={events} />
+          <RoomEvents query={events} ackAs={user?.subjectId} />
         </section>
       </div>
     </Page>

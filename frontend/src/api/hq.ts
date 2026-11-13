@@ -76,6 +76,11 @@ export const acknowledgeEvent = (eventId: string, organizationId: string, note: 
   serviceRequest<{ actionId: string; recordedAt: string; eventStatus: string }>('POST', `/events/${id(eventId)}/actions`, {
     requestId: crypto.randomUUID(), actionType: 'HQ_ACK', actedAt: new Date().toISOString(), actor: { organizationId: id(organizationId) }, note,
   });
+/** 배정 고사실 감독관의 사건 확인(PROCTOR_ACK). 이력만 남고 사건 상태는 바뀌지 않는다. docs/event-action-api.md */
+export const proctorAcknowledgeEvent = (eventId: string, operatorId: string) =>
+  serviceRequest<{ actionId: string; recordedAt: string; eventStatus: string }>('POST', `/events/${id(eventId)}/actions`, {
+    requestId: crypto.randomUUID(), actionType: 'PROCTOR_ACK', actedAt: new Date().toISOString(), actor: { operatorId: id(operatorId) },
+  });
 /** 교시 종료 접수(202). 실제 종료는 분석 서버 확인 뒤 세션별로 반영된다. docs/period-control-api.md */
 export const stopPeriod = (periodId: string) => serviceRequest<unknown>('POST', `/periods/${id(periodId)}/stop`, { commandId: crypto.randomUUID() });
 /** 세션(교시×고사실) 사건 목록. 고사실 목록(roomEvents)은 서버가 고른 "현재 세션"만 주므로, 교시를 고른 화면은 이걸 쓴다 */

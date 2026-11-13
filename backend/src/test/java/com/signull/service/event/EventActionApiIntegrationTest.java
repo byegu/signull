@@ -116,10 +116,25 @@ class EventActionApiIntegrationTest {
     }
     @Test void proctorMissingAuthAndWrongRoleCannotCreateAcknowledgement() {
         code(post(ack("HQ_ACK",1),null),401,"AUTH_REQUIRED");code(list(null),401,"AUTH_REQUIRED");
-        // 감독관은 배정 고사실 사건의 조치 이력을 볼 수 있지만 기록할 수는 없다
-        for(String bearer:List.of(token("OPERATOR",3))) {code(post(ack("HQ_ACK",1),bearer),403,"ACCESS_DENIED");code(list(bearer),200,null);}
+        // 감독관은 배정 고사실 사건의 조치 이력을 볼 수 있지만 본부 확인은 기록할 수 없다 (자기 확인은 PROCTOR_ACK)
+        for(String bearer:List.of(token("OPERATOR",3))) {code(post(ack("HQ_ACK",3),bearer),403,"ACCESS_DENIED");code(list(bearer),200,null);}
         code(post(ack("HQ_ACK",2),token("OPERATOR",2)),403,"ACCESS_DENIED");
         code(post(ack("HALLWAY_ACK",1),token("OPERATOR",1)),403,"ACCESS_DENIED");assertThat(count()).isZero();
+    }
+    @Test void proctorRecordsOwnAcknowledgementOnAssignedRoomEvenDuringExam() {
+        var before=event();var bearer=token("OPERATOR",3);
+        // 시험 중(준비 종료)에도 배정 고사실 사건은 확인할 수 있고, 사건 상태·분석 결과는 바뀌지 않는다
+        jdbc.execute("UPDATE exam SET status='RUNNING' WHERE exam_id=1");
+        var response=post(ack("PROCTOR_ACK",3),bearer);code(response,201,null);
+        assertThat(response.getBody().path("data").path("eventStatus").asText()).isEqualTo("OPEN");assertPreserved(before,1);
+        var row=list(bearer).getBody().path("data").path("items").get(0);
+        assertThat(row.path("actionType").asText()).isEqualTo("PROCTOR_ACK");assertThat(row.path("actor").path("role").asText()).isEqualTo("PROCTOR");
+        // 배정 밖 고사실(사건 4)은 거부, 감독관은 다른 확인 종류·정책 미정 조치를 쓸 수 없고, 다른 역할은 PROCTOR_ACK 를 쓸 수 없다
+        code(call(HttpMethod.POST,"/api/v1/events/4/actions",ack("PROCTOR_ACK",3),bearer),403,"ACCESS_DENIED");
+        for(String type:List.of("HQ_ACK","HALLWAY_ACK","RELAY")) code(post(ack(type,3),bearer),403,"ACCESS_DENIED");
+        code(post(ack("PROCTOR_ACK",1),token("OPERATOR",1)),403,"ACCESS_DENIED");
+        code(post(ack("PROCTOR_ACK",2),token("OPERATOR",2)),403,"ACCESS_DENIED");
+        assertThat(count()).isEqualTo(1);
     }
     @Test void organizationAcknowledgementKeepsActualRecorderAndOriginalReceipt() {
         var before=event();var input=organizationAck();

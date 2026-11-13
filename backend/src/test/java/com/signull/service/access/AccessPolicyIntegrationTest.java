@@ -76,7 +76,9 @@ class AccessPolicyIntegrationTest {
         policy.requireSession(proctor,1,PREPARATION_WRITE); policy.requireRoom(proctor,1,ROOM_READ);
         denied(()->policy.requireSession(proctor,2,PREPARATION_WRITE));
         policy.requireSession(proctor,1,EVENT_READ);
-        denied(()->policy.requireSession(proctor,1,ACTION_WRITE));
+        // 배정 고사실 사건 확인(PROCTOR_ACK)은 기록할 수 있다. 확인 종류 제한은 EventActionService 가 한다
+        policy.requireSession(proctor,1,ACTION_WRITE);
+        denied(()->policy.requireSession(proctor,2,ACTION_WRITE));
         denied(()->policy.requireExam(proctor,1,EXAM_MANAGE));
     }
     @Test void proctorCannotPrepareRunningSession() {
@@ -85,8 +87,8 @@ class AccessPolicyIntegrationTest {
         denied(()->policy.requireRoom(proctor,1,PREPARATION_WRITE));
         denied(()->policy.requireExam(proctor,1,PREPARATION_WRITE));
         denied(()->policy.requirePeriod(proctor,1,PREPARATION_WRITE));
-        // 시험 중에도 배정 고사실 모니터링(배치·사건 조회)은 열려 있다
-        policy.requireRoom(proctor,1,ROOM_READ); policy.requireSession(proctor,1,EVENT_READ);
+        // 시험 중에도 배정 고사실 모니터링(배치·사건 조회)과 사건 확인은 열려 있다
+        policy.requireRoom(proctor,1,ROOM_READ); policy.requireSession(proctor,1,EVENT_READ); policy.requireSession(proctor,1,ACTION_WRITE);
     }
     @Test void proctorCannotBypassAggregateOrPeriodStateMismatch() {
         jdbc.update("UPDATE exam_period SET status='RUNNING' WHERE period_id=1");
@@ -97,7 +99,8 @@ class AccessPolicyIntegrationTest {
     }
     @Test void guardReloadsRoleInsteadOfTrustingStalePrincipal() {
         jdbc.update("UPDATE exam_operator SET role='PROCTOR' WHERE operator_id=2");
-        denied(()->policy.requireSession(hall,1,ACTION_WRITE));
+        // 복도만 쓰는 기능. 저장된 주체(복도)가 아니라 DB의 현재 역할(감독관)로 판단해야 막힌다
+        denied(()->policy.requireSession(hall,1,DASHBOARD_READ));
     }
     @Test void unknownAssignmentRestrictionIsNotTreatedAsUnrestricted() {
         jdbc.update("UPDATE operator_room SET validity_json='{\"periodIds\":[\"1\"]}' WHERE operator_id=2 AND exam_room_id=1");
