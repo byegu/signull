@@ -13,6 +13,10 @@
 - 개인정보: Iot schema.py 의 금지 키나 MAC 형태 문자열이 있는 줄은 **기록·발행하지 않고** 건수만 센다.
   센서 펌웨어는 원래 이런 값을 내지 않는다. 내면 펌웨어 문제이므로 화면에 건수를 보여 준다.
 - MQTT 실패는 이 모듈 안에서만 다룬다. 호출자(agent.py)의 heartbeat 보고를 막지 않는다.
+- 자격 증명 교체(S15P31B104-207): update_credentials 는 새 값과 세대 번호만 바꾼다. 연결은 발행 스레드만 만지고,
+  다음 주기에 세대가 바뀐 것을 보고 정상 종료(DISCONNECT) 뒤 새 값으로 바로 다시 연결한다. gw_boot_id·기록 파일·seq·
+  확인 안 된 묶음은 그대로라 끊긴 사이 묶음은 같은 seq 로 다시 간다. 서버가 비밀번호를 바꾸며 기존 연결을 끊어도 같다.
+  CONNACK 이 인증 거부면 on_auth_refused() 를 부른다(지금 세대의 값으로 시도했을 때만).
 표준 라이브러리만 쓴다(mqtt_lite).
 """
 from __future__ import annotations
@@ -40,6 +44,8 @@ MAC_RE = re.compile(r"^([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}$|^[0-9A-Fa-f]{12}$"
 # ---- 사본 끝 ----
 
 ENVS = ("local", "dev", "prod")
+AUTH_REFUSED = (0x86, 0x87, 0x8A, 0x8C)   # 사용자명·비밀번호 틀림, 권한 없음, 차단됨, 인증 방식 오류
+CREDENTIAL_KEYS = ("host", "port", "tls", "username", "password")
 GATEWAY_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
 MAX_ITEMS = 2000                 # 서버(23) 한도와 같게 (J-5)
 MAX_PAYLOAD = 900 * 1024         # 브로커 message_size_limit 1 MiB 보다 여유를 둔다 (J-5)
@@ -145,18 +151,20 @@ class FileTail:
 class GatewayPublisher:
     """기록 스레드 + 발행 스레드. add_lines 는 큐에 넣기만 하므로 수신 루프를 막지 않는다.
 
-    cfg: env, gateway_id, host, port, tls, username, password(로컬 설정에서만, 출력하지 않음), keepalive(30).
+    cfg: env, gateway_id, host, port, tls, username, password(메모리에만 두고 출력하지 않음), keepalive(30).
     client_factory(**kw) → mqtt_lite.Client 와 같은 인터페이스. 테스트가 바꿔 끼운다.
+    on_auth_refused() → 브로커가 지금 자격 증명을 인증 거부했을 때 발행 스레드에서 부른다. 막지 않아야 한다.
     """
 
     def __init__(self, cfg: dict, record_dir: Path, header: dict | None = None, *, interval_s: float = 1.0,
                  max_items: int = MAX_ITEMS, max_payload: int = MAX_PAYLOAD, publish_timeout: float = 10.0,
                  reconnect_s: tuple[float, float] = (1.0, 30.0), client_factory=None, log=print,
-                 gw_boot_id: str | None = None, data_kind: str = "LIVE"):
+                 gw_boot_id: str | None = None, data_kind: str = "LIVE", on_auth_refused=None):
         self.env, self.gateway_id = cfg["env"], cfg["gateway_id"]
         self.up_topic = topic(self.env, self.gateway_id, "up")
         self.status_topic = topic(self.env, self.gateway_id, "status")
-        self.cfg = cfg
+        self.cfg = dict(cfg)
+        self.on_auth_refused = on_auth_refused
         self.gw_boot_id = gw_boot_id or new_boot_id()
         self.data_kind = data_kind
         self.interval_s, self.max_items, self.max_payload = interval_s, max_items, max_payload
@@ -179,6 +187,16 @@ class GatewayPublisher:
         self._threads: list[threading.Thread] = []
         self._retry_at = 0.0
         self._backoff = reconnect_s[0]
+        # 자격 증명 세대. update_credentials 가 올리고, 발행 스레드는 연결에 쓴 세대(_conn_gen)와 비교한다
+        self._cred_gen = 0
+        self._conn_gen = self._tried_gen = 0
+
+    def update_credentials(self, creds: dict) -> None:
+        """host·port·tls·username·password 만 바꾼다(다른 스레드에서 불러도 됨). gateway_id·env 는 바꿀 수 없다 —
+        바뀌면 호출자가 새 발행기를 만든다(새 gw_boot_id). 재연결은 발행 스레드가 다음 주기에 한다."""
+        with self.lock:
+            self.cfg = {**self.cfg, **{k: creds[k] for k in CREDENTIAL_KEYS if k in creds}}
+            self._cred_gen += 1
 
     # --- 입력 ---
     def add_lines(self, lines: list[dict]) -> None:
@@ -251,19 +269,28 @@ class GatewayPublisher:
 
     # --- 연결 ---
     def _ensure_connected(self) -> bool:
+        with self.lock:
+            cfg, gen = self.cfg, self._cred_gen
         c = self.client
-        if c is not None and c.connected:
+        if c is not None and c.connected and self._conn_gen == gen:
             return True
-        if c is not None:
+        if c is not None and c.connected:      # 자격 증명이 바뀜 → 정상 종료(Will 없음) 뒤 새 값으로
+            self.client = None
+            c.disconnect()
+            self._set(connected=False, error="새 자격 증명으로 다시 연결하는 중")
+        elif c is not None:
             self._drop(c.error or "연결 끊김")
+        if gen != self._tried_gen:             # 새 자격 증명은 재시도 간격을 기다리지 않는다
+            self._tried_gen = gen
+            self._retry_at, self._backoff = 0.0, self.reconnect_s[0]
         now = time.monotonic()
         if now < self._retry_at:
             return False
         will = mqtt_lite.Will(self.status_topic, status_payload(self.gateway_id, "offline"), qos=1, retain=True)
-        c = self.client_factory(self.cfg["host"], int(self.cfg.get("port") or 8883), self.gateway_id,
-                                keepalive=int(self.cfg.get("keepalive") or 30), clean_start=True,
-                                username=self.cfg.get("username") or None, password=self.cfg.get("password") or None,
-                                will=will, tls=bool(self.cfg.get("tls", True)), timeout=self.publish_timeout)
+        c = self.client_factory(cfg["host"], int(cfg.get("port") or 8883), self.gateway_id,
+                                keepalive=int(cfg.get("keepalive") or 30), clean_start=True,
+                                username=cfg.get("username") or None, password=cfg.get("password") or None,
+                                will=will, tls=bool(cfg.get("tls", True)), timeout=self.publish_timeout)
         try:
             c.connect()
             c.publish(self.status_topic, status_payload(self.gateway_id, "online"), qos=1, retain=True,
@@ -276,8 +303,11 @@ class GatewayPublisher:
             self._retry_at = time.monotonic() + self._backoff
             self._backoff = min(self._backoff * 2, self.reconnect_s[1])
             self._set(connected=False, error=self._why(e))
+            if (isinstance(e, mqtt_lite.ConnectRefused) and e.reason in AUTH_REFUSED and self.on_auth_refused
+                    and gen == self._cred_gen):
+                self.on_auth_refused()
             return False
-        self.client = c
+        self.client, self._conn_gen = c, gen
         self._backoff = self.reconnect_s[0]
         self._set(connected=True, error=None)
         self.log("MQTT 연결됨")

@@ -5,7 +5,7 @@
 서버 인증은 웹 로그인과 같은 감독관 이름·개인 접속 코드로 한다. 로그인한 감독관이 볼 수 있는 고사실의 센서만
 PUT /api/v1/rooms/{roomId}/sensor-heartbeats 로 올라간다(서버 전용 키를 노트북에 두지 않는다).
 
-- 상태 판정은 데이터그램 머리말(observer_id·boot_id·seq)만 읽는다. 관측 내용은 MQTT 관측 전송을 켰을 때만 해석·기록·발행하고
+- 상태 판정은 데이터그램 머리말(observer_id·boot_id·seq)만 읽는다. 관측 내용은 MQTT 관측 전송이 켜졌을 때만 해석·기록·발행하고
   화면·로그에는 출력하지 않는다.
 - 센서가 처음 보이거나 재부팅(boot_id 변경)하면 실험실 live 와 같은 설정 명령과 START 를 그 센서 주소로 보낸다.
   (센서 ID·키·Wi-Fi 는 보드에 저장된 값을 쓴다. 네트워크로 KEY·NET 명령은 보내지 않는다.)
@@ -15,10 +15,13 @@ PUT /api/v1/rooms/{roomId}/sensor-heartbeats 로 올라간다(서버 전용 키�
   센서당 설정 전송은 한 번에 하나·min_setup_gap_s 간격으로 제한한다. 현장 핫스팟을 신뢰하는 전제다.
 - 상태: 마지막 수신 후 stale_s 이하 ONLINE, offline_s 이하 DELAYED, 그 밖 OFFLINE.
   기본 3 s·10 s 는 실험실 live.health 의 **실측 전 시작값**(G-28 미결정)이다.
-- MQTT 관측 전송(S15P31B104-110)은 설정 "mqtt" 의 host·gateway_id 가 있을 때만 켠다. 켜면 데이터그램 본문을 해석해
-  (net_decode) 사용자 폴더의 <gw_boot_id>.jsonl 에 기록하고 108 계약 `up`·`status` 로 발행한다(gateway_publish).
-  꺼져 있으면 그 모듈들을 import 하지 않고 위의 머리말 처리만 한다(지시서 J-7, 제안·팀 확인 필요).
-  발행은 별도 스레드·큐라 브로커가 없거나 느려도 서버 보고(heartbeat)는 그대로 간다.
+- MQTT 관측 전송(S15P31B104-110)이 켜지면 데이터그램 본문을 해석해(net_decode) 사용자 폴더의 <gw_boot_id>.jsonl 에
+  기록하고 108 계약 `up`·`status` 로 발행한다(gateway_publish). 켜지기 전에는 그 모듈들을 import 하지 않는다(J-7).
+- 브로커 자격 증명(S15P31B104-207): 설정 "mqtt" 의 host 가 비어 있으면(기본) **자동 발급** — 로그인·고사실 선택 뒤
+  POST /api/v1/rooms/{roomId}/sensor-gateway-credentials 로 받는다. 비밀번호는 메모리에만 두고 설정 파일·로그·창에 쓰지 않는다.
+  host 가 있으면 예전처럼 설정 파일 값으로 켜는 **수동 모드**(실험실·로컬용)다.
+  발급 호출은 별도 스레드(CredentialKeeper)라 서버가 느리거나 실패해도 서버 보고(heartbeat)는 그대로 간다.
+  발행도 별도 스레드·큐라 브로커가 없거나 느려도 마찬가지다.
 Python 표준 라이브러리만 쓴다.
 """
 from __future__ import annotations
@@ -26,6 +29,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import secrets
 import socket
 import struct
 import threading
@@ -33,6 +37,7 @@ import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 
 from forward import iso
@@ -54,13 +59,16 @@ DEFAULTS = {
     "report_s": 1.0,
     "keepalive_s": 10.0,
     "min_setup_gap_s": 2.0,
-    # MQTT 관측 전송. host·gateway_id 가 비면 꺼짐. password 는 이 설정 파일에만 두고 화면·로그에 내지 않는다.
-    # username 은 비우면 gateway_id 를 쓴다. 브로커 ACL 이 `signull/+/v1/gw/%u/...`(사용자명=게이트웨이 ID)만 허용하기 때문
+    # MQTT 관측 전송 수동 모드(실험실·로컬용). host 가 비면(기본) 서버에서 자격 증명을 자동으로 받는다.
+    # 수동일 때 password 는 이 설정 파일에만 두고 화면·로그에 내지 않는다. username 은 비우면 gateway_id 를 쓴다.
+    # 브로커 ACL 이 `signull/+/v1/gw/%u/...`(사용자명=게이트웨이 ID)만 허용하기 때문
     "mqtt": {"host": "", "port": 8883, "tls": True, "env": "dev", "gateway_id": "", "username": "", "password": ""},
     "record_dir": "",    # 관측 원본 JSONL 폴더. 비면 설정 파일 옆 records
+    "device_key": "",    # 자동 발급용 노트북 식별값(16자리 소문자 hex, 비밀값 아님). 비면 처음 켤 때 만든다
 }
 MQTT_ENVS = ("local", "dev", "prod")
 GATEWAY_ID = re.compile(r"[A-Za-z0-9_-]{1,32}")
+DEVICE_KEY = re.compile(r"[0-9a-f]{16}")
 
 
 def config_path() -> Path:
@@ -99,9 +107,41 @@ def save_config(cfg: dict, path: Path | None = None) -> None:
     os.replace(tmp, path)
 
 
-def mqtt_enabled(cfg: dict) -> bool:
+def mqtt_manual(cfg: dict) -> bool:
+    """설정 파일에 브로커 주소가 있으면 수동 모드(실험실·로컬). 없으면 서버 자동 발급."""
     m = cfg.get("mqtt") or {}
-    return bool(str(m.get("host", "")).strip() and str(m.get("gateway_id", "")).strip())
+    return bool(str(m.get("host", "")).strip())
+
+
+def ensure_device_key(cfg: dict, path: Path | None = None) -> str:
+    """자동 발급용 노트북 식별값. 처음 한 번 만들어 설정 파일 최상위 device_key 에 저장한다(비밀값 아님)."""
+    key = str(cfg.get("device_key") or "")
+    if not DEVICE_KEY.fullmatch(key):
+        key = cfg["device_key"] = secrets.token_hex(8)
+        try:
+            save_config(cfg, path)
+        except OSError:   # 저장 못 해도 이번 실행은 이 값으로(다음 실행 때 새 게이트웨이 ID 가 될 수 있다)
+            pass
+    return key
+
+
+def parse_instant(v) -> float:
+    """서버 시각(ISO-8601 UTC 'Z', 소수 초 9자리까지, 또는 epoch 초) → epoch 초. Python 3.10 도 읽게 고친다."""
+    if isinstance(v, (int, float)) and not isinstance(v, bool):
+        return float(v)
+    s = str(v).strip()
+    s = re.sub(r"(\.\d{6})\d+", r"\1", s)
+    if s.endswith(("Z", "z")):
+        s = s[:-1] + "+00:00"
+    t = datetime.fromisoformat(s)
+    if t.tzinfo is None:
+        raise ValueError("시간대 없는 시각")
+    return t.timestamp()
+
+
+def refresh_delay(life_s: float, min_gap_s: float = 30.0) -> float:
+    """남은 수명 life_s 인 자격 증명을 다시 받을 때까지 기다릴 초. 만료 max(60 s, 수명 10%) 전, 최소 min_gap_s."""
+    return max(min_gap_s, life_s - max(60.0, life_s * 0.1))
 
 
 def mqtt_username(m: dict) -> str:
@@ -205,10 +245,12 @@ class ServiceClient:
         self.timeout = timeout
         self.token: str | None = None
 
-    def call(self, method: str, path: str, body: dict | None = None, auth: bool = True) -> dict:
+    def call(self, method: str, path: str, body: dict | None = None, auth: bool = True, token: str | None = None) -> dict:
+        """token 을 주면 그 토큰으로 부른다(다른 스레드가 재로그인해 바뀐 토큰과 401 을 구분하려고)."""
         headers = {"Content-Type": "application/json", "Accept": "application/json"}
-        if auth and self.token:
-            headers["Authorization"] = f"Bearer {self.token}"
+        token = token or self.token
+        if auth and token:
+            headers["Authorization"] = f"Bearer {token}"
         data = json.dumps(body).encode("utf-8") if body is not None else None
         req = urllib.request.Request(self.service + "/api/v1" + path, data=data, method=method, headers=headers)
         with urllib.request.urlopen(req, timeout=self.timeout) as r:
@@ -231,12 +273,139 @@ class ServiceClient:
             out.append((str(rid), self.call("GET", f"/rooms/{rid}").get("name") or f"고사실 {rid}"))
         return out
 
+    def gateway_credentials(self, room_id: str, device_key: str, token: str) -> dict:
+        """MQTT 자격 증명 발급(S15P31B104-207). 응답에 비밀번호가 있으므로 결과를 출력하지 않는다."""
+        return self.call("POST", f"/rooms/{room_id}/sensor-gateway-credentials", {"deviceKey": device_key}, token=token)
+
+
+FORBIDDEN_LINE = "관측 전송: 권한이 없거나 서버 준비 중이에요"
+
+
+def credential_from(data: dict) -> dict:
+    """발급 응답 → 발행기 설정. 형식이 틀리면 ValueError(메시지에 값을 넣지 않는다)."""
+    gid = str(data.get("gatewayId") or "")
+    port, tls = data.get("port"), data.get("tls")
+    if not (GATEWAY_ID.fullmatch(gid) and data.get("username") == gid and str(data.get("host") or "").strip()
+            and isinstance(port, int) and not isinstance(port, bool) and 1 <= port <= 65535 and isinstance(tls, bool)
+            and data.get("env") in MQTT_ENVS and isinstance(data.get("password"), str) and data["password"]):
+        raise ValueError("발급 응답 형식이 맞지 않음")
+    return {"host": str(data["host"]).strip(), "port": port, "tls": tls, "env": data["env"], "gateway_id": gid,
+            "username": gid, "password": data["password"], "expires": parse_instant(data.get("expiresAt"))}
+
+
+class CredentialKeeper:
+    """자동 발급 모드에서 MQTT 자격 증명을 받고 갱신한다(별도 스레드, S15P31B104-207 계약 §4).
+
+    - 로그인·고사실 선택이 끝나면(보고 스레드가 한다) 발급을 부른다. 로그인 정보·고사실이 바뀌면 바로 다시 부른다.
+    - 200: 발행기를 시작하거나(처음·gatewayId·env 가 바뀜 → 새 gw_boot_id) 자격 증명만 바꾼다(같은 gw_boot_id·기록 파일).
+      만료 max(60 s, 수명 10%) 전에 다시 부른다.
+    - 404·503·연결 실패·형식 오류: "서버 준비 중", retry_s(5분)마다. 이미 받은 자격 증명이 있으면 그대로 쓴다.
+    - 401: 토큰을 비워 보고 스레드의 재로그인을 기다린 뒤 다시. 새 토큰에서도 401 이면 retry_s 뒤.
+    - 403: "권한이 없거나 서버 준비 중" 으로 표시만 달리하고 404·503 과 같이 retry_s 마다 다시 부른다.
+      서버에 이 API 가 배포되기 전에는 미등록 경로라 403 이 오고, 없는 고사실도 403 이라 권한 없음과 구분할 수 없다.
+    - 브로커 인증 거부(on_auth_refused): 마지막 요청에서 min_gap_s(30 s) 지나면 바로 다시. 서버 준비 중일 때는 retry_s 를 따른다.
+    비밀번호는 발행기 메모리에만 있고 agent.cfg·설정 파일·로그·상태 문구에 들어가지 않는다.
+    보고 스레드와는 auth_lock 을 잠깐(값 읽기·토큰 비우기)만 같이 쓴다. 네트워크 호출 중에는 잠그지 않는다.
+    """
+
+    def __init__(self, agent: "Agent", retry_s: float = 300.0, min_gap_s: float = 30.0, tick_s: float = 1.0):
+        self.agent = agent
+        self.retry_s, self.min_gap_s, self.tick_s = retry_s, min_gap_s, tick_s
+        self.wake = threading.Event()
+        self.state, self.reason = "wait", None   # wait·on·preparing·forbidden(403, 재시도는 preparing 과 같음)
+        self.gateway_id: str | None = None
+        self.calls = 0
+        self._key = None                # (ServiceClient, room_id) — 바뀌면 로그인·고사실이 바뀐 것
+        self._next = 0.0                # 다음 정기 요청(monotonic)
+        self._last = -1e9               # 마지막 요청 시각
+        self._failing = False           # 서버 준비 중이면 인증 거부가 와도 retry_s 를 따른다
+        self._refused = False
+        self._unauthorized = 0
+        self.thread: threading.Thread | None = None
+
+    def start(self) -> None:
+        self.thread = threading.Thread(target=self._loop, name="gw-credential", daemon=True)
+        self.thread.start()
+
+    def on_auth_refused(self) -> None:
+        """발행 스레드에서 부른다 — 표시만 하고 바로 돌아간다."""
+        self._refused = True
+        self.wake.set()
+
+    def _loop(self) -> None:
+        stop = self.agent.stop_event
+        while not stop.is_set():
+            try:
+                self.step()
+            except Exception as e:  # noqa: BLE001 — 이 스레드는 멈추지 않는다(보고와 무관)
+                self._set("preparing", f"{e.__class__.__name__}")
+                self._next = time.monotonic() + self.retry_s
+            self.wake.wait(self.tick_s)
+            self.wake.clear()
+
+    def step(self) -> None:
+        a = self.agent
+        with a.auth_lock:
+            client, token = a.client, a.client.token
+            room = a.cfg.get("room_id") if a.room_name else ""
+        if not token or not room:
+            return
+        now = time.monotonic()
+        key = self._key
+        if key is None or key[0] is not client or key[1] != room:
+            self._key, self._unauthorized = (client, room), 0
+        elif not ((self._refused and not self._failing and now - self._last >= self.min_gap_s) or now >= self._next):
+            return
+        self.request(client, room, token)
+
+    def request(self, client: ServiceClient, room: str, token: str) -> None:
+        a = self.agent
+        self._last, self._refused = time.monotonic(), False
+        self.calls += 1
+        try:
+            cred = credential_from(client.gateway_credentials(room, a.device_key, token))
+        except urllib.error.HTTPError as e:
+            if e.code == 401 and self._unauthorized == 0:
+                self._unauthorized = 1
+                with a.auth_lock:   # 보고 스레드가 이미 새 토큰을 받았으면 지우지 않는다
+                    if a.client is client and client.token == token:
+                        client.token = None
+                self._next = 0.0    # 새 토큰이 생기면 바로 다시
+                return
+            self._unavailable(f"HTTP {e.code}", "forbidden" if e.code == 403 else "preparing")
+            return
+        except (urllib.error.URLError, OSError, ValueError) as e:
+            self._unavailable(e.__class__.__name__)
+            return
+        self._unauthorized, self._failing = 0, False
+        expires = cred.pop("expires")
+        a.apply_credentials(cred, self)
+        self.gateway_id = cred["gateway_id"]
+        self._set("on", None)
+        self._next = time.monotonic() + refresh_delay(expires - time.time(), self.min_gap_s)
+
+    def _unavailable(self, why: str, state: str = "preparing") -> None:
+        self._failing, self._unauthorized = True, 0
+        self._next = time.monotonic() + self.retry_s
+        if self.state != "on":
+            self._set(state, why)
+        else:   # 이미 받은 자격 증명으로 계속 보낸다(만료되면 브로커가 거부)
+            self.agent.log(f"관측 전송 자격 증명 갱신 실패({why}), {self.retry_s:.0f}초 뒤 다시")
+
+    def _set(self, state: str, reason: str | None) -> None:
+        if state != self.state:
+            self.agent.log({"on": "관측 전송 자격 증명 받음", "preparing": "관측 전송: 서버 준비 중",
+                            "forbidden": FORBIDDEN_LINE, "wait": "관측 전송: 로그인 확인 중"}[state]
+                           + (f" ({reason})" if reason else ""))
+        self.state, self.reason = state, reason
+
 
 class Agent:
     """UDP 수신 스레드 + 서버 보고 스레드. 화면은 snapshot() 을 읽는다."""
 
-    def __init__(self, cfg: dict, log=print):
+    def __init__(self, cfg: dict, log=print, config_file: Path | None = None):
         self.cfg = cfg
+        self.config_file = config_file   # device_key 저장 위치. None 이면 config_path()
         self.log = log
         self.tracker = Tracker(dict(cfg["nodes"]), float(cfg["stale_s"]), float(cfg["offline_s"]))
         self.stop_event = threading.Event()
@@ -256,6 +425,9 @@ class Agent:
         self.net_decode = None
         self.mqtt_error: str | None = None
         self.decode_errors = 0
+        self.gateway_lock = threading.Lock()   # 발행기 교체(자격 증명 스레드)와 종료가 겹치지 않게
+        self.device_key = ""
+        self.keeper: CredentialKeeper | None = None if mqtt_manual(cfg) else CredentialKeeper(self)
 
     # --- 수신 ---
     def open_socket(self) -> None:
@@ -325,13 +497,15 @@ class Agent:
                 continue
             if self.tracker.on_datagram(oid, boot, addr, time.monotonic()):
                 self.request_setup(oid, addr)
-            if self.gateway is not None:
-                self.forward(data)
+            gw = self.gateway
+            if gw is not None:
+                self.forward(data, gw)
 
     # --- MQTT 관측 전송 (켰을 때만) ---
     def start_gateway(self) -> None:
-        """설정이 있으면 기록·발행 스레드를 시작한다. 실패해도 heartbeat 보고는 계속한다(화면에 이유만)."""
-        if not mqtt_enabled(self.cfg):
+        """수동 모드(설정 파일에 브로커 주소)면 기록·발행 스레드를 시작한다. 실패해도 heartbeat 보고는 계속한다(화면에 이유만).
+        자동 발급 모드는 CredentialKeeper 가 자격 증명을 받은 뒤 apply_credentials 로 시작한다."""
+        if not mqtt_manual(self.cfg):
             return
         m = dict(self.cfg["mqtt"])
         err = mqtt_config_error(m)
@@ -341,35 +515,78 @@ class Agent:
             return
         m["username"] = mqtt_username(m)
         try:
-            import gateway_publish   # J-7: MQTT 를 켰을 때만 불러온다
-            import net_decode
-            self.net_decode = net_decode
-            self.gateway = gateway_publish.GatewayPublisher(
-                m, record_dir(self.cfg), {"listen_port": int(self.cfg["listen_port"]), "nodes": list(self.tracker.nodes)},
-                log=self.log)
+            self.gateway = self.new_publisher(m)
             self.gateway.start()
         except Exception as e:  # noqa: BLE001 — 설치본에 파일이 빠졌거나 기록 폴더를 못 만든 경우
             self.gateway, self.mqtt_error = None, f"관측 전송을 시작하지 못했어요 ({e.__class__.__name__})"
 
-    def forward(self, data: bytes) -> None:
+    def new_publisher(self, m: dict, on_auth_refused=None):
+        import gateway_publish   # J-7: MQTT 를 켤 때만 불러온다
+        import net_decode
+        self.net_decode = net_decode
+        return gateway_publish.GatewayPublisher(
+            m, record_dir(self.cfg), {"listen_port": int(self.cfg["listen_port"]), "nodes": list(self.tracker.nodes)},
+            log=self.log, on_auth_refused=on_auth_refused)
+
+    def apply_credentials(self, cred: dict, keeper: CredentialKeeper) -> None:
+        """자동 발급 결과 적용(자격 증명 스레드). 같은 게이트웨이·환경이면 자격 증명만 바꾸고(같은 gw_boot_id·기록 파일),
+        처음이거나 gatewayId·env 가 바뀌었으면 새 발행기를 먼저 띄워 바꿔 끼운 뒤 이전 것을 멈춘다(그 사이 줄을 잃지 않게)."""
+        with self.gateway_lock:
+            if self.stop_event.is_set():
+                return
+            old = self.gateway
+            if old is not None and old.gateway_id == cred["gateway_id"] and old.env == cred["env"]:
+                old.update_credentials(cred)
+                return
+            try:
+                new = self.new_publisher(cred, on_auth_refused=keeper.on_auth_refused)
+                new.start()
+            except Exception as e:  # noqa: BLE001
+                self.mqtt_error = f"관측 전송을 시작하지 못했어요 ({e.__class__.__name__})"
+                return
+            self.gateway, self.mqtt_error = new, None
+            self.log(f"관측 전송 시작: {cred['gateway_id']}")
+        if old is not None:
+            old.stop(timeout=3)
+
+    def forward(self, data: bytes, gw=None) -> None:
         """데이터그램 본문 → 기록 줄 → 기록·발행 큐. 큐에 넣기만 하므로 수신 루프를 막지 않는다."""
-        nd = self.net_decode
+        nd, gw = self.net_decode, gw or self.gateway
         try:
             dg = nd.parse(data)
-            self.gateway.add_lines(nd.datagram_lines(dg, nd.port_name(self.cfg["listen_port"], dg.observer_id),
-                                                     int(time.time() * 1000)))
+            gw.add_lines(nd.datagram_lines(dg, nd.port_name(self.cfg["listen_port"], dg.observer_id),
+                                           int(time.time() * 1000)))
         except Exception:  # noqa: BLE001 — 해석 못 한 데이터그램은 세기만 한다(내용은 출력하지 않음)
             self.decode_errors += 1
 
     def mqtt_status(self) -> dict | None:
-        """화면용. MQTT 를 켜지 않았으면 None."""
-        if self.gateway is None:
+        """화면용. MQTT 를 켜지 않았으면 None. 비밀번호는 들어가지 않는다."""
+        gw = self.gateway
+        if gw is None:
             return {"connected": False, "error": self.mqtt_error} if self.mqtt_error else None
-        return {**self.gateway.snapshot(), "decode_errors": self.decode_errors}
+        return {**gw.snapshot(), "gateway_id": gw.gateway_id, "decode_errors": self.decode_errors}
+
+    def mqtt_line(self) -> tuple[bool | None, str]:
+        """창의 관측 전송 상태 한 줄 (켜짐이면 True, 문제면 False, 기다리는 중이면 None)."""
+        st, k = self.mqtt_status(), self.keeper
+        if st is not None and "gateway_id" in st:
+            if st["connected"]:
+                return True, f"관측 전송 켜짐 · {st['gateway_id']}"
+            return False, f"관측 전송 꺼짐 · {st['gateway_id']}: {st.get('error') or '연결 중'}"
+        if st is not None:
+            return False, f"관측 전송 꺼짐: {st['error']}"
+        if k is None:
+            return None, ""
+        if k.state == "forbidden":
+            return False, FORBIDDEN_LINE
+        if k.state == "preparing":
+            return None, "관측 전송: 서버 준비 중"
+        return None, "관측 전송 꺼짐: 로그인·고사실 확인 중"
 
     # --- 로그인 ---
     def set_credentials(self, service: str, name: str, code: str) -> None:
-        """화면에서 다시 입력했을 때. 다음 보고 때 새로 로그인하고 고사실을 다시 고른다."""
+        """화면에서 다시 입력했을 때. 다음 보고 때 새로 로그인하고 고사실을 다시 고른다.
+        새 ServiceClient 라 자격 증명 스레드도 다시 발급받는다(다른 감독관이면 새 gatewayId)."""
         with self.auth_lock:
             self.cfg.update(service=service, name=name, code=code, room_id="")
             self.client = ServiceClient(service)
@@ -447,6 +664,9 @@ class Agent:
     def start(self) -> None:
         self.open_socket()
         self.start_gateway()
+        if self.keeper is not None:
+            self.device_key = ensure_device_key(self.cfg, self.config_file)
+            self.keeper.start()
         threading.Thread(target=self.receive_loop, daemon=True).start()
         self.report_thread = threading.Thread(target=self.report_loop, daemon=True)
         self.report_thread.start()
@@ -466,9 +686,11 @@ class Agent:
             except OSError:
                 pass
         self.report_once(all_offline=True)
-        if self.gateway is not None:     # 남은 줄을 기록·발행하고 status offline 을 알린 뒤 끊는다
+        with self.gateway_lock:          # 자격 증명 스레드가 발행기를 바꾸는 중이면 끝난 뒤
+            gw = self.gateway
+        if gw is not None:               # 남은 줄을 기록·발행하고 status offline 을 알린 뒤 끊는다
             try:
-                self.gateway.stop(timeout=3)
+                gw.stop(timeout=3)
             except Exception:  # noqa: BLE001
                 pass
         if self.sock:
