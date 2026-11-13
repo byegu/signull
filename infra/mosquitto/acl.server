@@ -1,0 +1,16 @@
+# 서버 브로커 토픽 ACL. 사용자 이름은 적지 않고 %u(접속한 사용자 이름) 패턴만 씁니다.
+# 토픽 형식은 센서 MQTT 계약 초안(docs/sensor-mqtt-contract.md §2, S15P31B104-108)을 따릅니다.
+#   signull/{env}/v1/gw/{gatewayId}/up|status
+# 게이트웨이 계정의 사용자 이름 = gatewayId 입니다. 그래서 자기 토픽에만 쓸 수 있습니다.
+# 적히지 않은 것은 모두 거부됩니다(구독·발행 모두).
+
+# 게이트웨이: 자기 gatewayId 의 up·status 에만 발행. 읽기 권한은 없습니다.
+# status 의 Will 메시지도 이 규칙으로 검사됩니다.
+pattern write signull/+/v1/gw/%u/up
+pattern write signull/+/v1/gw/%u/status
+
+# 중계기: 모든 게이트웨이의 up·status 를 읽기만 합니다. 이름은 sensor-bridge 로 고정합니다.
+# 위 pattern 은 모든 사용자에게 적용되므로 게이트웨이 ID 로 sensor-bridge 를 발급하지 않습니다.
+user sensor-bridge
+topic read signull/+/v1/gw/+/up
+topic read signull/+/v1/gw/+/status

@@ -36,5 +36,25 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  # 센서 게이트웨이용 MQTT 브로커(S15P31B104-204). profile 이 켜졌을 때만 뜹니다.
+  # deploy.sh 가 dev 에서 비밀번호 파일이 있을 때만 켜고, prod 에서는 기본으로 끕니다.
+  # 설정·ACL 은 deploy.sh 가 ./mosquitto/ 에 복사합니다. 계정·인증서는 infra/mosquitto/README.md.
+  mosquitto:
+    image: eclipse-mosquitto:2
+    profiles: ["mqtt"]
+    volumes:
+      - ./mosquitto/mosquitto.server.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./mosquitto/acl.server:/mosquitto/config/acl:ro
+      # 비밀번호 파일과 TLS 인증서는 레포 밖, 서버에만 있습니다.
+      - ${MQTT_PASSWD_FILE:-./mqtt/passwd}:/mosquitto/config/passwd:ro
+      - ${MQTT_TLS_CERT:-/etc/letsencrypt/live/k15b104.p.ssafy.io/fullchain.pem}:/mosquitto/certs/fullchain.pem:ro
+      - ${MQTT_TLS_KEY:-/etc/letsencrypt/live/k15b104.p.ssafy.io/privkey.pem}:/mosquitto/certs/privkey.pem:ro
+      - mosquitto-data:/mosquitto/data
+    # 바깥으로는 TLS 8883 만 엽니다. 평문 1883 은 Compose 네트워크 안(중계기)에서만 씁니다.
+    ports:
+      - "${MQTT_TLS_PORT:-8883}:8883"
+    restart: unless-stopped
+
 volumes:
   postgres-data:
+  mosquitto-data:

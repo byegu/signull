@@ -596,3 +596,90 @@ for p in 8100 3389 445 22; do nc -z "$gpu" $p && echo "$p 열림" || echo "$p �
   (`facebook/map-anything-apache` 는 게이팅 없음 · Apache-2.0)
 - VRAM 8GB 에서는 SAM 3(3.1GB)와 MapAnything(5.5~6.2GB)이 동시에 안 올라갑니다.
   `LAYOUT_VIDEO_OFFLOAD=auto` 가 16GB 미만을 보고 쓸 때만 올렸다 내립니다.
+
+## 11. MQTT 브로커
+
+센서 게이트웨이(현장 노트북)가 관측값을 올리는 브로커입니다(S15P31B104-204).
+**개발 서버에만 뜹니다.** 설정 파일 설명·계정 규칙은 [`infra/mosquitto/README.md`](../infra/mosquitto/README.md).
+
+> 제안·팀 확인 필요. 토픽·페이로드는 계약 초안(S15P31B104-108)을 따르고, 브로커에서
+> 받은 것을 Spring으로 넘기는 중계기(`sensor-bridge`)는 별도 작업입니다.
+
+```
+게이트웨이 ──TLS 8883──▶ mosquitto (signull-dev-mosquitto) ◀──1883(내부망)── sensor-bridge ──REST──▶ api
+```
+
+| 항목 | 값 |
+|---|---|
+| 외부 포트 | `8883` (TLS, `k15b104.p.ssafy.io` 인증서). 평문 1883은 호스트로 열지 않음 |
+| 인증 | 게이트웨이별 사용자·비밀번호. 익명 거부 |
+| 토픽 ACL | 게이트웨이는 `signull/+/v1/gw/<자기 이름>/up`·`status` 발행만, `sensor-bridge`는 구독만 |
+| 켜고 끄기 | Compose profile `mqtt`. `deploy.sh`가 정합니다 |
+
+### deploy.sh 동작
+
+| 환경 | 비밀번호 파일 있음 | 없음 |
+|---|---|---|
+| dev | 브로커 기동, 계정·ACL 다시 읽기(HUP) | **경고만** 찍고 브로커 없이 배포 계속 |
+| prod | 기본 끔. `.env`에 `MQTT_ENABLED=true`가 있을 때만 기동 | `MQTT_ENABLED=true`면 배포 실패, 아니면 끔 |
+
+- `deploy.sh`가 `COMPOSE_PROFILES`를 직접 정하므로 `.env`의 `COMPOSE_PROFILES`는 무시됩니다.
+- 브로커를 끄는 배포에서는 남아 있던 브로커 컨테이너를 치웁니다. 데이터 볼륨은 남깁니다.
+- 브로커가 안 떠도 API 배포는 실패시키지 않고 경고와 로그만 찍습니다.
+- `infra/mosquitto/mosquitto.server.conf`·`acl.server`는 배포 때마다 `/srv/signull/<env>/mosquitto/`로
+  복사됩니다. ACL·계정은 HUP으로 반영되지만 **리스너·TLS 설정을 바꾸면** 서버에서
+  `docker compose restart mosquitto`를 한 번 해야 합니다.
+- dev와 prod가 같은 EC2라 둘 다 켜면 8883이 겹칩니다. prod를 켤 일이 생기면 prod `.env`에
+  `MQTT_TLS_PORT`를 다른 값으로 둡니다.
+
+### 서버 1회 설정 (사람 작업)
+
+1. **EC2 보안 그룹에 TCP 8883 인바운드를 엽니다.** 범위는 현장 노트북이 나가는 대역으로
+   좁힐 수 있으면 좁힙니다.
+2. **비밀번호 파일을 만듭니다.** 레포에는 없고 서버에만 둡니다.
+
+   ```sh
+   sudo install -d -o gitlab-runner -g gitlab-runner -m 755 /srv/signull/dev/mqtt
+   # 중계기 계정(이름 고정). 비밀번호는 프롬프트로 입력합니다.
+   sudo docker run --rm -it -v /srv/signull/dev/mqtt:/p eclipse-mosquitto:2 \
+     mosquitto_passwd -c /p/passwd sensor-bridge
+   sudo chown 1883:1883 /srv/signull/dev/mqtt/passwd
+   sudo chmod 600 /srv/signull/dev/mqtt/passwd
+   ```
+
+   다른 경로에 두려면 `/srv/signull/dev/.env`에 `MQTT_PASSWD_FILE=<절대 경로>`를 적습니다
+   (따옴표 없이). 기본값은 `/srv/signull/dev/mqtt/passwd`입니다.
+3. **TLS 키 권한을 확인합니다(운영자 확인 필요).** 브로커는 uid 1883으로 돕니다.
+   Let's Encrypt `privkey.pem`을 못 읽으면 첫 배포 로그에 경고가 찍힙니다. 그때는 certbot
+   deploy hook으로 키를 git 밖 경로에 복사해 uid 1883 소유로 두고 `.env`의 `MQTT_TLS_KEY`
+   (필요하면 `MQTT_TLS_CERT`도)를 그 경로로 바꿉니다.
+4. 다음 dev 배포(또는 `deploy-dev` 수동 실행) 뒤 확인합니다.
+
+   ```sh
+   cd /srv/signull/dev && docker compose ps mosquitto && docker compose logs --tail=30 mosquitto
+   ```
+
+### 게이트웨이 계정 발급
+
+발급 API는 없습니다(담당자 인증 정책 미정). 운영자가 서버에서 직접 만듭니다.
+
+1. gatewayId를 정합니다. `[A-Za-z0-9_-]{1,32}`, `sensor-bridge`는 쓸 수 없습니다.
+2. 비밀번호 파일에 계정을 추가합니다(`-c` 없이). 비밀번호는 프롬프트로 입력하고
+   셸 기록·Mattermost·Jira에 남기지 않습니다.
+
+   ```sh
+   sudo docker run --rm -it -v /srv/signull/dev/mqtt:/p eclipse-mosquitto:2 \
+     mosquitto_passwd /p/passwd <gatewayId>
+   # 파일을 다시 쓰면서 소유자가 바뀔 수 있어 매번 되돌립니다.
+   sudo chown 1883:1883 /srv/signull/dev/mqtt/passwd
+   cd /srv/signull/dev && docker compose kill -s HUP mosquitto
+   ```
+
+3. 게이트웨이 담당자에게 gatewayId·비밀번호를 개인 채널로 넘기고, 노트북 로컬 설정에만 둡니다.
+4. 회수는 같은 방식으로 `mosquitto_passwd -D /p/passwd <gatewayId>` 뒤 chown·HUP.
+
+### 아직 안 된 것
+
+- 브로커 동작(허용·거부·TLS)은 **실제 서버에서 아직 확인하지 않았습니다.** 작성 환경에 docker가 없었습니다.
+- 인증서 갱신 뒤 브로커 재시작이 자동이 아닙니다.
+- 중계기(`sensor-bridge`)를 Compose에 넣는 일, 운영 브로커 위치는 별도 결정입니다.
