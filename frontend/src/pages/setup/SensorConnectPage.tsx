@@ -273,8 +273,8 @@ export function SensorConnectPage() {
           <section className="card">
             {ready ? (
               <>
-                <h2>다음으로 할 일</h2>
-                <p>시험 전 빈 교실에서 기준선을 측정해요. 기준선은 시험 당일 측정해도 돼요.</p>
+                <h2>시험 준비를 마쳤어요</h2>
+                <p>센서가 모두 연결됐어요. 완료를 누르면 홈으로 이동해요.</p>
               </>
             ) : (
               <>
@@ -321,8 +321,8 @@ export function SensorConnectPage() {
             </button>
           )}
           {/* 다음 버튼은 이 자리에 두고 준비 상태에 따라 켜고 끈다 */}
-          <button type="button" className="btn btn-primary" disabled={!ready || excluding} onClick={() => navigate('/setup/baseline')}>
-            다음 · 기준선 측정
+          <button type="button" className="btn btn-primary" disabled={!ready || excluding} onClick={() => navigate('/')}>
+            완료 · 홈으로
           </button>
         </div>
       </div>

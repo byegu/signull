@@ -100,6 +100,8 @@ export function shellClassesFor(role: Role, pathname: string) {
   if (!shellClass) return undefined;
   // 본부 화면은 모두 대시보드와 같은 사이드바(메뉴·고사실 목록)와 위쪽 바 모양(hq-dashboard-shell)을 함께 쓴다 (S15P31B104-194)
   if (role === 'hq_admin' && shellClass.startsWith('hq-')) return shellClass === 'hq-dashboard-shell' ? `design-shell ${shellClass}` : `design-shell hq-dashboard-shell ${shellClass}`;
+  // 본부 계정의 내 정보도 다른 본부 화면과 같은 사이드바(메뉴·고사실 목록)를 쓴다. compact 틀은 고사실 목록을 숨겨 사이드바가 달라진다 (S15P31B104-200)
+  if (role === 'hq_admin' && shellClass === 'account-shell') return `design-shell hq-dashboard-shell ${shellClass}`;
   if (COMPACT_SHELLS.has(shellClass)) return `design-shell design-shell--compact ${shellClass}`;
   return PROCTOR_FLOW_SHELLS.has(shellClass) ? `design-shell ${shellClass} proctor-flow-shell` : `design-shell ${shellClass}`;
 }

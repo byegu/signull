@@ -85,11 +85,15 @@ describe('shellClassFor', () => {
 });
 
 describe('shellClassesFor', () => {
-  it('내 정보에 compact 화면 틀을 함께 붙인다', () => {
-    for (const role of ['proctor', 'hq_admin'] as const) {
-      expect(shellClassesFor(role, '/account')).toBe('design-shell design-shell--compact account-shell');
-      expect(shellClassesFor(role, '/account/edit/')).toBe('design-shell design-shell--compact account-shell');
-    }
+  it('감독관 내 정보에는 compact 화면 틀을 함께 붙인다', () => {
+    expect(shellClassesFor('proctor', '/account')).toBe('design-shell design-shell--compact account-shell');
+    expect(shellClassesFor('proctor', '/account/edit/')).toBe('design-shell design-shell--compact account-shell');
+  });
+
+  // 본부 계정의 내 정보는 다른 본부 화면과 같은 사이드바를 쓴다 (S15P31B104-200)
+  it('본부 내 정보는 대시보드 틀을 함께 붙이고 compact는 쓰지 않는다', () => {
+    expect(shellClassesFor('hq_admin', '/account')).toBe('design-shell hq-dashboard-shell account-shell');
+    expect(shellClassesFor('hq_admin', '/account/edit/')).toBe('design-shell hq-dashboard-shell account-shell');
   });
 
   // 본부 화면은 모두 대시보드와 같은 사이드바·위쪽 바(hq-dashboard-shell)를 함께 쓴다 (S15P31B104-194)

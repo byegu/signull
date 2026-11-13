@@ -1,0 +1,30 @@
+/*
+ * 앱 전체 버튼 모양 통일 (S15P31B104-200)
+ * 모서리 8px · 기본 높이 42px · 작은 버튼 34px · 글자 13px(작은 버튼 12px).
+ * 주 버튼(btn-primary)·위험 버튼(btn-danger)도 같은 모양이고 색으로만 구분한다. 폭(min-width·width)은 화면 배치라 건드리지 않는다.
+ *
+ * 화면 CSS 마다 모서리 4·8·9·20·24·999px, 높이 32~46px 이 섞여 있어, 화면 규칙은 그대로 두고 여기서 한 번에 덮어쓴다.
+ * 화면 규칙이 선택자를 길게 써서(예: .detection-main:not(...) > .btn-primary) 우선순위로는 이길 수 없어 !important 를 쓴다.
+ * 버튼 모양을 바꿀 때는 이 파일만 고친다.
+ */
+.btn {
+  min-height: 42px !important;
+  height: auto !important;
+  padding: 0 18px !important;
+  border-radius: 8px !important;
+  font-size: 13px !important;
+  line-height: 1.3 !important;
+}
+.btn.btn-sm {
+  min-height: 34px !important;
+  padding: 0 12px !important;
+  font-size: 12px !important;
+}
+
+/* 좁은 화면에서는 손가락으로 누르기 쉽게 44px 이상 */
+@media (max-width: 760px) {
+  .btn,
+  .btn.btn-sm {
+    min-height: 44px !important;
+  }
+}

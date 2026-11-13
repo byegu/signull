@@ -6,7 +6,8 @@ import './setupSteps.css';
  */
 const GROUPS = [
   { name: '고사실 등록', steps: [['room', '01', '영상 등록'], ['layout', '02', '배치 확인']] },
-  { name: '시험 준비', steps: [['placement', '03', '센서·구역 지정'], ['sensors', '04', '센서 연결'], ['baseline', '05', '기준선 측정']] },
+  // 05 기준선 측정은 서버 연동 전이라 흐름에서 숨긴다 (S15P31B104-200). 화면(/setup/baseline)은 남아 있다
+  { name: '시험 준비', steps: [['placement', '03', '센서·구역 지정'], ['sensors', '04', '센서 연결']] },
 ] as const;
 
 export type SetupStepId = (typeof GROUPS)[number]['steps'][number][0];

@@ -1,16 +1,24 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { api, type BaselineState, type BaselineType, type NewSignal, type Unsubscribe } from '../../api';
+import { api, type BaselineState, type BaselineType, type NewSignal, type SensorNode, type Unsubscribe } from '../../api';
+import { pollUsedRoomSensors } from '../../api/placementSync';
+import { isServerProctor, loadProctorWorkspace } from '../../api/service';
+import { useAuth } from '../../app/authContext';
 import { FloorPlan, layoutPlanProps, type FloorHit } from '../../components/FloorPlan';
 import { Page } from '../../components/Shell';
 import { SetupSteps } from '../../components/SetupSteps';
 import { SetupHead } from '../../components/Stepper';
 import { ErrorState, Modal } from '../../components/ui';
+import { usedSensors } from '../../lib/sensorUse';
 import { errorMessage, useAsync } from '../../lib/useAsync';
 import './baseline.css';
 
 const mmss = (sec: number) => `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
 const hms = (iso: string) => (iso ? new Date(iso).toTimeString().slice(0, 8) : '');
+/** 측정 시간 안내. 1분 이상이면 분, 아니면 초 */
+const about = (sec: number) => (sec >= 60 ? `약 ${Math.round(sec / 60)}분` : `약 ${sec}초`);
+/** 진행 시간이 이만큼 바뀌지 않으면 "측정이 멈춘 것 같나요?" 안내를 띄운다 */
+const STALL_SEC = 10;
 /** 예외 등록 사유 선택지. 'other' 는 상세 사유를 직접 받고, 나머지는 label 을 사유 문자열로 보낸다 */
 const ALLOW_REASONS = [
   { id: 'school', label: '학교 공용 장비' },
@@ -18,10 +26,12 @@ const ALLOW_REASONS = [
   { id: 'other', label: '기타 · 직접 입력' },
 ] as const;
 type AllowReasonId = (typeof ALLOW_REASONS)[number]['id'];
+/** 감독관에게 보이는 기기 종류. 신호 세기·식별자 같은 값은 상세에만 둔다 */
+const KIND = { ble: '블루투스 기기', wifi: 'Wi-Fi 기기' } as const;
 
 function SignalIcon({ type }: { type: NewSignal['signalType'] }) {
   return type === 'ble' ? (
-    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-label="BLE">
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-label="블루투스">
       <path d="m4.5 5 7 6-3.5 3V2l3.5 3-7 6" strokeLinejoin="round" />
     </svg>
   ) : (
@@ -39,25 +49,52 @@ export function BaselinePage() {
   const [state, setState] = useState<BaselineState | null>(null);
   const [running, setRunning] = useState<BaselineType | null>(null);
   const [elapsed, setElapsed] = useState(0);
+  // 마지막으로 진행 시간이 바뀐 때. 오래 그대로면 측정이 멈춘 것으로 보고 도움말을 띄운다
+  const [progressAt, setProgressAt] = useState(0);
+  const [now, setNow] = useState(() => Date.now());
   const [showEnv, setShowEnv] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<'allow' | 'complete' | null>(null);
   const [restartOpen, setRestartOpen] = useState(false);
+  // 신호 목록에서 고르거나 가리킨 번호. 평면도의 같은 번호를 강조한다
+  const [focusNo, setFocusNo] = useState<number | null>(null);
+  const [detailId, setDetailId] = useState<string | null>(null);
   const stopRef = useRef<Unsubscribe | null>(null);
+
+  // 측정 전 센서 연결 상태. 서버 감독관은 서버 센서(사용 안 함 제외), 목업은 배치에 등록한 목업 센서
+  const { user } = useAuth();
+  const managed = isServerProctor(user);
+  const workspace = useAsync(() => (managed ? loadProctorWorkspace() : Promise.resolve(null)));
+  const [serverSensors, setServerSensors] = useState<SensorNode[] | null>(null);
+  const serverRoomId = workspace.data?.serverRoom.roomId;
+  useEffect(() => {
+    if (!serverRoomId) return;
+    return pollUsedRoomSensors(serverRoomId, setServerSensors, () => undefined, 3000);
+  }, [serverRoomId]);
 
   useEffect(() => {
     if (initial.data) setState(initial.data);
   }, [initial.data]);
   // 화면을 떠나면 진행 중인 측정 구독을 끊는다
   useEffect(() => () => stopRef.current?.(), []);
+  useEffect(() => {
+    if (!running) return;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [running]);
 
   const start = (type: BaselineType) => {
     if (!state || running || pending) return;
     setError(null);
     setElapsed(0);
+    setProgressAt(Date.now());
+    setFocusNo(null);
     try {
       stopRef.current = api.startBaseline(type, (e) => {
-        if (e.type === 'progress') setElapsed(e.elapsedSec);
+        if (e.type === 'progress') {
+          setElapsed(e.elapsedSec);
+          setProgressAt(Date.now());
+        }
         if (e.type === 'signal') setState((s) => (s ? { ...s, newSignals: [...s.newSignals, e.signal] } : s));
         if (e.type === 'done') {
           setState(e.state);
@@ -142,175 +179,260 @@ export function BaselinePage() {
   const busy = measuring || pending !== null;
   const canComplete = afterEntry.status === 'done' && newSignals.length === 0 && !busy;
   const progress = durationSec > 0 ? Math.min(100, Math.max(0, elapsed / durationSec * 100)) : 0;
+  const stalled = measuring && now - progressAt > STALL_SEC * 1000;
   const envByCategory = envSignals.reduce<Record<string, number>>((acc, s) => ({ ...acc, [s.category]: (acc[s.category] ?? 0) + 1 }), {});
   const hits: FloorHit[] = newSignals.flatMap((s, i) => {
     const seat = layout.seats.find((x) => x.label === s.nearSeatLabel);
     return seat ? [{ no: i + 1, xM: seat.posXM, yM: seat.posYM }] : [];
   });
-  // 1단계가 끝난 뒤 결과 카드 요약. 2단계 대기·측정 중·확인 필요·완료를 구분한다
-  const summaryText = `빈 교실 측정 완료 · ${
-    afterEntry.status === 'idle'
-      ? '입실·수거 후 확인 대기'
-      : afterEntry.status === 'measuring'
-        ? '입실·수거 후 확인 측정 중'
-        : newSignals.length > 0
-          ? `입실·수거 후 확인 · 확인 필요 ${newSignals.length}건`
-          : '입실·수거 후 확인 완료'
-  }`;
-  const stageText = (status: string) => status === 'done' ? '완료' : status === 'measuring' ? '측정 중' : '대기';
+
+  // 측정 전에 보여 줄 센서 연결 상태
+  const sensors = managed ? serverSensors : usedSensors(home.data?.sensors ?? [], layout);
+  const sensorOnline = sensors?.filter((s) => s.status === 'online').length ?? 0;
+  // 이름이 같은 센서는 (2)·(3)을 붙여 구분한다 (센서 연결 화면과 같다)
+  const seen = new Map<string, number>();
+  const sensorLabel = (s: SensorNode) => {
+    const k = (seen.get(s.name) ?? 0) + 1;
+    seen.set(s.name, k);
+    return k > 1 ? `${s.name} (${k})` : s.name;
+  };
+  const sensorMissing = sensors ? sensors.map((s) => ({ s, name: sensorLabel(s) })).filter(({ s }) => s.status !== 'online' && !s.excluded).map(({ name }) => name) : [];
+  const sensorLine = sensors && (
+    <p className={`baseline-sensors ${sensorMissing.length ? 'is-warn' : 'is-ok'}`} role="status">
+      센서 {sensorOnline} / {sensors.length} 연결됨
+      {sensorMissing.length > 0 && (
+        <>
+          {' '}· {sensorMissing.join('·')} 응답 없음. 측정 결과가 부정확할 수 있으니 이전 단계(센서 연결)에서 확인해 주세요.
+        </>
+      )}
+    </p>
+  );
+
+  // 이번에 확인할 교시. 입실 후 확인은 교시마다 시작 전에 한다.
+  // 기준선 상태의 교시가 실제 교시(1교시~)가 아니면(0 = 아침 기준선) 아직 시작하지 않은 첫 교시, 없으면 첫 교시
+  const classes = (home.data?.periods ?? []).filter((p) => p.periodNo > 0);
+  const hhmm = new Date().toTimeString().slice(0, 5);
+  const period = classes.find((p) => p.periodNo === state.periodNo) ?? classes.find((p) => p.startAt > hhmm) ?? classes[0];
+  const periodName = period ? `${period.periodNo}교시 ${period.subject} · ${period.startAt} 시작` : '다음 교시 시작 전';
+  const stage2 = period ? `${period.periodNo}교시 입실 후 확인` : '입실 후 확인';
+  const stageText = (status: string) => (status === 'done' ? '완료' : status === 'measuring' ? '측정 중' : '대기');
+
   const title = measuring
-    ? '교실의 신호를 측정하고 있어요'
+    ? running === 'empty' ? '빈 교실의 신호를 기록하고 있어요' : '입실 후 새 신호를 확인하고 있어요'
     : empty.status !== 'done'
-      ? '빈 교실의 신호를 먼저 측정해 주세요'
+      ? '빈 교실의 신호를 먼저 기록해 주세요'
       : afterEntry.status === 'idle'
-        ? '입실·수거 후 신호를 확인해 주세요'
+        ? '입실·수거가 끝나면 확인을 시작해 주세요'
         : newSignals.length > 0
-          ? `확인이 필요한 신호 ${newSignals.length}건`
-          : '새로 감지된 신호가 없어요';
+          ? `새로 감지된 기기 ${newSignals.length}대를 확인해 주세요`
+          : '새로 감지된 기기가 없어요';
 
   return (
     <Page crumbs={['감독관', '기준선 측정']} className="baseline-page">
       <header className="setup-heading baseline-heading">
         {/* 고사실 등록과 같은 단계 표시. 시험 준비 03 센서·구역 지정 → 04 센서 연결 → 05 기준선 측정 */}
-        <SetupSteps current="baseline" />
+        {/* 05 기준선은 흐름에서 숨겨져 있어 단계 뒤에 붙여 보여 준다 (주소로만 들어온다) */}
+        <SetupSteps current="sensors" after="기준선 측정" />
         <h1>기준선 측정</h1>
-        <p>{measuring ? '시험 전 교실의 신호를 측정하고 있어요.' : '시험 전 교실에 원래 있던 신호를 확인해요'}</p>
+        <p>시험 전 교실에 원래 있던 신호를 기록하고, 입실 뒤 새로 생긴 기기를 찾아요.</p>
       </header>
 
       <div className="baseline-grid">
         <section className={`card baseline-main ${measuring ? 'is-measuring' : ''}`} aria-busy={busy}>
+          {/* 진행 단계는 여기 한 곳에서. 빈 교실 기록은 하루 한 번, 입실 후 확인은 교시마다 */}
+          <ol className="baseline-steps" aria-label="기준선 측정 단계">
+            <li className={`is-${empty.status}`}>
+              <span className="baseline-step-no">1</span>
+              <span>
+                빈 교실 기록 <small>{stageText(empty.status)}{empty.status === 'done' && empty.measuredAt ? ` · ${empty.measuredAt}` : ''}</small>
+              </span>
+              {empty.status === 'done' && (
+                <button type="button" className="baseline-text-btn" disabled={busy} onClick={() => setRestartOpen(true)}>
+                  다시 기록
+                </button>
+              )}
+            </li>
+            <li className={`is-${afterEntry.status === 'done' && newSignals.length ? 'warn' : afterEntry.status}`}>
+              <span className="baseline-step-no">2</span>
+              <span>
+                {stage2} <small>{afterEntry.status === 'done' && newSignals.length ? '확인 필요' : stageText(afterEntry.status)}</small>
+              </span>
+            </li>
+          </ol>
+
           <h2 className="baseline-card-title" aria-live="polite">{title}</h2>
+
           {measuring ? (
             <div className="baseline-measurement">
-              <p className="baseline-hint">측정이 끝날 때까지 잠시 기다려 주세요.</p>
               <div className="baseline-notice">
                 <span>측정하는 동안</span>
                 <b>{running === 'empty' ? '휴대폰 등 개인 기기를 교실 밖에 두세요.' : '입실과 기기 수거가 끝난 상태를 유지해 주세요.'}</b>
               </div>
               <div className="baseline-progress">
-                <span>{running === 'empty' ? '1단계 · 빈 교실 측정' : '2단계 · 입실·수거 후 확인'}</span>
+                <span>{running === 'empty' ? '1단계 · 빈 교실 기록' : `2단계 · ${stage2}`}</span>
                 <b>{mmss(elapsed)} <small>/ {mmss(durationSec)}</small></b>
                 <div role="progressbar" aria-label="기준선 측정 진행률" aria-valuenow={Math.round(progress)} aria-valuemin={0} aria-valuemax={100}>
                   <div style={{ width: `${progress}%` }} />
                 </div>
               </div>
-              <p className="baseline-hint">측정이 완료되면 확인할 신호를 보여드려요.</p>
+              {/* 진행이 한동안 멈췄을 때만 도움말을 띄운다 */}
+              {stalled ? (
+                <div className="baseline-stalled" role="alert">
+                  <b>측정이 멈춘 것 같나요?</b>
+                  <p>{STALL_SEC}초 넘게 진행이 바뀌지 않았어요. 센서 연결을 확인하고, 계속 멈춰 있으면 시험장에 안내된 운영팀 연락처로 도움을 요청해 주세요.</p>
+                </div>
+              ) : (
+                <p className="baseline-hint">측정이 끝나면 결과를 보여드려요.</p>
+              )}
             </div>
           ) : empty.status !== 'done' ? (
             <div className="baseline-intro">
-              <p>수험생 입실 전, 빈 교실에서 주변 공유기·비콘 등 환경 신호를 학습해요.</p>
+              <p>수험생이 들어오기 전, 빈 교실에서 공유기·비콘처럼 원래 있던 신호를 기록해요. 측정은 {about(durationSec)} 걸려요.</p>
               <div className="baseline-notice">
                 <span>측정 전 확인</span>
                 <b>휴대폰 등 개인 기기는 교실 밖에 두세요.</b>
               </div>
-              <button className="btn btn-primary" disabled={busy} onClick={() => start('empty')}>빈 교실 측정 시작</button>
+              {sensorLine}
+              <button className="btn btn-primary" disabled={busy} onClick={() => start('empty')}>빈 교실 기록 시작</button>
+            </div>
+          ) : afterEntry.status === 'idle' ? (
+            <div className="baseline-intro">
+              <p>수험생 입실과 기기 수거가 끝나면 시작하세요. 입실 후 확인은 교시마다 시작 전에 해요. 측정은 {about(durationSec)} 걸려요.</p>
+              <div className="baseline-notice">
+                <span>이번 확인</span>
+                <b>{periodName}</b>
+              </div>
+              {sensorLine}
+              <button className="btn btn-primary" disabled={busy} onClick={() => start('after_entry')}>입실 후 확인 시작</button>
             </div>
           ) : (
             <div className="baseline-result">
-              <div className="baseline-summary">
-                <b>{summaryText}</b>
-                <p>입실 전 환경 신호 {empty.envCount}개 기록{empty.measuredAt ? ` · ${empty.measuredAt}` : ''}</p>
-              </div>
-              {afterEntry.status === 'idle' && (
-                <div className="baseline-entry">
-                  <p>수험생 입실과 기기 수거가 끝나면 2단계를 측정하세요.</p>
-                  <button className="btn btn-primary" disabled={busy} onClick={() => start('after_entry')}>입실 후 확인 시작</button>
-                </div>
-              )}
-              {newSignals.map((signal, i) => (
-                <div className="baseline-signal" key={signal.shortIdentifier}>
-                  <span className="baseline-signal-icon"><SignalIcon type={signal.signalType} /></span>
-                  <div className="baseline-signal-info">
-                    <b><span className="baseline-signal-no">{i + 1}</span>{signal.label}</b>
-                    <span>{signal.areaHint}{signal.nearSeatLabel ? ` · ${signal.nearSeatLabel} 주변 추정` : ''}</span>
-                    <small>{signal.rssi} dBm · {signal.pattern} · {hms(signal.firstSeenAt)}</small>
+              {newSignals.length > 0 ? (
+                <>
+                  <ul className="baseline-signals" aria-label="새로 감지된 기기">
+                    {newSignals.map((signal, i) => {
+                      const no = i + 1;
+                      const open = detailId === signal.shortIdentifier;
+                      return (
+                        <li
+                          key={signal.shortIdentifier}
+                          className={`baseline-signal ${focusNo === no ? 'on' : ''}`}
+                          onPointerEnter={() => setFocusNo(no)}
+                          onPointerLeave={() => setFocusNo(null)}
+                        >
+                          <span className="baseline-signal-no" aria-hidden>{no}</span>
+                          <div className="baseline-signal-info">
+                            {/* 위치를 먼저, 기기 종류를 다음에. 감독관은 이 자리로 가서 기기를 찾는다 */}
+                            <b>{signal.nearSeatLabel ? `${signal.nearSeatLabel} 좌석 주변` : signal.areaHint}</b>
+                            <span>
+                              <SignalIcon type={signal.signalType} /> {KIND[signal.signalType]}
+                              {signal.nearSeatLabel ? ` · ${signal.areaHint}` : ''}
+                            </span>
+                            <button
+                              type="button"
+                              className="baseline-text-btn"
+                              aria-expanded={open}
+                              onClick={() => setDetailId(open ? null : signal.shortIdentifier)}
+                            >
+                              {open ? '접기' : '상세'}
+                            </button>
+                            {open && (
+                              <dl className="baseline-signal-detail">
+                                <dt>기기 이름</dt>
+                                <dd>{signal.label}</dd>
+                                <dt>신호 세기</dt>
+                                <dd>{signal.rssi} dBm</dd>
+                                <dt>감지 방식</dt>
+                                <dd>{signal.pattern}</dd>
+                                <dt>처음 감지</dt>
+                                <dd>{hms(signal.firstSeenAt)}</dd>
+                                <dt>식별자</dt>
+                                <dd>{signal.shortIdentifier}</dd>
+                              </dl>
+                            )}
+                          </div>
+                          <div className="baseline-signal-actions">
+                            <span className="badge badge-red">수거 필요</span>
+                            <button
+                              className="btn btn-sm"
+                              disabled={busy}
+                              onClick={() => {
+                                setAllowing(signal);
+                                setReasonChoice(null);
+                                setAllowReason('');
+                                setAllowError(null);
+                              }}
+                            >
+                              예외 등록<span className="sr-only"> · {no}번 기기</span>
+                            </button>
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  {/* 가장 자주 하는 흐름: 해당 자리에서 기기를 수거하고 다시 확인 */}
+                  <div className="baseline-next">
+                    <p className="baseline-hint">평면도의 번호 자리에서 기기를 수거한 뒤 다시 확인하세요. 허용할 기기는 예외로 등록할 수 있어요.</p>
+                    <button className="btn btn-primary" disabled={busy} onClick={() => start('after_entry')}>수거했어요 · 다시 확인</button>
                   </div>
-                  <div className="baseline-signal-actions">
-                    <span className="badge badge-red">수거 필요</span>
-                    <button className="btn btn-sm" disabled={busy} onClick={() => {
-                      setAllowing(signal);
-                      setReasonChoice(null);
-                      setAllowReason('');
-                      setAllowError(null);
-                    }}>예외 등록<span className="sr-only"> · {signal.label}</span></button>
-                  </div>
-                </div>
-              ))}
-              {afterEntry.status === 'done' && newSignals.length === 0 && (
+                </>
+              ) : (
                 <div className="baseline-clear" role="status">
                   <b>{state.completed ? '기준선 점검을 완료했어요' : '점검을 완료할 수 있어요'}</b>
-                  <p>입실·수거 후 확인까지 마쳤어요. 점검 완료를 누르면 홈으로 이동해요.</p>
+                  <p>{stage2}까지 마쳤어요. 아래 "점검 완료"를 누르면 홈으로 이동해요.</p>
+                  <button type="button" className="baseline-text-btn" disabled={busy} onClick={() => start('after_entry')}>다시 확인</button>
                 </div>
               )}
               <div className="baseline-env">
                 <button className="link" aria-expanded={showEnv} aria-controls="baseline-env-list" onClick={() => setShowEnv((v) => !v)}>
-                  기존 환경 신호 {envSignals.length}개 · {showEnv ? '접기' : '자세히 보기'}
+                  원래 있던 신호 {envSignals.length}개 · {showEnv ? '접기' : '자세히 보기'}
                 </button>
                 {showEnv && (
                   <div id="baseline-env-list">
-                    <p className="baseline-hint">빈 교실에서 기록한 환경 신호는 자동 제외돼요.</p>
+                    <p className="baseline-hint">빈 교실에서 기록한 신호는 탐지에서 자동으로 빠져요.</p>
                     <p className="baseline-env-categories">{Object.entries(envByCategory).map(([k, v]) => <span key={k}>{k} {v}개</span>)}</p>
                     <ul>{envSignals.map((signal) => (
-                      <li key={signal.shortIdentifier}>{signal.signalType === 'ble' ? 'BLE' : 'Wi-Fi'} · {signal.shortIdentifier} · {signal.rssiAvg} dBm</li>
+                      <li key={signal.shortIdentifier}>{signal.signalType === 'ble' ? '블루투스' : 'Wi-Fi'} · {signal.shortIdentifier} · {signal.rssiAvg} dBm</li>
                     ))}</ul>
                   </div>
                 )}
               </div>
-              {afterEntry.status !== 'idle' && (
-                <p className="baseline-hint">{newSignals.length > 0 ? '해당 위치의 기기를 수거한 뒤 다시 측정하세요. 허용할 기기는 사유를 입력해 예외로 등록할 수 있어요.' : '필요하면 입실·수거 후 신호를 다시 측정할 수 있어요.'}</p>
-              )}
             </div>
           )}
         </section>
 
-        <aside className="baseline-aside" aria-label="고사실 미리보기와 측정 안내">
-          {measuring ? (
-            <section className="card baseline-help">
-              <h2 className="baseline-card-title">측정이 멈춘 것 같나요?</h2>
-              <p>잠시 기다려도 바뀌지 않으면<br />운영팀에 도움을 요청해 주세요.</p>
-              <p className="baseline-hint">시험장에 안내된 운영팀 연락처를 이용해 주세요.</p>
-            </section>
-          ) : (
-            <section className="card baseline-preview">
-              <h2 className="baseline-card-title">미리보기 <span>{room.name} · 좌석 {layout.seats.length}개</span></h2>
-              <FloorPlan widthM={room.widthM} depthM={room.depthM} {...layoutPlanProps(layout)} seats={layout.seats} hits={hits} compact />
-              <p className="baseline-hint">위치는 추정 정보예요. 실제 위치를 함께 확인해 주세요.</p>
-            </section>
-          )}
-          <section className="card baseline-stages">
-            <h2 className="baseline-card-title">측정 단계</h2>
-            <ol>
-              <li className={empty.status === 'done' ? 'is-done' : ''}>1　빈 교실 신호 측정 <span>· {stageText(empty.status)}</span></li>
-              <li className={afterEntry.status === 'done' && !newSignals.length ? 'is-done' : ''}>2　입실·수거 후 신호 확인 <span>· {afterEntry.status === 'done' && newSignals.length ? '확인 필요' : stageText(afterEntry.status)}</span></li>
-            </ol>
-            <p className="baseline-hint">{empty.status !== 'done' ? '빈 교실 측정 후 입실·수거 후 확인을 진행해요.' : '새로 감지된 신호가 0이 되면 점검을 완료할 수 있어요.'}</p>
-            {empty.status === 'done' && afterEntry.status !== 'idle' && (
-              <button className="btn" disabled={busy} onClick={() => start('after_entry')}>{running === 'after_entry' ? '측정 중…' : '다시 측정'}</button>
-            )}
+        <aside className="baseline-aside" aria-label="기기 위치 평면도">
+          {/* 측정 중에도 평면도를 그대로 둔다. 새 기기가 있으면 크게 보여 준다 */}
+          <section className={`card baseline-preview ${newSignals.length ? 'has-hits' : ''}`}>
+            <h2 className="baseline-card-title">
+              {newSignals.length ? '기기 위치' : '평면도'} <span>{room.name} · 좌석 {layout.seats.length}개</span>
+            </h2>
+            <FloorPlan widthM={room.widthM} depthM={room.depthM} {...layoutPlanProps(layout)} seats={layout.seats} hits={hits} focusHitNo={focusNo} compact />
+            <p className="baseline-hint">{newSignals.length ? '번호는 왼쪽 목록과 같아요. 위치는 추정이니 주변을 함께 확인해 주세요.' : '새 기기가 감지되면 여기에 번호로 표시돼요.'}</p>
           </section>
         </aside>
       </div>
 
       {error && <p className="error-text" role="alert">{error}</p>}
       <div className="actions baseline-actions">
-        <div className="baseline-back-actions">
-          <button type="button" className="btn" disabled={busy} onClick={() => navigate('/setup/sensors')}>← 이전 · 센서 연결</button>
-          {empty.status === 'done' && (
-            <button className="link" disabled={busy} onClick={() => setRestartOpen(true)}>빈 교실 측정 다시 하기</button>
-          )}
-        </div>
+        <button type="button" className="btn" disabled={busy} onClick={() => navigate('/setup/sensors')}>← 이전 · 센서 연결</button>
         <div className="right">
-          <p className="baseline-hint">{measuring ? '측정이 끝날 때까지 기다려 주세요.' : canComplete ? '확인한 내용을 점검 완료로 저장해 주세요.' : '두 단계 측정과 신호 확인을 마치면 완료할 수 있어요.'}</p>
+          {/* 완료 버튼이 꺼진 이유만 알려 준다 */}
+          {!canComplete && !measuring && (
+            <p className="baseline-hint">
+              {empty.status !== 'done' ? '빈 교실 기록과 입실 후 확인을 마치면 완료할 수 있어요.' : afterEntry.status !== 'done' ? '입실 후 확인을 마치면 완료할 수 있어요.' : '새로 감지된 기기를 수거하거나 예외로 등록하면 완료할 수 있어요.'}
+            </p>
+          )}
           <button className="btn btn-primary" disabled={!canComplete} onClick={complete}>{pending === 'complete' ? '저장 중…' : '점검 완료 · 홈으로'}</button>
         </div>
       </div>
 
-      <Modal open={allowing !== null} title="신호를 예외로 등록할까요?" className="baseline-modal" onClose={closeAllow} actions={<>
+      <Modal open={allowing !== null} title="이 기기를 예외로 등록할까요?" className="baseline-modal" onClose={closeAllow} actions={<>
         <button className="btn" disabled={pending !== null} onClick={closeAllow}>취소</button>
         <button className="btn btn-primary" disabled={!selectedReason || busy} onClick={allow}>{pending === 'allow' ? '등록 중…' : '예외 등록'}</button>
       </>}>
-        <p>{allowing?.label} · {allowing?.shortIdentifier}</p>
-        <p>허용할 기기인지 확인하고 제외 사유를 선택해 주세요.</p>
+        <p>{allowing && (allowing.nearSeatLabel ? `${allowing.nearSeatLabel} 좌석 주변 · ` : '')}{allowing && KIND[allowing.signalType]} · {allowing?.label}</p>
+        <p>허용할 기기인지 확인하고 사유를 선택해 주세요.</p>
         <fieldset className="baseline-reasons" disabled={pending !== null}>
           <legend className="sr-only">예외 등록 사유</legend>
           {ALLOW_REASONS.map((reason) => (
@@ -328,11 +450,11 @@ export function BaselinePage() {
         </fieldset>
         {allowError && <p className="error-text" role="alert">{allowError}</p>}
       </Modal>
-      <Modal open={restartOpen} title="빈 교실 측정부터 다시 할까요?" className="baseline-modal" onClose={() => setRestartOpen(false)} actions={<>
+      <Modal open={restartOpen} title="빈 교실 기록부터 다시 할까요?" className="baseline-modal" onClose={() => setRestartOpen(false)} actions={<>
         <button className="btn" onClick={() => setRestartOpen(false)}>취소</button>
-        <button className="btn btn-primary" disabled={busy} onClick={() => { setRestartOpen(false); start('empty'); }}>다시 측정</button>
+        <button className="btn btn-primary" disabled={busy} onClick={() => { setRestartOpen(false); start('empty'); }}>다시 기록</button>
       </>}>
-        <p>환경 신호와 입실·수거 후 확인 결과, 예외 등록을 초기화하고 다시 측정해요.</p>
+        <p>원래 있던 신호 기록과 입실 후 확인 결과, 예외 등록을 지우고 다시 측정해요.</p>
         <p>수험생이 입실하기 전, 빈 교실 상태인지 확인해 주세요.</p>
       </Modal>
     </Page>

@@ -6,7 +6,7 @@ import type { SensorNode, SensorPlacement, Zone } from './types';
  * 센서·구역 지정(03)에서 고친 센서를 서버 고사실 센서에 저장하고, 센서 연결(04)이 같은 센서만 보게 한다 (S15P31B104-199).
  * - 남은 센서: 설치 위치·높이를 PUT /sensors/{id}/placement (enabled: true)
  * - 지운 센서: 같은 API 로 enabled: false. 센서 연결 화면의 목록·연결 조건에서 빠진다
- * 감독관 위치 같은 구역은 서버에 저장할 곳이 없어 지금처럼 목업 세션에만 둔다.
+ * 구역은 서버에 저장할 곳이 없어 지금처럼 목업 세션에만 둔다.
  * service.ts 의 listRoomSensors 와 같은 목록을 읽고, 화면 번호(sensorNodeId)도 같은 displayNumbers 로 매긴다.
  */
 
