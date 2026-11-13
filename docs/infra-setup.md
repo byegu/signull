@@ -766,37 +766,69 @@ sudo iptables -D DOCKER-USER -p tcp --dport 8883 -s <내 IP>/32 -m comment --com
 
 현장 노트북 계정은 서비스 API가 감독관 로그인 뒤 만듭니다(`infra/mosquitto/README.md`의 "자동 발급 계정").
 API는 브로커의 dynamic security 플러그인 관리자 `signull-api`로 내부 `mosquitto:1883`에 붙습니다.
-아래를 하기 전에도 배포는 안전합니다. 플러그인 파일이 없으면 브로커는 경고만 찍고 기존 계정으로 돌고,
-API는 발급 요청에 503(`MQTT_CREDENTIAL_UNAVAILABLE`)을 줍니다.
+아래를 하기 전에도 API 배포는 안전합니다. 다만 **파일이 없을 때 브로커가 하는 일이 버전에 따라 다릅니다.**
+서버 이미지 `eclipse-mosquitto:2`는 **mosquitto 2.1.2**입니다(2026-11-13 서버에서 확인). 2.1은 설정 파일이
+없으면 경고만 찍지 않고 **기본 계정 파일을 스스로 만듭니다.** 1번을 먼저 읽으십시오.
 
-1. 플러그인 줄이 들어간 `mosquitto.server.conf`가 dev에 배포됐는지 확인합니다. 로그에
-   `Error loading Dynamic security plugin config`가 보이면 아직 파일이 없는 정상 상태입니다.
-   `Error: Unable to load auth plugin "/usr/lib/mosquitto_dynamic_security.so"`가 보이고 브로커가 계속 재시작되면
-   이미지 안 플러그인 경로가 다른 것입니다(로컬 2.0.22에서 경로가 틀리면 브로커가 바로 종료됨을 확인).
-   경로는 공식 Dockerfile 기준이고 서버 이미지에서는 **미확인**입니다. 이때 API 배포는 경고만 찍고 계속되며,
-   `docker compose exec mosquitto ls /usr/lib/ | grep dynamic`(브로커가 떠 있을 때) 또는
+1. 플러그인 줄이 들어간 `mosquitto.server.conf`가 dev에 배포됐는지 확인합니다. 플러그인 경로
+   `/usr/lib/mosquitto_dynamic_security.so`는 서버 이미지 안에 **실제로 있는 것을 확인했습니다**(2026-11-13).
+   오류 없이 기동하면 적재된 것입니다.
+
+   **mosquitto 2.1은 설정 파일이 없으면 기본 계정 파일을 스스로 만듭니다.** 그래서 배포 직후 서버에는
+   우리가 만들지 않은 계정이 생겨 있습니다. 2026-11-13 dev 서버에서 실제로 아래가 만들어졌습니다.
+
+   | 자동 생성된 것 | 내용 |
+   |---|---|
+   | `dynamic-security.json`의 `admin` | `super-admin` 역할 |
+   | 같은 파일의 `democlient` | `client` 역할 = `#` 전체 발행·구독 |
+   | `dynamic-security.json.pw` | 생성된 `admin` 비밀번호가 **평문**으로 들어 있음 |
+
+   둘 다 우리가 쓰지 않는 계정이고 `democlient`는 모든 토픽 권한을 가지므로, 2번에서 두 파일을 지우고
+   `signull-api`만 있는 파일을 새로 만듭니다. 자동 발급 계정을 이미 쓰고 있는 서버라면 지우면 안 됩니다.
+   먼저 `listClients`로 `pr<숫자>-<16진수 8자리>` 계정이 있는지 확인하십시오.
+
+   ```sh
+   cd /srv/signull/dev && docker compose ps mosquitto && docker compose logs --tail=50 mosquitto
+   # 지금 들어 있는 계정 이름만 봅니다(비밀값은 안 찍힙니다).
+   docker compose exec mosquitto grep -oE '"username"[^,]*' /mosquitto/data/dynamic-security.json
+   ```
+
+   브로커가 계속 재시작되면 플러그인 경로가 다른 것입니다. 이때 API 배포는 경고만 찍고 계속되며,
    `docker run --rm eclipse-mosquitto:2 ls /usr/lib/`로 실제 경로를 확인해 conf를 고칩니다.
 
    ```sh
    cd /srv/signull/dev && docker compose ps mosquitto && docker compose logs --tail=50 mosquitto
    ```
 
-2. 데이터 볼륨 안에 계정 파일을 만듭니다. 이미 떠 있는 브로커 컨테이너에 **uid 1883(mosquitto)으로** 들어가
-   만들므로 볼륨 이름을 몰라도 되고 파일 소유자가 처음부터 1883입니다. 비밀번호는 프롬프트로만
-   입력합니다(명령줄 인자로 주면 셸 기록·프로세스 목록에 남습니다). 긴 무작위 값을 쓰고 4번의 `.env`에
-   같은 값을 넣습니다.
+2. 데이터 볼륨 안에 계정 파일을 새로 만듭니다. **브로커를 먼저 내립니다.** 떠 있는 채로 고치면 플러그인이
+   메모리에 들고 있던 계정 목록을 파일에 되쓸 수 있습니다. 브로커가 내려가 있으면 `docker compose exec`를
+   쓸 수 없으므로 볼륨을 직접 붙인 일회용 컨테이너로 합니다. 비밀번호는 프롬프트로만 입력합니다
+   (명령줄 인자로 주면 셸 기록·프로세스 목록에 남습니다). 긴 무작위 값을 쓰고 4번의 `.env`에 같은 값을 넣습니다.
+   `.env`는 Compose가 `$`를 변수로 해석하므로 **`$`가 없는 값**을 씁니다.
 
    ```sh
-   cd /srv/signull/dev
-   docker compose exec -u 1883:1883 mosquitto \
-     mosquitto_ctrl dynsec init /mosquitto/data/dynamic-security.json signull-api
-   docker compose exec -u 1883:1883 mosquitto chmod 600 /mosquitto/data/dynamic-security.json
-   docker compose exec mosquitto ls -ln /mosquitto/data/dynamic-security.json   # -rw------- 1883 1883
+   cd /srv/signull/dev && docker compose stop mosquitto
+
+   V=signull-dev_mosquitto-data   # docker volume ls 로 확인
+   I=eclipse-mosquitto:2
+   # 2.1이 자동 생성한 기본 계정 파일과 평문 비밀번호 파일을 지웁니다.
+   docker run --rm -u 1883:1883 -v $V:/d --entrypoint rm $I \
+     -f /d/dynamic-security.json /d/dynamic-security.json.pw
+   # 비밀번호를 두 번 묻습니다.
+   docker run --rm -it -u 1883:1883 -v $V:/d --entrypoint mosquitto_ctrl $I \
+     dynsec init /d/dynamic-security.json signull-api
+   docker run --rm -u 1883:1883 -v $V:/d --entrypoint chmod $I 600 /d/dynamic-security.json
+   docker run --rm -v $V:/d --entrypoint ls $I -ln /d   # -rw------- 1883 1883, .pw 없음
    ```
 
-   - `The client 'signull-api' has been created in the file ...` 문구가 나오면 성공입니다. 파일이 이미 있으면
-     덮어쓰지 않고 `Unable to open ... (File exists)`를 찍습니다. 두 경우 모두 종료 코드가 0이라(로컬 2.0.22 확인)
-     문구로 판단합니다.
+   - **`dynsec init`은 파일이 이미 있어도 거부하지 않고 덮어씁니다.** 2.1.2 서버에서 확인했습니다
+     (기존 파일이 있는 상태로 쳤더니 곧바로 비밀번호를 물었습니다). 문서 초안의 "파일이 이미 있으면
+     `Unable to open ... (File exists)`를 찍는다"는 2.1.2에서는 맞지 않습니다. **자동 발급 계정이 이미 있는
+     서버에서 이 명령을 치면 그 계정이 전부 사라집니다.** 1번에서 계정 목록을 먼저 확인하십시오.
+   - `uid 1883`으로 만들어 파일 소유자가 처음부터 `1883:1883`이 되게 합니다. root로 만들면 플러그인이
+     고쳐 쓰지 못합니다.
+   - SSH로 길게 한 줄을 붙여 넣으면 터미널이 줄을 잘라 `flag needs an argument: 'u' in -u` 같은 오류가
+     납니다. 위처럼 줄을 나누거나 스크립트 파일로 만들어 실행하십시오.
    - root로 만들면(`-u` 없이) 파일이 root 소유가 됩니다. 공식 이미지 시작 스크립트가 root로 시작할 때
      `/mosquitto`를 `mosquitto` 소유로 바꾸긴 하지만(Dockerfile 기준, 서버 미확인) 그에 기대지 않고 1883으로 만듭니다.
      1883으로 `Permission denied`가 나면 `docker compose exec mosquitto ls -ldn /mosquitto/data`로 소유자를 보고,
@@ -871,7 +903,19 @@ API는 발급 요청에 503(`MQTT_CREDENTIAL_UNAVAILABLE`)을 줍니다.
 - 운영(prod) 브로커 위치는 별도 결정입니다. 지금은 dev 에만 뜹니다.
 - 설정이 `per_listener_settings`·`message_size_limit` deprecated 경고를 냅니다. mosquitto 3.0 에서 없어집니다.
 - 자동 발급 계정(S15P31B104-207): 같은 설정 파일을 로컬 빌드 mosquitto 2.0.22·자체 서명 인증서로 돌려
-  비밀번호 파일·자동 발급 계정의 허용·거부를 확인했습니다. 서버 이미지의 플러그인 경로와 위 1회 준비 명령은 서버에서 미확인입니다.
+  비밀번호 파일·자동 발급 계정의 허용·거부를 확인했습니다.
+- 서버 1회 준비는 2026-11-13 dev 서버에서 실행했습니다. 아래가 확인된 것과 남은 것입니다.
+
+  | 항목 | 결과 |
+  |---|---|
+  | 서버 이미지 버전 | `eclipse-mosquitto:2` = **2.1.2**. README 초안이 가정한 2.0.22가 아님 |
+  | 플러그인 경로 | `/usr/lib/mosquitto_dynamic_security.so` 존재. 오류 없이 적재 |
+  | 2.1의 파일 자동 생성 | **확인됨.** `admin`·`democlient`와 평문 `.pw`가 생성되어 제거함 |
+  | `dynsec init`의 덮어쓰기 | **확인됨.** 기존 파일이 있어도 거부하지 않음 |
+  | `signull-api`만 남은 계정 파일 | 확인됨. `600`, `1883:1883` |
+  | 플러그인과 비밀번호 파일 공존 | 확인됨. `sensor-bridge`가 1883으로 정상 재접속 |
+  | `signull-api`로 `listClients` | **미확인** — 관리자 비밀번호가 필요해 운영자가 직접 확인 |
+  | 자동 발급 API 동작 | **미확인** — `backend/`에 아직 구현이 없음(`MQTT_ADMIN_PASSWORD`를 읽는 코드 없음) |
 
 ## 12. 센서 중계기 (sensor-bridge)
 
