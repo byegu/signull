@@ -403,10 +403,12 @@ a { color: inherit; }
 .room-view > .floor, .room-view > .room3d { position: absolute; inset: 0; width: 100%; height: 100%; aspect-ratio: auto; }
 /* 상자 높이에 맞춰 평면도 전체를 보인다. .floor의 최소·최대 높이가 있으면 작은 미리보기(홈 180px)에서 아래가 잘린다 */
 .room-view > .floor { min-height: 0; max-height: none; }
-/* 겹 테두리 줄이기 (S15P31B104-206): 카드 → 회색 바탕 → 흰 교실 두 겹만 남긴다. 평면도 자체 테두리·바탕은 빼고, 점 격자는 흐리게 */
+/* 겹 테두리 줄이기 (S15P31B104-206): 카드 안에 교실만 놓는다. 바깥은 카드와 같은 흰색, 교실 바닥만 옅은 따뜻한 회색이라 흰 책상이 또렷하다 */
 .room-view > .floor { border: 0; border-radius: 0; background: transparent; }
-.room-view > .floor .room-floor { fill: #fff; }
-.room-view > .floor .dots { fill: #e4e6ea; }
+.room-view > .floor .room-floor { fill: #f5f5f2; }
+.room-view > .floor .dots { fill: #e2e2dc; }
+/* 벽 윤곽이 없을 때 그리는 교실 사각형(fill="none")을 조금 진하게 */
+.room-view > .floor > rect[fill='none'] { stroke: #c9c9c3; stroke-width: 0.03; }
 /* 홈의 작은 평면도에서는 점이 뭉쳐 회색 무늬처럼 보여서 뺀다 */
 .home-room-thumb > .floor .dots { display: none; }
 .room-facts { display: flex; flex-wrap: wrap; gap: 6px 0; margin: 0; font-size: 13px; color: var(--muted); }
@@ -630,6 +632,8 @@ a { color: inherit; }
 .proctor-home .room-card .room-view { min-height: 144px; flex: none; border-radius: 3px; overflow: hidden; background: #eef0f4; }
 /* 감독관 실시간 탐지: 홈 썸네일과 같은 카드지만 평면도를 화면 높이만큼 크게 본다 */
 .proctor-live .room-card .room-view { height: min(68vh, 640px); }
+/* 평면도 바깥은 카드와 같은 흰색 — 교실 바닥만 옅은 회색으로 둔다 (S15P31B104-206, 위 .room-view > .floor) */
+.proctor-home .room-card .room-view { background: #fff; }
 .proctor-home .room-facts { flex-wrap: wrap; font-size: 13px; line-height: 1.6; gap: 6px 12px; }
 /* 교시 일정: 시험 전 행도 같은 열에 정렬하고, 시간은 고정폭 숫자로 비교한다. */
 .home-schedule-table { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: 14px; }
