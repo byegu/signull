@@ -68,7 +68,7 @@ function LiveRoom({ wanted }: { wanted: string | null }) {
               <FloorPlan widthM={room.widthM} depthM={room.depthM} {...layoutPlanProps(layout)} seats={layout.seats} sensors={layout.sensors} sensorNodes={room.sensors} alertSeatIds={alerts.size ? alerts : undefined} hits={hits} />
             )}
           </div>
-          {layout && <SensorLegend />}
+          {layout && <SensorLegend sensors={layout.sensors} sensorNodes={room.sensors} />}
           <p className="muted" style={{ margin: 0, fontSize: 12 }}>빨간 좌석은 신호가 잡힌 추정 위치예요. 실제 위치는 현장에서 확인해 주세요.</p>
         </section>
         <section className="card home-events">

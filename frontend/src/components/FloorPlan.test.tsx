@@ -82,3 +82,14 @@ describe('평면도 요소 다듬기 (S15P31B104-206)', () => {
     expect(html).not.toContain('--mpp');
   });
 });
+
+describe('센서가 모두 응답 없을 때 (S15P31B104-206)', () => {
+  const sensors = [1, 2, 3].map((id) => ({ sensorNodeId: id, anchorNo: id, posXM: id, posYM: 1, heightM: 1 })) as unknown as RoomLayout['sensors'];
+  const nodes = [1, 2, 3].map((id) => ({ sensorNodeId: id, name: `S${id}`, status: 'offline', excluded: null })) as never;
+
+  it('센서마다 "응답 없음"을 달지 않는다 (범례 아래 한 줄로 알린다)', () => {
+    const html = renderToStaticMarkup(<FloorPlan widthM={6} depthM={8} seats={[]} sensors={sensors} sensorNodes={nodes} />);
+    expect(html.match(/data-tone="offline"/g)).toHaveLength(3);
+    expect(html).not.toContain('응답 없음');
+  });
+});

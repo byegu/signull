@@ -2,7 +2,7 @@ import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import type { RoomLayout, Seat, SensorNode, SensorPlacement, WallSegment, Zone } from '../api';
 import { CHAIR_D, CHAIR_GAP, CHAIR_W, DESK_D, DESK_FORWARD, DESK_W, round2 } from '../lib/grid';
 import { visibleZones } from '../lib/zones';
-import { sensorStateText, sensorTone } from '../lib/sensorTone';
+import { sensorStateText, sensorTone, silentSensorCount } from '../lib/sensorTone';
 import { useFloorScale } from '../lib/useFloorScale';
 
 type DragKind = 'seat' | 'sensor' | 'zone';
@@ -148,6 +148,8 @@ export function FloorPlan(props: Props) {
   const nodeById = new Map(sensorNodes.map((n) => [n.sensorNodeId, n]));
   // 화면 1px 당 m (--mpp). 글자·칠판 선의 화면 최소 크기에 쓴다 (S15P31B104-206)
   const scaleStyle = useFloorScale(svgRef, widthM + PAD * 2, depthM + PAD * 2);
+  // 센서가 모두 응답 없으면 센서마다 "응답 없음"을 달지 않는다. 범례 아래 한 줄(SensorLegend)로 알린다
+  const allSilent = silentSensorCount(sensors, sensorNodes) !== null;
 
   return (
     <svg
@@ -269,7 +271,7 @@ export function FloorPlan(props: Props) {
                 {name}
               </text>
             )}
-            {!compact && sensorStateText(node) && (
+            {!compact && sensorStateText(node) && !(allSilent && sensorTone(node) === 'offline') && (
               // 이름 바로 아래 줄. 글자가 커져도 겹치지 않게 글자 크기(em)만큼 내린다
               <text className="sensor-state" x={p.posXM + (leftSide ? 0.34 : -0.34)} y={p.posYM + 0.06} dy="1.25em" textAnchor={leftSide ? 'start' : 'end'}>
                 {sensorStateText(node)}

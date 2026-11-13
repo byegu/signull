@@ -178,9 +178,12 @@ a { color: inherit; }
 .floor .sensor[data-tone='waiting'] .sensor-ring { stroke: var(--sensor-wait); stroke-width: 0.03; stroke-dasharray: 0.09 0.06; }
 .floor .sensor[data-tone='waiting'] .sensor-dot { fill: var(--sensor-wait); }
 .floor .sensor[data-tone='waiting'] text { fill: var(--sensor-wait); }
-.floor .sensor[data-tone='offline'] .sensor-ring, .floor .sensor[data-tone='excluded'] .sensor-ring { fill: #f3f4f6; stroke: var(--soft); stroke-width: 0.03; stroke-dasharray: 0.09 0.06; }
-.floor .sensor[data-tone='offline'] .sensor-dot, .floor .sensor[data-tone='excluded'] .sensor-dot { fill: #fff; stroke: var(--soft); stroke-width: 0.03; }
-.floor .sensor[data-tone='offline'] text, .floor .sensor[data-tone='excluded'] text { fill: var(--soft); }
+/* 응답 없음은 감독관이 알아야 하는 문제라 진한 회청색(--muted, 글자 대비 6:1), 제외는 일부러 뺀 센서라 흐린 회색 */
+.floor .sensor[data-tone='offline'] .sensor-ring, .floor .sensor[data-tone='excluded'] .sensor-ring { fill: #f3f4f6; stroke: var(--muted); stroke-width: 0.03; stroke-dasharray: 0.09 0.06; }
+.floor .sensor[data-tone='offline'] .sensor-dot, .floor .sensor[data-tone='excluded'] .sensor-dot { fill: #fff; stroke: var(--muted); stroke-width: 0.03; }
+.floor .sensor[data-tone='offline'] text { fill: var(--muted); }
+.floor .sensor[data-tone='excluded'] .sensor-ring, .floor .sensor[data-tone='excluded'] .sensor-dot { stroke: #c3c7cf; }
+.floor .sensor[data-tone='excluded'] text { fill: #8a8d96; }
 .floor .sensor .sensor-state { font-size: 0.13px; font-weight: 600; }
 /* 교실 바닥 (FloorPlan .room-floor). 기본은 그리지 않는다 */
 .floor .room-floor { fill: none; }
@@ -195,8 +198,12 @@ a { color: inherit; }
 .sensor-legend-mark.tone-online .legend-dot { fill: var(--blue); }
 .sensor-legend-mark.tone-waiting .legend-ring { stroke: var(--sensor-wait); stroke-dasharray: 0.45 0.3; }
 .sensor-legend-mark.tone-waiting .legend-dot { fill: var(--sensor-wait); }
-.sensor-legend-mark.tone-offline .legend-ring { fill: #f3f4f6; stroke: var(--soft); stroke-dasharray: 0.45 0.3; }
-.sensor-legend-mark.tone-offline .legend-dot { fill: #fff; stroke: var(--soft); stroke-width: 0.18; }
+.sensor-legend-mark.tone-offline .legend-ring { fill: #f3f4f6; stroke: var(--muted); stroke-dasharray: 0.45 0.3; }
+.sensor-legend-mark.tone-offline .legend-dot { fill: #fff; stroke: var(--muted); stroke-width: 0.18; }
+.sensor-legend-mark.tone-excluded .legend-ring { fill: #f3f4f6; stroke: #c3c7cf; stroke-dasharray: 0.45 0.3; }
+.sensor-legend-mark.tone-excluded .legend-dot { fill: #fff; stroke: #c3c7cf; stroke-width: 0.18; }
+/* 센서가 모두 응답 없을 때 센서마다 붙는 문구 대신 보이는 한 줄 (SensorLegend) */
+.sensor-legend-note { margin: 0; font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
 /* 센서·구역 지정에서 목록과 이어진 센서 둘레 (FloorPlan focusSensorId) */
 .floor .sensor-focus { fill: none; stroke: var(--blue); stroke-width: 0.04; }
 .floor .zone rect { fill: var(--orange-soft); stroke: #a5571b; stroke-width: 0.03; stroke-dasharray: 0.08 0.06; }
@@ -427,6 +434,12 @@ a { color: inherit; }
 .room-view > .floor .fixed rect { fill: url(#floor-hatch); stroke: #8a8d96; }
 .room-view > .floor .fixed text { fill: var(--muted); }
 .floor .floor-hatch-line { stroke: #c4c3bc; stroke-width: 0.02; }
+/* 준비 화면(배치 편집·센서 배치·기준선·탐지 시험) 평면도도 실시간 탐지와 같은 바닥색으로 (S15P31B104-206).
+   각 화면 CSS 의 회색 바탕(#eef0f4)은 그대로 두고 .floor.floor 로 덮어쓴다. 글자·책상 크기는 편집 화면이라 그대로 둔다 */
+:is(.layout-canvas, .placement-canvas, .baseline-preview, .detection-preview) .floor.floor { background: transparent; border-color: transparent; }
+:is(.layout-canvas, .placement-canvas, .baseline-preview, .detection-preview) .floor .room-floor { fill: #f5f5f2; }
+:is(.layout-canvas, .placement-canvas, .baseline-preview, .detection-preview) .floor .dots { fill: #e2e2dc; }
+:is(.layout-canvas, .placement-canvas, .baseline-preview, .detection-preview) .floor > rect[fill='none'] { stroke: #c9c9c3; stroke-width: 0.03; }
 /* 홈의 작은 평면도에서는 점이 뭉쳐 회색 무늬처럼 보여서 뺀다 */
 .home-room-thumb > .floor .dots { display: none; }
 .room-facts { display: flex; flex-wrap: wrap; gap: 6px 0; margin: 0; font-size: 13px; color: var(--muted); }
