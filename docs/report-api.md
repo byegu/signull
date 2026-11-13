@@ -60,7 +60,7 @@ REPORT-04(PDF)는 구현하지 않았습니다. 경로는 계속 차단됩니다
 ```
 
 - 저장된 개정판을 그대로 돌려줍니다. `laterRecordsExist`는 지금 DB 기록으로 다시 계산한 지문이 저장 지문과 다를 때 `true`입니다(명세의 "이후 추가 기록 있음"). 새 개정판은 REPORT-03을 다시 호출해야 만들어집니다. 상세 조회마다 원천 기록을 다시 읽으므로 짧은 주기 자동 새로고침은 피합니다.
-- `pendingCount`는 `field_result`가 비어 있는 사건 수입니다. 현장 결과 기록(FIELD_RESULT)은 아직 정책 미확정(409)이라 지금은 모든 사건이 미처리로 셉니다.
+- `pendingCount`는 `field_result`가 비어 있는 사건 수입니다. 담당자가 [현장 결과(FIELD_RESULT)](event-action-api.md)를 기록하면 기기 발견·기기 없음·판단 불가로 옮겨 셉니다. 결과 메모(예: AI 글래스 발견)는 `actions[].note`, 결과 값은 `actions[].resultValue`에 들어갑니다.
 - 사건 분석 원문(`analysis_json`)과 신호 키는 넣지 않습니다. 위치 후보·신호 요약은 사건 조회 계약([event-api-contract.md](event-api-contract.md), Jira 26)이 정해진 뒤 추가합니다.
 - 오류: 400 `INVALID_REQUEST`(ID·limit·커서 형식), 401 `AUTH_REQUIRED`, 403 `ACCESS_DENIED`(범위 밖·없는 보고서), 409 `REPORT_NOT_READY`.
 
@@ -80,4 +80,4 @@ REPORT-04(PDF)는 구현하지 않았습니다. 경로는 계속 차단됩니다
 
 - 교시 종료 시 자동 생성 여부. 지금은 REPORT-03 호출 때만 만듭니다.
 - PDF(REPORT-04), 비동기 생성 상태.
-- 보고서에 넣을 분석 근거 필드(26), 현장 결과 정책(FIELD_RESULT·CORRECTION).
+- 보고서에 넣을 분석 근거 필드(26), 정정 정책(CORRECTION).
