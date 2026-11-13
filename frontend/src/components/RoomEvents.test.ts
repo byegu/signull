@@ -3,9 +3,9 @@ import type { Seat } from '../api/types';
 import { eventHits, eventSeatIds, type RoomEvent } from './RoomEvents';
 
 const seat = (label: string, x: number): Seat => ({ seatId: `s-${label}`, label, posXM: x, posYM: 1, rowNo: null, colNo: null, rotDeg: 0 });
-const event = (eventId: string, status: string, lastObservedAt: string, seatLabel?: string, proctorAckAt: string | null = null): RoomEvent => ({
+const event = (eventId: string, status: string, lastObservedAt: string, seatLabel?: string, proctorAckAt: string | null = null, fieldResult: string | null = null): RoomEvent => ({
   eventId, sessionId: '1', roomId: '1', eventVersion: '0', revision: 1, severity: 'HIGH', status, firstObservedAt: lastObservedAt, lastObservedAt,
-  seatCandidates: seatLabel ? [{ seatLabel, score: 0.7 }] : null, message: null, proctorAckAt,
+  seatCandidates: seatLabel ? [{ seatLabel, score: 0.7 }] : null, message: null, proctorAckAt, fieldResult, fieldNote: null,
 });
 
 describe('eventHits', () => {
@@ -47,6 +47,8 @@ describe('eventSeatIds', () => {
       event('3', 'REVIEWING', '2026-11-10T09:02:00Z', 'Z9'),
       event('4', 'OPEN', '2026-11-10T09:03:00Z'),
       event('5', 'OPEN', '2026-11-10T09:04:00Z', 'A2', '2026-11-10T09:05:00Z'),
+      // 확인 버튼 없이 현장 결과만 남긴 사건도 처리한 것으로 본다
+      event('6', 'OPEN', '2026-11-10T09:06:00Z', 'C3', null, 'DEVICE_FOUND'),
     ], seats);
     expect([...ids]).toEqual(['s-A1']);
     expect(eventSeatIds(null, seats).size).toBe(0);
