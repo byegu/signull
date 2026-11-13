@@ -20,12 +20,15 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 기관 본부·기존 본부 및 복도 담당자의 확인과 선택 메모를 변경 불가능한 이력으로 저장합니다.
+ * 기관 본부·기존 본부, 복도 담당자, 배정 고사실 감독관의 확인과 선택 메모를 변경 불가능한 이력으로 저장합니다.
+ * <p>확인 종류는 기록자 역할마다 하나입니다: 본부 HQ_ACK, 복도 HALLWAY_ACK, 감독관 PROCTOR_ACK(감독관은 이것만 기록).
  * <p>사건 행 잠금 후 권한을 다시 검사하고 동일 requestId의 원 응답을 DB에 함께 보관합니다.
  * 확인을 분석 판정·전달·종결로 해석하지 않으며 분석 revision과 원본 JSON을 변경하지 않습니다.
  */
 @Service
 public class EventActionService {
+    /** 지금 저장하는 확인 종류. 나머지(RELAY·FIELD_RESULT·CORRECTION)는 정책 미정으로 409입니다. */
+    private static final Set<String> ACKS=Set.of("HQ_ACK","HALLWAY_ACK","PROCTOR_ACK");
     private final JdbcClient jdbc;
     private final AccessPolicy access;
     private final AuthStore auth;
@@ -45,7 +48,8 @@ public class EventActionService {
         var principal=require(subject,eventId,true);
         var request=validate(input);
         if(request.type().equals("HQ_ACK") && principal.role()!=SignullPrincipal.Role.HQ && principal.role()!=SignullPrincipal.Role.ORG
-                || request.type().equals("HALLWAY_ACK") && principal.role()!=SignullPrincipal.Role.HALLWAY) throw denied();
+                || request.type().equals("HALLWAY_ACK") && principal.role()!=SignullPrincipal.Role.HALLWAY
+                || request.type().equals("PROCTOR_ACK") != (principal.role()==SignullPrincipal.Role.PROCTOR)) throw denied();
         if(request.actorType()!=principal.type() || request.actorId()!=principal.subjectId()) throw denied();
 
         var existing=jdbc.sql("SELECT recorder_operator_id,recorder_organization_id,actor_json::text AS metadata FROM event_action WHERE detection_event_id=:event AND request_id=:request")
@@ -53,7 +57,7 @@ public class EventActionService {
                 .query((r,n)->new Existing(r.getObject("recorder_operator_id",Long.class),r.getObject("recorder_organization_id",Long.class),r.getString("metadata"))).optional();
         if(existing.isPresent()) return replay(existing.get(),request,principal);
 
-        if(!Set.of("HQ_ACK","HALLWAY_ACK").contains(request.type())) throw unresolved("EVENT_ACTION_POLICY");
+        if(!ACKS.contains(request.type())) throw unresolved("EVENT_ACTION_POLICY");
         if(request.actorName()!=null && !request.actorName().equals(principal.displayName())
                 || request.actorRole()!=null && !request.actorRole().equals(principal.role().name())) throw ApiProblem.invalid();
         if(event.version()==Long.MAX_VALUE) throw new ApiProblem(HttpStatus.CONFLICT,"EVENT_STATE_CONFLICT","사건 버전을 갱신할 수 없습니다.",Map.of("reason","VERSION_EXHAUSTED"));
@@ -126,14 +130,14 @@ public class EventActionService {
             if(!request.toString().equalsIgnoreCase(id) || !time.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z") || time.startsWith("0000")) throw ApiProblem.invalid();
             actedAt=Instant.parse(time);
         } catch(IllegalArgumentException | DateTimeException error) {throw ApiProblem.invalid();}
-        if(!Set.of("HQ_ACK","HALLWAY_ACK","RELAY","FIELD_RESULT","CORRECTION").contains(type)) throw ApiProblem.invalid();
+        if(!ACKS.contains(type) && !Set.of("RELAY","FIELD_RESULT","CORRECTION").contains(type)) throw ApiProblem.invalid();
         if(input.actor()==null || !input.actor().isObject()) throw ApiProblem.invalid();
         boolean organization=present(input.actor().get("organizationId"));
         if(organization==present(input.actor().get("operatorId"))) throw ApiProblem.invalid();
         String actorIdField=organization?"organizationId":"operatorId";
         long actor=ListQuery.id(text(input.actor().get(actorIdField),19));
         String actorName=optionalText(input.actor().get("name"),100),actorRole=optionalText(input.actor().get("role"),30),note=optionalText(input.note(),4000);
-        if(Set.of("HQ_ACK","HALLWAY_ACK").contains(type)) {
+        if(ACKS.contains(type)) {
             for(var field:Arrays.asList(input.recipient(),input.channel(),input.result(),input.correctsActionId())) if(present(field)) throw ApiProblem.invalid();
         }
         var canonical=json.createObjectNode().put("actionType",type).put("actedAt",actedAt.toString()).put("note",note);

@@ -158,6 +158,9 @@ class MigrationIntegrationTest {
         execute("INSERT INTO event_action(detection_event_id,request_id,action_type,recorder_operator_id,actor_json,note,acted_at,recorded_at) VALUES(1,'d4c0d714-7852-4e9c-99d4-4db6bda1253c','HQ_ACK',1,'{\"schemaVersion\":1,\"keep\":true}','보존',now(),now())");
         assertThat(migration(false).migrate().migrationsExecuted).isEqualTo(3);
         assertThat(number("SELECT count(*) FROM event_action WHERE recorder_operator_id=1 AND recorder_organization_id IS NULL AND actor_json='{\"schemaVersion\":1,\"keep\":true}' AND note='보존'")).isEqualTo(1);
+        // V6: 기존 HQ_ACK 기록은 그대로 두고 감독관 확인(PROCTOR_ACK)도 저장할 수 있다
+        execute("INSERT INTO event_action(detection_event_id,request_id,action_type,recorder_operator_id,actor_json,acted_at,recorded_at) VALUES(1,'6f0d1c2a-3b4e-4f5a-8b6c-7d8e9f0a1b2c','PROCTOR_ACK',1,'{\"schemaVersion\":1}',now(),now())");
+        assertThat(number("SELECT count(*) FROM event_action WHERE action_type IN ('HQ_ACK','PROCTOR_ACK')")).isEqualTo(2);
         rejects("UPDATE event_action SET recorder_organization_id=1", "23514");
         migration(false).validate();
     }

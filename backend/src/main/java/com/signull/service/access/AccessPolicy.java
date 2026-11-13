@@ -17,8 +17,8 @@ import org.springframework.stereotype.Service;
  */
 @Service
 public class AccessPolicy {
-    /** 감독관이 시험 중에도 배정 고사실을 모니터링하려고 쓰는 조회 기능. 준비 쓰기는 시험 중에 계속 막힙니다. */
-    static final Set<Permission> PROCTOR_LIVE=Set.of(Permission.EXAM_READ,Permission.ROOM_READ,Permission.EVENT_READ);
+    /** 감독관이 시험 중에도 배정 고사실을 모니터링하고 사건을 확인(PROCTOR_ACK)하려고 쓰는 기능. 준비 쓰기는 시험 중에 계속 막힙니다. */
+    static final Set<Permission> PROCTOR_LIVE=Set.of(Permission.EXAM_READ,Permission.ROOM_READ,Permission.EVENT_READ,Permission.ACTION_WRITE);
     private final JdbcClient jdbc;
     private final AuthStore store;
     AccessPolicy(JdbcClient jdbc, AuthStore store) { this.jdbc=jdbc; this.store=store; }
