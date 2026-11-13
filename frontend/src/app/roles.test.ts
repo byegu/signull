@@ -85,9 +85,10 @@ describe('shellClassFor', () => {
 });
 
 describe('shellClassesFor', () => {
-  it('감독관 내 정보에는 compact 화면 틀을 함께 붙인다', () => {
-    expect(shellClassesFor('proctor', '/account')).toBe('design-shell design-shell--compact account-shell');
-    expect(shellClassesFor('proctor', '/account/edit/')).toBe('design-shell design-shell--compact account-shell');
+  // 감독관 계정의 내 정보도 홈과 같은 사이드바를 쓴다
+  it('감독관 내 정보는 홈 사이드바 틀을 함께 붙이고 compact는 쓰지 않는다', () => {
+    expect(shellClassesFor('proctor', '/account')).toBe('design-shell proctor-home-shell proctor-flow-shell account-shell');
+    expect(shellClassesFor('proctor', '/account/edit/')).toBe('design-shell proctor-home-shell proctor-flow-shell account-shell');
   });
 
   // 본부 계정의 내 정보는 다른 본부 화면과 같은 사이드바를 쓴다 (S15P31B104-200)
@@ -119,7 +120,6 @@ describe('shellClassesFor', () => {
     expect(shellClassesFor('proctor', '/setup/baseline')).toBe('design-shell proctor-home-shell baseline-shell proctor-flow-shell');
     for (const [role, path] of [
       ['proctor', '/setup/detect-test'],
-      ['proctor', '/account'],
       ['hq_admin', '/hq'],
       ['hq_admin', '/hq/live'],
       ['hq_admin', '/hq/reports'],
