@@ -18,6 +18,24 @@ worker-test:
     - cd infra/gitlab-mm-relay
     - node test.js
 
+# 센서 MQTT→REST 임시 중계기(S15P31B104-205) 단위 시험. 중계기 파일이 바뀔 때만 돕니다.
+# 브로커·서비스 서버 없이 변환과 응답 코드별 ACK·재시도를 봅니다. 러너 호스트의 python3 를 씁니다.
+sensor-bridge-test:
+  stage: test
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes:
+        - infra/sensor-bridge/**/*
+    - if: $CI_COMMIT_BRANCH == "develop" || $CI_COMMIT_BRANCH == "master"
+      changes:
+        - infra/sensor-bridge/**/*
+  script:
+    - python3 --version
+    - cd infra/sensor-bridge
+    - python3 -m venv .venv
+    - .venv/bin/pip install --no-cache-dir --disable-pip-version-check -r requirements.txt
+    - .venv/bin/python -m unittest -v
+
 # 백엔드 검증. check 는 build.gradle 에서 integrationTest 를 물고 있어
 # Testcontainers 가 실제 PostgreSQL 컨테이너를 띄운다 (러너의 docker 소켓 사용).
 backend-test:

@@ -63,8 +63,29 @@ if [ "$mqtt_wanted" = true ]; then
 else
   echo "$env: MQTT 브로커를 띄우지 않습니다(MQTT_ENABLED=true 가 아님)."
 fi
+# 센서 중계기(S15P31B104-205). 브로커가 켜질 때만 profile "sensor-bridge" 를 더합니다.
+# .env 값이나 infra/sensor-bridge/ 파일이 없으면 경고만 하고 중계기 없이 배포를 계속합니다.
+# .env 값은 있는지만 보고 출력하지 않습니다. 설명은 docs/infra-setup.md 의 "센서 중계기".
+bridge=
+if [ -n "$mqtt" ]; then
+  bridge_missing=
+  for key in SIGNULL_ENV CONTROL_SERVICE_TOKEN SENSOR_BRIDGE_MQTT_PASSWORD; do
+    [ -n "$(env_value "$key")" ] || bridge_missing="$bridge_missing $key"
+  done
+  if [ -n "$bridge_missing" ]; then
+    echo "경고: .env 에 중계기 값이 비어 있어 중계기 없이 배포합니다:$bridge_missing"
+  elif [ ! -f infra/sensor-bridge/bridge.py ] || [ ! -f infra/sensor-bridge/requirements.txt ]; then
+    echo "경고: infra/sensor-bridge/bridge.py·requirements.txt 가 없어 중계기 없이 배포합니다."
+  elif mkdir -p "$dir/sensor-bridge" &&
+    cp infra/sensor-bridge/bridge.py infra/sensor-bridge/requirements.txt "$dir/sensor-bridge/"; then
+    bridge=sensor-bridge
+  else
+    echo "경고: $dir/sensor-bridge/ 에 복사하지 못해 중계기 없이 배포합니다. 폴더 소유자를 확인하세요."
+  fi
+fi
+
 # 환경 변수가 .env 의 COMPOSE_PROFILES 보다 우선합니다. 비어 있으면 브로커는 뜨지 않습니다.
-COMPOSE_PROFILES=$mqtt
+COMPOSE_PROFILES=$mqtt${bridge:+,$bridge}
 export COMPOSE_PROFILES
 
 # 먼저 멈춥니다. 두 가지 이유가 있습니다.
@@ -90,6 +111,13 @@ if [ -n "$mqtt" ]; then
 else
   # 브로커를 끈 뒤에도 예전 컨테이너가 남아 포트를 잡고 있지 않게 치웁니다. 데이터 볼륨은 남깁니다.
   docker compose rm -sf mosquitto >/dev/null 2>&1 || true
+fi
+if [ -n "$bridge" ]; then
+  # 소스는 읽기 전용 바인드 마운트라 파일만 바뀌면 옛 코드가 계속 돕니다. 다시 시작합니다.
+  docker compose restart sensor-bridge >/dev/null 2>&1 || true
+else
+  # 중계기를 뺀 배포에서는 브로커와 같은 방식으로 남은 컨테이너를 치웁니다.
+  docker compose rm -sf sensor-bridge >/dev/null 2>&1 || true
 fi
 
 # 새 jar 보다 먼저 뜬 컨테이너면 재시작이 안 된 겁니다. 헬스체크는 이걸 못 잡습니다 —
