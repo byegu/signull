@@ -415,6 +415,8 @@ export function Room3D(props: Props) {
   const overlayRef = useRef<(alerts: Set<string> | undefined, hits: FloorHit[] | undefined) => void>(() => {});
   const latest = useRef(props);
   latest.current = props;
+  // 장면을 다시 만들 때(3D 를 연 뒤 점군이 늦게 도착할 때 등) 보던 시점을 이어 쓴다 (S15P31B104-206)
+  const keptCamera = useRef<{ pos: THREE.Vector3; target: THREE.Vector3; view: View; touched: boolean } | null>(null);
   const [view, setView] = useState<View>('angle');
   // 평소에는 모형만 깔끔하게 보이고, "실제 교실"을 켜면 점군을 깐다
   const [showCloud, setShowCloud] = useState(!!props.cloudOn);
@@ -510,6 +512,9 @@ export function Room3D(props: Props) {
     };
     // 사용자가 돌리거나 확대한 뒤에는 칸 크기가 바뀌어도 시점을 건드리지 않는다
     controls.addEventListener('start', () => (touched = true));
+    // 다시 만든 장면이면 고른 보기(비스듬히·위에서)를 이어 쓴다
+    const kept = keptCamera.current;
+    if (kept) current = kept.view;
 
     const resize = () => {
       const w = host.clientWidth;
@@ -522,6 +527,13 @@ export function Room3D(props: Props) {
       if (!touched) viewRef.current(current);
     };
     resize();
+    // 사용자가 돌리거나 확대해 둔 시점이면 그 자리로 돌려놓는다
+    if (kept?.touched) {
+      camera.position.copy(kept.pos);
+      controls.target.copy(kept.target);
+      controls.update();
+      touched = true;
+    }
     const ro = new ResizeObserver(resize);
     ro.observe(host);
 
@@ -550,6 +562,7 @@ export function Room3D(props: Props) {
     loop();
 
     return () => {
+      keptCamera.current = { pos: camera.position.clone(), target: controls.target.clone(), view: current, touched };
       cancelAnimationFrame(frame);
       ro.disconnect();
       controls.dispose();
