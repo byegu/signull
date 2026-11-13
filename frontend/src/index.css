@@ -409,6 +409,24 @@ a { color: inherit; }
 .room-view > .floor .dots { fill: #e2e2dc; }
 /* 벽 윤곽이 없을 때 그리는 교실 사각형(fill="none")을 조금 진하게 */
 .room-view > .floor > rect[fill='none'] { stroke: #c9c9c3; stroke-width: 0.03; }
+/* 평면도 요소 다듬기 (S15P31B104-206). 실시간 탐지·홈 평면도(.room-view)에만 적용한다
+   - 글자: 미터 크기와 화면 최소 크기(--mpp, FloorPlan useFloorScale) 중 큰 쪽. 홈의 작은 미리보기는 빼서 글자가 겹치지 않게 한다 */
+.room-view:not(.home-room-thumb) > .floor .seat text { font-size: max(0.16px, calc(var(--mpp, 0) * 11px)); }
+.room-view:not(.home-room-thumb) > .floor .sensor text { font-size: max(0.17px, calc(var(--mpp, 0) * 11px)); }
+.room-view:not(.home-room-thumb) > .floor .sensor .sensor-state { font-size: max(0.13px, calc(var(--mpp, 0) * 10px)); }
+/* - 책상 테두리는 바닥과 3:1 넘게, 의자는 바닥과 같은 따뜻한 회색. 선택·경보 좌석 색은 그대로 둔다 */
+.room-view > .floor .seat:not(.alert):not(.selected) .desk { stroke: #80838c; stroke-width: 0.03; }
+.room-view > .floor .seat .chair { fill: #e9e8e3; stroke: #c4c3bc; }
+/* - 칠판: 굵은 남색 선 + 이름 */
+.floor .board-label { display: none; }
+.room-view > .floor .board { stroke: var(--ink); stroke-width: max(0.06px, calc(var(--mpp, 0) * 3px)); stroke-linecap: round; }
+.room-view:not(.home-room-thumb) > .floor .board-label { display: inline; font-size: max(0.14px, calc(var(--mpp, 0) * 10px)); fill: var(--muted); pointer-events: none; }
+/* - 문·창문·고정 구역은 신호(빨강·적갈색)와 센서(파랑) 색을 쓰지 않는다 */
+.room-view > .floor .door { stroke: #8a6a3e; }
+.room-view > .floor .window { stroke: #7d93a8; }
+.room-view > .floor .fixed rect { fill: url(#floor-hatch); stroke: #8a8d96; }
+.room-view > .floor .fixed text { fill: var(--muted); }
+.floor .floor-hatch-line { stroke: #c4c3bc; stroke-width: 0.02; }
 /* 홈의 작은 평면도에서는 점이 뭉쳐 회색 무늬처럼 보여서 뺀다 */
 .home-room-thumb > .floor .dots { display: none; }
 .room-facts { display: flex; flex-wrap: wrap; gap: 6px 0; margin: 0; font-size: 13px; color: var(--muted); }

@@ -67,3 +67,18 @@ describe('센서 연결 상태 표시 (S15P31B104-206)', () => {
     expect(renderToStaticMarkup(<FloorPlan widthM={6} depthM={8} seats={[]} sensors={sensors} sensorNodes={nodes} compact />)).not.toContain('sensor-state');
   });
 });
+
+describe('평면도 요소 다듬기 (S15P31B104-206)', () => {
+  it('칠판 이름·고정 구역 빗금 무늬를 그린다 (보이는 건 .room-view 화면 CSS 가 정한다)', () => {
+    const html = renderToStaticMarkup(<FloorPlan widthM={6} depthM={8} {...layoutPlanProps(layout)} seats={[]} />);
+    expect(html).toContain('class="board-label"');
+    expect(html).toContain('칠판');
+    expect(html).toContain('id="floor-hatch"');
+    expect(html).toContain('class="room-floor"');
+  });
+
+  it('화면 크기를 재기 전(서버 렌더)에는 --mpp 를 붙이지 않는다', () => {
+    const html = renderToStaticMarkup(<FloorPlan widthM={6} depthM={8} seats={[]} />);
+    expect(html).not.toContain('--mpp');
+  });
+});
