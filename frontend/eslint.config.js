@@ -11,7 +11,7 @@ import tseslint from 'typescript-eslint';
 export default defineConfig([
   globalIgnores(['dist', 'coverage']),
   {
-    files: ['**/*.{ts,tsx}'],
+    files: ['**/*.{js,ts,tsx}'],
     extends: [
       js.configs.recommended,
       tseslint.configs.recommended,
@@ -35,7 +35,8 @@ export default defineConfig([
       ],
 
       // ESLint 도입 시점에 이미 있던 코드에서 걸리는 규칙들.
-      // 기존 화면을 고치지 않고 들여오려고 일단 경고로 둔다. 정리하고 나면 'error' 로 올린다.
+      // 기존 화면을 고치지 않고 들여오려고 일단 경고로 둔다. 정리하고 나면 'error' 로 올린다. (S15P31B104-210)
+      // 그때까지 새 경고가 늘지 않게 package.json 의 lint 에 --max-warnings 46 상한을 둔다.
       'react-refresh/only-export-components': 'warn',
       'react-hooks/refs': 'warn',
       'react-hooks/set-state-in-effect': 'warn',

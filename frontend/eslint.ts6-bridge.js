@@ -8,8 +8,18 @@
 //   `npm run build`·`npm run typecheck` 는 이 파일을 거치지 않으므로 계속 TS 7 을 쓴다.
 //
 // typescript-eslint 가 TS 7 을 정식 지원하면 이 파일과 package.json 의 overrides,
-// @typescript/typescript6 의존성을 지우면 된다.
-import { registerHooks } from 'node:module';
+// @typescript/typescript6 의존성을 지우면 된다. (S15P31B104-211)
+//
+// Node 22.15+ / 23.5+ 에서만 동작한다 (module.registerHooks). package.json engines 와 같은 기준.
+import * as nodeModule from 'node:module';
+
+const { registerHooks } = nodeModule;
+if (typeof registerHooks !== 'function') {
+  throw new Error(
+    `npm run lint 는 Node 22.15 이상이 필요합니다 (현재 ${process.version}). ` +
+      'module.registerHooks 가 없어 TS 6 API 연결(eslint.ts6-bridge.js)을 할 수 없습니다.',
+  );
+}
 
 registerHooks({
   resolve(specifier, context, nextResolve) {

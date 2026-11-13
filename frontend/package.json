@@ -3,13 +3,16 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
+  "engines": {
+    "node": "^22.15.0 || >=23.5.0"
+  },
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "typecheck": "tsc -b",
     "test": "vitest run",
-    "lint": "eslint .",
+    "lint": "eslint . --max-warnings 46",
     "lint:fix": "eslint . --fix"
   },
   "dependencies": {

@@ -19,6 +19,21 @@ npm test           # 단위 테스트 (vitest)
 역할마다 시작 화면과 사이드바 메뉴가 다르고, 다른 역할의 화면으로 들어가면 내 시작 화면으로 돌아간다 (`src/app/roles.ts`).
 화면 왼쪽 아래 `MOCK · 초기화` 버튼으로 목업 데이터를 처음 상태로 되돌릴 수 있습니다.
 
+## 코드 검사 (ESLint)
+
+**Node 22.15 이상**이 필요합니다 (`node -v`로 확인).
+
+```bash
+npm run lint       # 검사 (경고가 46개를 넘으면 실패)
+npm run lint:fix   # 자동으로 고칠 수 있는 것만 고침
+```
+
+- 설정 파일은 `eslint.config.js`입니다.
+- 지금 경고로 둔 규칙은 기존 코드 정리가 끝나면 오류로 올립니다. 새 코드에서는 경고도 내지 않도록 해 주세요.
+- 이 프로젝트는 TypeScript 7을 씁니다. 그런데 typescript-eslint는 아직 TS 6 API만 읽을 수 있어서, ESLint를 실행할 때만 `eslint.ts6-bridge.js`가 TS 6 API(`@typescript/typescript6`)로 연결해 줍니다.
+  - build와 typecheck는 계속 TS 7을 씁니다.
+  - typescript-eslint를 업그레이드할 때는 이 bridge 파일부터 확인하세요.
+
 ## 화면
 
 | 경로 | 화면 |
