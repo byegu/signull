@@ -185,8 +185,6 @@ a { color: inherit; }
 .floor .sensor[data-tone='excluded'] .sensor-ring, .floor .sensor[data-tone='excluded'] .sensor-dot { stroke: #c3c7cf; }
 .floor .sensor[data-tone='excluded'] text { fill: #8a8d96; }
 .floor .sensor .sensor-state { font-size: 0.13px; font-weight: 600; }
-/* 교실 바닥 (FloorPlan .room-floor). 기본은 그리지 않는다 */
-.floor .room-floor { fill: none; }
 
 /* 평면도 범례 (SensorLegend). 모양은 위 .sensor[data-tone] 과 같다 */
 .sensor-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0; padding: 0; list-style: none; font-size: 12px; color: var(--muted); }
@@ -411,38 +409,36 @@ a { color: inherit; }
 .room-view > .floor, .room-view > .room3d { position: absolute; inset: 0; width: 100%; height: 100%; aspect-ratio: auto; }
 /* 상자 높이에 맞춰 평면도 전체를 보인다. .floor의 최소·최대 높이가 있으면 작은 미리보기(홈 180px)에서 아래가 잘린다 */
 .room-view > .floor { min-height: 0; max-height: none; }
-/* 겹 테두리 줄이기 (S15P31B104-206): 카드 안에 교실만 놓는다. 바깥은 카드와 같은 흰색, 교실 바닥만 옅은 따뜻한 회색이라 흰 책상이 또렷하다 */
+/* 평면도 공통 모양 (S15P31B104-206). 감독관·준비·본부·리포트·가져오기 화면의 평면도를 모두 같은 모양으로 맞춘다.
+   팀원 줄은 그대로 두고 여기서 덮어쓴다. 화면 CSS 의 회색 바탕을 이기도록 바탕은 svg.floor.floor 로 쓴다.
+   - 바깥: 흰색, 테두리 없음. 교실 바닥만 옅은 따뜻한 회색이라 흰 책상이 또렷하다 */
+svg.floor.floor { background: #fff; border-color: transparent; }
 .room-view > .floor { border: 0; border-radius: 0; background: transparent; }
-.room-view > .floor .room-floor { fill: #f5f5f2; }
-.room-view > .floor .dots { fill: #e2e2dc; }
-/* 벽 윤곽이 없을 때 그리는 교실 사각형(fill="none")을 조금 진하게 */
-.room-view > .floor > rect[fill='none'] { stroke: #c9c9c3; stroke-width: 0.03; }
-/* 평면도 요소 다듬기 (S15P31B104-206). 실시간 탐지·홈 평면도(.room-view)에만 적용한다
-   - 글자: 미터 크기와 화면 최소 크기(--mpp, FloorPlan useFloorScale) 중 큰 쪽. 홈의 작은 미리보기는 빼서 글자가 겹치지 않게 한다 */
-.room-view:not(.home-room-thumb) > .floor .seat text { font-size: max(0.16px, calc(var(--mpp, 0) * 11px)); }
-.room-view:not(.home-room-thumb) > .floor .sensor text { font-size: max(0.17px, calc(var(--mpp, 0) * 11px)); }
-.room-view:not(.home-room-thumb) > .floor .sensor .sensor-state { font-size: max(0.13px, calc(var(--mpp, 0) * 10px)); }
+.floor .room-floor { fill: #f5f5f2; }
+.floor .dots { fill: #e2e2dc; }
+/* - 벽 윤곽이 없을 때 그리는 교실 사각형(fill="none")을 조금 진하게 */
+.floor > rect[fill='none'] { stroke: #c9c9c3; stroke-width: 0.03; }
 /* - 책상 테두리는 바닥과 3:1 넘게, 의자는 바닥과 같은 따뜻한 회색. 선택·경보 좌석 색은 그대로 둔다 */
-.room-view > .floor .seat:not(.alert):not(.selected) .desk { stroke: #80838c; stroke-width: 0.03; }
-.room-view > .floor .seat .chair { fill: #e9e8e3; stroke: #c4c3bc; }
+.floor .seat:not(.alert):not(.selected) .desk { stroke: #80838c; stroke-width: 0.03; }
+.floor .seat .chair { fill: #e9e8e3; stroke: #c4c3bc; }
 /* - 칠판: 굵은 남색 선 + 이름 */
-.floor .board-label { display: none; }
-.room-view > .floor .board { stroke: var(--ink); stroke-width: max(0.06px, calc(var(--mpp, 0) * 3px)); stroke-linecap: round; }
-.room-view:not(.home-room-thumb) > .floor .board-label { display: inline; font-size: max(0.14px, calc(var(--mpp, 0) * 10px)); fill: var(--muted); pointer-events: none; }
+.floor .board { stroke: var(--ink); stroke-width: max(0.06px, calc(var(--mpp, 0) * 3px)); stroke-linecap: round; }
+.floor .board-label { font-size: max(0.14px, calc(var(--mpp, 0) * 10px)); fill: var(--muted); pointer-events: none; }
 /* - 문·창문·고정 구역은 신호(빨강·적갈색)와 센서(파랑) 색을 쓰지 않는다 */
-.room-view > .floor .door { stroke: #8a6a3e; }
-.room-view > .floor .window { stroke: #7d93a8; }
-.room-view > .floor .fixed rect { fill: url(#floor-hatch); stroke: #8a8d96; }
-.room-view > .floor .fixed text { fill: var(--muted); }
+.floor .door { stroke: #8a6a3e; }
+.floor .window { stroke: #7d93a8; }
+.floor .fixed rect { fill: url(#floor-hatch); stroke: #8a8d96; }
+.floor .fixed text { fill: var(--muted); }
 .floor .floor-hatch-line { stroke: #c4c3bc; stroke-width: 0.02; }
-/* 준비 화면(배치 편집·센서 배치·기준선·탐지 시험) 평면도도 실시간 탐지와 같은 바닥색으로 (S15P31B104-206).
-   각 화면 CSS 의 회색 바탕(#eef0f4)은 그대로 두고 .floor.floor 로 덮어쓴다. 글자·책상 크기는 편집 화면이라 그대로 둔다 */
-:is(.layout-canvas, .placement-canvas, .baseline-preview, .detection-preview) .floor.floor { background: transparent; border-color: transparent; }
-:is(.layout-canvas, .placement-canvas, .baseline-preview, .detection-preview) .floor .room-floor { fill: #f5f5f2; }
-:is(.layout-canvas, .placement-canvas, .baseline-preview, .detection-preview) .floor .dots { fill: #e2e2dc; }
-:is(.layout-canvas, .placement-canvas, .baseline-preview, .detection-preview) .floor > rect[fill='none'] { stroke: #c9c9c3; stroke-width: 0.03; }
-/* 홈의 작은 평면도에서는 점이 뭉쳐 회색 무늬처럼 보여서 뺀다 */
-.home-room-thumb > .floor .dots { display: none; }
+/* - 글자: 미터 크기와 화면 최소 크기(--mpp, FloorPlan useFloorScale) 중 큰 쪽 */
+.floor .seat text { font-size: max(0.16px, calc(var(--mpp, 0) * 11px)); }
+.floor .sensor text { font-size: max(0.17px, calc(var(--mpp, 0) * 11px)); }
+.floor .sensor .sensor-state { font-size: max(0.13px, calc(var(--mpp, 0) * 10px)); }
+/* - 작은 미리보기(홈 고사실 정보·본부 대시보드)는 글자를 키우면 겹쳐서 미터 크기 그대로, 칠판 이름·점 격자는 뺀다 */
+:is(.home-room-thumb, .hq-dashboard-featured-plan) .floor .seat text { font-size: 0.16px; }
+:is(.home-room-thumb, .hq-dashboard-featured-plan) .floor .sensor text { font-size: 0.17px; }
+:is(.home-room-thumb, .hq-dashboard-featured-plan) .floor .sensor .sensor-state { font-size: 0.13px; }
+:is(.home-room-thumb, .hq-dashboard-featured-plan) .floor :is(.board-label, .dots) { display: none; }
 .room-facts { display: flex; flex-wrap: wrap; gap: 6px 0; margin: 0; font-size: 13px; color: var(--muted); }
 .room-facts span + span::before { content: '·'; margin: 0 12px; color: #c3c6cc; }
 .room-facts .room-edit-link { margin-left: auto; font-size: 13px; color: var(--ink); }
