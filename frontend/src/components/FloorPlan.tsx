@@ -159,6 +159,8 @@ export function FloorPlan(props: Props) {
       aria-label={`교실 평면도 ${widthM} × ${depthM} m, 좌석 ${seats.length}개`}
     >
       <rect className="room-bg" x={-PAD} y={-PAD} width={widthM + PAD * 2} height={depthM + PAD * 2} fill="transparent" />
+      {/* 교실 바닥. 기본은 안 보이고, 테두리를 줄인 화면(.room-view)에서만 흰 바닥으로 칠한다 (S15P31B104-206) */}
+      <rect className="room-floor" x={0} y={0} width={widthM} height={depthM} pointerEvents="none" />
       {dots}
       {walls.length > 0 ? (
         walls.map((w, i) => <line key={i} className="wall-line" x1={w.x1} y1={w.y1} x2={w.x2} y2={w.y2} />)
