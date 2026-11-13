@@ -12,6 +12,7 @@ import { SetupHead } from '../../components/Stepper';
 import { Modal } from '../../components/ui';
 import { useUnsavedChangesGuard } from '../../components/UnsavedChangesGuard';
 import { round2 } from '../../lib/grid';
+import { shortcutKey } from '../../lib/shortcut';
 import { visibleZones } from '../../lib/zones';
 import { buildTwin } from '../../lib/scan';
 import { loadDraft } from '../../lib/scan/draftStore';
@@ -107,7 +108,7 @@ export function PlacementPage() {
   useEffect(() => {
     if (keyOff) return;
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.code !== 'KeyZ') return;
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || shortcutKey(e) !== 'z') return;
       const t = e.target;
       if (t instanceof HTMLElement && (t.isContentEditable || t.closest('input, textarea, select'))) return;
       e.preventDefault();

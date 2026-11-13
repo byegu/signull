@@ -15,6 +15,7 @@ import { areSeatsChanged } from '../../lib/layoutChanges';
 import { renumberSeats, round2, seatConflicts } from '../../lib/grid';
 import { seatConflictReasons } from '../../lib/seatConflictReasons';
 import { afterLayoutSave, type AfterLayoutSave } from '../../lib/setupProgress';
+import { shortcutKey } from '../../lib/shortcut';
 import { errorMessage, useAsync } from '../../lib/useAsync';
 import './layout.css';
 
@@ -27,8 +28,6 @@ const TOOLS: { key: Tool | 'renumber'; kbd: string; label: string }[] = [
   { key: 'renumber', kbd: 'R', label: '번호 정렬' },
 ];
 
-/** 글자 단축키를 자판 위치로 찾는다. 한글·다른 자판 입력 상태에서도 같은 키로 동작한다 */
-const KEY_BY_CODE: Record<string, string> = { KeyV: 'v', KeyS: 's', KeyD: 'd', KeyR: 'r', KeyZ: 'z' };
 /** 실행 취소 단축키 표시. Mac 은 ⌘ */
 const UNDO_KBD = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘Z' : 'Ctrl Z';
 
@@ -37,7 +36,7 @@ const HINT: Record<Tool, string> = {
   select: '좌석을 끌어서 옮겨요. Shift를 누르면 10 cm 단위로 맞춰요. 고른 좌석은 Backspace로 지울 수 있어요.',
   add: '평면도의 빈 곳을 누르면 좌석이 생겨요.',
   // 삭제 모드 안내는 이 한 곳에서. 오른쪽 칸에는 고른 좌석과 버튼만 둔다
-  delete: '지울 좌석을 평면도에서 눌러 고르세요. 여러 개 고를 수 있고, 다시 누르면 선택이 풀려요. 시험에 쓰지 않는 좌석은 지워 두세요.',
+  delete: '지울 좌석을 평면도에서 눌러 고르세요. 여러 개 고를 수 있고, 다시 누르면 선택이 풀려요. 고른 좌석은 Backspace로도 지울 수 있어요. 시험에 쓰지 않는 좌석은 지워 두세요.',
 };
 
 export function LayoutEditPage() {
@@ -141,14 +140,16 @@ function LayoutEditor({ selectedRoomId }: { selectedRoomId?: string }) {
       // 글자를 넣는 칸에서는 지우기·되돌리기를 그 칸이 쓰게 둔다. 도구 버튼에 포커스가 남아 있어도 단축키는 동작한다
       const t = e.target;
       if (t instanceof HTMLElement && (t.isContentEditable || t.closest('input, textarea, select'))) return;
-      // 글자 단축키는 자판 위치(e.code)로 본다. 한글 입력 상태에서는 e.key 가 'ㅍ' 처럼 들어온다
-      const k = KEY_BY_CODE[e.code] ?? e.key.toLowerCase();
+      // 라틴 글자면 그 글자로, 한글 입력 상태('ㅍ')면 자판 위치로 본다 (lib/shortcut)
+      const k = shortcutKey(e);
       if ((e.ctrlKey || e.metaKey) && k === 'z') {
         e.preventDefault();
         undo();
         return;
       }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
+      // 키를 누르고 있을 때 반복 입력은 무시한다 (R 번호 정렬이 여러 번 실행돼 실행 취소 이력이 쌓이지 않게). Ctrl+Z 는 위에서 계속 되돌린다
+      if (e.repeat) return;
       // Esc: 고른 좌석 선택 해제 (모달이 열려 있으면 위에서 이미 빠져나간다)
       if (k === 'escape' && tool !== 'delete') {
         setSelectedId(null);
