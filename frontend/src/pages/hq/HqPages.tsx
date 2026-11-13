@@ -42,7 +42,9 @@ export function Plan({ roomId, incidents = [], compact = false, view3d = false }
 
 /** 점군(약 1 MB)은 3D 를 열 때만 받는다 */
 function Plan3D({ room, alerts, hits }: { room: PlanRoom; alerts: Set<string>; hits: FloorHit[] }) {
-  const { data: cloud } = useAsync(room.cloud);
+  const { data: cloud, loading } = useAsync(room.cloud);
+  // 점군을 받기 전에 그리면 장면을 한 번 더 만들며 시점이 바뀌어 보여서, 받은 뒤(없거나 실패해도)에 그린다 (S15P31B104-206)
+  if (loading) return <div className="room3d center-msg">3D 불러오는 중…</div>;
   return (
     <Suspense fallback={<div className="room3d center-msg">3D 불러오는 중…</div>}>
       <Room3D widthM={room.widthM} depthM={room.depthM} layout={room.layout} sensors={room.layout.sensors} alertSeatIds={alerts} hits={hits} cloud={cloud} />

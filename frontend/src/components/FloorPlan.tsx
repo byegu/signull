@@ -2,6 +2,8 @@ import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import type { RoomLayout, Seat, SensorNode, SensorPlacement, WallSegment, Zone } from '../api';
 import { CHAIR_D, CHAIR_GAP, CHAIR_W, DESK_D, DESK_FORWARD, DESK_W, round2 } from '../lib/grid';
 import { visibleZones } from '../lib/zones';
+import { sensorStateText, sensorTone, silentSensorCount } from '../lib/sensorTone';
+import { useFloorScale } from '../lib/useFloorScale';
 
 type DragKind = 'seat' | 'sensor' | 'zone';
 
@@ -146,12 +148,17 @@ export function FloorPlan(props: Props) {
   }
 
   const nodeById = new Map(sensorNodes.map((n) => [n.sensorNodeId, n]));
+  // 화면 1px 당 m (--mpp). 글자·칠판 선의 화면 최소 크기에 쓴다 (S15P31B104-206)
+  const scaleStyle = useFloorScale(svgRef, widthM + PAD * 2, depthM + PAD * 2);
+  // 센서가 모두 응답 없으면 센서마다 "응답 없음"을 달지 않는다. 범례 아래 한 줄(SensorLegend)로 알린다
+  const allSilent = silentSensorCount(sensors, sensorNodes) !== null;
 
   return (
     <svg
       ref={svgRef}
       className={`floor ${props.drawing ? 'drawing' : ''}`}
       viewBox={`${-PAD} ${-PAD} ${widthM + PAD * 2} ${depthM + PAD * 2}`}
+      style={scaleStyle}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
@@ -160,6 +167,14 @@ export function FloorPlan(props: Props) {
       aria-label={`교실 평면도 ${widthM} × ${depthM} m, 좌석 ${seats.length}개`}
     >
       <rect className="room-bg" x={-PAD} y={-PAD} width={widthM + PAD * 2} height={depthM + PAD * 2} fill="transparent" />
+      {/* 교실 바닥. 기본은 안 보이고, 테두리를 줄인 화면(.room-view)에서만 흰 바닥으로 칠한다 (S15P31B104-206) */}
+      <rect className="room-floor" x={0} y={0} width={widthM} height={depthM} pointerEvents="none" />
+      {/* 고정 구역 빗금 (.room-view 화면에서만 쓴다) */}
+      <defs>
+        <pattern id="floor-hatch" width={0.12} height={0.12} patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+          <line x1={0} y1={0} x2={0} y2={0.12} className="floor-hatch-line" />
+        </pattern>
+      </defs>
       {dots}
       {walls.length > 0 ? (
         walls.map((w, i) => <line key={i} className="wall-line" x1={w.x1} y1={w.y1} x2={w.x2} y2={w.y2} />)
@@ -167,6 +182,10 @@ export function FloorPlan(props: Props) {
         <rect x={0} y={0} width={widthM} height={depthM} fill="none" stroke="#d6d8de" strokeWidth={0.02} pointerEvents="none" />
       )}
       <line className="board" x1={widthM * 0.3} x2={widthM * 0.7} y1={0.06} y2={0.06} />
+      {/* 칠판 이름. 기본은 숨기고 .room-view 화면에서만 보인다 (S15P31B104-206) */}
+      <text className="board-label" x={widthM / 2} y={0.06} dy="1.3em" textAnchor="middle">
+        칠판
+      </text>
 
       {zones.map((z) => {
         if (z.zoneType === 'door' || z.zoneType === 'window') {
@@ -243,6 +262,8 @@ export function FloorPlan(props: Props) {
             className={`sensor ${draggable.sensor ? 'grab' : ''}`}
             // 옮길 수 없는 화면에서는 센서 표시가 아래 좌석 클릭·끌기를 막지 않게 한다
             style={draggable.sensor ? undefined : { pointerEvents: 'none' }}
+            // 연결 상태별 모양은 index.css 의 .sensor[data-tone] (S15P31B104-206)
+            data-tone={sensorTone(node) ?? undefined}
             onPointerDown={startDrag('sensor', String(p.sensorNodeId), p.posXM, p.posYM)}
           >
             {!compact && <circle className="sensor-ring" cx={p.posXM} cy={p.posYM} r={0.26} />}
@@ -250,6 +271,12 @@ export function FloorPlan(props: Props) {
             {!compact && (
               <text x={p.posXM + (leftSide ? 0.34 : -0.34)} y={p.posYM + 0.06} textAnchor={leftSide ? 'start' : 'end'}>
                 {name}
+              </text>
+            )}
+            {!compact && sensorStateText(node) && !(allSilent && sensorTone(node) === 'offline') && (
+              // 이름 바로 아래 줄. 글자가 커져도 겹치지 않게 글자 크기(em)만큼 내린다
+              <text className="sensor-state" x={p.posXM + (leftSide ? 0.34 : -0.34)} y={p.posYM + 0.06} dy="1.25em" textAnchor={leftSide ? 'start' : 'end'}>
+                {sensorStateText(node)}
               </text>
             )}
           </g>
