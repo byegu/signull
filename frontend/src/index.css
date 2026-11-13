@@ -665,6 +665,9 @@ svg.floor.floor { background: #fff; border-color: transparent; }
 /* 평면도 바깥은 카드와 같은 흰색 — 교실 바닥만 옅은 회색으로 둔다 (S15P31B104-206, 위 .room-view > .floor) */
 .proctor-home .room-card .room-view { background: #fff; }
 .proctor-home .room-facts { flex-wrap: wrap; font-size: 13px; line-height: 1.6; gap: 6px 12px; }
+/* 고사실 정보: 크기·좌석·센서를 한 줄씩. 좁은 칸에서 가운데점(·)이 줄 앞에 걸리며 어색하게 접히던 것을 막는다 (S15P31B104-206) */
+.proctor-home .room-facts { flex-direction: column; gap: 2px; }
+.proctor-home .room-facts span + span::before { content: none; }
 /* 교시 일정: 시험 전 행도 같은 열에 정렬하고, 시간은 고정폭 숫자로 비교한다. */
 .home-schedule-table { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: 14px; }
 .home-schedule-table caption { text-align: left; font-size: 18px; font-weight: 700; margin-bottom: 12px; }
