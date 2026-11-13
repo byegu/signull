@@ -33,14 +33,14 @@ class ControlConfiguration {
             .sessionManagement(s->s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .addFilterBefore(new ServiceFilter(p,mapper),UsernamePasswordAuthenticationFilter.class)
             .authorizeHttpRequests(a->a.requestMatchers(HttpMethod.GET,"/internal/v1/sessions/{id}/preparation-context").hasRole("ANALYSIS_SERVICE")
-                .requestMatchers(HttpMethod.PUT,"/internal/v1/sessions/{id}/preparation-evidence","/internal/v1/sessions/{id}/commands/{command}/result",InternalSensorController.HEARTBEATS).hasRole("ANALYSIS_SERVICE").anyRequest().denyAll())
+                .requestMatchers(HttpMethod.PUT,"/internal/v1/sessions/{id}/preparation-evidence","/internal/v1/sessions/{id}/commands/{command}/result",InternalSensorController.HEARTBEATS,InternalSensorController.BATCHES).hasRole("ANALYSIS_SERVICE").anyRequest().denyAll())
             .build();
     }
     private static final class ServiceFilter extends OncePerRequestFilter {
         private final ControlProperties properties;private final ObjectMapper mapper;
         ServiceFilter(ControlProperties properties,ObjectMapper mapper){this.properties=properties;this.mapper=mapper;}
         @Override protected void doFilterInternal(HttpServletRequest request,HttpServletResponse response,FilterChain chain)throws ServletException,IOException {
-            String path=request.getServletPath();boolean known=path.matches("/internal/v1/sessions/[^/]+/(preparation-context|preparation-evidence|commands/[^/]+/result)")||path.equals(InternalSensorController.HEARTBEATS);
+            String path=request.getServletPath();boolean known=path.matches("/internal/v1/sessions/[^/]+/(preparation-context|preparation-evidence|commands/[^/]+/result)")||path.equals(InternalSensorController.HEARTBEATS)||path.equals(InternalSensorController.BATCHES);
             if(!known){boolean anonymous=request.getHeader("Authorization")==null;error(response,request,anonymous?401:403,anonymous?"AUTH_REQUIRED":"ACCESS_DENIED");return;}
             String header=request.getHeader("Authorization"),expected=properties.serviceToken();
             if(expected.isBlank()||header==null||!header.startsWith("Bearer ")||!MessageDigest.isEqual(expected.getBytes(StandardCharsets.UTF_8),header.substring(7).getBytes(StandardCharsets.UTF_8))){error(response,request,401,"AUTH_REQUIRED");return;}

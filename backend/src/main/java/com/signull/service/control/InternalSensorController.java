@@ -13,10 +13,16 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 class InternalSensorController {
     static final String HEARTBEATS="/api/v1/collector/sensor-heartbeats";
-    private final SensorHeartbeatService service;
-    InternalSensorController(SensorHeartbeatService service){this.service=service;}
+    /** 분석 서버가 MQTT 로 받은 게이트웨이 묶음을 넘기는 경로(S15P31B104-23). 서버 내부망 전용이라 /internal 아래에 둔다 */
+    static final String BATCHES="/internal/v1/sensor-batches";
+    private final SensorHeartbeatService service;private final SensorIngestService ingest;
+    InternalSensorController(SensorHeartbeatService service,SensorIngestService ingest){this.service=service;this.ingest=ingest;}
     @PutMapping(HEARTBEATS)
     ResponseEntity<?> heartbeats(@RequestBody JsonNode body,HttpServletRequest request){
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ApiResponse.of(service.report(body),request));
+    }
+    @PutMapping(BATCHES)
+    ResponseEntity<?> batches(@RequestBody JsonNode body,HttpServletRequest request){
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ApiResponse.of(ingest.ingest(body),request));
     }
 }
