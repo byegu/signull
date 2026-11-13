@@ -83,4 +83,14 @@ python3 infra/sensor-forwarder/forward.py --live http://127.0.0.1:8765 --service
 
 서버 준비(1회): 서버 `.env` 의 `CONTROL_SERVICE_TOKEN`(32자 이상), 개발 DB 에 `infra/provision-dev-proctors.sql` → `infra/provision-lab-sensors.sql`.
 
+## 저장된 기록 재생 (S15P31B104-77)
+
+게이트웨이 JSONL 을 고치지 않고 `REPLAY` 묶음으로 다시 발행해 서버에 저장한다. 원본 파일 이름·줄 번호가 그대로 서버 저장 행의 키가 된다.
+```bash
+cd infra/sensor-forwarder
+python3 replay_publish.py <기록>.jsonl --broker 127.0.0.1:1884 --env local --gateway-id REPLAY-OBS-GW-1
+```
+`--gateway-id` 는 원래 게이트웨이마다 `REPLAY-<원래 게이트웨이 ID>`. `--env` 는 `local`·`dev` 만 받는다(운영에는 재생을 넣지 않음).
+절차·추적 예제: [docs/sensor-replay.md](../../docs/sensor-replay.md). 합성 예시 파일: `samples/replay-example.jsonl`(실측 아님).
+
 테스트: `python3 -m unittest discover -s infra/sensor-forwarder`
