@@ -6,6 +6,12 @@
 
 # 게이트웨이: 자기 gatewayId 의 up·status 에만 발행. 읽기 권한은 없습니다.
 # status 의 Will 메시지도 이 규칙으로 검사됩니다.
+# 게이트웨이 계정은 두 종류이고 둘 다 이 규칙 하나만 씁니다(S15P31B104-207).
+#   수동 발급: 비밀번호 파일 계정. 운영자가 정한 gatewayId.
+#   자동 발급: dynamic security 플러그인 계정. 서비스 API 가 만들고 이름은
+#              ^pr[0-9]{1,19}-[0-9a-f]{8}$ (pr<감독관 ID>-<노트북 키 앞 8자리>).
+#              플러그인 역할(role)은 쓰지 않으므로 토픽 권한은 이 파일에서만 정해집니다.
+# 수동 발급 gatewayId 는 자동 발급 형식(pr숫자-16진수8자리)을 쓰면 안 됩니다.
 pattern write signull/+/v1/gw/%u/up
 pattern write signull/+/v1/gw/%u/status
 

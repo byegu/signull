@@ -40,6 +40,7 @@ printf '%s\n' "$compose" > "$dir/compose.yaml"
 #   prod: 기본으로 끕니다. .env 에 MQTT_ENABLED=true 를 두면 켜고, 그때는 파일이 꼭 있어야 합니다.
 # 계정·인증서 준비는 docs/infra-setup.md 의 "MQTT 브로커"와 infra/mosquitto/README.md.
 env_value() { sed -n "s/^$1=//p" "$dir/.env" | tail -1; }
+mqtt_conf_changed=
 case "$env" in
   dev) mqtt_wanted=true ;;
   prod) mqtt_wanted=$(env_value MQTT_ENABLED) ;;
@@ -53,6 +54,13 @@ if [ "$mqtt_wanted" = true ]; then
   if [ -f "$passwd" ]; then
     mqtt=mqtt
     mkdir -p "$dir/mosquitto"
+    # 플러그인(S15P31B104-207)·리스너·TLS 설정은 HUP 으로 다시 읽히지 않습니다. 복사하기 전에
+    # 직전 배포본과 비교해 바뀌었으면(처음이면) 아래에서 브로커를 다시 시작합니다.
+    if cmp -s infra/mosquitto/mosquitto.server.conf "$dir/mosquitto/mosquitto.server.conf"; then
+      mqtt_conf_changed=
+    else
+      mqtt_conf_changed=true
+    fi
     cp infra/mosquitto/mosquitto.server.conf infra/mosquitto/acl.server "$dir/mosquitto/"
   elif [ "$env" = dev ]; then
     echo "경고: MQTT 비밀번호 파일($passwd)이 없어 브로커 없이 배포합니다. 게이트웨이 수신은 안 됩니다."
@@ -105,7 +113,13 @@ rsync -a --delete frontend/dist/ "$dir/web/"
 cd "$dir"
 docker compose up -d --remove-orphans
 
-if [ -n "$mqtt" ]; then
+if [ -n "$mqtt" ] && [ -n "$mqtt_conf_changed" ]; then
+  # 브로커 설정 파일이 바뀌었습니다. 다시 시작해야 플러그인·리스너가 반영됩니다.
+  # 게이트웨이 연결이 잠깐 끊기고 재접속합니다. 실패해도 API 배포는 막지 않습니다.
+  echo "MQTT 브로커 설정이 바뀌어 브로커를 다시 시작합니다."
+  docker compose restart mosquitto >/dev/null 2>&1 ||
+    echo "경고: MQTT 브로커를 다시 시작하지 못했습니다. 서버에서 docker compose restart mosquitto 를 확인하세요."
+elif [ -n "$mqtt" ]; then
   # 계정·ACL 파일만 바뀌면 컨테이너가 다시 만들어지지 않으므로 다시 읽게 합니다(연결은 유지).
   docker compose kill -s HUP mosquitto >/dev/null 2>&1 || true
 else
