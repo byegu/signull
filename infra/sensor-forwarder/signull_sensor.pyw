@@ -118,14 +118,25 @@ def main() -> None:
     rows = {}
     box = tk.Frame(root)
     box.pack(fill="x", padx=16)
-    for i, uid in enumerate(cfg["nodes"]):
-        name = tk.Label(box, text=cfg["nodes"][uid], font=("Malgun Gothic", 14, "bold"), width=5, anchor="w")
-        state = tk.Label(box, font=("Malgun Gothic", 13), width=10, anchor="w")
-        age = tk.Label(box, font=("Malgun Gothic", 10), fg="#666", width=14, anchor="w")
-        name.grid(row=i, column=0, pady=3)
-        state.grid(row=i, column=1)
-        age.grid(row=i, column=2)
-        rows[cfg["nodes"][uid]] = (state, age)
+    shown = {"nodes": None}
+
+    def build_rows(nodes: dict):
+        """센서 줄을 다시 그린다. 웹에서 센서를 더하거나 빼면 프로그램이 서버 목록을 받아 nodes 가 바뀐다."""
+        for w in box.winfo_children():
+            w.destroy()
+        rows.clear()
+        if not nodes:
+            tk.Label(box, text="이 고사실에 사용하는 센서가 없어요 (웹 센서·구역 지정에서 정해요)",
+                     font=("Malgun Gothic", 10), fg="#666", anchor="w").grid(row=0, column=0, pady=3)
+        for i, uid in enumerate(nodes):
+            name = tk.Label(box, text=nodes[uid], font=("Malgun Gothic", 14, "bold"), width=5, anchor="w")
+            state = tk.Label(box, font=("Malgun Gothic", 13), width=10, anchor="w")
+            age = tk.Label(box, font=("Malgun Gothic", 10), fg="#666", width=14, anchor="w")
+            name.grid(row=i, column=0, pady=3)
+            state.grid(row=i, column=1)
+            age.grid(row=i, column=2)
+            rows[nodes[uid]] = (state, age)
+        shown["nodes"] = nodes
     mqtt_line = tk.Label(root, font=("Malgun Gothic", 9), anchor="w", justify="left", wraplength=520)
     mqtt_line.pack(fill="x", padx=16)
     hint = tk.Label(root, text="이 창을 켜 둔 채 웹 화면(시험 준비 → 03 센서 연결)에서 확인하세요.\n창을 닫으면 센서 연결이 끝나요.",
@@ -158,7 +169,11 @@ def main() -> None:
         server.config(text=("● " if s["ok"] else "○ ") + text, fg="#1f8f4e" if s["ok"] else "#d23b3b" if s["ok"] is False else "#666")
         ok, line = agent.mqtt_line()   # 켜짐 + gatewayId / 서버 준비 중 / 권한 없음 / 꺼짐 + 이유 (비밀번호는 없음)
         mqtt_line.config(text=line, fg="#1f8f4e" if ok else "#d23b3b" if ok is False else "#666")
+        if agent.tracker.nodes != shown["nodes"]:
+            build_rows(agent.tracker.nodes)
         for label, st, age in agent.snapshot():
+            if label not in rows:   # 목록이 방금 바뀌어 다음 갱신에 다시 그린다
+                continue
             color, word = COLORS[st]
             state, age_label = rows[label]
             state.config(text=word, fg=color)

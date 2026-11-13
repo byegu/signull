@@ -170,6 +170,9 @@ class FakeService:
         # MQTT 자격 증명 발급(207). cred(n번째 호출) → (상태, data). None 이면 404(서버에 아직 없음)
         self.cred = None
         self.cred_calls: list[dict] = []
+        # 고사실 센서 목록(GET /sensors?roomId=). None 이면 404 → 프로그램은 설정 파일 목록을 그대로 쓴다
+        self.sensors: list[dict] | None = None
+        self.sensor_queries: list[str] = []
         fake = self
 
         class H(BaseHTTPRequestHandler):
@@ -210,6 +213,15 @@ class FakeService:
                     return self.reply(401)
                 if self.path == "/api/v1/me":
                     return self.reply(200, {"roomIds": list(fake.rooms)})
+                if self.path.startswith("/api/v1/sensors?"):
+                    with fake.lock:
+                        fake.sensor_queries.append(self.path)
+                    if fake.sensors is None:
+                        return self.reply(404)
+                    if "cursor=p2" in self.path:   # 두 번째 쪽: 페이지 넘김 확인
+                        return self.reply(200, {"items": fake.sensors[2:], "nextCursor": None})
+                    more = len(fake.sensors) > 2
+                    return self.reply(200, {"items": fake.sensors[:2], "nextCursor": "p2" if more else None})
                 rid = self.path.rsplit("/", 1)[-1]
                 self.reply(200, {"roomId": rid, "name": fake.rooms[rid]})
 
@@ -236,6 +248,76 @@ class FakeService:
 def agent_for(fake: FakeService, config_file: Path | None = None, log=lambda m: None, **extra) -> Agent:
     cfg = {**load_config(Path("/nonexistent")), "service": fake.url, "name": "감독관", "code": "ABCD1234", "nodes": dict(NODES), **extra}
     return Agent(cfg, log=log, config_file=config_file)
+
+
+def sensor(uid, label, enabled=True):
+    return {"nodeId": "1", "nodeUid": uid, "label": label, "placement": {"x": 1, "y": 1, "enabled": enabled}}
+
+
+class RoomSensorSyncTest(unittest.TestCase):
+    """웹 센서·구역 지정에서 정한 "사용" 센서를 프로그램이 따른다."""
+
+    def setUp(self):
+        self.fake = FakeService()
+        self.addCleanup(self.fake.close)
+
+    def test_follows_used_sensors_across_pages_and_saves(self):
+        self.fake.sensors = [sensor("OBS-B01", "B1"), sensor("OBS-B02", "B2", enabled=False),
+                             sensor("OBS-B03", "B3"), {"nodeId": "9", "nodeUid": "OBS-B05", "label": "B5", "placement": None}]
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "sensor-agent.json"
+            agent = agent_for(self.fake, config_file=path)
+            agent.report_once()
+            self.assertEqual(agent.tracker.nodes, {"OBS-B01": "B1", "OBS-B03": "B3", "OBS-B05": "B5"})
+            self.assertTrue(any("roomId=1" in q and "cursor=p2" in q for q in self.fake.sensor_queries))
+            self.assertEqual([n["nodeUid"] for n in self.fake.reports[-1][1]["nodes"]], ["OBS-B01", "OBS-B03", "OBS-B05"])
+            self.assertEqual(load_config(path)["nodes"], {"OBS-B01": "B1", "OBS-B03": "B3", "OBS-B05": "B5"})
+
+    def test_rechecks_after_interval_and_on_room_change(self):
+        self.fake.sensors = [sensor("OBS-B01", "B1")]
+        agent = agent_for(self.fake, sensor_sync_s=3600)
+        agent.report_once()
+        self.fake.sensors = [sensor("OBS-B01", "B1"), sensor("OBS-B03", "B3")]   # 웹에서 3번 추가
+        agent.report_once()
+        self.assertEqual(list(agent.tracker.nodes), ["OBS-B01"])                 # 주기 전에는 그대로
+        agent.next_sync = 0.0
+        agent.report_once()
+        self.assertEqual(list(agent.tracker.nodes), ["OBS-B01", "OBS-B03"])
+        self.fake.rooms["2"] = "B실"
+        self.fake.sensors = [sensor("OBS-B04", "B4")]
+        agent.choose_room("2")
+        agent.report_once()                                                      # 고사실이 바뀌면 바로
+        self.assertEqual(list(agent.tracker.nodes), ["OBS-B04"])
+        self.assertEqual(self.fake.reports[-1][0], "/api/v1/rooms/2/sensor-heartbeats")
+
+    def test_keeps_list_when_server_list_unavailable(self):
+        agent = agent_for(self.fake)          # 서버 목록 404
+        agent.report_once()
+        self.assertEqual(agent.tracker.nodes, NODES)
+        self.assertEqual([n["nodeUid"] for n in self.fake.reports[-1][1]["nodes"]], list(NODES))
+
+    def test_no_used_sensor_skips_report(self):
+        self.fake.sensors = [sensor("OBS-B01", "B1", enabled=False)]
+        agent = agent_for(self.fake)
+        agent.report_once()
+        self.assertEqual(agent.tracker.nodes, {})
+        self.assertEqual(self.fake.reports, [])
+        self.assertTrue(agent.server["ok"])
+        self.assertIn("사용하는 센서가 없어요", agent.server["message"])
+
+    def test_newly_added_sensor_gets_setup(self):
+        probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); probe.bind(("127.0.0.1", 0)); port = probe.getsockname()[1]; probe.close()
+        self.fake.sensors = [sensor("OBS-B03", "B3")]
+        agent = agent_for(self.fake, listen_port=port, report_s=0.1)
+        agent.start()
+        self.addCleanup(agent.shutdown)
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.settimeout(2)
+        self.addCleanup(s.close)
+        deadline = time.monotonic() + 5
+        while "OBS-B03" not in agent.tracker.nodes and time.monotonic() < deadline:
+            time.sleep(0.05)
+        s.sendto(datagram("OBS-B03"), ("127.0.0.1", port))   # 설정 파일에 없던 센서도 서버 목록에 있으면 시작시킨다
+        self.assertEqual([s.recvfrom(100)[0].decode().strip() for _ in SETUP_COMMANDS], list(SETUP_COMMANDS))
 
 
 class AgentEndToEndTest(unittest.TestCase):
