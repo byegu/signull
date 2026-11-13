@@ -200,8 +200,6 @@ a { color: inherit; }
 .sensor-legend-mark.tone-waiting .legend-dot { fill: var(--sensor-wait); }
 .sensor-legend-mark.tone-offline .legend-ring { fill: #f3f4f6; stroke: var(--muted); stroke-dasharray: 0.45 0.3; }
 .sensor-legend-mark.tone-offline .legend-dot { fill: #fff; stroke: var(--muted); stroke-width: 0.18; }
-.sensor-legend-mark.tone-excluded .legend-ring { fill: #f3f4f6; stroke: #c3c7cf; stroke-dasharray: 0.45 0.3; }
-.sensor-legend-mark.tone-excluded .legend-dot { fill: #fff; stroke: #c3c7cf; stroke-width: 0.18; }
 /* 센서가 모두 응답 없을 때 평면도 위 경고 띠 (SilentSensorBanner). 빨강은 신호 전용이라 노랑 경고 색 */
 .sensor-silent-banner { display: flex; align-items: flex-start; gap: 10px; padding: 10px 14px; border-radius: 8px; background: var(--yellow-soft); color: var(--yellow-ink); font-size: 13px; line-height: 1.5; }
 .sensor-silent-banner .sensor-legend-mark { margin-top: 3px; }

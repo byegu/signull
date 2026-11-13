@@ -46,11 +46,10 @@ export const SENSOR_TONE_COLOR: Record<SensorTone, string> = {
   excluded: '#c3c7cf',
 };
 
-/** 범례 항목 (센서 상태 + 신호) */
+/** 범례 항목 (센서 상태 + 신호). 제외는 감독관이 직접 뺀 드문 경우라 범례에 두지 않는다 — 평면도 센서 아래 "제외" 문구로 알 수 있다 */
 export const SENSOR_LEGEND: { tone: SensorTone | 'hit'; label: string }[] = [
   { tone: 'online', label: '센서 연결됨' },
   { tone: 'waiting', label: '연결 중·응답 지연' },
   { tone: 'offline', label: '응답 없음' },
-  { tone: 'excluded', label: '제외' },
   { tone: 'hit', label: '신호 감지' },
 ];
