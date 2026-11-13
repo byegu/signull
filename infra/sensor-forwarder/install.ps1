@@ -37,9 +37,17 @@ $sc = $shell.CreateShortcut($link)
 $sc.TargetPath = $pythonw
 $sc.Arguments = '"' + (Join-Path $dest 'signull_sensor.pyw') + '"'
 $sc.WorkingDirectory = $dest
-$sc.IconLocation = (Join-Path $dest 'signull.ico') + ',0'
+# Windows 는 바로가기 아이콘을 경로로 기억(아이콘 캐시)해 같은 이름이면 아이콘을 바꿔도 예전 그림이 남는다.
+# 내용 해시를 붙인 이름으로 복사해 아이콘이 바뀌면 경로도 바뀌게 한다(창 아이콘은 signull.ico 그대로 씀).
+$hash = (Get-FileHash (Join-Path $dest 'signull.ico') -Algorithm SHA256).Hash.Substring(0, 8).ToLower()
+$icon = Join-Path $dest "signull-$hash.ico"
+Get-ChildItem $dest -Filter 'signull-*.ico' | Where-Object FullName -ne $icon | Remove-Item -Force
+Copy-Item -Force (Join-Path $dest 'signull.ico') $icon
+$sc.IconLocation = $icon + ',0'
 $sc.Description = 'Signull 센서 연결 (센서 상태를 서버로 보냄)'
 $sc.Save()
+# 바탕화면 아이콘 다시 그리기 (실패해도 설치는 끝남)
+try { & ie4uinit.exe -show } catch { }
 
 Write-Host "설치 완료: $dest"
 Write-Host "바탕화면 아이콘: $link"
