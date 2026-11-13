@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { RoomCloud, RoomLayout, SensorNode, SensorPlacement, WallSegment, Zone } from '../api';
+import { SENSOR_TONE_COLOR, sensorTone } from '../lib/sensorTone';
 import { CEILING_H, CHAIR_D, CHAIR_W, DESK_H, seatParts } from '../lib/grid';
 import { decodeCloud, dropSparse, sortByHeight } from '../lib/video/cloud';
 import { visibleZones } from '../lib/zones';
@@ -231,6 +232,24 @@ function buildRoom(props: Props): { room: THREE.Group; deskTops: Map<string, THR
     const tag = label(node?.name ?? `S${p.anchorNo}`, node && node.status !== 'online' ? '#e5484d' : '#3b6fd8', 0.26);
     tag.position.copy(at(p.posXM, p.posYM, p.heightM + 0.25));
     room.add(tag);
+    // 연결 상태별 색을 2D 평면도와 맞춘다: 빨강은 신호에만 쓰고, 연결 중·지연은 주황, 응답 없음·제외는 흐린 회색 (S15P31B104-206)
+    const tone = sensorTone(node);
+    if (tone && tone !== 'online') {
+      const hex = SENSOR_TONE_COLOR[tone];
+      ball.material.color.set(hex);
+      ball.material.emissive.set(hex);
+      pole.material.color.set(hex);
+      if (tone !== 'waiting') {
+        ball.material.transparent = true;
+        ball.material.opacity = 0.55;
+      }
+      // 이름표 캔버스가 좁아 상태 문구는 붙이지 않고 색만 바꾼다
+      const recolored = label(node?.name ?? `S${p.anchorNo}`, hex, 0.26);
+      tag.material.map?.dispose();
+      tag.material.map = recolored.material.map;
+      tag.material.needsUpdate = true;
+      recolored.material.dispose();
+    }
   }
 
   // 좌석이 아닌 책상: 좌석 책상과 같은 크기의 회색 점선 상자 (실제 좌석인데 빠졌는지 검수할 때 본다)

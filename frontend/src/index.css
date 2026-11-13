@@ -170,6 +170,31 @@ a { color: inherit; }
 .floor .sensor-dot { fill: var(--blue); }
 .floor .sensor-dot.offline { fill: var(--red); }
 .floor .sensor text, .floor .marker text { font-size: 0.17px; fill: var(--blue); }
+/* 센서 연결 상태 (FloorPlan data-tone, S15P31B104-206). 빨강은 신호에만 쓰고, 상태는 파랑·호박색·회색 + 테두리 모양으로 나눈다.
+   감독관 화면(.proctor-home)은 --orange 를 적갈색(신호 색)으로 덮어써서, 연결 중·지연 색은 따로 둔다 */
+:root { --sensor-wait: #d48a00; }
+.floor .sensor[data-tone='online'] .sensor-ring { stroke: var(--blue); stroke-width: 0.03; }
+.floor .sensor[data-tone='online'] .sensor-dot { fill: var(--blue); }
+.floor .sensor[data-tone='waiting'] .sensor-ring { stroke: var(--sensor-wait); stroke-width: 0.03; stroke-dasharray: 0.09 0.06; }
+.floor .sensor[data-tone='waiting'] .sensor-dot { fill: var(--sensor-wait); }
+.floor .sensor[data-tone='waiting'] text { fill: var(--sensor-wait); }
+.floor .sensor[data-tone='offline'] .sensor-ring, .floor .sensor[data-tone='excluded'] .sensor-ring { fill: #f3f4f6; stroke: var(--soft); stroke-width: 0.03; stroke-dasharray: 0.09 0.06; }
+.floor .sensor[data-tone='offline'] .sensor-dot, .floor .sensor[data-tone='excluded'] .sensor-dot { fill: #fff; stroke: var(--soft); stroke-width: 0.03; }
+.floor .sensor[data-tone='offline'] text, .floor .sensor[data-tone='excluded'] text { fill: var(--soft); }
+.floor .sensor .sensor-state { font-size: 0.13px; font-weight: 600; }
+
+/* 평면도 범례 (SensorLegend). 모양은 위 .sensor[data-tone] 과 같다 */
+.sensor-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0; padding: 0; list-style: none; font-size: 12px; color: var(--muted); }
+.sensor-legend li { display: inline-flex; align-items: center; gap: 6px; }
+.sensor-legend-mark { flex: none; overflow: visible; }
+.sensor-legend-mark .legend-ring { fill: #fff; stroke-width: 0.18; }
+.sensor-legend-mark .legend-hit { fill: var(--red); }
+.sensor-legend-mark.tone-online .legend-ring { stroke: var(--blue); }
+.sensor-legend-mark.tone-online .legend-dot { fill: var(--blue); }
+.sensor-legend-mark.tone-waiting .legend-ring { stroke: var(--sensor-wait); stroke-dasharray: 0.45 0.3; }
+.sensor-legend-mark.tone-waiting .legend-dot { fill: var(--sensor-wait); }
+.sensor-legend-mark.tone-offline .legend-ring { fill: #f3f4f6; stroke: var(--soft); stroke-dasharray: 0.45 0.3; }
+.sensor-legend-mark.tone-offline .legend-dot { fill: #fff; stroke: var(--soft); stroke-width: 0.18; }
 /* 센서·구역 지정에서 목록과 이어진 센서 둘레 (FloorPlan focusSensorId) */
 .floor .sensor-focus { fill: none; stroke: var(--blue); stroke-width: 0.04; }
 .floor .zone rect { fill: var(--orange-soft); stroke: #a5571b; stroke-width: 0.03; stroke-dasharray: 0.08 0.06; }

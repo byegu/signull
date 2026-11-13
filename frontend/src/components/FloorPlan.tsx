@@ -2,6 +2,7 @@ import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import type { RoomLayout, Seat, SensorNode, SensorPlacement, WallSegment, Zone } from '../api';
 import { CHAIR_D, CHAIR_GAP, CHAIR_W, DESK_D, DESK_FORWARD, DESK_W, round2 } from '../lib/grid';
 import { visibleZones } from '../lib/zones';
+import { sensorStateText, sensorTone } from '../lib/sensorTone';
 
 type DragKind = 'seat' | 'sensor' | 'zone';
 
@@ -241,6 +242,8 @@ export function FloorPlan(props: Props) {
             className={`sensor ${draggable.sensor ? 'grab' : ''}`}
             // 옮길 수 없는 화면에서는 센서 표시가 아래 좌석 클릭·끌기를 막지 않게 한다
             style={draggable.sensor ? undefined : { pointerEvents: 'none' }}
+            // 연결 상태별 모양은 index.css 의 .sensor[data-tone] (S15P31B104-206)
+            data-tone={sensorTone(node) ?? undefined}
             onPointerDown={startDrag('sensor', String(p.sensorNodeId), p.posXM, p.posYM)}
           >
             {!compact && <circle className="sensor-ring" cx={p.posXM} cy={p.posYM} r={0.26} />}
@@ -248,6 +251,11 @@ export function FloorPlan(props: Props) {
             {!compact && (
               <text x={p.posXM + (leftSide ? 0.34 : -0.34)} y={p.posYM + 0.06} textAnchor={leftSide ? 'start' : 'end'}>
                 {name}
+              </text>
+            )}
+            {!compact && sensorStateText(node) && (
+              <text className="sensor-state" x={p.posXM + (leftSide ? 0.34 : -0.34)} y={p.posYM + 0.26} textAnchor={leftSide ? 'start' : 'end'}>
+                {sensorStateText(node)}
               </text>
             )}
           </g>

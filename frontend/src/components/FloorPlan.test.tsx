@@ -46,3 +46,24 @@ describe('기준선 기기 목록과 평면도 연결 (focusHitNo)', () => {
     expect(render(9)).not.toContain('hit-focus');
   });
 });
+
+describe('센서 연결 상태 표시 (S15P31B104-206)', () => {
+  const sensors = [1, 2, 3, 4].map((id) => ({ sensorNodeId: id, anchorNo: id, posXM: id, posYM: 1, heightM: 1 })) as unknown as RoomLayout['sensors'];
+  const node = (id: number, status: 'online' | 'offline' | 'connecting' | 'delayed', excluded = false) =>
+    ({ sensorNodeId: id, name: `S${id}`, status, excluded: excluded ? { reason: 'power', excludedAt: '' } : null }) as never;
+  const nodes = [node(1, 'online'), node(2, 'delayed'), node(3, 'offline'), node(4, 'offline', true)];
+
+  it('센서마다 상태 단계를 붙이고, 연결 안 된 센서에는 상태 문구를 단다', () => {
+    const html = renderToStaticMarkup(<FloorPlan widthM={6} depthM={8} seats={[]} sensors={sensors} sensorNodes={nodes} />);
+    expect(html.match(/data-tone="(\w+)"/g)).toEqual(['data-tone="online"', 'data-tone="waiting"', 'data-tone="offline"', 'data-tone="excluded"']);
+    expect(html).toContain('응답 지연');
+    expect(html).toContain('응답 없음');
+    expect(html).toContain('제외');
+    expect(html.match(/class="sensor-state"/g)).toHaveLength(3);
+  });
+
+  it('센서 목록이 없거나 작은 평면도면 예전 모양 그대로', () => {
+    expect(renderToStaticMarkup(<FloorPlan widthM={6} depthM={8} seats={[]} sensors={sensors} />)).not.toContain('data-tone');
+    expect(renderToStaticMarkup(<FloorPlan widthM={6} depthM={8} seats={[]} sensors={sensors} sensorNodes={nodes} compact />)).not.toContain('sensor-state');
+  });
+});
