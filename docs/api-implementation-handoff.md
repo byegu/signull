@@ -24,7 +24,7 @@
 | BASE-01 | POST `/sessions/{sessionId}/baseline-measurements` | 기존 `BaselineService.request` 보존. 요청 영속 접수이며 실제 측정 자동 실행이 아님 |
 | BASE-02 | GET `/sessions/{sessionId}/baseline` | 기존 `BaselineService.detail` 보존. 미산출/검증 증거 구분 |
 | BASE-03 | POST `/sessions/{sessionId}/baseline/reviews` | 기존 `SignalManagementService` 보존. 신호 검토·이력/멱등 처리 |
-| ACTION-01 | POST `/events/{eventId}/actions` | 기존 `EventActionService` 보존. ORG/HQ_ACK·HALLWAY_ACK·메모 구현. RELAY/FIELD_RESULT/CORRECTION은 기존 409 POLICY_UNRESOLVED |
+| ACTION-01 | POST `/events/{eventId}/actions` | 기존 `EventActionService` 보존. ORG/HQ_ACK·HALLWAY_ACK·PROCTOR_ACK·메모 구현. RELAY/FIELD_RESULT/CORRECTION은 기존 409 POLICY_UNRESOLVED |
 | EVENT-01 | GET `/sessions/{sessionId}/events` | 신규 경계. `EventQueryService.fetchList` 내부 미구현 |
 | EVENT-02 | GET `/events/{eventId}` | 신규 경계. `fetchDetail` 내부 미구현 |
 
