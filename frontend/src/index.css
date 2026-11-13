@@ -452,6 +452,11 @@ svg.floor.floor { background: #fff; border-color: transparent; }
 :is(.home-room-thumb, .hq-dashboard-featured-plan) .floor .sensor text { font-size: 0.17px; }
 :is(.home-room-thumb, .hq-dashboard-featured-plan) .floor .sensor .sensor-state { font-size: 0.13px; }
 :is(.home-room-thumb, .hq-dashboard-featured-plan) .floor :is(.board-label, .dots) { display: none; }
+/* - 좌석 배치·센서 배치(준비 화면)는 센서를 위치로만 보인다. 연결 상태 색·문구는 빼고 예전 파란 표시로 (화면 안내 "파란 점은 센서"·범례와 맞춤) */
+:is(.layout-canvas, .placement-canvas) .floor .sensor[data-tone] .sensor-ring { fill: #fff; stroke: #c9d6f2; stroke-width: 0.02; stroke-dasharray: none; }
+:is(.layout-canvas, .placement-canvas) .floor .sensor[data-tone] .sensor-dot { fill: var(--blue); stroke: none; }
+:is(.layout-canvas, .placement-canvas) .floor .sensor[data-tone] text { fill: #3563c9; }
+:is(.layout-canvas, .placement-canvas) .floor .sensor .sensor-state { display: none; }
 .room-facts { display: flex; flex-wrap: wrap; gap: 6px 0; margin: 0; font-size: 13px; color: var(--muted); }
 .room-facts span + span::before { content: '·'; margin: 0 12px; color: #c3c6cc; }
 .room-facts .room-edit-link { margin-left: auto; font-size: 13px; color: var(--ink); }
