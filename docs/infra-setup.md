@@ -846,12 +846,30 @@ API는 브로커의 dynamic security 플러그인 관리자 `signull-api`로 내
 
 4. `/srv/signull/dev/.env`에 두 줄을 더합니다(따옴표 없이). `SIGNULL_ENV=dev`는 중계기 설정으로 이미 있습니다.
 
+   **여기 적는 값과 2번에서 입력한 브로커 비밀번호가 반드시 같아야 합니다.** 다르면 api가 브로커에
+   붙지 못하고 60초마다 `Gateway credential sweep skipped reason=broker error reason=5`를 찍습니다
+   (`reason=5`는 MQTT CONNACK의 not authorised). 브로커 로그에는 `disconnected: not authorised`가 남습니다.
+   값이 어긋났을 때는 다시 입력하지 말고 **`.env` 쪽을 기준으로 브로커를 맞추십시오.** 아래는 값을
+   화면에 찍지 않고 맞추는 방법입니다.
+
    ```sh
    MQTT_ADMIN_PASSWORD=<2번에서 입력한 비밀번호>
    MQTT_PUBLIC_HOST=k15b104.p.ssafy.io
    ```
 
-   api 컨테이너는 `env_file: .env`로 읽으므로 다음 dev 배포(또는 `deploy-dev` 수동 실행) 뒤 반영됩니다.
+   ```sh
+   cd /srv/signull/dev
+   P=$(sudo sed -n 's/^MQTT_ADMIN_PASSWORD=//p' .env | tail -1)
+   sudo docker compose stop mosquitto
+   sudo docker run --rm -u 1883:1883 -v signull-dev_mosquitto-data:/d \
+     --entrypoint mosquitto_ctrl eclipse-mosquitto:2 \
+     -f /d/dynamic-security.json dynsec setClientPassword signull-api "$P"
+   sudo docker compose start mosquitto
+   unset P
+   ```
+
+   api 컨테이너는 `env_file: .env`로 읽는데, 이 파일은 **컨테이너를 만들 때만** 읽힙니다. 재시작으로는
+   반영되지 않으므로 `docker compose up -d --force-recreate api`를 하거나 다음 dev 배포를 기다립니다.
    나머지(`MQTT_ADMIN_URL`=`tcp://mosquitto:1883`, `MQTT_ADMIN_USERNAME`=`signull-api`, `MQTT_PUBLIC_PORT`=`8883`)는
    API 기본값을 씁니다.
 
@@ -914,8 +932,8 @@ API는 브로커의 dynamic security 플러그인 관리자 `signull-api`로 내
   | `dynsec init`의 덮어쓰기 | **확인됨.** 기존 파일이 있어도 거부하지 않음 |
   | `signull-api`만 남은 계정 파일 | 확인됨. `600`, `1883:1883` |
   | 플러그인과 비밀번호 파일 공존 | 확인됨. `sensor-bridge`가 1883으로 정상 재접속 |
-  | `signull-api`로 `listClients` | **미확인** — 관리자 비밀번호가 필요해 운영자가 직접 확인 |
-  | 자동 발급 API 동작 | **미확인** — `backend/`에 아직 구현이 없음(`MQTT_ADMIN_PASSWORD`를 읽는 코드 없음) |
+  | api가 브로커에 관리자로 접속 | 확인됨. 브로커 로그에 `u'signull-api'`로 연결, `not authorised` 사라짐 |
+  | 감독관 로그인 → 계정 자동 발급 | **미확인** — 실제로 발급 요청을 해본 적이 없습니다 |
 
 ## 12. 센서 중계기 (sensor-bridge)
 

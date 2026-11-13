@@ -69,6 +69,10 @@
 - **`mosquitto_ctrl dynsec init`은 파일이 이미 있어도 거부하지 않고 덮어씁니다**(2.1.2 확인). 자동 발급 계정이
   들어 있는 서버에서 이 명령을 치면 그 계정이 전부 사라집니다. 치기 전에 `listClients`로 확인하십시오.
 - 어느 경우든 비밀번호 파일 계정은 정상이고, 자동 발급만 안 됩니다(API가 503).
+- **`.env`의 `MQTT_ADMIN_PASSWORD`와 브로커의 `signull-api` 비밀번호가 다르면** api가 60초마다
+  `Gateway credential sweep skipped reason=broker error reason=5`를 찍습니다(`reason=5` = not authorised).
+  맞추는 방법은 `docs/infra-setup.md`의 "자동 발급 준비" 4번에 있습니다. `MQTT_ADMIN_PASSWORD`가
+  아예 비어 있어도 같은 증상입니다(기본값이 빈 문자열이라 빈 비밀번호로 붙습니다).
 - 관리자 `signull-api`는 api가 내부 리스너 `mosquitto:1883`으로만 씁니다. 리스너별 인증을 나누지 않으므로
   (`per_listener_settings false`) 8883으로 오는 관리자 접속을 브로커가 막지는 않습니다. 비밀번호를
   `.env`에만 두는 것으로 지킵니다.
@@ -141,7 +145,8 @@ cd /srv/signull/dev && docker compose kill -s HUP mosquitto
 | 새 `mosquitto.server.conf`(경로·포트만 바꿈) + 로컬 빌드 mosquitto 2.0.22 + 자체 서명 TLS: 비밀번호 파일 `sensor-bridge` 구독·수동 게이트웨이 발행, `signull-api`가 `mosquitto_rr`로 만든 역할 없는 계정의 TLS 자기 토픽 발행 허용·남의 토픽 거부, 틀린 비밀번호·익명 거부, disable/enable/delete, 재시작 뒤 유지, dynsec 파일 없을 때 기동·기존 계정 정상 | **로컬 통과**(S15P31B104-207). 서버 이미지·Let's Encrypt 인증서로는 미실행 |
 | 허용 토픽 발행, 다른 gatewayId 발행 거부, 익명 거부, 중계기 구독 수신, TLS 연결 | **미실행** — 작성 환경에 docker·mosquitto가 없음. 서버 첫 배포 때 확인 필요 |
 | 서버(dev, 이미지 2.1.2) 1회 준비: 플러그인 경로 존재·오류 없이 적재, 2.1의 기본 계정 파일 자동 생성, `dynsec init`의 덮어쓰기, `signull-api`만 남은 `600`·`1883:1883` 파일, 비밀번호 파일 계정(`sensor-bridge`) 공존 | **서버 통과**(2026-11-13) |
-| `signull-api`로 `listClients`, 자동 발급 API 동작 | **미실행** — 전자는 관리자 비밀번호가 필요하고, 후자는 `backend/`에 구현이 아직 없음 |
+| api가 `signull-api`로 브로커에 접속 | **서버 통과**(2026-11-13). 브로커 로그에 `u'signull-api'`로 연결 |
+| 감독관 로그인 → 계정 자동 발급, 그 계정으로 TLS 발행 | **미실행** — 실제 발급 요청을 해본 적이 없음 |
 
 수동 확인 예시(서버에서, 임시 계정으로):
 
