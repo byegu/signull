@@ -202,8 +202,11 @@ a { color: inherit; }
 .sensor-legend-mark.tone-offline .legend-dot { fill: #fff; stroke: var(--muted); stroke-width: 0.18; }
 .sensor-legend-mark.tone-excluded .legend-ring { fill: #f3f4f6; stroke: #c3c7cf; stroke-dasharray: 0.45 0.3; }
 .sensor-legend-mark.tone-excluded .legend-dot { fill: #fff; stroke: #c3c7cf; stroke-width: 0.18; }
-/* 센서가 모두 응답 없을 때 센서마다 붙는 문구 대신 보이는 한 줄 (SensorLegend) */
-.sensor-legend-note { margin: 0; font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+/* 센서가 모두 응답 없을 때 평면도 위 경고 띠 (SilentSensorBanner). 빨강은 신호 전용이라 노랑 경고 색 */
+.sensor-silent-banner { display: flex; align-items: flex-start; gap: 10px; padding: 10px 14px; border-radius: 8px; background: var(--yellow-soft); color: var(--yellow-ink); font-size: 13px; line-height: 1.5; }
+.sensor-silent-banner .sensor-legend-mark { margin-top: 3px; }
+.sensor-silent-banner p { margin: 0; display: flex; flex-wrap: wrap; column-gap: 8px; }
+.sensor-silent-banner strong { font-weight: 700; }
 /* 센서·구역 지정에서 목록과 이어진 센서 둘레 (FloorPlan focusSensorId) */
 .floor .sensor-focus { fill: none; stroke: var(--blue); stroke-width: 0.04; }
 .floor .zone rect { fill: var(--orange-soft); stroke: #a5571b; stroke-width: 0.03; stroke-dasharray: 0.08 0.06; }

@@ -5,7 +5,7 @@ import { proctorLiveRoom, type ProctorLiveRoom } from '../api/proctorHome';
 import { FloorPlan, layoutPlanProps } from '../components/FloorPlan';
 import { RoomEvents, eventHits, eventSeatIds, useRoomEvents } from '../components/RoomEvents';
 import { Page } from '../components/Shell';
-import { SensorLegend } from '../components/SensorLegend';
+import { SensorLegend, SilentSensorBanner } from '../components/SensorLegend';
 import { useAsync } from '../lib/useAsync';
 
 // Three.js 는 3D 를 처음 열 때만 불러온다
@@ -59,6 +59,7 @@ function LiveRoom({ wanted }: { wanted: string | null }) {
               </div>
             )}
           </div>
+          {layout && <SilentSensorBanner sensors={layout.sensors} sensorNodes={room.sensors} />}
           <div className="room-view">
             {!layout ? (
               <p className="muted">아직 고사실 배치가 없어요. 교실 영상을 등록하면 평면도에 신호 위치가 보여요.</p>
@@ -68,7 +69,7 @@ function LiveRoom({ wanted }: { wanted: string | null }) {
               <FloorPlan widthM={room.widthM} depthM={room.depthM} {...layoutPlanProps(layout)} seats={layout.seats} sensors={layout.sensors} sensorNodes={room.sensors} alertSeatIds={alerts.size ? alerts : undefined} hits={hits} />
             )}
           </div>
-          {layout && <SensorLegend sensors={layout.sensors} sensorNodes={room.sensors} />}
+          {layout && <SensorLegend />}
           <p className="muted" style={{ margin: 0, fontSize: 12 }}>빨간 좌석은 신호가 잡힌 추정 위치예요. 실제 위치는 현장에서 확인해 주세요.</p>
         </section>
         <section className="card home-events">
