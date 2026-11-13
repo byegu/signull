@@ -115,8 +115,7 @@ export function summarizeTrace(raw, max = 10) {
 async function traceBlock(env, p) {
   const job = (p.builds || []).find((b) => b.status === "failed" && !b.allow_failure);
   if (!job || !env.GITLAB_TOKEN) return "";
-  const api = `${new URL(p.project.web_url).origin}/api/v4`;
-  const r = await fetch(`${api}/projects/${p.project.id}/jobs/${job.id}/trace`, {
+  const r = await fetch(`${gitlabApi(p)}/projects/${p.project.id}/jobs/${job.id}/trace`, {
     headers: { "private-token": env.GITLAB_TOKEN },
   });
   if (!r.ok) {
@@ -126,6 +125,9 @@ async function traceBlock(env, p) {
   const summary = summarizeTrace(await r.text());
   return summary ? `\n\`\`\`\n${summary}\n\`\`\`` : "";
 }
+
+// 웹훅 payload 는 프로젝트 주소를 들고 온다. 호스트를 따로 설정하지 않는다.
+const gitlabApi = (p) => `${new URL(p.project.web_url).origin}/api/v4`;
 
 // ---------- Jira ----------
 
@@ -163,12 +165,82 @@ async function transition(env, key, name) {
   if (t) await jira(env, `/issue/${key}/transitions`, { transition: { id: t.id } });
 }
 
+// 자동 생성 카드임을 MR 코멘트에 표시한다. 웹훅이 다시 와도 이 표시로 중복을 막는다.
+const CARD_MARK = "<!-- jira-auto-card -->";
+
+/** 카드를 새로 만들어야 하는 MR 인지. 키가 없고, 여는 중이고, 프로젝트가 설정됐을 때만. */
+export function needsCard(env, p) {
+  const a = p.object_attributes || {};
+  return !issueKey(p) && a.action === "open" && !!env.JIRA_PROJECT;
+}
+
+/** 이 MR 에 자동 생성 카드를 이미 달았는지. 못 읽으면 만들지 않는 쪽으로 둔다. */
+async function alreadyCarded(env, p) {
+  if (!env.GITLAB_TOKEN) return false;
+  const r = await fetch(
+    `${gitlabApi(p)}/projects/${p.project.id}/merge_requests/${p.object_attributes.iid}/notes?per_page=100`,
+    { headers: { "private-token": env.GITLAB_TOKEN } },
+  );
+  if (!r.ok) {
+    console.error("notes", r.status); // 못 읽으면 중복 카드보다 안 만드는 쪽이 낫다
+    return true;
+  }
+  return (await r.json()).some((n) => (n.body || "").includes(CARD_MARK));
+}
+
+/** 이슈키 없는 MR 을 받을 카드를 만든다. 실패하면 null. 타입 이름은 프로젝트마다 다르다. */
+async function createIssue(env, p) {
+  const a = p.object_attributes;
+  const r = await jira(env, "/issue", {
+    fields: {
+      project: { key: env.JIRA_PROJECT },
+      issuetype: { name: env.JIRA_ISSUETYPE || "작업" },
+      summary: a.title,
+      description: [
+        "브랜치 이름에 이슈키가 없어 MR 에서 자동으로 만든 카드입니다.",
+        `MR: ${a.url}`,
+        `브랜치: ${a.source_branch} -> ${a.target_branch}`,
+        `작성자: ${p.user.name}`,
+      ].join("\n"),
+    },
+  });
+  if (!r.ok) {
+    console.error("jira create", r.status, await r.text());
+    return null;
+  }
+  return (await r.json()).key;
+}
+
+/** 만든 카드 번호를 MR 에 남긴다. 없으면 어느 MR 에서 나온 카드인지 찾을 길이 없다. */
+async function backlink(env, p, key) {
+  if (!env.GITLAB_TOKEN) return;
+  const body = [
+    CARD_MARK,
+    `브랜치에 이슈키가 없어 Jira 카드를 새로 만들었습니다: [${key}](${env.JIRA_BASE}/browse/${key})`,
+    `다음부터는 브랜치 이름에 \`${key}\` 를 넣어 주세요.`,
+  ].join("\n");
+  const r = await fetch(`${gitlabApi(p)}/projects/${p.project.id}/merge_requests/${p.object_attributes.iid}/notes`, {
+    method: "POST",
+    headers: { "private-token": env.GITLAB_TOKEN, "content-type": "application/json" },
+    body: JSON.stringify({ body }),
+  });
+  if (!r.ok) console.error("backlink", r.status);
+}
+
 async function syncJira(env, p) {
   if (!env.JIRA_TOKEN || p.object_kind !== "merge_request") return;
-  const key = issueKey(p);
-  if (!key) return;
-
   const a = p.object_attributes;
+  let key = issueKey(p);
+
+  // 원칙은 Jira 를 먼저 만드는 것이다. 다만 키를 빠뜨린 MR 이 추적 밖으로 새는 것보다는
+  // 카드를 만들어 두는 편이 낫다. 여는 순간에만 만든다. 머지 알림으로는 이미 늦었다.
+  if (!key) {
+    if (!needsCard(env, p)) return;
+    if (await alreadyCarded(env, p)) return;
+    key = await createIssue(env, p);
+    if (!key) return;
+    await backlink(env, p, key);
+  }
 
   if (a.action === "open" || a.action === "reopen") {
     await jira(env, `/issue/${key}/comment`, {

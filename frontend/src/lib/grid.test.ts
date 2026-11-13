@@ -56,4 +56,12 @@ describe('배치 도우미', () => {
     expect(merged.filter((_, i) => i !== 2)).toEqual(base.filter((_, i) => i !== 2));
     expect(withMarkerSensors(base)).toEqual(base);
   });
+
+  it('센서가 5·6개면 5번은 왼벽 가운데, 6번은 오른벽 가운데에 두고 영상에서 찾은 위치로 덮어쓴다', () => {
+    const base = defaultSensorPlacements(8, 9, [1, 2, 3, 4, 5, 6]);
+    expect(base.map((s) => s.anchorNo)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(base.slice(4).map((s) => [s.posXM, s.posYM])).toEqual([[0.3, 4.5], [7.7, 4.5]]);
+    const merged = withMarkerSensors(base, [{ sensorNodeId: 6, posXM: 7.1, posYM: 5.2, heightM: 0 }]);
+    expect(merged[5]).toEqual({ sensorNodeId: 6, anchorNo: 6, posXM: 7.1, posYM: 5.2, heightM: 0 });
+  });
 });

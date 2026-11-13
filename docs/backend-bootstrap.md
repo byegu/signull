@@ -1,18 +1,19 @@
 # 백엔드 개발 시작하기
 
+> 2026-11-04 갱신: 준비 완료·실제 교시 제어의 현재 동작은 [MVP 정책](control-mvp-policy.md), [준비 API](session-preparation-api.md), [교시 API](period-control-api.md), [내부 계약](service-interface.md)을 우선합니다. 아래 초기 검증 단계의 미정/차단 설명과 구분합니다. 기준선 요청 자체는 계속 영속 접수만 제공하며, 인증된 증거가 있는 baseline GET은 VERIFIED를 구분합니다.
 작업: [S15P31B104-93](https://ssafy.atlassian.net/browse/S15P31B104-93) · 담당: 강병구 · 상위 에픽: S15P31B104-40 · 리뷰 목표일: 2026-10-29.
 
 ## 구성과 범위
 
 | 항목 | 구성 |
 |---|---|
-| 서비스 서버 | `service-api/`, Java 21, Spring Boot 3.5.16, Gradle Wrapper 8.14.3 |
+| 서비스 서버 | `backend/`, Java 21, Spring Boot 3.5.16, Gradle Wrapper 8.14.3 |
 | 데이터 계층 | Spring Data JPA, PostgreSQL 16, Flyway. 스키마 생성은 Flyway만 담당합니다. |
 | 로컬 메시징 | Mosquitto 2. MQTT 수집·판정은 추후 Python 분석 서버에서 구현합니다. |
 | 초기 HTTP | `/actuator/health`, `/actuator/health/liveness`, `/actuator/health/readiness` |
 | 테스트 | JUnit 5, Spring Boot Test, Testcontainers PostgreSQL 16 |
 
-이후 S15P31B104-95에서 기관 로그인·JWT 검증·내 정보·범위 가드를 추가했습니다. 현재 인증 동작과 환경변수는 [organization-auth.md](organization-auth.md)를 기준으로 확인합니다. 담당자 자격 발급 방식·MQTT 소비자·실제 업무 CRUD는 후속 범위이며, 미구현 경로는 닫아둡니다. 미인증은 401, 인증 주체의 권한 거부는 403입니다. Spring Security의 자동 임시 사용자는 생성하지 않습니다.
+이후 S15P31B104-95에서 기관 로그인·JWT 검증·내 정보·범위 가드를 추가했습니다. 기관 인증과 환경변수는 [organization-auth.md](organization-auth.md), S15P31B104-182의 감독관 초대·승인·개인 코드 인증은 [exam-proctor-onboarding.md](exam-proctor-onboarding.md)를 확인합니다. 아래 초기 구축 기록을 현재 미구현 기능 목록으로 해석하지 않습니다. 미인증은 401, 인증 주체의 권한 거부는 403입니다. Spring Security의 자동 임시 사용자는 생성하지 않습니다.
 
 `com.signull.service` 아래 기능별 패키지(예: `exam`, `event`, `sensor`)를 추가하고, 해당 기능의 controller/service/repository/dto를 함께 배치합니다. 아직 구현할 기능이 없는 빈 계층·엔티티는 만들지 않았습니다.
 
@@ -35,11 +36,11 @@ docker compose -f infra/compose.local.yml ps
 ## 2. 개발 서버 실행
 
 ```powershell
-cd service-api
+cd backend
 .\gradlew.bat bootRun --args='--spring.profiles.active=dev'
 ```
 
-macOS/Linux에서는 `./gradlew`를 사용합니다. IntelliJ는 `service-api/build.gradle`을 Gradle 프로젝트로 열고 Gradle JVM과 Project SDK를 Java 21로 지정합니다. 실행 프로필에 `dev`를 명시합니다.
+macOS/Linux에서는 `./gradlew`를 사용합니다. IntelliJ는 `backend/build.gradle`을 Gradle 프로젝트로 열고 Gradle JVM과 Project SDK를 Java 21로 지정합니다. 실행 프로필에 `dev`를 명시합니다.
 
 별도 터미널에서 확인합니다.
 
@@ -78,7 +79,7 @@ docker compose -f infra/compose.local.yml exec postgres psql -U signull_dev -d s
 
 ## 4. 테스트와 빌드
 
-`service-api/`에서 실행합니다.
+`backend/`에서 실행합니다.
 
 ```powershell
 .\gradlew.bat test

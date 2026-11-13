@@ -1,5 +1,6 @@
 # 기준선 측정 요청 접수·조회
 
+> 2026-11-04 갱신: 준비 완료·실제 교시 제어의 현재 동작은 [MVP 정책](control-mvp-policy.md), [준비 API](session-preparation-api.md), [교시 API](period-control-api.md), [내부 계약](service-interface.md)을 우선합니다. 아래 초기 검증 단계의 미정/차단 설명과 구분합니다. 기준선 요청 자체는 계속 영속 접수만 제공하며, 인증된 증거가 있는 baseline GET은 VERIFIED를 구분합니다.
 Jira S15P31B104-103 · 에픽44 · 강병구 · 검토 목표2026-10-30 · 초기5SP(팀 확정 전).
 
 ## 현재 범위
@@ -60,6 +61,8 @@ QUEUED는 DB에 접수 기록이 남았다는 뜻입니다. 실행 worker·분�
 접수 저장 위치는 control_json.baselineMeasurementRequests의 schemaVersion1/requests 객체입니다. requests는 canonical command UUID를 키로 원래 expectedVersion, 서버 receipt, 실제 요청자 metadata를 저장합니다. 조회는 이 내부 객체나 다른 control 키를 노출하지 않습니다. 알 수 없는 namespace 버전/형식·손상된 기존 receipt는409 POLICY_UNRESOLVED로 보존하며 추정 복구·삭제하지 않습니다.
 
 한 단계에 여러 접수 이력이 있으면 가장 큰 수락 version을 가진 접수가 latestRequest입니다. JSONB 키 순서를 시간순으로 해석하지 않습니다. 동일 commandId의 동시 요청은 하나만 저장되고 같은 receipt를 반환합니다. 다른 ID가 같은 expectedVersion으로 경쟁하면 하나만 접수되고 다른 요청은409입니다. 현재 멱등성은 세션별 기준선 요청 범위이며, 향후 다른 제어 명령과 UUID 공간을 통합할 때 별도 계약 확인이 필요합니다. 보존기간·상한·취소·timeout·접수 기록의 실행 전환은 아직 확정하지 않습니다.
+
+[재준비](session-preparation-api.md#기준선-만료-후-재준비)를 한 세션의 `latestRequest`에는 재준비 버전 이후의 접수만 표시합니다. 같은 이전 `commandId`를 재전송하면 최초 응답을 돌려주지만 현재 측정으로 채택하지 않습니다.
 
 ## 결과 조회
 

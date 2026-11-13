@@ -1,37 +1,57 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { api, type User } from '../api';
+import { api, ApiError, USE_MOCK, type User } from '../api';
+import { DEMO_LOGINS } from '../api/mock/db';
 import { getToken, setToken } from '../api/token';
+import { hasServiceToken, isPersonalCode, isServerProctorCode, serviceLogout, serviceMe, serviceProctorLogin } from '../api/service';
 import { AuthContext } from './authContext';
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
-  const [loading, setLoading] = useState(() => getToken() !== null);
+  const [loading, setLoading] = useState(() => hasServiceToken());
 
   useEffect(() => {
-    if (!getToken()) return;
-    api
-      .me()
+    // 로그인은 서버 계정뿐이다. 목업 세션만 남아 있으면 지운다
+    if (!hasServiceToken()) {
+      setToken(null);
+      return;
+    }
+    serviceMe()
       .then(setUser)
-      .catch(() => setToken(null))
+      .catch(serviceLogout)
       .finally(() => setLoading(false));
   }, []);
 
   const login = useCallback(async (name: string, code: string) => {
-    const session = await api.login(name, code);
-    setToken(session.token);
-    setUser(session.user);
-    return session.user;
+    if (/^\s*[pi]-/i.test(code) && !isPersonalCode(code)) throw new ApiError(400, "개인 접속 코드 형식을 확인해 주세요. 초대 코드는 아래 '시험 초대 코드로 감독관 등록'에서 써 주세요.");
+    if (isServerProctorCode(code) && name.trim().length > 60) throw new ApiError(400, '이름을 60자 이내로 입력해 주세요.');
+    // 서버 감독관 코드(16진 8자리, 이전 P-+32자리)는 서버로 로그인한다.
+    // ponytail: 센서·구역·기준선 화면이 아직 목업이라 목업 감독관 세션도 같이 연다. 공통 adapter(109)가 오면 뺀다
+    if (isServerProctorCode(code)) {
+      const serverUser = await serviceProctorLogin(name, code);
+      // 초대 등록·개발 계정 모두 서버와 연동 전인 세팅 화면(센서·구역·기준선)을 목업 세션으로 함께 쓴다
+      setToken(USE_MOCK ? (await api.login(DEMO_LOGINS.proctor.name, DEMO_LOGINS.proctor.code)).token : null);
+      setUser(serverUser);
+      return serverUser;
+    }
+    // 목업 계정 로그인은 없앴다. 서버 감독관 코드(8자리·P-)만 받는다
+    throw new ApiError(400, '개인 접속 코드를 다시 확인해 주세요.');
   }, []);
 
   const logout = useCallback(async () => {
     try {
-      await api.logout();
+      if (getToken()) await api.logout();
     } finally {
+      serviceLogout();
       setToken(null);
       setUser(null);
     }
   }, []);
 
-  const value = useMemo(() => ({ user, loading, login, logout, setUser }), [user, loading, login, logout]);
+  const refreshUser = useCallback(async () => {
+    const current = hasServiceToken() ? await serviceMe() : await api.me();
+    setUser(current);
+    return current;
+  }, []);
+  const value = useMemo(() => ({ user, loading, login, logout, setUser, refreshUser }), [user, loading, login, logout, refreshUser]);
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

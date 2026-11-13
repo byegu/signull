@@ -10,6 +10,7 @@
 
 GPU 메모리가 작으면(16 GB 미만, LAYOUT_VIDEO_OFFLOAD=auto) 두 모델을 동시에 GPU 에 두지 않는다:
 쓸 때만 GPU 로 올리고 끝나면 CPU 로 내린다 (6 GB 노트북에서 SAM 3 3.4 GB + MapAnything 5~6 GB).
+GPU 메모리를 조금 남겨 두어(reserve_gpu_memory) 넘쳐도 복구 가능한 오류가 나게 한다 (8 GB 노트북에서 sticky 오류로 서버가 멈춤).
 """
 from __future__ import annotations
 
@@ -46,18 +47,47 @@ def _offload() -> bool:
 
 def free_gpu():
     """버려진 텐서(실패한 작업의 중간값 등)까지 치우고 PyTorch 가 쥔 GPU 캐시를 돌려준다.
-    6 GB GPU 에서는 이걸 안 하면 다음 작업이 모델을 옮기다가 메모리가 넘친다."""
+    6 GB GPU 에서는 이걸 안 하면 다음 작업이 모델을 옮기다가 메모리가 넘친다.
+    sticky CUDA 오류 뒤에는 이것까지 같은 오류로 실패하므로 삼킨다 (원래 오류를 가리지 않게)."""
     import gc
 
     import torch
     gc.collect()
     if torch.cuda.is_available():
-        torch.cuda.empty_cache()
+        try:
+            torch.cuda.empty_cache()
+        except Exception:
+            pass
 
 
 def is_gpu_oom(e: BaseException) -> bool:
     """GPU 메모리 부족 (torch.OutOfMemoryError 또는 CUDA error: out of memory)"""
     return "out of memory" in str(e).lower()
+
+
+def is_cuda_broken(e: BaseException) -> bool:
+    """CUDA 컨텍스트가 망가진 오류 (sticky error. 예: CUDA error: out of memory, illegal memory access).
+    한 번 나면 이 프로세스의 GPU 호출은 모두 실패하므로 서버를 다시 띄워야 한다.
+    PyTorch 할당기가 내는 torch.OutOfMemoryError("CUDA out of memory. Tried to allocate …")는 비우면 다시 쓸 수 있어 아니다."""
+    if type(e).__name__ == "OutOfMemoryError":
+        return False
+    return type(e).__name__ == "AcceleratorError" or "cuda error" in str(e).lower()
+
+
+def reserve_gpu_memory():
+    """PyTorch 가 GPU 메모리를 끝까지 쓰지 않게 LAYOUT_GPU_RESERVE_MB 만큼 남긴다.
+    auto(기본) = GPU 8 GB 이상이면 512 MB, 그보다 작으면 0 (6 GB 는 MapAnything 만으로 빠듯해 남길 여유가 없다).
+    할당기가 다 채우면 cuBLAS 작업 공간·커널 실행이 드라이버에서 메모리를 못 받아 sticky 오류(CUDA error: out of memory)가 난다.
+    상한을 두면 그 전에 할당기가 복구 가능한 torch.OutOfMemoryError 를 내서, 프레임을 줄여 다시 돌릴 수 있다."""
+    import torch
+    if not torch.cuda.is_available():
+        return
+    total = torch.cuda.get_device_properties(0).total_memory
+    mode = os.environ.get("LAYOUT_GPU_RESERVE_MB", "auto")
+    mb = (512 if total >= 7.5 * 2**30 else 0) if mode == "auto" else float(mode)
+    if mb <= 0:
+        return
+    torch.cuda.set_per_process_memory_fraction(max(0.5, 1 - mb * 2**20 / total), 0)
 
 
 @contextmanager
@@ -85,6 +115,9 @@ class Sam3VideoTracker:
                                                              dtype=self.dtype).eval()
         self.processor = Sam3VideoProcessor.from_pretrained(path)
         self.thr = thr
+        tc = self.model.config.tracker_config
+        # 추적기가 다시 읽는 지난 프레임 수: 마스크 기억(num_maskmem − 1)·물체 포인터(max_object_pointers_in_encoder − 1) 중 큰 쪽
+        self.memory_frames = max(tc.num_maskmem, tc.max_object_pointers_in_encoder)
 
     def track(self, frames: list[np.ndarray], keep: set[int],
               progress: Callable[[float], None] | None = None,
@@ -100,7 +133,16 @@ class Sam3VideoTracker:
                                                     dtype=self.dtype)
         session = self.processor.add_text_prompt(inference_session=session, text=list(PROMPTS))
         out: list[Track] = []
-        hook = self.model.register_forward_pre_hook(lambda *_: check()) if check else None
+        keep_frames = track_memory_frames(self.memory_frames)
+
+        def before_frame(_module, _args, kwargs):
+            if check:
+                check()
+            if keep_frames and kwargs.get("frame_idx") is not None:
+                prune_tracker_memory(session, kwargs["frame_idx"], keep_frames)
+            release_cached_gpu(torch)
+
+        hook = self.model.register_forward_pre_hook(before_frame, with_kwargs=True)
         try:
             with _on_device(self.model, self.device, self.offload), torch.inference_mode():
                 for o in self.model.propagate_in_video_iterator(inference_session=session,
@@ -116,9 +158,50 @@ class Sam3VideoTracker:
                             out.append(Track(frame=o.frame_idx, id=int(oid), label=label[oid], score=float(score),
                                              mask=mask.cpu().numpy().astype(bool)))
         finally:
-            if hook:
-                hook.remove()
+            hook.remove()
         return out
+
+
+CACHE_SLACK = 1 << 30  # 쓰지 않는데 잡아 둔 GPU 메모리가 이만큼 넘으면 돌려준다
+
+
+def release_cached_gpu(torch) -> bool:
+    """물체 수가 바뀔 때마다 PyTorch 가 새 크기의 블록을 잡고 놓지 않아, 실제 사용(약 3 GB)보다
+    예약이 훨씬 커진다 (6 GB GPU 에서 5.8 GB → 공유 메모리로 넘쳐 프레임당 수 분).
+    예약 − 사용이 CACHE_SLACK 을 넘으면 캐시를 비운다."""
+    if not torch.cuda.is_available():
+        return False
+    if torch.cuda.memory_reserved() - torch.cuda.memory_allocated() <= CACHE_SLACK:
+        return False
+    torch.cuda.empty_cache()
+    return True
+
+
+def track_memory_frames(model_frames: int) -> int:
+    """추적 중 남길 지난 프레임 수. LAYOUT_TRACK_MEMORY = auto(기본: 추적기가 다시 읽는 수) | 0(정리 안 함) | 숫자.
+    숫자는 추적기가 읽는 수보다 작게 줄이지 않는다 (지우면 추적이 달라진다)."""
+    mode = os.environ.get("LAYOUT_TRACK_MEMORY", "auto")
+    if mode == "auto":
+        return model_frames
+    n = int(mode)
+    return 0 if n <= 0 else max(n, model_frames)
+
+
+def prune_tracker_memory(session, frame_idx: int, keep: int) -> int:
+    """SAM 3 영상 추적 기억 정리: 책상마다 쌓이는 지난 프레임 출력(마스크 기억·포인터) 중 frame_idx − keep 보다 앞은 지운다.
+
+    추적기는 지난 num_maskmem − 1 장의 마스크 기억과 max_object_pointers_in_encoder − 1 장의 물체 포인터만 다시 읽는다
+    (transformers Sam3TrackerVideoModel). 그보다 오래된 출력은 쓰이지 않는데도 끝까지 남아 프레임 × 책상 수만큼 쌓였다
+    (103_test_5-4: 6 GB GPU 에서 60장이 넘쳐 프레임당 약 8분). 처음 잡힌 프레임(conditioning)은 계속 쓰이므로 남긴다.
+    → 지운 출력 수"""
+    before = frame_idx - keep
+    removed = 0
+    for per_obj in session.output_dict_per_obj.values():
+        old = per_obj["non_cond_frame_outputs"]
+        for f in [f for f in old if f < before]:
+            del old[f]
+            removed += 1
+    return removed
 
 
 class MapAnythingReconstructor:

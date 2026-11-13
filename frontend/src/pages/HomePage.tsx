@@ -1,18 +1,24 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { api, type SetupStep, type SetupStepKey } from '../api';
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
+import type { SetupStep, SetupStepKey } from '../api';
+import { proctorCloud, proctorHome } from '../api/proctorHome';
+import { useAuth } from '../app/authContext';
 import { FloorPlan, layoutPlanProps } from '../components/FloorPlan';
+import { RoomEvents, eventHits, eventSeatIds, useRoomEvents } from '../components/RoomEvents';
 import { Page } from '../components/Shell';
+import { PREPARATION_STEPS, REGISTRATION_STEPS, preparationCard, registrationCard, setupProgress, type HomeCard } from '../lib/setupProgress';
+import { usedSensors } from '../lib/sensorUse';
 import { useAsync } from '../lib/useAsync';
 
 // Three.js 는 3D 를 처음 열 때만 불러온다
 const Room3D = lazy(() => import('../components/Room3D').then((m) => ({ default: m.Room3D })));
 
+/** doneLink·todoLink: 단계 줄 오른쪽 링크 문구 */
 const STEP_META: Record<SetupStepKey, { no: string; title: string; path: string; doneLink: string; todoLink: string }> = {
-  room: { no: '01', title: '고사실 스캔', path: '/setup/room', doneLink: '다시 스캔', todoLink: '가져오기' },
+  room: { no: '01', title: '영상 등록', path: '/setup/room', doneLink: '다시 등록', todoLink: '가져오기' },
   layout: { no: '02', title: '배치 확인', path: '/setup/layout', doneLink: '배치 편집', todoLink: '배치 확인' },
-  sensors: { no: '03', title: '센서 연결', path: '/setup/sensors', doneLink: '보기', todoLink: '센서 연결' },
-  placement: { no: '04', title: '센서 · 구역 지정', path: '/setup/placement', doneLink: '보기', todoLink: '지정하기' },
+  placement: { no: '03', title: '센서 · 구역 지정', path: '/setup/placement', doneLink: '보기', todoLink: '지정하기' },
+  sensors: { no: '04', title: '센서 연결', path: '/setup/sensors', doneLink: '보기', todoLink: '센서 연결' },
   baseline: { no: '05', title: '기준선 측정', path: '/setup/baseline', doneLink: '결과 보기', todoLink: '시험 당일 진행' },
 };
 
@@ -23,35 +29,79 @@ function daysUntil(date: string) {
   return Math.round((target.getTime() - today.getTime()) / 86_400_000);
 }
 
+/**
+ * 홈의 고사실 등록·시험 준비 카드. 머리에 단계 번호·시기, 그 아래 지금 할 일(제목 + 주요 버튼), 맨 아래 단계 목록.
+ * phase: active 지금 할 묶음, done 마친 묶음(지금 할 일 줄 없이 단계 목록만), locked 등록 전 시험 준비(흐리게, 버튼 없음)
+ */
+function SetupCard({
+  stage,
+  name,
+  when,
+  count,
+  card,
+  phase,
+  children,
+}: {
+  stage: number;
+  name: string;
+  when: string;
+  count: string;
+  card: HomeCard;
+  phase: 'active' | 'done' | 'locked';
+  children: ReactNode;
+}) {
+  // 마친 고사실 등록은 단계 줄의 링크로 들어가므로 지금 할 일 줄을 두지 않는다
+  const showNext = phase === 'active' || (phase === 'done' && stage !== 1);
+  return (
+    <section className={`card steps-card home-card home-phase--${phase}${card.tone ? ` home-card--${card.tone}` : ''}`} aria-label={name}>
+      <header className="home-steps-heading">
+        <h2>
+          <span className="home-stage" aria-hidden="true">{phase === 'done' ? '✓' : stage}</span>
+          {name}
+          <span className="home-when">{when}</span>
+        </h2>
+        <div className="home-card-progress">
+          {card.tone === 'warn' && card.label && <span className="badge badge-orange">{card.label}</span>}
+          <span className="home-count">{count}</span>
+        </div>
+      </header>
+      {showNext && (
+        <div className="home-next">
+          <h3>{card.title}</h3>
+          {(card.primary || card.secondary) && (
+            <div className="home-next-actions">
+              {card.secondary && (
+                <Link className="link" to={card.secondary.path}>
+                  {card.secondary.label}
+                </Link>
+              )}
+              {card.primary && (
+                <Link className="btn btn-primary" to={card.primary.path}>
+                  {card.primary.label}
+                </Link>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+      {children}
+    </section>
+  );
+}
+
 function weekday(date: string) {
   return '일월화수목금토'[new Date(`${date}T00:00:00`).getDay()];
 }
 
-function StepIcon({ step, index }: { step: SetupStep; index: number }) {
-  if (step.state === 'done')
-    return (
-      <span className="step-icon done" aria-label="완료">
-        <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="#fff" strokeWidth="2">
-          <path d="M2.5 6.2 5 8.5l4.5-5" />
-        </svg>
-      </span>
-    );
-  if (step.state === 'warn')
-    return (
-      <span className="step-icon warn" aria-label="확인 필요">
-        !
-      </span>
-    );
-  return <span className="step-icon todo">{index + 1}</span>;
-}
-
 export function HomePage() {
-  const navigate = useNavigate();
-  const { data: home, error } = useAsync(() => api.getHome());
+  // 서버 계정은 서버의 배정 고사실·시험을, 목업 계정은 목업을 같은 화면으로 보여 준다
+  const { data: home, error } = useAsync(proctorHome);
   // 영상으로 등록한 교실은 실제 교실 점군을 3D 배경으로 쓴다
-  const { data: cloud } = useAsync(() => api.getRoomCloud());
-  const [roomView, setRoomView] = useState<'2d' | '3d'>('2d');
+  const { data: cloud } = useAsync(proctorCloud);
   const [expanded, setExpanded] = useState(false);
+  // 탐지 사건이 저장되면(실시간 알림을 받으면 바로) 후보 좌석을 빨간 책상으로 보인다
+  const events = useRoomEvents(home?.room?.examRoomId != null ? String(home.room.examRoomId) : null);
+  const { user } = useAuth();
 
   useEffect(() => {
     if (!expanded) return;
@@ -63,152 +113,171 @@ export function HomePage() {
   if (error) return <Page crumbs={['감독관', '홈']}><p className="error-text">{error}</p></Page>;
   if (!home) return <Page crumbs={['감독관', '홈']}><p className="muted">불러오는 중…</p></Page>;
 
-  const { exam, room, steps, layout, sensors, periods } = home;
-  const doneCount = steps.filter((s) => s.state === 'done').length;
-  // 시험 당일 단계(기준선)를 뺀 4단계가 끝나면 "시험 전 점검 완료"
-  const preDone = steps.filter((s) => s.key !== 'baseline').every((s) => s.state === 'done');
-  const next = steps.find((s) => s.state !== 'done' && s.key !== 'baseline');
-  const warn = steps.find((s) => s.state === 'warn');
-  const offline = sensors.filter((s) => s.status !== 'online');
+  const { exam, room, steps, layout: fullLayout, sensors, periods } = home;
+  // 홈에서는 수거함을 보이지 않는다 (평면도·3D 모두). 지정은 센서·구역 지정 화면에서 한다
+  const layout = fullLayout ? { ...fullLayout, zones: fullLayout.zones.filter((z) => z.zoneType !== 'collection') } : null;
+  // 01·02 를 마치면 고사실 등록 완료. 03~05 시험 준비는 이어서 하거나 나중에 진행한다
+  const progress = setupProgress(steps);
+  const { registered } = progress;
+  // 센서·구역 지정에서 등록한 센서만 센다
+  const used = usedSensors(sensors, layout);
+  const offline = used.filter((s) => s.status !== 'online');
+  const firstVisit = !room;
+  // 카드별 상태 안내·주요 버튼. 분기 우선순위는 lib/setupProgress 테스트로 확인한다
+  const registration = registrationCard(steps);
+  const preparation = preparationCard(steps, offline.filter((s) => !s.excluded).map((s) => s.name));
   const firstPeriod = periods.find((p) => p.periodNo === 1);
   const lastPeriod = periods[periods.length - 1];
   const dday = daysUntil(exam.examDate);
+  // 후보 좌석은 빨간 책상, 사건마다 첫 후보 좌석에 빨간 신호 표시(번호)
+  const alerts = layout ? eventSeatIds(events.data, layout.seats) : new Set<string>();
+  const hits = layout ? eventHits(events.data, layout.seats) : [];
+
+  /**
+   * link: 단계로 들어가는 링크. 카드의 주요 버튼(primaryPath)과 같은 곳이면 링크를 겹쳐 두지 않는다
+   * status: 링크 없이 완료·진행 전만 표시 (등록 전 고사실 등록 단계. 카드 버튼으로 들어간다)
+   * locked: 고사실 등록 전 시험 준비 단계. 제목만 흐리게 보인다
+   * 요약은 마친 고사실 등록 단계와 확인이 필요한 단계에만 제목 옆 한 줄로 붙인다
+   */
+  const stepRow = (s: SetupStep, mode: 'link' | 'status' | 'locked', primaryPath?: string | null) => {
+    const meta = STEP_META[s.key];
+    const locked = mode === 'locked';
+    const warn = s.state === 'warn' && !locked;
+    const isPrimary = mode === 'link' && primaryPath === meta.path;
+    const registrationDone = REGISTRATION_STEPS.includes(s.key) && s.state === 'done';
+    const summary = !locked && !isPrimary && (registrationDone || warn) ? s.summary : null;
+    return (
+      <div className={`step-row ${locked ? 'locked' : s.state}`} key={s.key}>
+        <div className="step-body">
+          <b>
+            <span className="home-step-number">{meta.no}</span> {meta.title}
+            {warn && <span className="badge badge-red">확인 필요</span>}
+            {/* 링크가 "시험 당일 진행"이면 같은 말을 배지로 겹쳐 두지 않는다 */}
+            {s.key === 'baseline' && s.state !== 'done' && (locked || isPrimary) && <span className="badge badge-gray">시험 당일</span>}
+            {summary && <span className="home-step-inline">{summary}</span>}
+          </b>
+        </div>
+        {locked || isPrimary ? null : mode === 'status' ? (
+          <span className={`step-status ${s.state === 'done' ? 'done' : ''}`}>{s.state === 'done' ? '완료' : '진행 전'}</span>
+        ) : (
+          <Link to={meta.path} className="link">
+            {s.state === 'done' ? meta.doneLink : meta.todoLink}
+          </Link>
+        )}
+      </div>
+    );
+  };
 
   const room3d =
     room && layout ? (
       <Suspense fallback={<div className="room3d center-msg">3D 불러오는 중…</div>}>
-        <Room3D widthM={room.widthM} depthM={room.depthM} layout={layout} sensors={layout.sensors} sensorNodes={sensors} cloud={cloud} />
+        <Room3D widthM={room.widthM} depthM={room.depthM} layout={layout} sensors={layout.sensors} sensorNodes={sensors} cloud={cloud} alertSeatIds={alerts} hits={hits} />
       </Suspense>
     ) : null;
 
   return (
-    <Page crumbs={['감독관', '홈']}>
+    <Page crumbs={['감독관', '감독관 홈']} className={`proctor-home ${firstVisit ? 'home-first' : ''}`}>
       <div className="home-head">
         <div>
-          <p className="eyebrow">배정 고사실 · 운영팀 지정</p>
-          <h1>{room?.name ?? '고사실 미등록'}</h1>
-          <p className="muted" style={{ margin: 0 }}>
-            {exam.name} · {exam.examDate.slice(5).replace('-', '.')} ({weekday(exam.examDate)}) {firstPeriod?.periodNo}~{lastPeriod?.periodNo}교시 · 감독관 {home.proctorName}
-            {room ? ` · ${room.building}` : ''}
+          {/* 시험 이름은 제목 위 작은 줄로 전체 이름을, 제목은 배정 고사실(영상 등록 전에도 서버 배정 이름) */}
+          <p className="home-exam-name">{exam.name}</p>
+          <h1>{room?.name ?? home.assignedRoomName ?? '담당 고사실'}</h1>
+          <p className="home-exam-detail">
+            {/* D-day 는 시험 날짜를 다르게 말한 것이라 날짜 바로 옆 배지로 둔다. 시험 당일은 강조색 */}
+            <span>
+              {exam.examDate.slice(5).replace('-', '.')} ({weekday(exam.examDate)}){' '}
+              <b className={`home-dday ${dday === 0 ? 'is-today' : dday < 0 ? 'is-past' : ''}`}>{dday > 0 ? `D-${dday}` : dday === 0 ? 'D-DAY' : `D+${-dday}`}</b>
+              {' '}· {firstPeriod?.periodNo}~{lastPeriod?.periodNo}교시
+            </span>
+            <span>감독관 {home.proctorName}{room?.building?.trim() ? ` · ${room.building}` : ''}</span>
           </p>
         </div>
-        <div className="dday">
-          <b>{dday > 0 ? `D-${dday}` : dday === 0 ? 'D-DAY' : `D+${-dday}`}</b>
-          <span>
-            시험 전 준비 {doneCount} / {steps.length}
-          </span>
-        </div>
       </div>
-      <div className="progress" style={{ gridTemplateColumns: `repeat(${steps.length}, 1fr)` }}>
-        {steps.map((s) => (
-          <div key={s.key} className={s.state === 'done' ? 'ok' : s.state === 'warn' ? 'warn' : ''} />
-        ))}
-      </div>
-
       <div className="home-grid">
-        <section className="card room-card">
-          <div className="room-card-head">
-            <p className="card-label" style={{ margin: 0 }}>
-              고사실 현황 <span className="badge badge-gray">보기 전용</span>
-            </p>
-            {room && layout && (
-              <div className="room-tools">
-                <span className="seg seg-sm" role="group" aria-label="평면도 보기">
-                  {(['2d', '3d'] as const).map((v) => (
-                    <button key={v} type="button" className={roomView === v ? 'on' : ''} onClick={() => setRoomView(v)}>
-                      {v.toUpperCase()}
-                    </button>
-                  ))}
-                </span>
-                <button type="button" className="btn btn-sm" onClick={() => setExpanded(true)}>
-                  ⤢ 3D 크게 보기
-                </button>
+        <div className="home-primary">
+          <SetupCard
+            stage={1}
+            name="고사실 등록"
+            when={registered ? '완료' : '먼저 진행'}
+            count={`${progress.registrationDone} / ${progress.registrationTotal}`}
+            card={registration}
+            phase={registered ? 'done' : 'active'}
+          >
+            {steps.filter((s) => REGISTRATION_STEPS.includes(s.key)).map((s) => stepRow(s, registered ? 'link' : 'status'))}
+          </SetupCard>
+          <SetupCard
+            stage={2}
+            name="시험 준비"
+            when={registered ? '시험 시작 전까지' : '고사실 등록 후'}
+            count={`${progress.preparationDone} / ${progress.preparationTotal}`}
+            card={preparation}
+            phase={!registered ? 'locked' : progress.nextPreparation ? 'active' : 'done'}
+          >
+            {steps.filter((s) => PREPARATION_STEPS.includes(s.key)).map((s) => stepRow(s, registered ? 'link' : 'locked', preparation.primary?.path))}
+          </SetupCard>
+        </div>
+        <div className="home-secondary">
+          {/* 등록 전에는 고사실 정보 카드를 두지 않는다. 등록 상태는 고사실 등록 카드에, 배정 정보는 머리에 있다 */}
+          {!firstVisit && (
+            <section className="card room-card">
+              <div className="room-card-head">
+                <p className="card-label" style={{ margin: 0 }}>
+                  고사실 정보
+                </p>
               </div>
-            )}
-          </div>
-          {room && layout ? (
-            <>
-              <div className="room-view">
-                {roomView === '3d' ? (
-                  room3d
-                ) : (
-                  <FloorPlan widthM={room.widthM} depthM={room.depthM} {...layoutPlanProps(layout)} seats={layout.seats} sensors={layout.sensors} sensorNodes={sensors} />
-                )}
-              </div>
-              <p className="room-facts">
-                <span>
-                  {room.widthM.toFixed(1)} × {room.depthM.toFixed(1)} m{layout.heightM ? ` · 높이 ${layout.heightM.toFixed(1)} m` : ''}
-                </span>
-                <span>좌석 {layout.seats.length}석</span>
-                {/* B-07a 로 뺀 센서는 미연결 경고 대신 "제외"로 보여 준다 */}
-                <span style={{ color: offline.some((s) => !s.excluded) ? 'var(--red)' : undefined }}>
-                  센서 {sensors.length - offline.length} / {sensors.length}
-                  {offline.some((s) => !s.excluded) ? ` (${offline.filter((s) => !s.excluded).map((s) => s.name).join('·')} 미연결)` : ''}
-                  {offline.some((s) => s.excluded) ? ` (${offline.filter((s) => s.excluded).map((s) => s.name).join('·')} 제외)` : ''}
-                </span>
-                <span>수거함 {layout.zones.some((z) => z.zoneType === 'collection') ? (steps[3].state === 'done' ? '지정됨' : '기본 위치') : '-'}</span>
-                <Link to="/setup" className="link room-edit-link">
-                  고사실에서 수정 →
-                </Link>
-              </p>
-            </>
-          ) : (
-            <div className="room-view room-empty">
-              <b>아직 고사실이 없어요</b>
-              <span className="muted">LiDAR 스캔 파일을 올리면 평면도와 3D가 만들어져요.</span>
-              <Link to="/setup/room" className="btn btn-primary">
-                고사실 스캔 가져오기 →
-              </Link>
-            </div>
-          )}
-        </section>
-
-        <div className="home-side">
-          <section className="card steps-card">
-            <p className="card-label">
-              준비 단계{' '}
-              <span>
-                {doneCount} / {steps.length}
-              </span>
-            </p>
-            {steps.map((s, i) => {
-              const meta = STEP_META[s.key];
-              const primary = s === next || s.state === 'warn';
-              return (
-                <div className="step-row" key={s.key}>
-                  <StepIcon step={s} index={i} />
-                  <div className="step-body">
-                    <b>
-                      {meta.no} {meta.title}
-                      {s.state === 'warn' && <span className="badge badge-red">확인 필요</span>}
-                      {s.key === 'baseline' && s.state !== 'done' && <span className="badge badge-gray">시험 당일</span>}
-                    </b>
-                    <span className={s.state === 'warn' ? 'warn' : ''}>{s.summary}</span>
-                  </div>
-                  {primary ? (
-                    <Link to={meta.path} className="btn btn-primary btn-sm">
-                      {meta.todoLink} →
-                    </Link>
-                  ) : (
-                    <Link to={meta.path} className="link">
-                      {s.state === 'done' ? meta.doneLink : meta.todoLink}
-                    </Link>
-                  )}
+              {room && layout ? (
+                <>
+                  {/* 2D 평면도 썸네일. 누르면 3D 크게 보기가 열린다 */}
+                  <button type="button" className="room-view home-room-thumb" onClick={() => setExpanded(true)} aria-label={`${room.name} 3D로 크게 보기`}>
+                    <FloorPlan widthM={room.widthM} depthM={room.depthM} {...layoutPlanProps(layout)} seats={layout.seats} sensors={layout.sensors} sensorNodes={sensors} alertSeatIds={alerts.size ? alerts : undefined} hits={hits} />
+                    <span className="home-room-thumb-hint">⤢ 3D로 보기</span>
+                  </button>
+                  <p className="room-facts">
+                    <span>
+                      {room.widthM.toFixed(1)} × {room.depthM.toFixed(1)} m{layout.heightM ? ` · 높이 ${layout.heightM.toFixed(1)} m` : ''}
+                    </span>
+                    <span>좌석 {layout.seats.length}석</span>
+                    {/* B-07a 로 뺀 센서는 미연결 경고 대신 "제외"로 보여 준다 */}
+                    <span style={{ color: offline.some((s) => !s.excluded) ? 'var(--red)' : undefined }}>
+                      센서 {used.length - offline.length} / {used.length}
+                      {offline.some((s) => !s.excluded) ? ` (${offline.filter((s) => !s.excluded).map((s) => s.name).join('·')} 미연결)` : ''}
+                      {offline.some((s) => s.excluded) ? ` (${offline.filter((s) => s.excluded).map((s) => s.name).join('·')} 제외)` : ''}
+                    </span>
+                  </p>
+                </>
+              ) : (
+                <div className="room-view room-empty">
+                  <b>아직 고사실이 없어요</b>
+                  <span className="muted">교실 영상을 등록하면 평면도와 3D를 확인할 수 있어요.</span>
+                  <Link to="/setup/room" className="btn btn-primary">
+                    영상 등록하기
+                  </Link>
                 </div>
-              );
-            })}
-          </section>
-          <section className="card">
-            <p className="card-label">
-              교시 일정 <span>본부 관리자는 교시별 배정</span>
-            </p>
-            {periods.map((p) => (
-              <div key={p.periodId} className={`schedule-row ${p.periodNo === 0 ? 'base' : ''}`}>
-                <span>{p.periodNo === 0 ? p.startAt : `${p.periodNo}교시`}</span>
-                <span>{p.subject}</span>
-                <span>{p.endAt ? `${p.startAt} – ${p.endAt}` : '빈 교실 측정'}</span>
-              </div>
-            ))}
+              )}
+            </section>
+          )}
+          {/* 알림을 놓쳐도 다시 볼 수 있게 배정 고사실의 사건 목록을 둔다 */}
+          {room && (
+            <section className="card home-events">
+              <RoomEvents query={events} ackAs={user?.subjectId} />
+            </section>
+          )}
+          <section className="card home-schedule" id="home-schedule">
+            <table className="home-schedule-table">
+              <caption>교시 일정</caption>
+              <thead>
+                <tr><th scope="col">구분</th><th scope="col">과목·준비</th><th scope="col">시간</th></tr>
+              </thead>
+              <tbody>
+                {periods.map((p) => (
+                  <tr key={p.periodId} className={p.periodNo === 0 ? 'base' : undefined}>
+                    <th scope="row">{p.periodNo === 0 ? '시험 전' : `${p.periodNo}교시`}</th>
+                    <td>{p.subject}</td>
+                    <td>{p.endAt ? `${p.startAt} – ${p.endAt}` : p.startAt}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </section>
         </div>
       </div>
@@ -235,46 +304,6 @@ export function HomePage() {
         </div>
       )}
 
-      <div className="actions">
-        {warn ? (
-          <p className="error-text">● {warn.key === 'sensors' ? `센서 ${offline.map((s) => s.name).join('·')} 연결이 남아 있어요` : '확인이 필요한 단계가 있어요'}</p>
-        ) : (
-          <span />
-        )}
-        <div className="right">
-          {doneCount === steps.length && (
-            <Link to="/setup/detect-test" className="link" style={{ fontSize: 13 }}>
-              탐지 시험 해보기
-            </Link>
-          )}
-          {doneCount === steps.length ? (
-            <span className="badge badge-green" style={{ fontSize: 13, padding: '8px 14px' }}>
-              모든 준비 완료
-            </span>
-          ) : (
-            // 4단계를 마치면 "완료"는 상태로 보여 주고, 기준선은 시험 당일 할 일이라고 버튼에 적는다
-            preDone ? (
-              <>
-                <span className="badge badge-green" style={{ fontSize: 13, padding: '8px 14px' }}>
-                  시험 전 점검 완료
-                </span>
-                <button className="btn" onClick={() => navigate('/setup/baseline')}>
-                  기준선 측정 · 시험 당일 →
-                </button>
-              </>
-            ) : (
-              <button className="btn" disabled>
-                시험 전 점검 완료
-              </button>
-            )
-          )}
-          {next && (
-            <button className="btn btn-primary" onClick={() => navigate(STEP_META[next.key].path)}>
-              이어서 하기 · {STEP_META[next.key].title} →
-            </button>
-          )}
-        </div>
-      </div>
     </Page>
   );
 }

@@ -1,0 +1,77 @@
+.layout-editor-page { padding-top: 44px; gap: 20px; }
+.layout-editor-page .grid-editor { display: grid; grid-template-columns: minmax(0,720fr) minmax(300px,380fr); gap: 20px; align-items: start; }
+.layout-editor-page .card { border-radius: 10px; padding: 20px; }
+.layout-editor-page .layout-toolbar { grid-column: 1 / -1; display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+.layout-toolbar > .card-label { margin: 0; font-size: 13px; color: var(--ink); }
+.layout-toolbar .tools { display: flex; flex-direction: row; flex-wrap: wrap; gap: 10px; }
+.layout-toolbar .tool { display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 8px; padding: 11px 16px; background: white; color: var(--ink); font-size: 13px; cursor: pointer; }
+.layout-toolbar .tool.active { background: var(--ink); border-color: var(--ink); color: white; }
+.layout-toolbar .tool kbd { font-size: 10px; opacity: .65; }
+.layout-toolbar .tool-hint { flex-basis: 100%; margin: 0; font-size: 12px; color: var(--muted); }
+.layout-editor-page .card-label { color: var(--ink); font-size: 16px; flex-wrap: wrap; gap: 8px; }
+.layout-editor-page .card-label > span { font-size: 12px; color: var(--muted); }
+.layout-canvas .floor { width: 100%; min-height: 350px; max-height: 490px; background: #eef0f4; border-radius: 8px; }
+.layout-inspector { gap: 16px; }
+.layout-inspector > p { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.8; }
+.layout-inspector .field { font-size: 12px; gap: 8px; }
+.layout-inspector .field input { height: 42px; font-size: 13px; border-radius: 8px; }
+.layout-selection { background: #f8f6f1; padding: 16px; border-radius: 8px; font-size: 14px; }
+.layout-selection p { font-size: 12px; color: var(--muted); line-height: 1.7; margin-bottom: 0; overflow-wrap: anywhere; }
+.layout-delete-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.layout-editor-page .btn, .layout-confirm .btn { min-height: 42px; border-radius: 8px; font-size: 13px; }
+.layout-editor-page .btn-danger, .layout-confirm .btn-danger { color: #fff; background: #bb4238; border-color: #bb4238; }
+.layout-status { color: var(--muted); font-size: 13px; line-height: 1.7; }
+.layout-editor-page .actions { gap: 20px; flex-wrap: wrap; }
+.layout-confirm { padding: 30px; }.layout-confirm h2 { font-size: 20px; }.layout-confirm p { font-size: 14px; line-height: 1.8; }
+@media (max-width: 1100px) { .layout-editor-page .grid-editor { grid-template-columns: 1fr; } }
+@media (max-width: 760px) {
+ .layout-editor-page { padding: 24px 16px; }
+ .layout-editor-page .layout-toolbar { gap: 12px; }
+ .layout-toolbar .tool { padding: 10px; }
+ .layout-toolbar .tool kbd { display: none; }
+ .layout-canvas .floor { min-height: 240px; }
+ .layout-editor-page .actions .right { flex-wrap: wrap; }
+ /* 도구·버튼만 손가락 크기로. 좌석 끌기 방식은 그대로 둔다 */
+ .layout-toolbar .tool, .layout-editor-page .btn, .layout-confirm .btn { min-height: 44px; }
+}
+/* S15P31B104-194: 평면도 카드 제목, 영상 다시 등록은 설명 줄 끝 글자 링크로 */
+.layout-canvas-label { align-items: center; }
+.layout-editor-page .card-label > .layout-canvas-title { font-size: 18px; font-weight: 700; color: var(--ink); }
+.layout-canvas-title small { margin-left: 6px; font-size: 12px; font-weight: 400; color: var(--muted); }
+/* 오른쪽 칸 겹친 좌석 칩: 누르면 그 좌석 선택, 다시 누르면 해제 */
+.layout-editor-page .layout-inspector .card-label { align-items: center; }
+.layout-deselect { font-size: 12px; color: var(--muted); }
+.layout-conflict-groups { display: grid; gap: 14px; }
+.layout-conflict-list { display: grid; gap: 8px; font-size: 12px; color: #7a3f12; }
+.layout-conflict-list > div { display: flex; flex-wrap: wrap; gap: 6px; }
+.layout-conflict-chip { min-width: 44px; min-height: 32px; padding: 0 10px; border: 1px solid #e2b48c; border-radius: 999px; background: var(--orange-soft); color: #7a3f12; font-size: 12px; font-weight: 600; cursor: pointer; }
+.layout-conflict-chip[aria-pressed='true'] { background: #7a3f12; border-color: #7a3f12; color: white; }
+.layout-conflict-chip:disabled { cursor: default; opacity: .5; }
+.setup-heading .layout-reregister { font-size: 13px; color: var(--muted); }
+.setup-heading .layout-reregister:disabled { cursor: default; opacity: .5; }
+/* 저장 버튼 줄: 넓은 화면에서는 오른쪽 칸(좌석 정보) 바로 아래. 평면도가 두 줄을 차지한다 */
+@media (min-width: 1101px) {
+ /* 세 번째 줄이 남는 높이를 받아 버튼이 오른쪽 칸 바로 아래 붙는다 */
+ .layout-editor-page .grid-editor { grid-template-rows: auto auto 1fr; }
+ .layout-editor-page .layout-canvas { grid-row: span 2; }
+ .layout-editor-page .layout-actions { grid-column: 2; align-self: start; display: grid; grid-template-columns: 1fr; justify-content: stretch; gap: 8px; }
+ /* 좌석을 골라 오른쪽 칸이 길어져도 화면 아래에 붙어 늘 보인다. 바탕은 화면과 같은 흰색 */
+ .layout-editor-page .layout-actions { position: sticky; bottom: 0; padding: 12px 0 16px; background: #fff; }
+ /* 두 버튼이 오른쪽 칸 폭을 반씩 채운다. 오류 문구는 버튼 위 한 줄 */
+ .layout-editor-page .layout-actions .right { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-left: 0; }
+ .layout-editor-page .layout-actions .right .error-text { grid-column: 1 / -1; margin: 0; }
+ .layout-editor-page .layout-actions .layout-status:empty { display: none; }
+ .layout-editor-page .layout-actions .layout-status { margin: 0; line-height: 1.5; }
+}
+/* S15P31B104-194 편집 도구: 모드(선택·추가·삭제)와 동작(번호 정렬·실행 취소)을 구분선으로 나누고, 동작은 켜짐 상태가 없는 옅은 버튼으로 */
+.layout-toolbar .tool-divider { align-self: stretch; width: 1px; margin: 4px 0; background: var(--line); }
+.layout-toolbar .tool-action { border-color: transparent; background: #f4f4f2; }
+.layout-toolbar .tool-action:not(:disabled):hover { background: #ebebe8; }
+.layout-toolbar .tool:disabled { cursor: default; opacity: .45; }
+@media (max-width: 760px) { .layout-toolbar .tool-divider { display: none; } }
+/* 글자 크기를 감독관 홈·영상 등록과 같은 단계로 (S15P31B104-194): 제목 28 · 카드 제목 18 굵게 · 본문·버튼 14 · 안내 13 · 작은 글자 12 */
+.layout-editor-page .setup-heading h1 { font-size: 28px; }
+.layout-editor-page .card-label, .layout-editor-page .layout-toolbar > .card-label { font-size: 18px; font-weight: 700; color: var(--ink); }
+.layout-editor-page .btn, .layout-confirm .btn, .layout-toolbar .tool { font-size: 14px; }
+.layout-toolbar .tool kbd { font-size: 12px; }
+.layout-toolbar .tool-hint { font-size: 13px; }

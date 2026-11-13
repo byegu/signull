@@ -1,13 +1,17 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { api, USE_MOCK, type Exam, type User } from '../api';
-import { resetMockDb } from '../api/mock/db';
-import { saveDraft } from '../lib/scan/draftStore';
+import type { Exam, User } from '../api';
 import { useAuth } from '../app/authContext';
-import { ROLE_HOME, ROLE_LABEL, ROLE_NAV, type NavIcon } from '../app/roles';
+import { useEditProtection } from '../app/editProtection';
+import { ROLE_HOME, ROLE_LABEL, ROLE_NAV, shellClassFor, shellClassesFor, type NavIcon } from '../app/roles';
 import { Logo } from './Logo';
-import { HQ_ROOMS, isOpen, resetHqState } from '../pages/hq/hqMock';
-import { useHq } from '../pages/hq/HqState';
+import { Modal } from './ui';
+import { isOpen } from '../pages/hq/hqModel';
+import { useHqView } from '../pages/hq/hqView';
+import { SERVICE_API, hasServiceToken } from '../api/service';
+import { proctorHome } from '../api/proctorHome';
+import { useVideoWorkflow } from '../app/videoWorkflow';
+import { AlertSoundToggle, ProctorAlertListener } from '../app/proctorAlerts';
 
 function HomeIcon() {
   return (
@@ -74,17 +78,22 @@ function shortExamName(name: string) {
 
 export function Shell() {
   const { user } = useAuth();
+  const { state: video } = useVideoWorkflow();
   const { pathname } = useLocation();
   if (!user) return null;
   const home = ROLE_HOME[user.role];
+  // 피그마 시안을 적용한 화면만 새 사이드바 모양·로고를 쓴다 (app/roles.ts 의 경로 표)
+  const shellClass = shellClassFor(user.role, pathname);
 
   return (
-    <div className="shell">
+    <div className={`shell ${shellClassesFor(user.role, pathname) ?? ''}`}>
+      {liveAlerts(user) && <ProctorAlertListener user={user} />}
       <aside className="sidebar">
         <Link to={home} aria-label="홈">
-          <Logo />
+          {shellClass ? <img className="home-logo" src="/images/signull-logo.png" width="82" height="48" alt="Signull" /> : <Logo />}
         </Link>
-        <p className="side-label">MENU</p>
+        {/* 본부 계정은 내 정보에서도 다른 본부 화면과 같은 "메뉴" 제목을 쓴다 */}
+        <p className="side-label">{user.role === 'hq_admin' && shellClass ? '메뉴' : 'MENU'}</p>
         <nav className="side-nav">
           {ROLE_NAV[user.role].map((item) => {
             const Icon = NAV_ICON[item.icon];
@@ -100,6 +109,22 @@ export function Shell() {
             );
           })}
         </nav>
+        {user.role === 'proctor' && (video.extracting || video.analyzing || video.result || video.error) && (
+          // 메뉴와 구분되는 작은 카드: 상태 점(진행 파랑·완료 초록·확인 필요 빨강) + 분석 중이면 진행 막대. 카드 전체가 영상 등록으로 가는 링크
+          <Link
+            className={`video-workflow-link video-workflow--${video.error && !video.analyzing && !video.extracting ? 'error' : video.extracting || video.analyzing ? 'busy' : 'done'}`}
+            to={video.roomScope?.startsWith('server:') ? `/setup/room?room=${encodeURIComponent(video.roomScope.slice(7))}` : '/setup/room'}
+            aria-live="polite"
+          >
+            <span>{video.extracting ? '영상 준비 중' : video.analyzing ? '영상 배치 분석 중' : video.error ? '영상 등록 확인 필요' : '영상 분석 완료'}</span>
+            {video.analyzing && (
+              <i className="video-workflow-bar" aria-hidden="true">
+                <b style={{ width: `${Math.round(Math.min(1, Math.max(0, video.job?.progress ?? 0)) * 100)}%` }} />
+              </i>
+            )}
+            <small>{video.analyzing ? `${Math.round((video.job?.progress ?? 0) * 100)}% · 진행 보기 →` : video.extracting ? '진행 보기 →' : video.error ? '다시 확인 →' : '결과 확인 →'}</small>
+          </Link>
+        )}
         <hr className="side-sep" />
         {user.role === 'proctor' ? <ProctorSide /> : <HqSide />}
         <SideUser user={user} />
@@ -107,23 +132,6 @@ export function Shell() {
       <div className="main">
         <Outlet />
       </div>
-      {USE_MOCK && (
-        <button
-          className="mock-tag"
-          title="목업 데이터를 처음 상태로 되돌립니다"
-          onClick={() => {
-            if (confirm('목업 데이터를 초기화할까요? (로그아웃됩니다)')) {
-              resetMockDb();
-              resetHqState();
-              saveDraft(null);
-              localStorage.removeItem('signull.token');
-              location.href = '/login';
-            }
-          }}
-        >
-          MOCK · 초기화
-        </button>
-      )}
     </div>
   );
 }
@@ -133,7 +141,7 @@ function ProctorSide() {
   const [exam, setExam] = useState<Exam | null>(null);
 
   useEffect(() => {
-    api.getHome().then((h) => setExam(h.exam)).catch(() => setExam(null));
+    proctorHome().then((h) => setExam(h.exam)).catch(() => setExam(null));
   }, []);
 
   return (
@@ -153,15 +161,14 @@ function ProctorSide() {
 
 /** 시험장 본부: 고사실 목록과 상태가 들어갈 자리. 본부 API 계약(교시·고사실 상태)이 정해지면 채운다 */
 function HqSide() {
-  const { state } = useHq();
-  if (!USE_MOCK) return null;
+  const view = useHqView();
   return (
     <>
-      <p className="side-label">고사실 · {HQ_ROOMS.length}</p>
-      {HQ_ROOMS.map((room) => {
-        const warning = state.incidents.some((incident) => incident.roomId === room.roomId && isOpen(incident));
+      <p className="side-label">고사실 · {view.rooms.length}</p>
+      {view.rooms.map((room) => {
+        const warning = view.incidents.some((incident) => incident.roomId === room.roomId && isOpen(incident));
         return (
-          <Link key={room.roomId} className="hq-side-room" to={`/hq/live?room=${room.roomId}`}>
+          <Link key={room.roomId} className="hq-side-room" to={`/hq/live?room=${encodeURIComponent(room.roomId)}`}>
             <span>{warning ? '🔴' : '🟢'}　{room.label}</span>
             <small>{warning ? '확인 필요' : '정상'}</small>
           </Link>
@@ -171,34 +178,66 @@ function HqSide() {
   );
 }
 
+/** 실시간 알림을 받는 계정: 감독관(목업 포함)과 서버 계정 본부·기관. 알림을 받으면 알림음 끄기도 보여 준다 */
+const liveAlerts = (user: User) => user.role === 'proctor' || (SERVICE_API && hasServiceToken());
+
 function SideUser({ user }: { user: User }) {
-  const { logout } = useAuth();
-  const navigate = useNavigate();
+  const [confirmLogout, setConfirmLogout] = useState(false);
   return (
     <div className="side-user">
       <Link to="/account">
         <b>{user.name}</b>
         <span>
-          {ROLE_LABEL[user.role]} · {user.organizationName}
+          {[ROLE_LABEL[user.role], user.organizationName].filter(Boolean).join(' · ')}
         </span>
       </Link>
+      {liveAlerts(user) && <AlertSoundToggle />}
       <button
         type="button"
         className="link side-logout"
-        onClick={async () => {
-          await logout();
-          navigate('/login', { replace: true });
-        }}
+        onClick={() => setConfirmLogout(true)}
       >
+        {/* 문 밖으로 나가는 화살표. 글자만 있던 로그아웃을 알림음 줄과 같은 모양으로 맞춘다 (S15P31B104-112) */}
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+          <path d="M6.5 2.5H3.5v11h3M10 5l3 3-3 3M13 8H6.5" />
+        </svg>
         로그아웃
       </button>
+      <LogoutDialog open={confirmLogout} onClose={() => setConfirmLogout(false)} />
     </div>
+  );
+}
+
+/** 로그아웃 확인 창. 사이드바와 내 정보 화면이 같은 확인 절차를 쓴다. */
+export function LogoutDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { logout } = useAuth();
+  const protection = useEditProtection();
+  const [busy, setBusy] = useState(false);
+  const navigate = useNavigate();
+  return (
+    <Modal open={open} title="로그아웃하시겠어요?" className="logout-modal" onClose={() => !busy && onClose()} actions={<>
+      <button type="button" className="btn" disabled={busy} onClick={onClose}>취소</button>
+      <button type="button" className="btn btn-primary" disabled={busy || protection.busy} onClick={async () => {
+        setBusy(true);
+        try {
+          await logout();
+        } catch {
+          // AuthProvider가 서버 오류에도 로컬 인증 정보를 정리한다.
+        } finally {
+          navigate('/login', { replace: true });
+        }
+      }}>{busy ? '로그아웃 중…' : '로그아웃'}</button>
+    </>}>
+      <p>현재 계정에서 로그아웃하고 접속 화면으로 이동합니다.</p>
+      {protection.dirty && <p>저장하지 않은 편집 내용은 사라져요. 내용을 유지하려면 취소하고 먼저 저장해 주세요.</p>}
+      {protection.busy && <p role="status">저장 중이에요. 저장이 끝난 뒤 로그아웃해 주세요.</p>}
+    </Modal>
   );
 }
 
 const WEEK = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
 
-export function Page({ crumbs, children }: { crumbs: string[]; children: ReactNode }) {
+export function Page({ crumbs, children, className = '' }: { crumbs: string[]; children: ReactNode; className?: string }) {
   const now = new Date();
   const date = `${WEEK[now.getDay()]} · ${now.getFullYear()}.${String(now.getMonth() + 1).padStart(2, '0')}.${String(now.getDate()).padStart(2, '0')}`;
   const last = crumbs[crumbs.length - 1];
@@ -210,7 +249,7 @@ export function Page({ crumbs, children }: { crumbs: string[]; children: ReactNo
         </div>
         <span className="topbar-date">{date}</span>
       </header>
-      <main className="page">{children}</main>
+      <main className={`page ${className}`}>{children}</main>
     </>
   );
 }

@@ -1,3 +1,4 @@
+import { DESK_D, DESK_H, DESK_W } from '../grid';
 import { roomToScan, type Front, type ObjectRole, type SeatBasis, type TwinFrame } from './toTwin';
 import type { ScanObject, ScanResult } from './types';
 
@@ -41,7 +42,7 @@ export const OTHER_NAME_MAX = 10;
 
 /** 추가하는 물체 기본 크기 (m) */
 const ADD_SIZE: Record<string, { w: number; d: number; h: number }> = {
-  table: { w: 0.65, d: 0.45, h: 0.75 },
+  table: { w: DESK_W, d: DESK_D, h: DESK_H },
   chair: { w: 0.45, d: 0.45, h: 0.85 },
   storage: { w: 0.8, d: 0.4, h: 1.0 },
 };

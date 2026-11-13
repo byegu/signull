@@ -164,14 +164,26 @@ MR이 열리면 Jira 카드에 코멘트가 달리고 상태가 전이됩니다.
 | `JIRA_BASE` | `https://ssafy.atlassian.net` |
 | `JIRA_EMAIL` | Jira 로그인 이메일 |
 | `JIRA_TOKEN` | id.atlassian.com에서 발급 |
-| `STATUS_IN_REVIEW` | 보드의 상태 이름 **그대로** |
-| `STATUS_DONE` | 〃 |
+| `STATUS_IN_REVIEW` | 보드의 상태 이름 **그대로**. 이 보드는 `진행 중` |
+| `STATUS_DONE` | 〃. 이 보드는 `완료` |
+| `JIRA_PROJECT` | 카드를 만들 프로젝트 키. 비우면 카드를 만들지 않습니다 |
+| `JIRA_ISSUETYPE` | 만들 카드의 타입. 비우면 `작업` |
 
 상태 이름이 안 맞으면 코멘트만 달리고 전이는 조용히 건너뜁니다 —
 틀린 상태로 카드를 옮기는 것보다 안 움직이는 게 낫다고 판단했습니다.
 `STATUS_*`를 비워두면 자동 전이 없이 코멘트만 달립니다.
 
-이슈키 없는 MR(`fix/typo` 같은 잡일)은 Jira 호출 자체를 하지 않습니다.
+### 이슈키가 없는 MR (S15P31B104-151)
+
+브랜치와 제목 어디에도 `S15P31B104-<번호>`가 없으면 중계기가 **카드를 새로 만들고**
+그 번호를 MR 코멘트로 남깁니다. 원칙은 Jira를 먼저 만드는 것이지만, 키를 빠뜨린 MR이
+추적 밖으로 새는 것보다는 낫다고 판단했습니다.
+
+- MR을 **열 때만** 만듭니다. 머지 알림으로는 만들지 않습니다. 그 시점에는 이미 늦습니다.
+- 웹훅이 다시 와도 카드가 두 장 생기지 않습니다. MR 코멘트의 `<!-- jira-auto-card -->`
+  표시를 먼저 찾아보고, 있으면 건너뜁니다. 코멘트를 못 읽으면 만들지 않는 쪽을 고릅니다.
+- `JIRA_PROJECT`를 비워두면 예전처럼 아무것도 만들지 않습니다.
+
 Jira가 느리거나 죽어도 Mattermost 알림은 나갑니다 (`Promise.allSettled`).
 
 ## 6. 연동하지 않은 것 (의도적)
@@ -224,8 +236,21 @@ GitLab 쪽 전송 기록은 Settings → Webhooks → Edit → Recent events 에
 
 | 잡 | 하는 일 | 도는 때 |
 |---|---|---|
-| `worker-test` | 중계기 단위 테스트 (`node test.js`) | MR, develop |
+| `worker-test` | GitLab 알림 중계기 단위 테스트 (`node test.js`) | MR, develop |
+| `sensor-bridge-test` | 센서 중계기 단위 테스트 (`python3 -m venv` + `unittest`) | `infra/sensor-bridge/**` 가 바뀐 MR, develop, master |
 | `backend-test` | `./gradlew --no-daemon check` — 단위 + Testcontainers 통합 테스트 | MR, develop |
+
+"중계기" 가 둘입니다. `worker-test` 는 GitLab→Mattermost 알림 중계기(`infra/gitlab-mm-relay`),
+`sensor-bridge-test` 는 센서 MQTT→REST 중계기(`infra/sensor-bridge`)입니다.
+
+`sensor-bridge-test` 는 shell executor 라 **러너 호스트의 `python3` 를 씁니다.** `python3-venv` 가
+없으면 `ensurepip` 단계에서 실패합니다. `python3 -m venv --help` 는 패키지가 없어도 통과하므로
+확인은 실제 생성으로 합니다 (2026-11-13 설치 완료).
+
+```bash
+d=$(mktemp -d); python3 -m venv "$d/v" && echo 됨; rm -rf "$d"
+# 안 되면: sudo apt-get install -y python3-venv
+```
 | `review` | `/mr-review` 자동 코드 리뷰 | MR (실패해도 머지를 막지 않음) |
 
 `check` 는 `build.gradle` 에서 `integrationTest` 를 물고 있어 Testcontainers 가
@@ -385,7 +410,9 @@ curl -s -X POST https://k15b104.p.ssafy.io/api/v1/auth/organization/login   -H '
 | `429` | 로그인 시도 제한(`LoginRateLimitFilter`)에 걸렸습니다. 잠시 뒤 다시 합니다 |
 | `500` | 컨테이너 로그를 봅니다. `docker compose logs --tail=80 api` |
 
-개발 환경(`:8443`)은 seed 가 `signull-dev` 계정을 넣어 두므로 이 절차가 필요 없습니다.
+공유 개발 환경(`:8443`)도 로컬 `dev` Spring 프로필을 사용하지 않습니다. 로컬 seed의
+`signull-dev` 계정은 로컬 실행에만 적용됩니다. 공유 개발 기관 계정은 인프라 담당자에게
+개별 확인합니다. 개발용 감독관 계정 발급은 [별도 절차](dev-proctor-login.md)를 따릅니다.
 
 ### 상태 보기 · 롤백
 
@@ -397,6 +424,28 @@ docker compose logs -f api
 롤백은 **되돌릴 커밋을 머지하는 것**입니다. 파이프라인이 다시 돌면서 배포합니다.
 급하면 직전 jar 로 손으로 되돌릴 수 있지만, 그러면 서버와 `develop` 이 어긋나므로
 반드시 뒤에 되돌림 MR 을 올립니다.
+
+```bash
+cd /srv/signull/dev
+docker compose stop api
+cp app.jar.prev app.jar     # 배포 때마다 직전 jar 이 여기 남습니다
+docker compose up -d
+```
+
+#### 배포가 실패하면 스크립트가 알아서 되돌립니다
+
+`deploy.sh` 는 새 jar 을 넣기 전에 컨테이너를 멈춥니다. 그래서 새 jar 이 못 뜨면
+서비스가 내려간 채로 끝납니다. 이걸 막으려고 헬스체크가 실패하면 `app.jar.prev` 로
+되돌리고 다시 띄웁니다. **되돌려도 파이프라인은 실패로 끝납니다.** 초록으로 끝내면
+아무도 안 보기 때문입니다.
+
+**스키마는 되돌아가지 않습니다.** Flyway 가 이미 새 migration 을 적용했다면 옛 jar 은
+`ddl-auto: validate` 에서 멈춰 이것도 못 뜹니다. 그때는 사람이 직접 봐야 합니다.
+로그에 "직전 jar 으로도 못 떴습니다"가 찍힙니다.
+
+배포 잡에는 `resource_group` 이 붙어 있어 같은 환경의 배포가 동시에 돌지 않습니다.
+러너가 EC2 한 대뿐이라, 겹치면 jar 교체와 재시작이 섞여서 어느 쪽이 올라갔는지
+알 수 없게 됩니다.
 
 ### 아직 없는 것
 
@@ -560,3 +609,370 @@ for p in 8100 3389 445 22; do nc -z "$gpu" $p && echo "$p 열림" || echo "$p �
   (`facebook/map-anything-apache` 는 게이팅 없음 · Apache-2.0)
 - VRAM 8GB 에서는 SAM 3(3.1GB)와 MapAnything(5.5~6.2GB)이 동시에 안 올라갑니다.
   `LAYOUT_VIDEO_OFFLOAD=auto` 가 16GB 미만을 보고 쓸 때만 올렸다 내립니다.
+
+## 11. MQTT 브로커
+
+센서 게이트웨이(현장 노트북)가 관측값을 올리는 브로커입니다(S15P31B104-204).
+**개발 서버에만 뜹니다.** 설정 파일 설명·계정 규칙은 [`infra/mosquitto/README.md`](../infra/mosquitto/README.md).
+
+> 제안·팀 확인 필요. 토픽·페이로드는 계약 초안(S15P31B104-108)을 따르고, 브로커에서
+> 받은 것을 Spring으로 넘기는 중계기(`sensor-bridge`)는 별도 작업입니다.
+
+```
+게이트웨이 ──TLS 8883──▶ mosquitto (signull-dev-mosquitto) ◀──1883(내부망)── sensor-bridge ──REST──▶ api
+```
+
+| 항목 | 값 |
+|---|---|
+| 외부 포트 | `8883` (TLS, `k15b104.p.ssafy.io` 인증서). 평문 1883은 호스트로 열지 않음 |
+| 인증 | 게이트웨이별 사용자·비밀번호. 익명 거부. 현장 노트북 계정은 서비스 API가 자동 발급(dynamic security 플러그인, S15P31B104-207) |
+| 토픽 ACL | 게이트웨이는 `signull/+/v1/gw/<자기 이름>/up`·`status` 발행만, `sensor-bridge`는 구독만 |
+| 켜고 끄기 | Compose profile `mqtt`. `deploy.sh`가 정합니다 |
+
+### deploy.sh 동작
+
+| 환경 | 비밀번호 파일 있음 | 없음 |
+|---|---|---|
+| dev | 브로커 기동. `mosquitto.server.conf`가 직전 배포본과 다르면(처음이면) 재시작, 같으면 계정·ACL 다시 읽기(HUP) | **경고만** 찍고 브로커 없이 배포 계속 |
+| prod | 기본 끔. `.env`에 `MQTT_ENABLED=true`가 있을 때만 기동 | `MQTT_ENABLED=true`면 배포 실패, 아니면 끔 |
+
+- `deploy.sh`가 `COMPOSE_PROFILES`를 직접 정하므로 `.env`의 `COMPOSE_PROFILES`는 무시됩니다.
+- 브로커를 끄는 배포에서는 남아 있던 브로커 컨테이너를 치웁니다. 데이터 볼륨은 남깁니다.
+- 브로커가 안 떠도 API 배포는 실패시키지 않고 경고와 로그만 찍습니다.
+- `infra/mosquitto/mosquitto.server.conf`·`acl.server`는 배포 때마다 `/srv/signull/<env>/mosquitto/`로
+  복사됩니다. 복사 전에 `mosquitto.server.conf`를 직전 배포본과 비교(`cmp`)해서 바뀌었으면
+  `docker compose restart mosquitto`(플러그인·리스너·TLS 반영, 게이트웨이 연결이 잠깐 끊김),
+  같으면 HUP(ACL·비밀번호 파일만 다시 읽음, 연결 유지)을 합니다. 재시작이 실패해도 경고만 찍습니다.
+- dev와 prod가 같은 EC2라 둘 다 켜면 8883이 겹칩니다. prod를 켤 일이 생기면 prod `.env`에
+  `MQTT_TLS_PORT`를 다른 값으로 둡니다.
+
+### 서버 1회 설정 (사람 작업)
+
+1. **8883 접근 제한을 겁니다.** `ufw` 로는 안 됩니다 — 아래 "8883 접근 제한" 절을 그대로 따릅니다.
+2. **비밀번호 파일을 만듭니다.** 레포에는 없고 서버에만 둡니다.
+
+   ```sh
+   sudo install -d -o gitlab-runner -g gitlab-runner -m 755 /srv/signull/dev/mqtt
+   # 중계기 계정(이름 고정). 비밀번호는 프롬프트로 입력합니다.
+   sudo docker run --rm -it -v /srv/signull/dev/mqtt:/p eclipse-mosquitto:2 \
+     mosquitto_passwd -c /p/passwd sensor-bridge
+   sudo chown 1883:1883 /srv/signull/dev/mqtt/passwd
+   sudo chmod 600 /srv/signull/dev/mqtt/passwd
+   ```
+
+   다른 경로에 두려면 `/srv/signull/dev/.env`에 `MQTT_PASSWD_FILE=<절대 경로>`를 적습니다
+   (따옴표 없이). 기본값은 `/srv/signull/dev/mqtt/passwd`입니다.
+3. **TLS 키를 복사합니다.** 조건부가 아니라 **반드시 해야 합니다.** 이 EC2 의 Let's Encrypt
+   키는 다음과 같아서, 컨테이너 안 uid 1883 이 읽을 수 없습니다.
+
+   | 경로 | 소유·권한 | 브로커가 읽나 |
+   |---|---|---|
+   | `/etc/letsencrypt/live`, `archive` | `root:root 700` | 디렉터리는 호스트 root 가 마운트하므로 통과 |
+   | `fullchain1.pem` | `root:root 644` | **읽힘** — `MQTT_TLS_CERT` 는 기본값 그대로 둡니다 |
+   | `privkey1.pem` | `root:root 600` | **못 읽음** — 복사해야 합니다 |
+
+   ```sh
+   sudo install -o 1883 -g 1883 -m 600      /etc/letsencrypt/live/k15b104.p.ssafy.io/privkey.pem      /srv/signull/dev/mqtt/privkey.pem
+   # .env 에 경로를 알립니다 (MQTT_TLS_CERT 는 건드리지 않습니다)
+   #   MQTT_TLS_KEY=/srv/signull/dev/mqtt/privkey.pem
+   ```
+
+   갱신되면 복사본이 낡으므로 certbot deploy hook 으로 자동화합니다. 저장소에는 두지 않고
+   서버에만 둡니다 (`/etc/letsencrypt/renewal-hooks/deploy/signull-mqtt-key.sh`, 755 root).
+
+   ```sh
+   #!/bin/sh
+   set -e
+   [ "$RENEWED_LINEAGE" = "/etc/letsencrypt/live/k15b104.p.ssafy.io" ] || exit 0
+   for env in dev prod; do
+     d=/srv/signull/$env/mqtt
+     [ -d "$d" ] || continue
+     install -o 1883 -g 1883 -m 600 "$RENEWED_LINEAGE/privkey.pem" "$d/privkey.pem"
+     (cd /srv/signull/$env && docker compose restart mosquitto) 2>/dev/null || true
+   done
+   ```
+
+   이 인증서는 2026-11-02 발급이라 **갱신은 12월 말**입니다. 훅은 그때 처음 불립니다.
+   확인은 `sudo journalctl -u certbot --since "1 day ago"`.
+4. 다음 dev 배포(또는 `deploy-dev` 수동 실행) 뒤 확인합니다.
+
+   ```sh
+   cd /srv/signull/dev && docker compose ps mosquitto && docker compose logs --tail=30 mosquitto
+   ```
+
+### 8883 접근 제한 (ufw 가 아니라 DOCKER-USER)
+
+**`ufw` 규칙은 이 포트에 적용되지 않습니다.** Docker 가 `ports:` 로 포트를 열 때 `nat` 테이블에
+DNAT 를 직접 넣고, 그 트래픽은 호스트 INPUT 이 아니라 FORWARD 로 흐릅니다. ufw 가 만드는
+`ufw-user-input` 은 INPUT 만 봅니다.
+
+```
+게이트웨이 ─▶ EC2:8883
+               ├─ nat/PREROUTING → DOCKER 체인 DNAT → 172.18.0.x:8883   ← 실제 경로
+               └─ ufw-user-input                                        ← 거치지 않음
+```
+
+2026-11-13 에 실측했습니다. ufw 에 `8883 ALLOW 14.50.47.80` 만 넣어둔 상태에서
+`14.50.47.146` 이 12분 뒤 정상 접속했습니다. ufw 에 뭘 적든 통과합니다.
+**`sudo ufw status` 에 8883 줄을 두지 마십시오.** 막는다고 착각하게 만듭니다.
+
+제한은 `DOCKER-USER` 체인에 겁니다. Docker 가 건드리지 않는 공식 훅입니다. iptables 규칙은
+메모리에만 남으므로 systemd 유닛으로 부팅마다 다시 넣습니다 (저장소에 없고 서버에만 있습니다).
+
+```ini
+# /etc/systemd/system/signull-mqtt-firewall.service   (644 root)
+[Unit]
+Description=signull MQTTS 8883 접근 제한 (S15P31B104-204)
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# -C 로 먼저 확인해 재실행해도 중복되지 않게 한다. 주석에 공백을 넣으면 systemd 가 인자를 쪼갠다.
+ExecStart=/bin/sh -c 'iptables -C DOCKER-USER -p tcp --dport 8883 ! -s 14.50.47.0/24 -m comment --comment signull-mqtt-8883 -j DROP 2>/dev/null || iptables -I DOCKER-USER 1 -p tcp --dport 8883 ! -s 14.50.47.0/24 -m comment --comment signull-mqtt-8883 -j DROP'
+ExecStop=/bin/sh -c 'iptables -D DOCKER-USER -p tcp --dport 8883 ! -s 14.50.47.0/24 -m comment --comment signull-mqtt-8883 -j DROP 2>/dev/null || true'
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```sh
+sudo systemctl daemon-reload && sudo systemctl enable --now signull-mqtt-firewall
+sudo iptables -S DOCKER-USER        # 한 줄이어야 정상
+```
+
+허용 대역을 바꾸려면 유닛의 `14.50.47.0/24` **두 군데**를 고치고 `systemctl restart` 합니다.
+
+| 알아둘 것 | 내용 |
+|---|---|
+| 대역이 유동입니다 | SSAFY 교육장 NAT 라 같은 /24 안에서 주소가 바뀝니다 (`.80` ↔ `.146` 관측). 다른 건물·테더링이면 /24 밖입니다 |
+| 실측 전 확인 | 현장 노트북에서 `curl ifconfig.me` 를 찍어 `14.50.47.x` 인지 봅니다. 아니면 유닛을 고칩니다 |
+| 테일넷은 예외입니다 | `FORWARD` 에서 `ts-forward` 가 `DOCKER-USER` **앞**이라 테일넷 피어는 이 제한을 받지 않습니다. 인증된 팀 장비라 두고 있습니다 |
+| AWS 보안 그룹 | 콘솔 권한이 없어 확인하지 못했습니다. EC2 에 `aws` CLI 도 없습니다 |
+
+검증 방법 — 허용 대역 안에서만 시험하면 아무것도 증명되지 않습니다. 자기 IP 를 잠깐 막아 봅니다.
+
+```sh
+# 서버에서
+sudo iptables -I DOCKER-USER 1 -p tcp --dport 8883 -s <내 IP>/32 -m comment --comment TEMP-TEST -j DROP
+# 내 PC 에서 — 막혀야 정상
+timeout 10 bash -c 'exec 3<>/dev/tcp/k15b104.p.ssafy.io/8883' && echo 통과 || echo 차단
+# 서버에서 되돌리기
+sudo iptables -D DOCKER-USER -p tcp --dport 8883 -s <내 IP>/32 -m comment --comment TEMP-TEST -j DROP
+```
+
+### 자동 발급 준비 (S15P31B104-207, 사람 작업 1회)
+
+현장 노트북 계정은 서비스 API가 감독관 로그인 뒤 만듭니다(`infra/mosquitto/README.md`의 "자동 발급 계정").
+API는 브로커의 dynamic security 플러그인 관리자 `signull-api`로 내부 `mosquitto:1883`에 붙습니다.
+아래를 하기 전에도 배포는 안전합니다. 플러그인 파일이 없으면 브로커는 경고만 찍고 기존 계정으로 돌고,
+API는 발급 요청에 503(`MQTT_CREDENTIAL_UNAVAILABLE`)을 줍니다.
+
+1. 플러그인 줄이 들어간 `mosquitto.server.conf`가 dev에 배포됐는지 확인합니다. 로그에
+   `Error loading Dynamic security plugin config`가 보이면 아직 파일이 없는 정상 상태입니다.
+   `Error: Unable to load auth plugin "/usr/lib/mosquitto_dynamic_security.so"`가 보이고 브로커가 계속 재시작되면
+   이미지 안 플러그인 경로가 다른 것입니다(로컬 2.0.22에서 경로가 틀리면 브로커가 바로 종료됨을 확인).
+   경로는 공식 Dockerfile 기준이고 서버 이미지에서는 **미확인**입니다. 이때 API 배포는 경고만 찍고 계속되며,
+   `docker compose exec mosquitto ls /usr/lib/ | grep dynamic`(브로커가 떠 있을 때) 또는
+   `docker run --rm eclipse-mosquitto:2 ls /usr/lib/`로 실제 경로를 확인해 conf를 고칩니다.
+
+   ```sh
+   cd /srv/signull/dev && docker compose ps mosquitto && docker compose logs --tail=50 mosquitto
+   ```
+
+2. 데이터 볼륨 안에 계정 파일을 만듭니다. 이미 떠 있는 브로커 컨테이너에 **uid 1883(mosquitto)으로** 들어가
+   만들므로 볼륨 이름을 몰라도 되고 파일 소유자가 처음부터 1883입니다. 비밀번호는 프롬프트로만
+   입력합니다(명령줄 인자로 주면 셸 기록·프로세스 목록에 남습니다). 긴 무작위 값을 쓰고 4번의 `.env`에
+   같은 값을 넣습니다.
+
+   ```sh
+   cd /srv/signull/dev
+   docker compose exec -u 1883:1883 mosquitto \
+     mosquitto_ctrl dynsec init /mosquitto/data/dynamic-security.json signull-api
+   docker compose exec -u 1883:1883 mosquitto chmod 600 /mosquitto/data/dynamic-security.json
+   docker compose exec mosquitto ls -ln /mosquitto/data/dynamic-security.json   # -rw------- 1883 1883
+   ```
+
+   - `The client 'signull-api' has been created in the file ...` 문구가 나오면 성공입니다. 파일이 이미 있으면
+     덮어쓰지 않고 `Unable to open ... (File exists)`를 찍습니다. 두 경우 모두 종료 코드가 0이라(로컬 2.0.22 확인)
+     문구로 판단합니다.
+   - root로 만들면(`-u` 없이) 파일이 root 소유가 됩니다. 공식 이미지 시작 스크립트가 root로 시작할 때
+     `/mosquitto`를 `mosquitto` 소유로 바꾸긴 하지만(Dockerfile 기준, 서버 미확인) 그에 기대지 않고 1883으로 만듭니다.
+     1883으로 `Permission denied`가 나면 `docker compose exec mosquitto ls -ldn /mosquitto/data`로 소유자를 보고,
+     1883이 아니면 `docker compose exec mosquitto chown 1883:1883 /mosquitto/data` 뒤 다시 합니다.
+   - Compose profile 때문에 `no such service`가 나오면 `docker compose --profile mqtt exec ...`로 합니다(서버 미확인).
+
+3. 브로커를 한 번 다시 시작해 플러그인이 파일을 읽게 하고 관리자 접속을 확인합니다.
+
+   ```sh
+   docker compose restart mosquitto
+   docker compose logs --tail=30 mosquitto | grep -i dynamic   # 아무것도 안 나와야 정상
+   # 비밀번호 프롬프트. signull-api 만 보이면 정상입니다.
+   docker compose exec mosquitto mosquitto_ctrl -h localhost -p 1883 -u signull-api dynsec listClients
+   ```
+
+4. `/srv/signull/dev/.env`에 두 줄을 더합니다(따옴표 없이). `SIGNULL_ENV=dev`는 중계기 설정으로 이미 있습니다.
+
+   ```sh
+   MQTT_ADMIN_PASSWORD=<2번에서 입력한 비밀번호>
+   MQTT_PUBLIC_HOST=k15b104.p.ssafy.io
+   ```
+
+   api 컨테이너는 `env_file: .env`로 읽으므로 다음 dev 배포(또는 `deploy-dev` 수동 실행) 뒤 반영됩니다.
+   나머지(`MQTT_ADMIN_URL`=`tcp://mosquitto:1883`, `MQTT_ADMIN_USERNAME`=`signull-api`, `MQTT_PUBLIC_PORT`=`8883`)는
+   API 기본값을 씁니다.
+
+5. 확인: 감독관으로 노트북 프로그램에 로그인해 관측 전송 상태에 gatewayId(`pr<숫자>-<16진수 8자리>`)가
+   보이는지, `listClients`에 그 이름이 생기는지, 중계기 로그에 수신이 찍히는지 봅니다.
+
+- 회수: `mosquitto_ctrl ... dynsec disableClient <이름>`(연결 끊고 재접속 막음) 또는 `deleteClient <이름>`.
+  명령은 `infra/mosquitto/README.md`의 "자동 발급 계정 회수". 만료된 계정은 API가 주기적으로 끕니다.
+- 관리자 비밀번호를 바꾸려면 `mosquitto_ctrl ... dynsec setClientPassword signull-api`(프롬프트) 뒤 `.env`를 같은
+  값으로 고치고 api를 다시 띄웁니다.
+- 파일을 지우거나 볼륨을 지우면 자동 발급 계정이 모두 사라집니다. 노트북은 다음 요청 때 다시 받습니다.
+
+### 게이트웨이 계정 수동 발급
+
+현장 노트북은 위의 자동 발급을 씁니다. 감독관 로그인 없이 쓰는 실험실 게이트웨이처럼 수동 계정이 필요할 때만
+운영자가 서버에서 직접 만듭니다.
+
+1. gatewayId를 정합니다. `[A-Za-z0-9_-]{1,32}`, `sensor-bridge`와 자동 발급 형식
+   `^pr[0-9]{1,19}-[0-9a-f]{8}$`는 쓸 수 없습니다(같은 이름이 플러그인에 생기면 플러그인 쪽이 먼저 인증됩니다).
+2. 비밀번호 파일에 계정을 추가합니다(`-c` 없이). 비밀번호는 프롬프트로 입력하고
+   셸 기록·Mattermost·Jira에 남기지 않습니다.
+
+   ```sh
+   sudo docker run --rm -it -v /srv/signull/dev/mqtt:/p eclipse-mosquitto:2 \
+     mosquitto_passwd /p/passwd <gatewayId>
+   # 파일을 다시 쓰면서 소유자가 바뀔 수 있어 매번 되돌립니다.
+   sudo chown 1883:1883 /srv/signull/dev/mqtt/passwd
+   cd /srv/signull/dev && docker compose kill -s HUP mosquitto
+   ```
+
+3. 게이트웨이 담당자에게 gatewayId·비밀번호를 개인 채널로 넘기고, 노트북 로컬 설정에만 둡니다.
+4. 회수는 같은 방식으로 `mosquitto_passwd -D /p/passwd <gatewayId>` 뒤 chown·HUP.
+
+### 아직 안 된 것
+
+2026-11-13 개발 서버 첫 배포에서 확인한 것:
+
+| 항목 | 결과 |
+|---|---|
+| TLS 8883 핸드셰이크 | 성공 — 복사한 `privkey.pem` 을 브로커가 읽습니다 |
+| 익명 거부 | `Client probe-anon ... disconnected: not authorised.` |
+| 중계기 구독 | `sensor-bridge` 계정으로 내부 1883 접속, `session_present=True` |
+| `DOCKER-USER` 차단 | 자기 IP 를 일시 차단해 실측 — 차단됨 |
+
+아직 안 된 것:
+
+- **게이트웨이에서 실제로 발행해 본 적이 없습니다.** 허용 토픽 발행·다른 gatewayId 거부는 미검증입니다.
+- 인증서 갱신 뒤 동작은 12월 말 첫 갱신 때 확인해야 합니다. 훅은 넣었지만 아직 불린 적이 없습니다.
+- 운영(prod) 브로커 위치는 별도 결정입니다. 지금은 dev 에만 뜹니다.
+- 설정이 `per_listener_settings`·`message_size_limit` deprecated 경고를 냅니다. mosquitto 3.0 에서 없어집니다.
+- 자동 발급 계정(S15P31B104-207): 같은 설정 파일을 로컬 빌드 mosquitto 2.0.22·자체 서명 인증서로 돌려
+  비밀번호 파일·자동 발급 계정의 허용·거부를 확인했습니다. 서버 이미지의 플러그인 경로와 위 1회 준비 명령은 서버에서 미확인입니다.
+
+## 12. 센서 중계기 (sensor-bridge)
+
+브로커의 게이트웨이 `up` 묶음을 서비스 서버 `PUT /internal/v1/sensor-batches`로 넘기는
+**임시** 중계기입니다(S15P31B104-205). 분석 서버가 MQTT 구독을 맡으면 없앱니다.
+코드·동작·환경변수는 [`infra/sensor-bridge/README.md`](../infra/sensor-bridge/README.md).
+
+> 제안·팀 확인 필요. 검증·저장은 서비스 서버(S15P31B104-23)가 하고, 중계기는 이름 변환·전달·재시도만 합니다.
+
+```
+게이트웨이 ──TLS 8883──▶ mosquitto ◀──1883(Compose 내부망)── sensor-bridge ──http://api:8080──▶ api
+```
+
+| 항목 | 값 |
+|---|---|
+| Compose 서비스 | `sensor-bridge` (`python:3.12-slim`, 전용 이미지 없음. 시작할 때 고정 버전 `paho-mqtt`를 받음) |
+| 켜고 끄기 | Compose profile `sensor-bridge`. `deploy.sh`가 정합니다(아래) |
+| 브로커 접속 | `mosquitto:1883`, 계정 `sensor-bridge` (ACL: `up`·`status` 구독만) |
+| 서비스 접속 | `http://api:8080`, `Authorization: Bearer $CONTROL_SERVICE_TOKEN` |
+| CI | `sensor-bridge-test` — `infra/sensor-bridge/**`가 바뀐 MR·develop·master에서 단위 시험 |
+
+### deploy.sh 동작
+
+- 브로커가 켜지는 배포(11절)에서만 중계기를 켭니다. 이때 `COMPOSE_PROFILES=mqtt,sensor-bridge`가 되고
+  `infra/sensor-bridge/`의 `bridge.py`·`requirements.txt`를 `/srv/signull/<env>/sensor-bridge/`로 복사한 뒤
+  `docker compose restart sensor-bridge`로 새 코드를 읽힙니다.
+- `.env`에 `SIGNULL_ENV`·`CONTROL_SERVICE_TOKEN`·`SENSOR_BRIDGE_MQTT_PASSWORD` 중 빈 값이 있거나,
+  레포에 `infra/sensor-bridge/` 파일이 없거나, 복사에 실패하면 **경고만** 찍고 브로커만 띄웁니다.
+  경고에는 빈 키 이름만 나오고 값은 출력하지 않습니다.
+- 브로커나 중계기를 끈 배포에서는 남아 있던 `sensor-bridge` 컨테이너를 치웁니다.
+
+### 서버 `.env`에 둘 값 (사람 작업)
+
+```sh
+# /srv/signull/dev/.env — 레포에는 없습니다
+SIGNULL_ENV=dev                       # 토픽 signull/{env}/v1/gw/+/up 의 {env}
+SENSOR_BRIDGE_MQTT_PASSWORD=...       # 브로커 비밀번호 파일의 sensor-bridge 계정과 같은 값
+CONTROL_SERVICE_TOKEN=...             # 32자 이상. 아래를 읽어 주세요
+```
+
+**`CONTROL_SERVICE_TOKEN` 은 새로 만드는 값입니다.** 2026-11-13 확인 결과 dev·prod `.env`,
+서버 `compose.yaml`, 떠 있는 api 컨테이너 어디에도 없었습니다 (`.env.example:18` 의 빈 줄과
+헷갈리기 쉽습니다). `application.yml` 의 기본값이 빈 문자열이라 **없어도 api 는 뜨지만**
+내부 API 가 전부 401 이 되어 중계기 전달이 통째로 실패합니다.
+
+```java
+// ControlConfiguration.java:46 — 빈 값이면 무조건 401
+if(expected.isBlank()|| ... ){ error(response,request,401,"AUTH_REQUIRED"); return; }
+// ControlProperties.java:24 — 값이 있는데 32자 미만이면 기동 자체가 실패
+if(!token.isBlank() && token.length()<32) throw new IllegalStateException(...)
+```
+
+**32자 미만이면 Spring 이 기동하다 죽습니다.** 빈 값보다 나쁩니다. 넉넉히 만듭니다.
+
+```sh
+f=/srv/signull/dev/.env
+sudo cp -a "$f" "$f.bak"
+tok=$(openssl rand -base64 48 | tr -d '
+')
+sudo sed -i "s|^CONTROL_SERVICE_TOKEN=.*|CONTROL_SERVICE_TOKEN=$tok|" "$f"   # | 구분자: base64 에 / 가 나옵니다
+unset tok
+```
+
+`SENSOR_BRIDGE_MQTT_PASSWORD` 는 `openssl rand -hex 24` 를 권합니다. `.env` 값은 Compose 가
+변수로 치환하므로 **`$` 가 든 비밀번호는 조용히 망가집니다.** hex 면 그런 글자가 없습니다.
+같은 값을 `mosquitto_passwd` 프롬프트에도 넣어야 합니다 — 다르면 연결만 조용히 실패합니다.
+
+값을 출력하지 않고 확인하는 법:
+
+```sh
+sudo cat /srv/signull/dev/.env | awk -F= '/^[A-Za-z_][A-Za-z0-9_]*=/ {k=$1; v=substr($0,length(k)+2); printf "%-32s %3d자
+", k, length(v)}'
+```
+
+### 확인
+
+```sh
+cd /srv/signull/dev && docker compose logs --tail=50 sensor-bridge
+```
+
+- `브로커 연결 … session_present=…`이 찍히면 구독 중입니다.
+- `전달 gateway=… seq=… accepted=…`이 묶음마다 찍힙니다. 60초마다 `계수 {...}` 한 줄이 나옵니다.
+- `전달 실패, … status=401` 이 반복되면 `CONTROL_SERVICE_TOKEN` 이 api 와 중계기에서 다른 것입니다.
+  api 는 `.env` 를 재시작 때 읽으므로 값을 고친 뒤 `docker compose up -d api` 가 필요합니다.
+- 수신 API `PUT /internal/v1/sensor-batches` 는 S15P31B104-23(!137)로 develop 에 들어왔습니다.
+  그 전 상태에서는 `403` 이 납니다 (`404` 가 아닙니다 — 경로를 모르면 `ServiceFilter` 가
+  `Authorization` 유무로 401/403 을 돌려줍니다).
+- 중계기는 401·404·5xx 에 ACK 하지 않고 재시도만 하므로, 묶음이 브로커 세션(최대 1시간)에 남습니다.
+
+### 아직 안 된 것
+
+2026-11-13 개발 서버 상태 — 중계기 코드·수신 API 모두 develop 에 들어왔고 배포됐습니다.
+
+```
+signull-dev-mosquitto-1       running
+signull-dev-sensor-bridge-1   running   브로커 연결 session_present=True, 60초마다 계수 로그
+```
+
+아직 안 된 것:
+
+- **게이트웨이가 아직 발행하지 않습니다.** 계수가 `{"counts": {}, "gateways": {}}` 로 비어 있습니다.
+  브로커→중계기→api 를 실제 데이터로 통과시킨 적은 없습니다.
+- 게이트웨이 계정을 아직 발급하지 않았습니다 (`passwd` 에 `sensor-bridge` 하나뿐).
+- 중계기 계수는 로그로만 나옵니다. 게이트웨이 상태 저장·`data_kind_mismatch`·보존 기간은 정책 미정이라 하지 않습니다.

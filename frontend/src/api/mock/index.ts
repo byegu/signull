@@ -10,7 +10,8 @@ import {
   type SensorNode,
   type SetupStep,
 } from '../types';
-import { defaultSensorPlacements, defaultZones, withMarkerSensors } from '../../lib/grid';
+import { scanLayout } from '../../lib/grid';
+import { MIN_USED_SENSORS, usedSensors } from '../../lib/sensorUse';
 import { db, emptyBaseline, loadCloud, save, saveCloud } from './db';
 import { getToken } from '../token';
 
@@ -45,27 +46,31 @@ function sensorsStep(sensors: SensorNode[], online: number, offline: string[], l
 
 function computeSteps(): SetupStep[] {
   const d = db();
-  const online = d.sensors.filter((s) => s.status === 'online').length;
-  const offline = d.sensors.filter((s) => s.status !== 'online').map((s) => s.name);
+  // 배치에 등록한 센서만 본다 (센서·구역 지정에서 뺀 센서는 끊겨 있어도 막지 않는다)
+  const sensors = usedSensors(d.sensors, d.layout);
+  const online = sensors.filter((s) => s.status === 'online').length;
+  const offline = sensors.filter((s) => s.status !== 'online').map((s) => s.name);
   const seats = d.layout?.seats.length ?? 0;
   return [
     {
       key: 'room',
       state: d.room ? 'done' : 'todo',
-      summary: d.room ? `${d.room.name} · 스캔 ${d.room.widthM.toFixed(1)} × ${d.room.depthM.toFixed(1)} m` : 'LiDAR 스캔 파일 올리기',
+      summary: d.room ? `${d.room.name} · 영상 등록 ${d.room.widthM.toFixed(1)} × ${d.room.depthM.toFixed(1)} m` : '교실 영상 등록하기',
     },
     {
       key: 'layout',
       state: d.layoutConfirmed ? 'done' : 'todo',
       summary: d.layoutConfirmed && d.layout ? `${seats}석 · ${new Set(d.layout.seats.map((x) => x.rowNo)).size}행` : '좌석 위치·번호 확인',
     },
-    // B-07a 로 뺀 센서는 끊겨 있어도 이 단계를 막지 않는다
-    sensorsStep(d.sensors, online, offline, d.layoutConfirmed),
+    // 03 센서·구역 지정 → 04 센서 연결 (S15P31B104-199). 쓸 센서를 먼저 정해야 연결 확인 대상이 정해진다
     {
       key: 'placement',
       state: d.placementSaved ? 'done' : 'todo',
-      summary: d.placementSaved ? `센서 ${d.layout?.sensors.length ?? 0} · 수거함 구역 · 감독관 위치` : '평면도에 센서·수거함·감독관 위치 지정',
+      summary: d.placementSaved ? `센서 ${d.layout?.sensors.length ?? 0}개` : '평면도에 센서 위치 지정',
     },
+    // B-07a 로 뺀 센서는 끊겨 있어도 이 단계를 막지 않는다
+    // 연결 경고는 03 센서·구역 지정을 마친 뒤에 띄운다. 그 전에는 쓸 센서가 정해지지 않았다
+    sensorsStep(sensors, online, offline, d.layoutConfirmed && d.placementSaved),
     {
       key: 'baseline',
       state: d.baseline.completed ? 'done' : 'todo',
@@ -92,7 +97,7 @@ function tick() {
     }
   }
   save();
-  listeners.forEach((l) => l(structuredClone(d.sensors)));
+  listeners.forEach((l) => l(structuredClone(usedSensors(d.sensors, d.layout))));
 }
 
 // ---------- 기준선 측정 시뮬레이터 ----------
@@ -157,7 +162,7 @@ export const mockApi: Api = {
       maskedCode: `•••• – ••${user.code.slice(-2)}`,
       role: user.role,
       validFrom: '2026-10-01T00:00:00+09:00',
-      validTo: '2026-11-13T23:59:59+09:00',
+      validTo: '2026-11-19T23:59:59+09:00',
     });
   },
 
@@ -198,20 +203,8 @@ export const mockApi: Api = {
       throw new ApiError(400, '스캔한 교실 크기가 3~30 m 범위를 벗어나요. 다시 스캔해 주세요');
     if (input.seats.length === 0) throw new ApiError(400, '좌석이 하나 이상 있어야 해요');
     d.room = { examRoomId: 1, name: input.name.trim(), building: d.room?.building ?? '내선 202', widthM: input.widthM, depthM: input.depthM };
-    d.layout = {
-      roomLayoutId: 1,
-      versionNo: (d.layout?.versionNo ?? 0) + 1,
-      source: 'scan',
-      deskWM: input.deskWM,
-      deskDM: input.deskDM,
-      deskHM: input.deskHM,
-      heightM: input.heightM,
-      walls: input.walls,
-      seats: input.seats,
-      // 수거함·감독관은 다음 단계에서 옮긴다. 센서는 스캔 마커로 찾은 위치, 못 찾은 센서는 새 교실 모서리
-      zones: [...input.zones, ...defaultZones(input.widthM, input.depthM, input.seats, input.zones, input.deskWM, input.deskDM)],
-      sensors: withMarkerSensors(defaultSensorPlacements(input.widthM, input.depthM, d.sensors.map((s) => s.sensorNodeId)), input.sensors),
-    };
+    // 수거함·감독관은 다음 단계에서 옮긴다. 센서는 스캔 마커로 찾은 위치, 못 찾은 센서는 새 교실 모서리
+    d.layout = scanLayout(input, d.sensors.map((s) => s.sensorNodeId), (d.layout?.versionNo ?? 0) + 1);
     d.layoutConfirmed = false;
     d.placementSaved = false;
     save();
@@ -284,7 +277,7 @@ export const mockApi: Api = {
     // 구독 시작 시점에 온라인 노드는 방금 heartbeat 를 보낸 것으로 본다
     const now = new Date().toISOString();
     for (const s of db().sensors) if (s.status === 'online') s.lastSeenAt = now;
-    onChange(structuredClone(db().sensors));
+    onChange(structuredClone(usedSensors(db().sensors, db().layout)));
     if (!ticker) ticker = setInterval(tick, 1000);
     return () => {
       listeners.delete(onChange);
@@ -301,6 +294,8 @@ export const mockApi: Api = {
     const outside = sensors.find((s) => s.posXM < 0 || s.posYM < 0 || s.posXM > room.widthM || s.posYM > room.depthM);
     if (outside) throw new ApiError(400, '센서는 교실 안에 있어야 해요');
     const d = db();
+    if (sensors.length < MIN_USED_SENSORS) throw new ApiError(400, `센서는 ${MIN_USED_SENSORS}개 이상 있어야 해요`);
+    if (sensors.some((s) => !d.sensors.some((n) => n.sensorNodeId === s.sensorNodeId))) throw new ApiError(400, '등록되지 않은 센서가 있어요');
     d.layout = { ...layout, sensors, zones, versionNo: layout.versionNo + 1 };
     d.placementSaved = true;
     save();
@@ -396,7 +391,7 @@ export const mockApi: Api = {
     const { layout } = requireRoom();
     // 목업: 4초 뒤 아무 좌석 하나를 "찾았다"고 알린다. 실서버는 위치 추정 결과를 보낸다
     const seat = layout.seats[Math.floor(Math.random() * layout.seats.length)] ?? null;
-    const sensorNames = d.sensors.filter((s) => s.status === 'online').map((s) => s.name);
+    const sensorNames = usedSensors(d.sensors, layout).filter((s) => s.status === 'online').map((s) => s.name);
     let elapsed = 0;
     const emit = (e: DetectionTestEvent) => onEvent(structuredClone(e));
     const timer = setInterval(() => {

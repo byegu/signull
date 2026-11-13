@@ -2,9 +2,11 @@ import { useEffect, useMemo, useState, type DragEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../../api';
 import { detectMarkers, LAYOUT_API } from '../../api/layout';
+import { isServerProctor, loadProctorWorkspace, saveServerRoom } from '../../api/service';
+import { useAuth } from '../../app/authContext';
 import { Page } from '../../components/Shell';
 import { ScanPlan } from '../../components/ScanPlan';
-import { SetupHead } from '../../components/Stepper';
+import { SetupSteps } from '../../components/SetupSteps';
 import {
   buildTwin,
   CATEGORY_LABEL,
@@ -15,7 +17,6 @@ import {
   hasEdits,
   loadScanFile,
   newObject,
-  parseScan,
   type Front,
   type ObjectRole,
   type ScanEdits,
@@ -23,6 +24,8 @@ import {
 import { loadDraft, saveDraft, type ScanDraft } from '../../lib/scan/draftStore';
 import { findMarkers, listScanFrames } from '../../lib/scan/markers';
 import { errorMessage, useAsync } from '../../lib/useAsync';
+import './photo/photo.css';
+import './video/video.css';
 
 /** 돌리기 버튼: 평면도가 시계 방향으로 90° 돈다 */
 const ROTATE: Record<Front, Front> = { top: 'left', left: 'bottom', bottom: 'right', right: 'top' };
@@ -36,7 +39,13 @@ const MB = 1024 * 1024;
 
 export function ScanImportPage() {
   const navigate = useNavigate();
+  const { user } = useAuth();
+  // 서버 감독관은 배정 고사실(서버)에 저장하고, 이름은 본부가 정한 이름을 쓴다 (영상 등록과 같다)
+  const managed = isServerProctor(user);
   const home = useAsync(() => api.getHome());
+  // 배치 등록 전에는 목업 홈에 고사실이 없어, 머리의 배정 고사실 이름은 서버 배정에서 읽는다
+  const assigned = useAsync(() => (managed ? loadProctorWorkspace().then((w) => w.serverRoom.name) : Promise.resolve(null)));
+  const roomName = assigned.data ?? home.data?.room?.name;
   const [draft, setDraft] = useState<ScanDraft | null>(() => loadDraft());
   const [loading, setLoading] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -80,23 +89,6 @@ export function ScanImportPage() {
     }
   };
 
-  /** LiDAR 기기가 없을 때 데모용: 1인용 책상 9개 + 붙은 테이블이 있는 교실 스캔 */
-  const openSample = async () => {
-    setError(null);
-    setLoading('예시 스캔 불러오는 중…');
-    try {
-      const sample = await import('../../lib/scan/samples/classroom-3x3.json');
-      setDraft({ fileName: '예시 스캔 (3×3 교실)', entryName: null, loadedAt: new Date().toISOString(), scan: parseScan(sample.default), edits: EMPTY_EDITS });
-      setSelectedId(null);
-      setScanZip(null);
-      setMarkerError(null);
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setLoading(null);
-    }
-  };
-
   /** 스캔 사진에서 센서 받침 시트 마커를 찾아 원본 스캔에 넣는다 (사진은 분석 서버로 나눠 보냄) */
   const findSensorMarkers = async () => {
     if (!scanZip) return;
@@ -130,7 +122,7 @@ export function ScanImportPage() {
     setBusy(true);
     setError(null);
     try {
-      await api.importScanLayout({
+      const input = {
         name,
         widthM: twin.room.widthM,
         depthM: twin.room.depthM,
@@ -142,7 +134,9 @@ export function ScanImportPage() {
         seats: twin.seats.map(({ seatId, label, posXM, posYM, rowNo, colNo, rotDeg }) => ({ seatId, label, posXM, posYM, rowNo, colNo, rotDeg })),
         zones: twin.zones,
         sensors: twin.sensors.map(({ sensorNodeId, posXM, posYM, heightM }) => ({ sensorNodeId, posXM, posYM, heightM })),
-      });
+      };
+      if (managed) await saveServerRoom(input);
+      else await api.importScanLayout(input);
       navigate('/setup/layout');
     } catch (err) {
       setError(errorMessage(err));
@@ -151,81 +145,93 @@ export function ScanImportPage() {
     }
   };
 
-  const head = <SetupHead step={0} title="고사실 스캔" roomName={home.data?.room?.name} />;
+  // 영상 등록과 같은 머리: 단계 표시 → 제목 → 배정 고사실 · 한 줄 소개
+  const head = (
+    <header className="setup-heading video-heading">
+      <SetupSteps current="room" />
+      <h1>LiDAR로 고사실 등록</h1>
+      <p>{roomName ? `${roomName} · ` : ''}LiDAR 스캔 파일로 좌석 배치를 준비해요.</p>
+    </header>
+  );
   const current = home.data?.room && home.data.layout ? { room: home.data.room, layout: home.data.layout } : null;
 
   if (!draft || !twin) {
     return (
-      <Page crumbs={['감독관', '고사실', '스캔']}>
+      <Page crumbs={['감독관', 'LiDAR로 등록']} className="video-import-page scan-import-page">
         {head}
-        <div className="grid-main grid-scan">
-          <section className="card">
-            <p className="card-label">01 — 스캔 파일</p>
-            <label
-              className={`dropzone ${over ? 'over' : ''}`}
-              onDragOver={(e) => {
-                e.preventDefault();
-                setOver(true);
-              }}
-              onDragLeave={() => setOver(false)}
-              onDrop={onDrop}
-            >
-              <input
-                type="file"
-                accept=".zip,.json,application/zip,application/json"
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  e.target.value = '';
-                  if (file) openFile(file);
+        <div className="grid-main grid-scan video-import-grid">
+          <div className="fields video-column">
+            <section className="card video-upload-card">
+              <h2>스캔 파일</h2>
+              <p className="video-upload-intro">LiDAR 기기(iPhone·iPad Pro)의 RoomPlan 앱에서 내보낸 파일을 올려 주세요.</p>
+              {/* 스캔하기 전에 읽는 안내라 소개 문장 바로 아래, 파일 칸보다 먼저 둔다 (영상 등록과 같다) */}
+              <details className="video-guide-more">
+                <summary>스캔 가이드 보기</summary>
+                <ol className="guide scan-guide">
+                  <li>LiDAR 있는 기기에서 OpenPlan3D 등 RoomPlan 앱을 실행해요.</li>
+                  <li>책상은 서로 20~30cm 떼어 둬요. 붙어 있으면 큰 테이블 하나로 잡혀요.</li>
+                  <li>칠판(TV)이 보이게 벽을 따라 천천히 한 바퀴 돌고 통로도 지나가요.</li>
+                  <li>Export → Full Dataset(ZIP) 또는 ZIP 속 room.json 으로 내보내요.</li>
+                </ol>
+              </details>
+              <label
+                role="button"
+                tabIndex={0}
+                className={`photo-slot empty video-drop ${over ? 'over' : ''}`}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    e.currentTarget.querySelector('input')?.click();
+                  }
                 }}
-              />
-              <b>{loading ?? '스캔 파일을 끌어 놓거나 눌러서 선택'}</b>
-              <span className="muted">Full Dataset ZIP 또는 room.json · ZIP은 이 브라우저에서 room.json만 꺼내 읽어요</span>
-            </label>
-            {error && (
-              <p className="error-text" role="alert" style={{ marginTop: 12 }}>
-                {error}
-              </p>
-            )}
-            <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 16, flexWrap: 'wrap' }}>
-              <button type="button" className="btn btn-sm" onClick={openSample} disabled={!!loading}>
-                예시 스캔으로 시작하기
-              </button>
-              <span className="muted" style={{ fontSize: 12 }}>
-                LiDAR 기기가 없을 때 · 의자 19개 교실을 미리 스캔해 둔 파일
-              </span>
-            </div>
-          </section>
-          <div className="fields" style={{ gap: 16 }}>
-            {current && (
-              <section className="card">
-                <p className="card-label">
-                  현재 배치 <span className="badge badge-green">{current.layout.source === 'scan' ? '스캔' : '직접 입력'}</span>
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setOver(true);
+                }}
+                onDragLeave={() => setOver(false)}
+                onDrop={onDrop}
+              >
+                <input
+                  type="file"
+                  accept=".zip,.json,application/zip,application/json"
+                  disabled={!!loading}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    if (file) openFile(file);
+                  }}
+                />
+                <span className="btn video-select-button">{loading ? '읽는 중…' : '파일 선택'}</span>
+                <span className="video-drop-desc">{loading ?? '또는 스캔 파일을 이곳에 끌어다 놓아도 돼요.'}</span>
+                <span className="video-drop-spec">Full Dataset ZIP 또는 room.json · ZIP은 room.json만 꺼내 읽어요</span>
+              </label>
+              {error && (
+                <p className="error-text" role="alert" style={{ margin: 0 }}>
+                  {error}
                 </p>
-                <div style={{ fontSize: 13, lineHeight: 1.8 }}>
-                  <b>{current.room.name}</b> · {current.room.widthM} × {current.room.depthM} m
-                  <br />
-                  좌석 {current.layout.seats.length}석 · 책상 {current.layout.deskWM} × {current.layout.deskDM} m
-                </div>
-                <Link to="/setup/layout" className="btn btn-sm" style={{ marginTop: 12 }}>
-                  배치 편집으로 →
-                </Link>
-              </section>
-            )}
-            <section className="card">
-              <p className="card-label">촬영·내보내기 가이드</p>
-              <ol className="guide">
-                <li>LiDAR 있는 기기(iPhone·iPad Pro)에서 OpenPlan3D 등 RoomPlan 앱 실행</li>
-                <li>책상은 서로 20~30cm 떼어 두기 (붙어 있으면 큰 테이블 하나로 잡혀요)</li>
-                <li>칠판(TV)이 보이게, 벽을 따라 천천히 한 바퀴 + 통로 지나가기</li>
-                <li>Export → Full Dataset (ZIP) 또는 ZIP 속 room.json</li>
-              </ol>
+              )}
             </section>
           </div>
+          {/* 실제 등록 화면이라 예시 스캔은 두지 않는다 (예시로 시작해 확정하면 배정 고사실에 가짜 배치가 저장된다) */}
+          {current && (
+            <div className="fields video-column">
+              <section className="card fields" style={{ gap: 12 }}>
+                <h2>현재 배치</h2>
+                <p className="muted" style={{ fontSize: 13, lineHeight: 1.8, margin: 0 }}>
+                  {current.room.widthM} × {current.room.depthM} m · 좌석 {current.layout.seats.length}석
+                  <br />
+                  새 스캔으로 등록하면 이 배치가 바뀌어요.
+                </p>
+                <Link to="/setup/layout" className="link">
+                  배치 확인으로 →
+                </Link>
+              </section>
+            </div>
+          )}
         </div>
         <div className="actions">
-          <Link to="/setup/room" className="btn">
-            ← 이전
+          <Link to="/setup/room" className="link">
+            ← 영상으로 등록
           </Link>
         </div>
       </Page>
@@ -242,12 +248,12 @@ export function ScanImportPage() {
   const autoSplitOff = !!selected && draft.edits.noAutoSplit.includes(selected.id);
 
   return (
-    <Page crumbs={['감독관', '고사실', '스캔']}>
+    <Page crumbs={['감독관', 'LiDAR로 등록']} className="video-import-page scan-import-page">
       {head}
-      <div className="grid-main grid-scan">
+      <div className="grid-main grid-scan video-import-grid">
         <section className="card">
           <p className="card-label">
-            SCAN{' '}
+            평면도{' '}
             <span>
               {twin.room.widthM} × {twin.room.depthM} m · 좌석 {twin.seats.length} · {adding ? '평면도를 눌러 추가' : '물체를 눌러 수정 · 벽을 눌러 칠판 지정'}
             </span>
@@ -283,7 +289,7 @@ export function ScanImportPage() {
         <div className="fields" style={{ gap: 16 }}>
           <section className="card fields" style={{ gap: 12 }}>
             <p className="card-label" style={{ margin: 0 }}>
-              01 — 스캔 요약 <span>{draft.fileName}</span>
+              스캔 요약 <span>{draft.fileName}</span>
             </p>
             <div style={{ fontSize: 13, lineHeight: 1.8 }}>
               좌석 <b>{twin.seats.length}</b>석 · 고정 구역 {fixedCount} · 문 {twin.plan.doors.length} · 창문 {twin.plan.windows.length}
@@ -307,7 +313,7 @@ export function ScanImportPage() {
 
           <section className="card fields" style={{ gap: 12 }}>
             <p className="card-label" style={{ margin: 0 }}>
-              02 — 칠판 방향 <span className={`badge ${draft.edits.front === 'auto' && twin.frontDetected ? 'badge-green' : 'badge-gray'}`}>{draft.edits.front === 'auto' ? (twin.frontDetected ? 'TV로 자동 판별' : '기본값') : '직접 지정'}</span>
+              칠판 방향 <span className={`badge ${draft.edits.front === 'auto' && twin.frontDetected ? 'badge-green' : 'badge-gray'}`}>{draft.edits.front === 'auto' ? (twin.frontDetected ? 'TV로 자동 판별' : '기본값') : '직접 지정'}</span>
             </p>
             <div style={{ display: 'flex', gap: 8 }}>
               <button type="button" className="btn btn-sm" onClick={() => updateEdits((e) => ({ ...e, front: ROTATE[twin.front] }))}>
@@ -346,7 +352,7 @@ export function ScanImportPage() {
               센서 위치 (마커){' '}
               {draft.scan.markers && (
                 <span className={`badge ${twin.sensors.length ? 'badge-green' : 'badge-orange'}`}>
-                  {twin.sensors.length} / {sensorNodes.length || 4} 찾음
+                  {twin.sensors.length} / {sensorNodes.length || 6} 찾음
                 </span>
               )}
             </p>
@@ -398,7 +404,7 @@ export function ScanImportPage() {
 
           <section className="card fields" style={{ gap: 12 }}>
             <p className="card-label" style={{ margin: 0 }}>
-              03 — {selected ? `${selected.name || (CATEGORY_LABEL[selected.category] ?? selected.category)} 수정` : '물체 수정'}
+              {selected ? `${selected.name || (CATEGORY_LABEL[selected.category] ?? selected.category)} 수정` : '물체 수정'}
               {selected && <span className={`badge ${selected.confidence === 'low' ? 'badge-orange' : 'badge-gray'}`}>신뢰도 {selected.confidence}</span>}
             </p>
             {selected ? (
@@ -556,7 +562,7 @@ export function ScanImportPage() {
       <div className="actions">
         <div style={{ display: 'flex', gap: 8 }}>
           <Link to="/setup/room" className="btn">
-            ← 이전
+            ← 영상으로 등록
           </Link>
           <button
             type="button"
@@ -591,12 +597,15 @@ export function ScanImportPage() {
               {error}
             </p>
           )}
-          <label className="field" style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            고사실 이름
-            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="교육장 A" style={{ width: 160 }} />
-          </label>
+          {/* 서버 감독관은 본부가 정한 고사실 이름을 쓴다 */}
+          {!managed && (
+            <label className="field" style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              고사실 이름
+              <input value={name} onChange={(e) => setName(e.target.value)} placeholder="교육장 A" style={{ width: 160 }} />
+            </label>
+          )}
           <button className="btn btn-primary" disabled={busy || twin.seats.length === 0} onClick={confirmLayout}>
-            {busy ? '만드는 중…' : `${twin.seats.length}석으로 배치 확정 →`}
+            {busy ? '만드는 중…' : `${twin.seats.length}석으로 배치 확인 →`}
           </button>
         </div>
       </div>

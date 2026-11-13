@@ -11,6 +11,18 @@ afterEach(() => {
 });
 
 describe('analyzeRoomVideo', () => {
+  it('업로드 응답을 기다리다 취소해도 늦게 받은 서버 작업을 취소한다', async () => {
+    let uploaded!: (response: Response) => void;
+    const fetch = vi.fn().mockImplementationOnce(() => new Promise<Response>((resolve) => { uploaded = resolve; }))
+      .mockResolvedValue(json({ ok: true }));
+    vi.stubGlobal('fetch', fetch);
+    const ctrl = new AbortController();
+    const settled = analyzeRoomVideo(req, { signal: ctrl.signal }).catch((e: unknown) => e);
+    ctrl.abort();
+    uploaded(json({ job: 'late' }));
+    expect(await settled).toMatchObject({ name: 'AbortError' });
+    expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/video/late/cancel'), { method: 'POST', keepalive: true });
+  });
   it('상태를 한 번 못 받아도 다시 물어 결과를 받는다', async () => {
     vi.useFakeTimers();
     const fetch = vi.fn()

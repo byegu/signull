@@ -14,8 +14,154 @@
   .video-clip { grid-template-columns: 1fr; }
 }
 
-/* 촬영 가이드: 영상 올리기 전에는 영상 칸 위에 펼치고, 올린 뒤에는 접어 둔다 */
+/* 촬영 가이드는 영상 선택 아래에서 필요할 때 펼친다. */
 .video-guide { background: var(--side); border-radius: 10px; padding: 14px 16px; margin-bottom: 12px; }
-.video-guide-more { margin-top: 12px; }
-.video-guide-more summary { cursor: pointer; font-size: 13px; color: var(--muted); }
+.video-guide-more { margin-top: 12px; border-top: 1px solid var(--line); }
+.video-guide-more summary { cursor: pointer; padding: 12px 0; font-size: 14px; font-weight: 600; color: var(--ink); }
 .video-guide-more[open] summary { margin-bottom: 8px; }
+
+/* 영상 등록 화면 (피그마 시안) 전용. 공통 화면 틀·색·제목은 styles/shell.css와 감독관 홈(proctor-home-shell)을 따른다 */
+.video-import-page { padding: 24px; gap: 16px; }
+.video-heading nav { margin-top: 16px; }
+.video-import-page .card { padding: 16px 20px; border-radius: 4px; }
+.video-import-page h2 { margin: 0; font-size: 17px; }
+.video-import-page .btn { border-radius: 4px; font-size: 13px; min-height: 42px; }
+.video-import-page .video-import-grid { grid-template-columns: minmax(0, 720fr) minmax(300px, 380fr); align-items: start; gap: 20px; }
+.video-column { gap: 20px; }
+.video-column + .video-column { gap: 16px; }
+
+/* 오류 안내 */
+.video-error { margin: 0; padding: 20px; border: 1px solid #f3cbbf; border-radius: 10px; background: #fff5f1; color: #b83d23; font-size: 13px; scroll-margin-top: 16px; }
+
+/* 촬영 전 확인 */
+.video-guide-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.video-guide-head h3 { margin: 0; font-size: 16px; }
+.video-guide-head > span { font-size: 12px; font-weight: 600; }
+.video-example-label { font-size: 12px; color: var(--muted); margin: 8px 0 12px; }
+.video-guide-layout { display: grid; grid-template-columns: 270px minmax(0, 1fr); gap: 26px; align-items: start; }
+.video-route { margin: 0; background: #f8f6f1; border-radius: 8px; padding: 10px 25px 4px; }
+.video-route-room { position: relative; height: 120px; background: #fff; border: 1px solid #bbc4d1; border-radius: 3px; }
+.video-route-path { position: absolute; inset: 13px 12px; border: 2px dashed #c76b4c; border-radius: 5px; }
+.video-route-board { position: absolute; top: 5px; left: 50%; transform: translateX(-50%); width: 76px; border-top: 4px solid #789580; text-align: center; font-size: 10px; color: #5d7466; }
+.video-route-desks { position: absolute; inset: 37px 43px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+.video-route-desks span { height: 13px; background: #e7ebf0; border: 1px solid #d6dce5; border-radius: 3px; }
+.video-route-room img { position: absolute; }
+.video-route-room .tl { top: 13px; left: 20px; }
+.video-route-room .tr { top: 13px; right: 8px; }
+.video-route-room .bl { bottom: 8px; left: 20px; }
+.video-route-room .br { bottom: 8px; right: 8px; }
+.video-route figcaption { margin-top: 3px; text-align: center; font-size: 11px; color: #92563f; }
+.video-guide-content .guide { margin: 0; padding-left: 20px; font-size: 14px; line-height: 1.8; word-break: keep-all; overflow-wrap: anywhere; }
+.video-guide-content .guide li { color: var(--ink); }
+.video-guide-content .guide li:last-child { color: #a45e2c; }
+.video-guide-note, .video-transfer-note { margin: 16px 0; font-size: 13px; line-height: 1.7; color: var(--muted); }
+.video-transfer-note { margin-bottom: 0; }
+.video-upload-intro { margin: 8px 0 12px; font-size: 14px; line-height: 1.7; color: var(--muted); word-break: keep-all; }
+.video-session-note { margin: 0; padding: 10px 12px; border-left: 2px solid #d6dbe2; color: var(--muted); font-size: 13px; line-height: 1.7; }
+
+/* 영상 선택 칸 */
+.video-import-page .video-drop {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  justify-items: center;
+  text-align: center;
+  gap: 14px;
+  min-height: 200px;
+  padding: 20px;
+  border: 1px dashed #aab4c4;
+  border-radius: 3px;
+  background: #fafafa;
+}
+.video-drop.over { outline: 2px solid var(--ink); }
+.video-drop:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+.video-drop-desc { grid-column: 1 / -1; font-size: 14px; line-height: 1.6; color: var(--muted); word-break: keep-all; }
+.video-drop .video-select-button { grid-column: 1; min-width: 160px; background: var(--ink); color: #fff; border-color: var(--ink); }
+.video-drop-spec { grid-column: 1; align-self: center; font-size: 12px; color: var(--muted); }
+.video-import-page .video-clip { grid-template-columns: 168px minmax(0, 1fr); padding: 16px; border-radius: 9px; background: #f8f6f1; }
+.video-import-page .video-player { max-height: 150px; }
+.video-import-page .video-thumbs { display: none; }
+.video-progress { gap: 6px; }
+.video-import-page .video-bar { background: #e1e5ea; }
+.video-import-page .video-bar div { background: #354f79; }
+/* 결과 카드 제목 옆 교실 크기·좌석 수가 좁은 화면에서 제목 글자를 쪼개지 않게 줄을 넘긴다 */
+.video-import-page .card-label { flex-wrap: wrap; word-break: keep-all; }
+
+/* 배치 정보 · 선택 (결과 화면에서도 접어서 남겨 둔다) */
+.video-import-page .video-options { padding: 20px; }
+.video-options > p { margin: 20px 0; font-size: 13px; color: var(--muted); }
+.video-options summary { list-style: none; cursor: pointer; padding: 12px; border: 1px solid var(--line); border-radius: 4px; font-size: 13px; }
+.video-options summary::after { content: '+'; float: right; }
+.video-options details[open] summary::after { content: '−'; }
+.video-options fieldset { display: flex; flex-direction: column; gap: 20px; min-width: 0; margin: 0; padding: 20px 0 0; border: 0; }
+.video-option-group { gap: 12px; }
+.video-option-group .card-label { margin: 0; }
+.video-option-group .card-label:not(:first-child) { margin-top: 6px; }
+.video-option-pair { grid-template-columns: repeat(2, 1fr); }
+.video-field-error { margin: 0; font-size: 12px; }
+.video-options .field { gap: 8px; font-size: 12px; }
+.video-options input { height: 38px; padding: 8px 10px; border-radius: 7px; font-size: 13px; }
+
+/* 확인할 내용 */
+.video-result-info h2 { margin-bottom: 24px; }
+.video-result-info p { font-size: 13px; line-height: 1.8; }
+.video-result-info .field { flex-direction: column; align-items: stretch; font-size: 13px; }
+.video-result-info input { width: 100%; }
+
+/* 아래 버튼 줄: 지금 할 일 안내 + 버튼 */
+.video-import-page .actions { max-width: 720px; justify-content: flex-start; gap: 20px; }
+.video-import-page.has-result .actions { max-width: none; }
+.video-import-page .actions .right { flex-wrap: wrap; }
+.video-action-status { flex: 1; margin: 0; font-size: 12px; color: var(--muted); }
+.video-lidar-link { font-size: 13px; color: var(--muted); }
+
+.video-replace-modal { padding: 30px; }
+.video-replace-modal h2 { font-size: 20px; }
+.video-replace-modal .btn { border-radius: 8px; min-height: 42px; }
+
+@media (max-width: 1200px) {
+  .video-guide-layout { grid-template-columns: 1fr; gap: 16px; }
+  .video-route { max-width: 270px; }
+}
+@media (max-width: 1000px) {
+  .video-import-page .video-import-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 760px) {
+  .video-import-page { padding: 24px 16px; }
+  .video-guide-head { flex-direction: column; align-items: flex-start; }
+  .video-import-page .video-drop { display: grid; min-height: 200px; }
+  .video-import-page .video-clip { grid-template-columns: 1fr; }
+  .video-import-page .photo-size { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .video-import-page .actions .right { width: 100%; margin-left: 0; justify-content: flex-end; }
+  /* 휴대폰에서 누르기 쉽게: 버튼·입력칸·펼침 제목 44px, 아래 버튼은 줄을 채운다 */
+  .video-import-page .btn, .video-replace-modal .btn { min-height: 44px; }
+  .video-options input { height: 44px; }
+  .video-options summary { min-height: 44px; }
+  .video-guide-more summary { min-height: 44px; padding-block: 12px; }
+  .video-lidar-link { display: inline-flex; align-items: center; justify-content: flex-end; min-height: 44px; flex-basis: 100%; }
+  .video-import-page .actions .right .btn { flex: 1 1 140px; }
+}
+/* 터치 기기에서는 끌어다 놓기 안내를 숨긴다. 입력 카드는 카드 전체가 펼치기 줄이고 접혀도 넣은 값을 보인다 (S15P31B104-112) */
+@media (hover: none) and (pointer: coarse) { .video-drop-desc { display: none; } }
+.video-import-page .video-options summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; padding: 0; border: 0; min-height: 44px; }
+.video-import-page .video-options summary::-webkit-details-marker { display: none; }
+.video-import-page .video-options summary::after { grid-column: 2; grid-row: 1 / span 2; float: none; font-size: 18px; color: var(--muted); }
+.video-options-title { display: inline-flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 700; color: var(--ink); }
+.video-options-value { grid-column: 1; font-size: 13px; color: var(--muted); word-break: keep-all; }
+.video-import-page .scan-guide { margin: 0 0 12px; padding-left: 20px; font-size: 14px; line-height: 1.8; word-break: keep-all; }
+/* 두 열일 때 버튼 줄은 왼쪽 열 아래(2행). 오른쪽 열은 두 행에 걸쳐 늘어나므로 펼쳐도 버튼이 내려가지 않는다 (S15P31B104-112) */
+@media (min-width: 1001px) {
+  .video-import-page .video-import-grid { grid-template-rows: auto 1fr; }
+  .video-import-grid > .video-column + .video-column { grid-column: 2; grid-row: 1 / span 2; }
+  .video-import-grid > .actions { grid-column: 1; grid-row: 2; align-self: start; }
+}
+/* 펼친 촬영 가이드와 아래 영상 칸 사이 구분선 (S15P31B104-112) */
+.video-import-page .video-guide-more[open] { padding-bottom: 16px; margin-bottom: 16px; border-bottom: 1px solid var(--line); }
+/* 글자 크기를 감독관 홈과 같은 단계로 (S15P31B104-194): 제목 28 · 카드 제목 18 · 본문·버튼 14 · 작은 글자 12 (10·11px 없앰) */
+.video-import-page .setup-heading h1 { font-size: 28px; }
+.video-import-page h2 { font-size: 18px; }
+.video-import-page .btn { font-size: 14px; }
+.video-import-page .badge { font-size: 12px; }
+.video-route-board { font-size: 12px; }
+/* 촬영 가이드의 주의 갈색은 하나로 */
+.video-route figcaption { font-size: 12px; color: #a45e2c; }

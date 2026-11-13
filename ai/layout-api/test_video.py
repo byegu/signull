@@ -2,13 +2,17 @@
 
   .venv\\Scripts\\python -m pytest -q test_video.py
 """
+from dataclasses import replace
+
 import cv2
 import numpy as np
 import pytest
 
+import video
 from desk_fit import DeskSpec
 from video import (Track, View, analyze_video, desk_rect, fit_floor, marker_hits, pick_template_block,
                    scale_from_markers, sensor_positions, split_rect)
+from video import merge_close
 
 SPEC = DeskSpec(0.6, 0.4, 0.72)
 ROOM_W, ROOM_D, ROOM_H = 8.0, 9.0, 2.8
@@ -239,12 +243,12 @@ def test_sensor_positions_median_and_outside():
     assert warnings == ["마커 9번이 교실 밖에 있어 센서 위치로 쓰지 않았어요"]
 
 
-def paint_markers(poses, markers, up=8):
+def paint_markers(poses, markers, up=8, h=0.06):
     """책상 위에 평평하게 놓은 센서 시트 마커를 키프레임 흑백 사진(깊이의 up 배 해상도)에 그린다.
-    markers: (번호, 교실 x, 교실 y, 높이). 마커 +X 는 교실 x 방향. 네 모서리가 다 보이는 장면에만 그린다."""
+    markers: (번호, 교실 x, 교실 y, 높이). 마커 +X 는 교실 x 방향. 네 모서리가 다 보이는 장면에만 그린다.
+    h: 그릴 마커 한 변의 절반(m). 0.06 보다 작으면 시트로 잰 크기가 그만큼 틀린다"""
     dictionary = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_APRILTAG_36h11)
     Kg = np.diag([up, up, 1.0]) @ K
-    h = 0.06
     grays = {}
     for f, pose in enumerate(poses):
         gray = np.full((H * up, W * up), 255, np.uint8)
@@ -277,6 +281,61 @@ def test_sensors_from_markers_on_desks():
         assert s["detections"] >= 1  # 1.4 m 높이에서 멀리 본 책상 위 마커는 납작해 대부분 못 찾는다
         assert np.hypot(s["x"] - (x + 0.13), s["y"] - y) < 0.1, s
         assert abs(s["h"] - z) < 0.05, s
+
+
+def test_wrong_sheet_scale_falls_back_to_desk_height():
+    """시트로 잰 크기가 책상 높이와 크게 다르면(바닥 접사 재구성이 틀린 실제 영상) 책상 높이로 재고 알린다."""
+    poses = walk()
+    views, tracks, *_ = scene(poses)
+    markers = [(3, 1.2, 2.0, SPEC.h), (7, 6.2, 6.8, SPEC.h)]
+    res = analyze_video(views, tracks, SPEC, {"w": None, "d": None, "h": ROOM_H}, paint_markers(poses, markers, h=0.1))
+    assert res["info"]["scale"]["source"] == "desk_height"
+    assert any("센서 시트" in w and "책상 높이로 쟀어요" in w for w in res["warnings"])
+    _, errs = match(res)
+    assert np.median(errs) < 0.05, errs
+
+
+def test_scale_without_desks_tries_next_candidate(monkeypatch):
+    """시트 값을 버리지 않아도, 그 크기로 책상이 하나도 안 남으면 책상 높이로 다시 해 본다."""
+    monkeypatch.setattr(video, "MARKER_REJECT", 10.0)
+    poses = walk()
+    views, tracks, *_ = scene(poses)
+    markers = [(3, 1.2, 2.0, SPEC.h), (7, 6.2, 6.8, SPEC.h)]
+    res = analyze_video(views, tracks, SPEC, {"w": None, "d": None, "h": ROOM_H}, paint_markers(poses, markers, h=0.1))
+    assert res["info"]["scale"]["source"] == "desk_height"
+    assert len(res["desks"]) == len(DESKS)
+
+
+def test_sheet_keyframes_one_per_marker_far_first():
+    """시트 장면은 마커 번호마다 가장 멀리(작게) 보인 1장, 나머지는 시트 없는 장면에서 고르게."""
+    rng = np.random.default_rng(0)
+    dictionary = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_APRILTAG_36h11)
+    grays = [rng.integers(0, 255, (240, 320)).astype(np.uint8) for _ in range(40)]
+    # 마커 2번: 10~13번 프레임에 가까이(크게), 3번 프레임에 멀리 / 마커 5번: 25~27번 프레임
+    for i, tag_id, side in [(10, 2, 160), (11, 2, 150), (12, 2, 170), (13, 2, 140), (3, 2, 40),
+                            (25, 5, 150), (26, 5, 120), (27, 5, 160)]:
+        g = np.full((240, 320), 255, np.uint8)
+        g[20:20 + side + 40, 20:20 + side + 40] = 255
+        g[40:40 + side, 40:40 + side] = cv2.aruco.generateImageMarker(dictionary, tag_id, side)
+        grays[i] = g
+    keys = video.sheet_keyframes(grays, 16)
+    assert len(keys) == 16
+    assert [k for k in keys if k in (3, 10, 11, 12, 13, 25, 26, 27)] == [3, 26]
+    assert video.sheet_keyframes(grays[14:24], 16) is None  # 프레임이 키프레임 수보다 적다
+    assert video.sheet_keyframes(grays[:3] + grays[4:10] + grays[14:24] + grays[28:], 16) is None  # 시트가 없다
+
+
+def test_sheet_keyframes_sheet_in_every_frame():
+    """시트가 모든 프레임에 보여도 키프레임 수를 채운다 (마커별 1장만 남으면 재구성이 3장 미만으로 실패)."""
+    dictionary = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_APRILTAG_36h11)
+    grays = []
+    for i in range(30):
+        g = np.full((240, 320), 255, np.uint8)
+        side = 60 + i
+        g[40:40 + side, 40:40 + side] = cv2.aruco.generateImageMarker(dictionary, 2, side)
+        grays.append(g)
+    keys = video.sheet_keyframes(grays, 16)
+    assert len(keys) == 16 and keys[0] == 0  # 마커가 가장 작게 보인 장면은 그대로 들어간다
 
 
 def test_no_markers_no_sensors():
@@ -440,6 +499,15 @@ def test_pick_template_block_ignores_outer_desks():
     assert len(outside) == len(OUTER)
 
 
+def test_pick_template_block_with_duplicate_desks_keeps_seat_block():
+    """좌석 묶음 안에 같은 책상이 둘로 잡혀도(IMG_9562: 옆으로 0.47 m·앞뒤로 0.47 m) 앞쪽 바깥 책상이 섞인 묶음을 고르지 않는다."""
+    dups = [(5.47, 3.08), (4.95, 4.97)]
+    desks = [{"x": x, "y": y} for x, y in SEATS_3X3 + OUTER + dups]
+    inside, outside = pick_template_block(desks, {"rows": 3, "cols": 3, "pairs": False}, SPEC)
+    assert sorted((d["x"], d["y"]) for d in inside) == sorted(SEATS_3X3)
+    assert len(outside) == len(OUTER)
+
+
 def test_pick_template_block_keeps_all_when_counts_match():
     desks = [{"x": x, "y": y} for x, y in SEATS_3X3]
     assert pick_template_block(desks, {"rows": 3, "cols": 3, "pairs": False}, SPEC) is None
@@ -512,6 +580,10 @@ def test_track_drifting_onto_chair_is_dropped():
     assert abs(near["angle"]) < 5  # 예전: 책상·의자를 감싼 사각형이라 40° 기울어짐
 
 
+class OutOfMemoryError(RuntimeError):
+    """torch.OutOfMemoryError 흉내 (할당기가 내는 복구 가능한 GPU 메모리 부족). 서버는 이름으로 구분한다."""
+
+
 def test_video_job_gpu_out_of_memory_fails_only_that_job():
     """GPU 메모리가 넘치면 그 작업만 알아보기 쉬운 오류로 끝나고, 다음 작업은 그대로 돈다."""
     import json
@@ -525,7 +597,7 @@ def test_video_job_gpu_out_of_memory_fails_only_that_job():
 
     class OutOfMemory(FakeModels):
         def reconstruct(self, frames, indices):
-            raise RuntimeError("CUDA error: out of memory")
+            raise OutOfMemoryError("CUDA out of memory. Tried to allocate 20.00 MiB")
 
     def new_job():
         return {"status": "queued", "step": "", "progress": 0.0, "result": None, "error": None}
@@ -623,6 +695,7 @@ def test_video_models_loaded_together(monkeypatch):
     import video_models
     monkeypatch.setattr(server, "_video_models", {})
     monkeypatch.setattr(video_models, "Sam3VideoTracker", lambda: "tracker")
+    monkeypatch.setattr(video_models, "reserve_gpu_memory", lambda: None)
 
     def fail():
         raise RuntimeError("map-anything 미설치")
@@ -666,3 +739,429 @@ def test_photo_detector_back_on_cpu_when_gpu_full(monkeypatch):
     with server._photo_detector_parked((video,)):
         pass
     assert model.where == "cuda" and base.device == "cuda"
+
+
+def test_pick_track_frames_keeps_keyframes():
+    """추적 프레임을 줄여도 키프레임은 모두 남고, 나머지는 영상 전체에 고르게 퍼진다."""
+    import server
+    keys = [0, 10, 50, 99]
+    assert server.pick_track_frames(100, keys, 0) == list(range(100))
+    assert server.pick_track_frames(100, keys, 200) == list(range(100))
+    idx = server.pick_track_frames(100, keys, 20)
+    assert len(idx) == 20 and set(keys) <= set(idx) and idx == sorted(idx)
+    assert max(b - a for a, b in zip(idx, idx[1:])) <= 10
+    assert server.pick_track_frames(100, keys, 3) == keys  # 상한이 키프레임보다 작아도 키프레임은 모두 남긴다
+
+
+class LocalTracker(FakeModels):
+    """실제 SAM 3 처럼 넘겨받은 프레임 안 번호로 돌려주는 가짜 추적기. fail(프레임 수) 가 참이면 메모리 부족을 낸다."""
+
+    def __init__(self, views, tracks, keys, fail=lambda n: False):
+        super().__init__(views, tracks)
+        self.keys, self.fail, self.calls = sorted(keys), fail, []
+
+    def track(self, sub, keep, progress=None, check=None):
+        self.calls.append(len(sub))
+        if self.fail(len(sub)):
+            raise OutOfMemoryError("CUDA out of memory. Tried to allocate 1.00 GiB")
+        assert len(keep) == len(self.keys) and max(keep) < len(sub)
+        local = dict(zip(self.keys, sorted(keep)))
+        return [replace(t, frame=local[t.frame]) for t in self.tracks if t.frame in local]
+
+
+def test_frames_over_limit_are_picked_not_rejected(monkeypatch):
+    """LAYOUT_MAX_VIDEO_FRAMES 보다 많이 오면 거절하지 않고 키프레임을 남겨 고르게 골라 추적한다 (8 GB 장비는 60)."""
+    import server
+    views, tracks, frames, vm = _video_request()
+    keys = server.pick_recon_keys(vm["keyframes"])  # 추적기는 재구성에 쓴 키프레임만 받는다
+    limit = len(keys) + 5
+    assert len(frames) > limit
+    monkeypatch.setattr(server, "MAX_VIDEO_FRAMES", limit)
+    tracker = LocalTracker(views, tracks, keys)
+    job = _new_job()
+    server.run_video_job(job, frames, vm, models=(tracker, FakeModels(views, tracks)))
+    assert job["status"] == "done", job["error"]
+    assert tracker.calls == [limit]
+    assert not any("GPU 메모리" in w for w in job["result"]["warnings"])  # 줄인 게 아니라 설정대로 골라 쓴 것
+    assert job["result"]["seats"]
+
+
+def test_upload_limit_is_separate_from_track_limit(monkeypatch):
+    """추적 상한을 낮춰도 프런트가 보내는 120장은 받는다. 업로드 상한을 넘을 때만 400."""
+    from fastapi import HTTPException
+
+    import server
+    monkeypatch.setattr(server, "MAX_VIDEO_FRAMES", 60)
+    monkeypatch.setattr(server, "MAX_VIDEO_UPLOAD_FRAMES", 4)
+    with pytest.raises(HTTPException) as e:
+        server.video(frames=[object()] * 5, meta="{}")
+    assert e.value.status_code == 400 and "3~4장" in e.value.detail
+
+
+def test_tracking_retries_once_with_half_frames_on_gpu_oom():
+    """추적 중 복구 가능한 GPU 메모리 부족이면 프레임을 반으로 줄여 한 번 더 돌리고, 결과 프레임 번호는 영상 번호로 되돌린다."""
+    import server
+    views, tracks, frames, vm = _video_request()
+    keys = server.pick_recon_keys(vm["keyframes"])  # 추적기는 재구성에 쓴 키프레임만 받는다
+    floor = max(server.MIN_TRACK_FRAMES, 2 * len(keys))
+    assert len(frames) > floor, "합성 영상이 너무 짧아 줄일 수 없다"
+    tracker = LocalTracker(views, tracks, keys, fail=lambda n: n == len(frames))
+    job = _new_job()
+    server.run_video_job(job, frames, vm, models=(tracker, FakeModels(views, tracks)))
+    assert job["status"] == "done", job["error"]
+    assert tracker.calls == [len(frames), max(floor, len(frames) // 2)]
+    assert any("GPU 메모리가 부족해" in w for w in job["result"]["warnings"])
+    assert job["result"]["seats"]
+
+
+def test_tracking_gives_up_after_one_retry():
+    """한 번 줄여도 넘치면 더 돌리지 않고 그 작업만 끝낸다. 다른 프로그램을 끄라는 안내 대신 영상을 짧게 찍으라고 한다."""
+    import server
+    views, tracks, frames, vm = _video_request()
+    tracker = LocalTracker(views, tracks, server.pick_recon_keys(vm["keyframes"]), fail=lambda n: True)
+    job = _new_job()
+    server.run_video_job(job, frames, vm, models=(tracker, FakeModels(views, tracks)))
+    assert len(tracker.calls) == 2
+    assert job["status"] == "error" and job["error"] == server.GPU_OOM_MSG
+    assert "다른 프로그램" not in job["error"]
+    assert server._gpu_broken is None
+
+
+def test_sticky_cuda_error_marks_server_broken(monkeypatch):
+    """복구할 수 없는 CUDA 오류(sticky)면 다시 시도하지 않고, 서버를 다시 시작 필요 상태로 둔다 (health false, 새 요청 503)."""
+    from fastapi import HTTPException
+
+    import server
+    monkeypatch.setattr(server, "_gpu_broken", None)
+    monkeypatch.setattr(server, "EXIT_ON_CUDA_ERROR", False)  # 끄면 프로세스를 살려 두고 503
+    views, tracks, frames, vm = _video_request()
+    calls = []
+
+    class Sticky(FakeModels):
+        def track(self, sub, keep, progress=None, check=None):
+            calls.append(len(sub))
+            raise RuntimeError("CUDA error: out of memory\n"
+                               "Compile with TORCH_USE_CUDA_DSA to enable device-side assertions.")
+
+    job = _new_job()
+    server.run_video_job(job, frames, vm, models=(Sticky(views, tracks), FakeModels(views, tracks)))
+    assert len(calls) == 1
+    assert job["status"] == "error" and job["error"] == server.GPU_BROKEN_MSG
+    assert server._gpu_broken == "CUDA error: out of memory"
+    assert server.health()["ok"] is False and "gpu_error" in server.health()
+    with pytest.raises(HTTPException) as e:
+        server.require_gpu_ok()
+    assert e.value.status_code == 503
+    # 그 사이 기다리던 작업은 모델을 부르지 않고 같은 안내로 끝난다
+    fake = FakeModels(views, tracks)
+    job = _new_job()
+    server.run_video_job(job, frames, vm, models=(fake, fake))
+    assert job["status"] == "error" and job["error"] == server.GPU_BROKEN_MSG
+
+
+def test_cuda_error_kinds():
+    import video_models
+    assert video_models.is_cuda_broken(RuntimeError("CUDA error: out of memory"))
+    assert video_models.is_cuda_broken(RuntimeError("CUDA error: an illegal memory access was encountered"))
+    assert not video_models.is_cuda_broken(OutOfMemoryError("CUDA out of memory. Tried to allocate 2.00 MiB"))
+    assert not video_models.is_cuda_broken(RuntimeError("map-anything 미설치"))
+
+
+def test_sticky_cuda_error_exits_process_by_default(monkeypatch):
+    """기본(LAYOUT_EXIT_ON_CUDA_ERROR=1)이면 화면이 오류를 받아 갈 시간을 두고 프로세스를 끝낸다 (작업 스케줄러가 다시 띄움)."""
+    import os
+
+    import server
+    assert server.EXIT_ON_CUDA_ERROR
+    monkeypatch.setattr(server, "_gpu_broken", None)
+    started = []
+
+    class Timer:
+        def __init__(self, delay, fn, args):
+            started.append((delay, fn, args))
+
+        def start(self):
+            pass
+    monkeypatch.setattr(server.threading, "Timer", Timer)
+    server.mark_gpu_broken(RuntimeError("CUDA error: out of memory"))
+    assert started == [(server.EXIT_DELAY, os._exit, (3,))]
+    assert server.EXIT_DELAY >= 2  # 화면은 2초마다 작업 상태를 묻는다
+
+
+def test_merge_close_joins_offset_desk_never_seen_together():
+    """장면마다 재구성이 어긋나 같은 책상이 앞뒤 0.5 m 떨어진 두 자리로 잡혀도, 한 장면에 함께 나온 적이 없으면 하나로 합친다.
+    한 장면에 함께 나온 붙은 짝꿍(폭만큼 떨어짐)·마주 보는 책상(깊이만큼 떨어짐)은 따로 남는다."""
+    ax = np.array([1.0, 0.0])
+
+    def item(x, y, frames, n=100):
+        return {"c": np.array([x, y]), "axis": ax, "n": n, "score": 0.9, "tracks": {(x, y)}, "frames": set(frames)}
+
+    drift = merge_close([item(0, 0, [2, 25, 27], 500), item(0.05, 0.5, [38, 49, 65])], SPEC)
+    assert len(drift) == 1 and drift[0]["frames"] == {2, 25, 27, 38, 49, 65}
+    pair = merge_close([item(0, 0, [10, 11]), item(0.65, 0, [11, 12])], SPEC)
+    facing = merge_close([item(0, 0, [10, 11]), item(0, 0.47, [11])], SPEC)
+    assert len(pair) == 2 and len(facing) == 2
+    far = merge_close([item(0, 0, [1]), item(0, 1.4, [2])], SPEC)  # 다음 줄 책상은 같은 장면에 안 나와도 따로
+    assert len(far) == 2
+
+
+def test_auto_frame_limit_from_gpu_and_ram(monkeypatch):
+    """LAYOUT_MAX_VIDEO_FRAMES=auto: 추적 기억이 GPU 에 있으면 120, CPU 에 있으면(offload·GPU 없음) 60.
+    가용 RAM 으로 줄이지 않는다 (52장 영상을 28장만 추적해 같은 책상이 여러 번 잡혔다). 숫자를 주면 그대로 쓴다."""
+    import server
+    monkeypatch.setattr(server, "MAX_VIDEO_FRAMES", None)
+    monkeypatch.setattr(server, "available_ram", lambda: 1)  # RAM 이 적어도 줄이지 않는다
+    offload = type("T", (), {"offload": True, "device": "cuda"})()
+    on_gpu = type("T", (), {"offload": False, "device": "cuda"})()
+    cpu_only = type("T", (), {"offload": False, "device": "cpu"})()
+    assert server.video_frame_limit(on_gpu) == server.AUTO_FRAMES_GPU == 120
+    assert server.video_frame_limit(offload) == server.video_frame_limit(cpu_only) == server.AUTO_FRAMES_OFFLOAD == 60
+    monkeypatch.setattr(server, "MAX_VIDEO_FRAMES", 90)
+    assert server.video_frame_limit(offload) == 90
+
+
+def test_available_ram_reads_this_machine():
+    import server
+    ram = server.available_ram()
+    assert ram is None or ram > 0
+
+
+def test_auto_frame_limit_used_for_tracking(monkeypatch):
+    """auto 상한(offload 60)보다 긴 영상만 골라 쓰고, 설정대로 골라 쓴 것이라 GPU 메모리 경고를 내지 않는다.
+    52장 영상(30초 안팎)은 줄이지 않는다."""
+    import server
+    views, tracks, frames, vm = _video_request()
+    keys = server.pick_recon_keys(vm["keyframes"])
+    monkeypatch.setattr(server, "MAX_VIDEO_FRAMES", None)
+    assert len(frames) > server.AUTO_FRAMES_OFFLOAD
+    tracker = LocalTracker(views, tracks, keys)
+    tracker.offload = True
+    job = _new_job()
+    server.run_video_job(job, frames, vm, models=(tracker, FakeModels(views, tracks)))
+    assert job["status"] == "done", job["error"]
+    assert tracker.calls == [server.AUTO_FRAMES_OFFLOAD]
+    assert server.video_frame_limit(tracker) >= 52  # 103_test_video(52장)는 전부 추적한다
+    assert not any("GPU 메모리" in w for w in job["result"]["warnings"])
+
+
+def _start_waiting_job(job, data, vm, models):
+    import threading
+
+    import server
+    t = threading.Thread(target=server.run_video_job, args=(job, data, vm, models), daemon=True)
+    t.start()
+    return t
+
+
+def _until(cond, timeout=5.0):
+    import time
+    end = time.time() + timeout
+    while time.time() < end:
+        if cond():
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def test_cancelled_waiting_job_ends_without_its_turn():
+    """차례를 기다리던 작업을 그만두면 앞 작업이 끝나기 전에 바로 끝난다 (프레임 bytes 를 든 채 줄에 쌓이지 않음)."""
+    import server
+    views, tracks, data, vm = _video_request()
+    fake = FakeModels(views, tracks)
+    job = _new_job()
+    assert server._video_lock.acquire(timeout=5)  # 앞 작업이 도는 중
+    try:
+        t = _start_waiting_job(job, data, vm, (fake, fake))
+        assert not _until(lambda: job["status"] != "queued", timeout=1.0)  # 기다리는 중
+        job["cancel"] = True
+        t.join(timeout=3 * server.VIDEO_WAIT_POLL + 2)
+        assert not t.is_alive(), "그만둔 대기 작업이 차례를 계속 기다린다"
+        assert job["status"] == "error" and "그만" in job["error"] and job["ended"]
+        assert server._video_lock.locked()  # 앞 작업의 자리를 빼앗지 않았다
+    finally:
+        server._video_lock.release()
+    assert server._video_running["job"] is None
+
+
+def test_waiting_job_shows_previous_job_cleanup(monkeypatch):
+    """앞 작업이 그만둔 뒤 아직 정리 중이면(메모리가 넘쳐 다음 프레임까지 오래 걸림) 기다리는 작업 단계에 그렇게 보인다.
+    차례가 오면 정상으로 돈다."""
+    import server
+    views, tracks, data, vm = _video_request()
+    fake = FakeModels(views, tracks)
+    job = _new_job(step="대기 중")
+    ahead = _new_job(status="running", cancel=True)
+    assert server._video_lock.acquire(timeout=5)
+    monkeypatch.setitem(server._video_running, "job", ahead)
+    try:
+        t = _start_waiting_job(job, data, vm, (fake, fake))
+        assert _until(lambda: job["step"] == server.CLEANUP_STEP), job["step"]
+        assert job["status"] == "queued"
+    finally:
+        server._video_running["job"] = None
+        server._video_lock.release()
+    t.join(timeout=30)
+    assert job["status"] == "done", job["error"]
+    assert server._video_running["job"] is None
+
+
+@pytest.mark.parametrize("room", [{"w": 1000, "d": 1000}, {"w": 2.5, "d": 8}, {"w": 9, "d": 30.5}])
+def test_room_size_out_of_range_is_rejected(room):
+    """교실 가로·세로는 저장 단계와 같은 3~30 m. 크면 평면도 그림(교실 × 60px) 할당이 폭증한다."""
+    import json
+
+    import server
+    with pytest.raises(ValueError, match="3~30 m"):
+        server.parse_meta(json.dumps({"room": room, "photos": []}), 0)
+
+
+def test_room_size_in_range_or_empty_is_accepted():
+    import json
+
+    import server
+    for room in ({"w": 3, "d": 30}, {"w": 9.5, "d": 7.2}, {"w": None, "d": None}):
+        assert server.parse_meta(json.dumps({"room": room, "photos": []}), 0)["room"]["w"] == room["w"]
+
+
+def test_video_request_with_huge_room_is_400(monkeypatch):
+    import io
+    import json
+
+    from fastapi import HTTPException
+
+    import server
+    _, _, data, vm = _video_request()
+    monkeypatch.setattr(server, "run_video_job", lambda *a, **k: None)
+    meta = json.dumps({"keyframes": vm["keyframes"], "room": {"w": 1000, "d": 1000, "h": ROOM_H}})
+    with pytest.raises(HTTPException) as e:
+        server.video([type("Upload", (), {"file": io.BytesIO(b)})() for b in data], meta)
+    assert e.value.status_code == 400 and "3~30 m" in e.value.detail
+
+
+def test_get_video_models_reloads_only_released_recon(monkeypatch):
+    """재구성 모델만 내렸으면 그것만 다시 불러오고 추적기는 그대로 쓴다."""
+    import server
+    import video_models
+    monkeypatch.setattr(server, "_video_models", {"tracker": "tracker"})
+    monkeypatch.setattr(video_models, "reserve_gpu_memory", lambda: None)
+
+    def no_tracker():
+        raise AssertionError("추적기를 다시 불렀다")
+    monkeypatch.setattr(video_models, "Sam3VideoTracker", no_tracker)
+    monkeypatch.setattr(video_models, "MapAnythingReconstructor", lambda: "recon")
+    assert server.get_video_models() == ("tracker", "recon")
+
+
+def _offload_job(monkeypatch, queued=False, free="auto"):
+    """offload 가짜 모델로 영상 작업을 돌리고 (작업, 재구성 중 본 상태, get_detector 호출 기록)을 돌려준다."""
+    import types
+
+    import server
+    views, tracks, data, vm = _video_request()
+    seen = {}
+
+    class Recon(FakeModels):
+        offload = True
+        name = "recon"
+
+        def reconstruct(self, frames, indices):
+            seen["detector"] = server._detector
+            seen["photo_lock"] = server._lock.locked()
+            return super().reconstruct(frames, indices)
+
+    class Tracker(FakeModels):
+        offload = True
+        name = "tracker"
+
+        def track(self, frames, keep, progress=None, check=None):
+            seen["recon_kept"] = "recon" in server._video_models
+            return super().track(frames, keep, progress, check)
+
+    reloads = []
+    monkeypatch.setattr(server, "VIDEO_FREE_MODELS", free)
+    monkeypatch.setattr(server, "MAX_VIDEO_FRAMES", 500)
+    monkeypatch.setattr(server, "_video_models", {"tracker": Tracker(views, tracks), "recon": Recon(views, tracks)})
+    model = types.SimpleNamespace(to=lambda d: model)
+    monkeypatch.setattr(server, "_detector", types.SimpleNamespace(base=types.SimpleNamespace(model=model, device="cpu")))
+    monkeypatch.setattr(server, "_detector_name", "sam3")
+    monkeypatch.setattr(server, "get_detector", lambda: reloads.append(1))
+    monkeypatch.setattr(server, "_video_jobs", {"next": _new_job()} if queued else {})
+    job = _new_job()
+    server.run_video_job(job, data, vm)
+    return job, seen, reloads
+
+
+def test_video_job_frees_unused_models_when_offloading(monkeypatch):
+    """GPU 가 작으면(offload) 영상 작업 동안 사진용 SAM 3 를 메모리에서 내리고, 재구성 모델은 추적 전에 내린다.
+    끝나면 사진용 모델을 뒤에서 다시 불러 둔다. 추적기는 남겨 다음 작업에 쓴다."""
+    import server
+    job, seen, reloads = _offload_job(monkeypatch)
+    assert job["status"] == "done", job["error"]
+    assert seen == {"detector": None, "photo_lock": True, "recon_kept": False}
+    assert "recon" not in server._video_models and "tracker" in server._video_models
+    assert job["result"]["detector"] == "tracker + recon"
+    assert _until(lambda: reloads == [1])
+
+
+def test_photo_model_not_reloaded_while_video_job_waits(monkeypatch):
+    """이어서 기다리는 영상 작업이 있으면 사진용 모델을 다시 불러 두지 않는다 (곧 또 내려야 하므로)."""
+    import time
+    job, _, reloads = _offload_job(monkeypatch, queued=True)
+    assert job["status"] == "done", job["error"]
+    time.sleep(0.3)
+    assert reloads == []
+
+
+def test_free_models_can_be_turned_off(monkeypatch):
+    """LAYOUT_VIDEO_FREE_MODELS=0 이면 예전처럼 사진용 SAM 3 를 CPU 로만 내리고 재구성 모델도 남긴다."""
+    import server
+    job, seen, reloads = _offload_job(monkeypatch, free="0")
+    assert job["status"] == "done", job["error"]
+    assert seen["detector"] is not None and seen["recon_kept"]
+    assert "recon" in server._video_models and reloads == []
+
+
+def test_mem_note_is_safe():
+    import server
+    assert isinstance(server.mem_note(), str) and server.mem_note()
+
+
+def test_track_memory_frames_modes(monkeypatch):
+    from video_models import track_memory_frames
+    monkeypatch.delenv("LAYOUT_TRACK_MEMORY", raising=False)
+    assert track_memory_frames(7) == 7
+    monkeypatch.setenv("LAYOUT_TRACK_MEMORY", "0")
+    assert track_memory_frames(7) == 0
+    monkeypatch.setenv("LAYOUT_TRACK_MEMORY", "3")
+    assert track_memory_frames(7) == 7  # 추적기가 읽는 수보다 작게는 줄이지 않는다
+    monkeypatch.setenv("LAYOUT_TRACK_MEMORY", "20")
+    assert track_memory_frames(7) == 20
+
+
+def test_prune_tracker_memory_keeps_recent_and_conditioning_frames():
+    from types import SimpleNamespace
+
+    from video_models import prune_tracker_memory
+    outs = {k: {"cond_frame_outputs": {0: "c"}, "non_cond_frame_outputs": {f: f for f in range(1, 11)}} for k in (1, 2)}
+    session = SimpleNamespace(output_dict_per_obj=outs)
+    assert prune_tracker_memory(session, frame_idx=10, keep=3) == 2 * 6
+    for per in outs.values():
+        assert sorted(per["non_cond_frame_outputs"]) == [7, 8, 9, 10]
+        assert per["cond_frame_outputs"] == {0: "c"}
+
+
+def test_release_cached_gpu_only_when_slack_is_large():
+    from types import SimpleNamespace
+
+    from video_models import CACHE_SLACK, release_cached_gpu
+    calls = []
+
+    def fake(reserved, allocated, ok=True):
+        cuda = SimpleNamespace(is_available=lambda: ok, memory_reserved=lambda: reserved,
+                               memory_allocated=lambda: allocated, empty_cache=lambda: calls.append(1))
+        return SimpleNamespace(cuda=cuda)
+
+    assert not release_cached_gpu(fake(0, 0, ok=False))
+    assert not release_cached_gpu(fake(CACHE_SLACK + 10, 20))
+    assert release_cached_gpu(fake(3 * CACHE_SLACK, CACHE_SLACK))
+    assert calls == [1]

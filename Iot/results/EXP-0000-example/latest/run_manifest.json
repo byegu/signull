@@ -1,0 +1,58 @@
+{
+  "stage": "metrics",
+  "experiment_id": "EXP-0000-example",
+  "data_status": "synthetic_example",
+  "run_id": "20261016T004920Z",
+  "executed_at_utc": "2026-10-16T00:49:20+00:00",
+  "invocation": {
+    "make_command": "make metrics EXP=EXP-0000-example          ",
+    "argv": [
+      "python -m aiglass",
+      "metrics",
+      "--exp",
+      "EXP-0000-example"
+    ],
+    "cwd": "."
+  },
+  "environment": {
+    "python": "3.10.21",
+    "implementation": "CPython",
+    "platform": "Linux-6.18.33.2-microsoft-standard-WSL2-x86_64-with-glibc2.43",
+    "git": {
+      "commit": null,
+      "dirty": null,
+      "note": "git 저장소가 아니거나 git을 사용할 수 없음"
+    }
+  },
+  "config": {
+    "path": "experiments/EXP-0000-example/config.json",
+    "sha256": "78037f9afced0d49309bac48806041d9480fc1869e3fdf16099d0355ae46e4a4"
+  },
+  "inputs": {
+    "trials_labeled": {
+      "path": "data/processed/EXP-0000-example/trials_labeled.csv",
+      "sha256": "08db0bb9fcc513e43826e59d53ab4fb727fa8268d467da03f19f9744a1312a8c"
+    },
+    "observations_clean": {
+      "path": "data/processed/EXP-0000-example/observations_clean.csv",
+      "sha256": "8e9adb11112b42ec1518064f75fd8cd52cb5da077a6303df1dae40d74a887802"
+    }
+  },
+  "outputs": [
+    "results/EXP-0000-example/runs/20261016T004920Z/classification_metrics.csv",
+    "results/EXP-0000-example/runs/20261016T004920Z/confusion_conditional_ble+wifi.csv",
+    "results/EXP-0000-example/runs/20261016T004920Z/confusion_conditional_ble.csv",
+    "results/EXP-0000-example/runs/20261016T004920Z/confusion_conditional_wifi.csv",
+    "results/EXP-0000-example/runs/20261016T004920Z/confusion_detection_ble+wifi.csv",
+    "results/EXP-0000-example/runs/20261016T004920Z/confusion_detection_ble.csv",
+    "results/EXP-0000-example/runs/20261016T004920Z/confusion_detection_wifi.csv",
+    "results/EXP-0000-example/runs/20261016T004920Z/confusion_end_to_end_ble+wifi.csv",
+    "results/EXP-0000-example/runs/20261016T004920Z/confusion_end_to_end_ble.csv",
+    "results/EXP-0000-example/runs/20261016T004920Z/confusion_end_to_end_wifi.csv",
+    "results/EXP-0000-example/runs/20261016T004920Z/detection_metrics.csv",
+    "results/EXP-0000-example/runs/20261016T004920Z/detection_summary.svg",
+    "results/EXP-0000-example/runs/20261016T004920Z/latency.csv",
+    "results/EXP-0000-example/runs/20261016T004920Z/predictions.csv"
+  ],
+  "subset": null
+}

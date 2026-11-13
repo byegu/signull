@@ -1,6 +1,6 @@
 // node test.js
 import assert from "node:assert";
-import { render } from "./index.js";
+import { needsCard, render } from "./index.js";
 
 const mr = render({
   object_kind: "merge_request",
@@ -145,7 +145,7 @@ import { summarizeTrace } from "./index.js";
 const trace = [
   "2026-11-02T04:50:12.000Z 00O \u001b[36;1mRunning with gitlab-runner 19.5.0\u001b[0;m",
   "2026-11-02T04:50:12.100Z 00O Preparing environment",
-  "2026-11-02T04:50:13.000Z 00O $ cd service-api",
+  "2026-11-02T04:50:13.000Z 00O $ cd backend",
   "2026-11-02T04:51:00.000Z 01O > Task :compileJava UP-TO-DATE",
   "2026-11-02T04:51:40.730Z 01O 2026-11-02T04:51:40.730Z  INFO 111328 --- [tomcat-shutdown] GracefulShutdown : complete",
   "2026-11-02T04:52:41.185Z 01E 321 tests completed, 1 failed",
@@ -170,6 +170,23 @@ assert.match(summarizeTrace("2026-11-02T04:50:12.000Z 00O 조용히 끝남\n"), 
 assert.strictEqual(summarizeTrace(""), "");
 assert.strictEqual(summarizeTrace(undefined), "");
 console.log("ok trace");
+
+// ---------- 이슈키 없는 MR 의 카드 생성 ----------
+// 키가 있으면 기존 카드를 쓴다. 없을 때만 새로 만든다.
+const opened = (title, branch) => ({ object_attributes: { action: "open", title, source_branch: branch } });
+const ENV = { JIRA_PROJECT: "S15P31B104" };
+
+assert.ok(needsCard(ENV, opened("중계기 정리", "feature/relay-cleanup")));
+assert.ok(!needsCard(ENV, opened("중계기 정리 (S15P31B104-9)", "feature/relay-cleanup")));
+assert.ok(!needsCard(ENV, opened("중계기 정리", "feature/S15P31B104-9-relay")));
+
+// 프로젝트를 설정하지 않으면 예전처럼 아무것도 만들지 않는다.
+assert.ok(!needsCard({}, opened("중계기 정리", "feature/relay-cleanup")));
+
+// 머지 알림으로는 만들지 않는다. 그 시점에는 이미 늦었다.
+assert.ok(!needsCard(ENV, { object_attributes: { action: "merge", title: "중계기", source_branch: "x" } }));
+
+console.log("ok card");
 
 // --- Node 어댑터 (EC2 배포용) ---
 // Mattermost 자리에 스텁을 세워 "무엇이 실제로 전송됐는지"까지 본다.

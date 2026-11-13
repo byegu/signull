@@ -3,7 +3,7 @@ import type { BaselineState, Exam, ExamPeriod, ExamRoom, RoomCloud, RoomLayout, 
 /** 목업 서버의 상태. localStorage 에 저장해서 새로고침해도 흐름이 이어진다 */
 export interface MockDb {
   users: (User & { code: string })[];
-  sessions: Record<string, number>; // token → userId
+  sessions: Record<string, number | string>; // token → userId
   exam: Exam;
   periods: ExamPeriod[];
   room: ExamRoom | null;
@@ -19,6 +19,7 @@ export interface MockDb {
 
 /** v2: 배치가 스캔 전용(책상 크기·벽 윤곽)으로 바뀜 */
 const KEY = 'signull.mock.v2';
+const SESSION_KEY = 'signull.mock.sessions';
 
 /** 데모용 접속 코드. 로그인 화면 안내에도 같은 값을 쓴다 */
 export const DEMO_LOGINS = {
@@ -65,7 +66,7 @@ function seed(): MockDb {
   return {
     users: seedUsers(),
     sessions: {},
-    exam: { examId: 1, name: '2026 대학수학능력시험', examDate: '2026-11-13' },
+    exam: { examId: 1, name: '2026 대학수학능력시험', examDate: '2026-11-19' },
     periods: [
       { periodId: 10, periodNo: 0, subject: '기준선', startAt: '08:00', endAt: null },
       { periodId: 11, periodNo: 1, subject: '국어', startAt: '08:40', endAt: '10:00' },
@@ -83,6 +84,8 @@ function seed(): MockDb {
       { sensorNodeId: 2, name: 'S2', positionHint: '우측 앞', macSuffix: '7C:02', status: 'offline', lastRssi: null, lastSeenAt: null },
       { sensorNodeId: 3, name: 'S3', positionHint: '좌측 뒤', macSuffix: '91:E4', status: 'online', lastRssi: -55, lastSeenAt: null },
       { sensorNodeId: 4, name: 'S4', positionHint: '우측 뒤', macSuffix: '5B:A8', status: 'online', lastRssi: -61, lastSeenAt: null },
+      { sensorNodeId: 5, name: 'S5', positionHint: '좌측 가운데', macSuffix: 'C4:6D', status: 'online', lastRssi: -52, lastSeenAt: null },
+      { sensorNodeId: 6, name: 'S6', positionHint: '우측 가운데', macSuffix: 'E2:19', status: 'online', lastRssi: -58, lastSeenAt: null },
     ],
     baseline: emptyBaseline(),
     afterEntryRuns: 0,
@@ -102,9 +105,21 @@ export function db(): MockDb {
     cache = null;
   }
   if (!cache) cache = seed();
+  // 공유 목업 데이터와 인증은 별개다. 다른 탭이 목업을 저장해도 이 탭의 로그인을 유지한다.
+  cache.sessions = {};
+  try {
+    const raw = sessionStorage.getItem(SESSION_KEY);
+    if (raw) cache.sessions = JSON.parse(raw) as MockDb['sessions'];
+  } catch {
+    // 복원할 세션이 없으면 다시 로그인한다.
+  }
   // 본부 계정이 생기기 전에 저장된 목업 데이터에도 데모 계정을 채운다
   for (const u of seedUsers()) {
     if (!cache.users.some((x) => x.userId === u.userId)) cache.users.push(u);
+  }
+  // 센서 4개일 때 저장된 목업 데이터에도 늘어난 센서(S5·S6)를 채운다 (기준 6개)
+  for (const s of seed().sensors) {
+    if (!cache.sensors.some((x) => x.sensorNodeId === s.sensorNodeId)) cache.sensors.push(s);
   }
   // 오프라인 센서의 last seen 은 "4분 전"처럼 보이게 시작 시각을 맞춘다
   const now = Date.now();
@@ -121,8 +136,14 @@ export function db(): MockDb {
 }
 
 export function save() {
+  if (!cache) return;
   try {
-    localStorage.setItem(KEY, JSON.stringify(cache));
+    sessionStorage.setItem(SESSION_KEY, JSON.stringify(cache.sessions));
+  } catch {
+    // 현재 탭 메모리의 세션은 유지한다.
+  }
+  try {
+    localStorage.setItem(KEY, JSON.stringify({ ...cache, sessions: {} }));
   } catch {
     // 시크릿 창 등에서 저장이 막혀도 메모리 상태로 계속 동작
   }

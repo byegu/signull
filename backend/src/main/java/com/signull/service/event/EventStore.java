@@ -1,0 +1,113 @@
+package com.signull.service.event;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.signull.service.common.ApiProblem;
+import com.signull.service.common.ListQuery;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.format.DateTimeParseException;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * 탐지 사건을 고사실의 교시 세션에 저장하고 실시간 전달 메시지(docs/event-stream-sse.md)를 만듭니다.
+ * <p>같은 세션에서 같은 원본 사건 ID가 다시 오면 새 행을 만들지 않고 revision·version을 올립니다.
+ * 저장한 뒤 메시지를 보내는 일은 호출한 쪽이 트랜잭션 커밋 뒤에 {@link EventStreamHub#publish}로 합니다.
+ */
+@Service
+public class EventStore {
+    /** 고사실의 현재 세션 순서: 진행 중 세션, 없으면 가장 최근 세션. 저장과 고사실 사건 목록이 같은 규칙을 씁니다(별칭 s). */
+    static final String CURRENT_SESSION_ORDER = "ORDER BY s.state IN ('STARTING','RUNNING','STOPPING') DESC, s.session_id DESC";
+    private static final Set<String> SEVERITY = Set.of("INFO", "SUSPICIOUS", "HIGH");
+    private static final Set<String> STATUS = Set.of("OPEN", "REVIEWING", "RELAYED", "CLOSED");
+    private final JdbcClient jdbc;
+    private final ObjectMapper json;
+    private final Clock clock;
+
+    EventStore(JdbcClient jdbc, ObjectMapper json, Clock clock) { this.jdbc = jdbc; this.json = json; this.clock = clock; }
+
+    /**
+     * 사건을 저장하고 보낼 메시지를 돌려줍니다.
+     * @param organizationId 보낸 주체의 기관. 고사실이 이 기관 소속이 아니면 403입니다
+     * @param input event 객체. roomId·sourceEventId(없으면 eventId)·severity 필수, sessionId·status·lastObservedAt·signalKey·seatCandidates·message 선택
+     * @return messageId·type·occurredAt·event를 담은 메시지
+     */
+    @Transactional
+    public ObjectNode record(long organizationId, ObjectNode input) {
+        long roomId = ListQuery.id(text(input, "roomId"));
+        boolean own = jdbc.sql("SELECT EXISTS(SELECT 1 FROM exam_room WHERE exam_room_id=:room AND organization_id=:org)")
+                .param("room", roomId).param("org", organizationId).query(Boolean.class).single();
+        if (!own) throw new AccessDeniedException("room");
+        String requested = text(input, "sessionId");
+        // 세션을 지정하지 않으면 진행 중인 세션, 없으면 가장 최근 세션에 넣는다
+        var session = jdbc.sql("""
+                SELECT s.session_id, s.data_kind, ep.period_id, ep.exam_id, r.name AS room_name
+                FROM exam_room_session s JOIN exam_period ep ON ep.period_id=s.period_id JOIN exam_room r ON r.exam_room_id=s.exam_room_id
+                WHERE s.exam_room_id=:room AND (CAST(:session AS bigint) IS NULL OR s.session_id=CAST(:session AS bigint))
+                """ + CURRENT_SESSION_ORDER + " LIMIT 1").param("room", roomId).param("session", requested == null ? null : ListQuery.id(requested))
+                .query((r, n) -> new Session(r.getLong("session_id"), r.getString("data_kind"), r.getLong("period_id"), r.getLong("exam_id"), r.getString("room_name")))
+                .optional().orElseThrow(() -> new ApiProblem(HttpStatus.CONFLICT, "SESSION_REQUIRED",
+                        "이 고사실에 교시 세션이 없습니다. POST /api/v1/periods/{periodId}/sessions로 먼저 만들어 주세요.", Map.of("roomId", Long.toString(roomId))));
+        String source = text(input, "sourceEventId") != null ? text(input, "sourceEventId") : text(input, "eventId");
+        String severity = text(input, "severity");
+        String status = text(input, "status") == null ? "OPEN" : text(input, "status");
+        String signalKey = text(input, "signalKey") == null ? "dev" : text(input, "signalKey");
+        if (source == null || source.isBlank() || source.length() > 100 || signalKey.length() > 128
+                || !SEVERITY.contains(severity) || !STATUS.contains(status)) throw ApiProblem.invalid();
+        Instant observed = observed(input);
+        ObjectNode analysis = json.createObjectNode();
+        analysis.set("seatCandidates", input.get("seatCandidates"));
+        analysis.set("message", input.get("message"));
+        var row = jdbc.sql("""
+                INSERT INTO detection_event(session_id,source_event_id,revision,signal_key,severity,status,analysis_json,first_observed_at,last_observed_at)
+                VALUES (:session,:source,1,:key,:severity,:status,CAST(:analysis AS jsonb),:at,:at)
+                ON CONFLICT (session_id,source_event_id) DO UPDATE SET revision=detection_event.revision+1, signal_key=EXCLUDED.signal_key,
+                  severity=EXCLUDED.severity, status=EXCLUDED.status, analysis_json=EXCLUDED.analysis_json,
+                  last_observed_at=GREATEST(detection_event.last_observed_at,EXCLUDED.last_observed_at), updated_at=now(), version=detection_event.version+1
+                RETURNING detection_event_id, revision, version, first_observed_at, last_observed_at, xmax=0 AS created
+                """).param("session", session.id()).param("source", source).param("key", signalKey).param("severity", severity)
+                .param("status", status).param("analysis", analysis.toString()).param("at", java.sql.Timestamp.from(observed))
+                .query((r, n) -> stored(r)).single();
+        var event = json.createObjectNode()
+                .put("eventId", Long.toString(row.id())).put("eventVersion", Long.toString(row.version())).put("revision", row.revision())
+                .put("examId", Long.toString(session.examId())).put("periodId", Long.toString(session.periodId()))
+                .put("sessionId", Long.toString(session.id())).put("roomId", Long.toString(roomId)).put("roomName", session.roomName())
+                .put("severity", severity).put("status", status).put("dataKind", session.dataKind())
+                .put("firstObservedAt", row.first().toString()).put("lastObservedAt", row.last().toString());
+        event.set("seatCandidates", analysis.get("seatCandidates"));
+        event.set("message", analysis.get("message"));
+        var message = json.createObjectNode().put("messageId", UUID.randomUUID().toString())
+                .put("type", row.created() ? "EVENT_CREATED" : "EVENT_UPDATED").put("occurredAt", clock.instant().toString());
+        message.set("event", event);
+        return message;
+    }
+
+    private Instant observed(ObjectNode input) {
+        String at = text(input, "lastObservedAt");
+        try { return at == null ? clock.instant() : Instant.parse(at); }
+        catch (DateTimeParseException error) { throw ApiProblem.invalid(); }
+    }
+    /** 문자열 필드만 받습니다. 없거나 null이면 null, 문자열이 아니면 400입니다. */
+    private static String text(ObjectNode input, String field) {
+        JsonNode value = input.get(field);
+        if (value == null || value.isNull()) return null;
+        if (!value.isTextual()) throw ApiProblem.invalid();
+        return value.asText();
+    }
+    private static Stored stored(ResultSet r) throws SQLException {
+        return new Stored(r.getLong("detection_event_id"), r.getInt("revision"), r.getLong("version"),
+                r.getTimestamp("first_observed_at").toInstant(), r.getTimestamp("last_observed_at").toInstant(), r.getBoolean("created"));
+    }
+    private record Session(long id, String dataKind, long periodId, long examId, String roomName) { }
+    private record Stored(long id, int revision, long version, Instant first, Instant last, boolean created) { }
+}

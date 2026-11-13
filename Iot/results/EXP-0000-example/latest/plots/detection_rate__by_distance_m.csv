@@ -1,0 +1,13 @@
+modality_set,distance_m,detection_rate,unit,ci95_low,ci95_high,n
+ble,1,0.916667,ratio,0.646114,0.985135,12
+ble,3,1,ratio,0.796111,1,21
+ble,8,1,ratio,0.757499,1,12
+ble,n/a,,ratio,,,12
+wifi,1,0.25,ratio,0.08894,0.53231,12
+wifi,3,0.4,ratio,0.198242,0.642536,21
+wifi,8,0.25,ratio,0.08894,0.53231,12
+wifi,n/a,,ratio,,,12
+ble+wifi,1,0.916667,ratio,0.646114,0.985135,12
+ble+wifi,3,1,ratio,0.796111,1,21
+ble+wifi,8,1,ratio,0.757499,1,12
+ble+wifi,n/a,,ratio,,,12

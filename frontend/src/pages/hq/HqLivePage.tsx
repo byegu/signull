@@ -1,292 +1,323 @@
-import { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { EmptyState, LevelBadge } from '../../components/ui';
+import { useEffect, useId, useRef, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { EmptyState, ErrorState, LevelBadge } from '../../components/ui';
 import {
-  HQ_ROOMS,
-  RESULT_LABEL,
-  canRecord,
-  candidateLevel,
-  isOpen,
-  markDelivered,
-  markRedelivered,
-  recordResult,
-  reviseResult,
-  roomOf,
-  signalName,
-  type HqIncident,
-  type IncidentResult,
-} from './hqMock';
-import { HqHeader, Plan } from './HqPages';
-import { useHq } from './HqState';
+  RESULT_LABEL, STATUS_LABEL, canRecord, candidateLevel, isOpen, locationText, signalName,
+  type HqIncident, type HqRoom, type IncidentResult, type RoomId,
+} from './hqModel';
+import { HqHeader, Plan, liveLink } from './HqPages';
+import { useHqView } from './hqView';
+import './live.css';
 
-/** 전달 후 이 시간이 지나도 응답이 없으면 다시 전달하라고 알린다 */
+/** 전달 후 이 시간이 지나도 응답이 없으면 다시 전달하라고 알린다. 기존 정책 유지 */
 const REDELIVER_AFTER_SEC = 120;
-
-const STATUS_FLOW: Record<HqIncident['status'], string> = {
-  new: '신규 → 확인 중 → 전달 → 현장 확인 → 결과',
-  waiting: '✓ 전달 · 현장 확인 대기',
-  deferred: '판단 보류 · 추가 확인 필요',
-  revising: '✓ 전달 · 결과 수정 중',
-  closed: '✓ 사건 종결',
-};
-
 const dbm = (rssi: number) => `${rssi < 0 ? '−' : ''}${Math.abs(rssi)} dBm`;
 const mmss = (sec: number) => `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
+const RESULT_TEXT: Record<IncidentResult, string> = {
+  found: '기기를 발견했어요', false_positive: '기기가 없었어요 (오탐)', hold: '현장에서 확인하지 못했어요',
+};
 
-/** C-02 실시간 탐지. 주소에 고사실이 없으면 미처리 사건이 있는 고사실을 연다 (D-01 "미처리 처리"에서 오는 경우) */
+/** C-02: 선택한 고사실의 위치와 사건 처리 상태를 확인한다. */
 export function HqLivePage() {
   const [params] = useSearchParams();
-  const { state } = useHq();
-  const fallback = state.incidents.find(isOpen) ?? state.incidents[0];
-  const room = roomOf(HQ_ROOMS.find((item) => item.roomId === params.get('room'))?.roomId ?? fallback?.roomId ?? HQ_ROOMS[0].roomId);
-  const roomIncidents = state.incidents.filter((item) => item.roomId === room.roomId);
-  const incident =
-    roomIncidents.find((item) => item.incidentId === params.get('incident')) ?? roomIncidents.find(isOpen) ?? roomIncidents[0];
+  const view = useHqView();
+  const { incidents, rooms, ended } = view;
+  // 알림을 눌러 다른 시험의 고사실로 들어오면 그 시험으로 바꾼다 (주소가 바뀔 때만. 이후 직접 고른 시험은 그대로)
+  const exam = params.get('exam');
+  const selectExam = view.selectExam;
+  useEffect(() => { if (exam) selectExam(exam); }, [exam, selectExam]);
+  const fallback = incidents.find(isOpen) ?? incidents[0];
+  const roomId = rooms.find((item) => item.roomId === params.get('room'))?.roomId ?? fallback?.roomId ?? rooms[0]?.roomId;
+  const room = roomId ? view.room(roomId) : null;
+  const roomIncidents = room ? incidents.filter((item) => item.roomId === room.roomId) : [];
+  const incident = roomIncidents.find((item) => item.incidentId === params.get('incident')) ?? roomIncidents.find(isOpen) ?? roomIncidents[0];
 
   return (
     <>
-      <HqHeader title="실시간 탐지" room={room.label} />
-      <main className="hq-content">
-        {state.ended && <p className="hq-message hq-ended-note">교시 종료 · 전달은 끝났고, 남은 사건의 결과만 기록할 수 있어요</p>}
-        <div className="hq-live">
-          <PlanPanel incident={incident} />
-          <div className="hq-stack">
-            {incident ? (
-              // 사건이 바뀌면 고르던 결과·메모를 버린다
-              <IncidentCard key={incident.incidentId} incident={incident} ended={state.ended} />
-            ) : (
-              <section className="card">
-                <EmptyState title="현재 확인할 사건이 없어요" description="이 화면은 예시 데이터로 표시됩니다." />
-              </section>
+      <HqHeader title="실시간 탐지" room={room?.label} live />
+      <main className="hq-live-page">
+        <h1 className="hq-live-sr-only">{room?.label ?? '고사실'} 실시간 탐지</h1>
+        {view.error && <ErrorState message={view.error} onRetry={view.refresh} />}
+        {!room ? (
+          view.loading ? <p className="muted" role="status">고사실을 불러오는 중…</p>
+            : <EmptyState title="표시할 고사실이 없어요" description="시험의 교시별 세션이나 감독관 배정을 확인해 주세요." action={<Link className="btn" to="/hq">대시보드로</Link>} />
+        ) : (
+          <>
+            <nav className="hq-live-rooms" aria-label="고사실 선택">
+              {rooms.map((item) => (
+                <Link key={item.roomId} to={`/hq/live?room=${encodeURIComponent(item.roomId)}`} aria-current={item.roomId === room.roomId ? 'page' : undefined}>
+                  {item.label}<span>미처리 {incidents.filter((i) => i.roomId === item.roomId && isOpen(i)).length}</span>
+                </Link>
+              ))}
+            </nav>
+            {ended && <p className="hq-live-ended" role="status">교시 종료 · 전달은 끝났고, 남은 사건의 결과만 기록할 수 있어요.</p>}
+            {roomIncidents.length > 1 && (
+              <details className="card hq-live-incidents" open>
+                <summary>사건 목록 · {roomIncidents.length}건</summary>
+                <div>
+                  {roomIncidents.map((item) => (
+                    <Link key={item.incidentId} to={liveLink(item)} aria-current={item.incidentId === incident?.incidentId ? 'true' : undefined}>
+                      <span><LevelBadge level={item.kind} /> {STATUS_LABEL[item.status]}</span>
+                      <b>{locationText(item)}</b>
+                      <small>{item.detectedAt} · 사건 #{item.incidentId}</small>
+                    </Link>
+                  ))}
+                </div>
+              </details>
             )}
-            <section className="card hq-card">
-              <h2>기록</h2>
-              {incident && <StepList incident={incident} />}
-            </section>
-          </div>
-        </div>
+            <div className="hq-live-grid">
+              <PlanPanel key={room.roomId} roomId={room.roomId} incident={incident} />
+              <div className="hq-live-stack">
+                {incident ? (
+                  // 사건을 바꾸면 입력 중인 결과·메모도 새로 시작한다.
+                  <IncidentCard key={incident.incidentId} incident={incident} ended={ended} />
+                ) : <ObservationCard room={room} ended={ended} />}
+                <details className="card hq-live-history" key={`history-${incident?.incidentId ?? room.roomId}`}>
+                  <summary>최근 기록 보기</summary>
+                  {incident ? <StepList incident={incident} /> : <p>아직 기록된 사건이 없어요.</p>}
+                </details>
+              </div>
+            </div>
+          </>
+        )}
+        <p className="hq-live-demo">서버에 저장된 사건을 5초마다 다시 읽어요. 신호 상세와 센서 수신 상태는 아직 연동 전이에요.</p>
       </main>
     </>
   );
 }
 
-function PlanPanel({ incident }: { incident?: HqIncident }) {
-  const [view, setView] = useState<'히트맵' | '3D' | '신호' | '기록'>('히트맵');
+function ObservationCard({ room, ended }: { room: HqRoom; ended: boolean }) {
   return (
-    <section className="card hq-card hq-plan">
-      <div className="hq-card-head">
-        <span className="hq-muted">평면도</span>
-        <b>좌석 배치</b>
-        <div className="hq-tabs">
-          {(['히트맵', '3D', '신호', '기록'] as const).map((item) => (
-            <button key={item} className={view === item ? 'active' : ''} onClick={() => setView(item)}>
-              {item}
-            </button>
-          ))}
-        </div>
-      </div>
-      {(view === '히트맵' || view === '3D') && (
-        <>
-          <Plan incidents={incident && isOpen(incident) ? [incident] : []} view3d={view === '3D'} />
-          <p className="hq-caption">● 높음　 ● 의심　 ● 참고 · 좌석 및 센서 위치는 예시입니다</p>
-        </>
-      )}
-      {view === '신호' && (
-        <div className="hq-tab-content">
-          <h2>감지된 신호</h2>
-          {incident ? (
-            <p>{signalName(incident)} · {dbm(incident.signal.rssi)} · {incident.seatLabel}번 좌석 주변 (예시)</p>
-          ) : (
-            <EmptyState title="감지된 신호가 없어요" />
-          )}
-        </div>
-      )}
-      {view === '기록' && (
-        <div className="hq-tab-content">
-          <h2>고사실 기록</h2>
-          {incident ? <StepList incident={incident} plain /> : <EmptyState title="기록이 없어요" />}
-        </div>
-      )}
+    <section className="card hq-live-observation" aria-label="고사실 상태">
+      <h2>{room.label} · {ended ? '교시 종료' : '신호 확인'}</h2>
+      <p className="hq-caption">담당 {room.proctorName}{room.extension ? ` · 내선 ${room.extension}` : ''}</p>
+      <div className="hq-live-soft"><b>현재 확인할 사건이 없어요</b></div>
+      <dl className="hq-live-facts">
+        <div><dt>등록 센서</dt><dd>{room.sensorCount}개</dd></div>
+        <div><dt>연결·수신 상태</dt><dd>수신 상태 연동 전</dd></div>
+      </dl>
     </section>
   );
 }
 
-function StepList({ incident, plain = false }: { incident: HqIncident; plain?: boolean }) {
-  const className = plain ? undefined : 'hq-caption';
+function PlanPanel({ roomId, incident }: { roomId: RoomId; incident?: HqIncident }) {
+  const [view, setView] = useState<'히트맵' | '3D' | '신호' | '기록'>('히트맵');
+  return (
+    <section className="card hq-live-plan" aria-label="고사실 평면도">
+      <div className="hq-live-plan-head">
+        <h2>좌석 배치 · {incident?.status === 'closed' ? '사건 발생 당시' : '신호 위치'}</h2>
+        <div className="hq-tabs" role="group" aria-label="평면도 보기">
+          {(['히트맵', '3D', '신호', '기록'] as const).map((item) => (
+            <button key={item} aria-pressed={view === item} className={view === item ? 'active' : ''} onClick={() => setView(item)}>{item}</button>
+          ))}
+        </div>
+      </div>
+      {(view === '히트맵' || view === '3D') && (
+        <div className="hq-live-plan-body"><Plan roomId={roomId} incidents={incident ? [incident] : []} view3d={view === '3D'} /></div>
+      )}
+      {view === '신호' && (
+        <div className="hq-live-tab-content">
+          <h3>감지된 신호</h3>
+          {incident ? <SignalEvidence incident={incident} /> : <EmptyState title="감지된 신호가 없어요" />}
+        </div>
+      )}
+      {view === '기록' && (
+        <div className="hq-live-tab-content">
+          <h3>선택한 사건의 기록</h3>
+          {incident ? <StepList incident={incident} /> : <EmptyState title="기록이 없어요" />}
+        </div>
+      )}
+      <p className="hq-live-plan-caption">색상은 {incident?.status === 'closed' ? '사건 발생 당시의' : '신호가 감지된'} 추정 위치예요. 실제 위치는 현장에서 확인해 주세요.</p>
+    </section>
+  );
+}
+
+function StepList({ incident }: { incident: HqIncident }) {
+  return (
+    <ol className="hq-live-timeline">
+      <li><time>{incident.detectedAt}</time><span>{incident.title}</span></li>
+      {incident.steps.map((step, index) => (
+        <li key={`${step.at}-${index}`}><time>{step.at}</time><span>{step.title}{step.detail && ` · ${step.detail}`}</span></li>
+      ))}
+    </ol>
+  );
+}
+
+function SignalEvidence({ incident }: { incident: HqIncident }) {
+  const { signal } = incident;
   return (
     <>
-      <p className={className}>{incident.detectedAt} · {incident.title}</p>
-      {incident.steps.map((step, index) => (
-        <p className={className} key={`${step.at}-${index}`}>
-          {step.at} · {step.title}{step.detail && ` · ${step.detail}`}
-        </p>
-      ))}
+      {signal ? (
+        <dl className="hq-live-facts">
+          <div><dt>신호</dt><dd>{signalName(incident)}</dd></div>
+          <div><dt>신호 세기</dt><dd>{dbm(signal.rssi)}</dd></div>
+          <div><dt>지속</dt><dd>{mmss(signal.durationSec)}</dd></div>
+        </dl>
+      ) : <p className="hq-caption">신호 세기·지속 시간은 아직 서버에 기록되지 않아요.</p>}
+      <p className="hq-caption">후보 좌석 · 추정 가능성</p>
+      {incident.candidates.length ? incident.candidates.map((candidate) => (
+        <div className="hq-candidate" key={candidate.seatLabel}>
+          <b>{candidate.seatLabel}번</b><span><i style={{ width: `${candidate.pct}%` }} /></span><small>{candidateLevel(candidate.pct)}</small>
+        </div>
+      )) : <p className="hq-caption">위치 후보가 아직 산출되지 않았어요.</p>}
     </>
   );
 }
 
 function IncidentCard({ incident, ended }: { incident: HqIncident; ended: boolean }) {
-  const high = incident.kind === 'high' && isOpen(incident);
+  const view = useHqView();
+  const [recording, setRecording] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const recordButton = useRef<HTMLButtonElement>(null);
+  const wasRecording = useRef(false);
+  const room = view.room(incident.roomId);
+  const showForm = recording && canRecord(incident, ended);
+  // 입력을 시작하면 제목, 취소하면 원래 버튼, 결과를 확정하면 상태 제목으로 포커스를 옮긴다.
+  useEffect(() => {
+    if (showForm) heading.current?.focus();
+    else if (wasRecording.current) (recordButton.current ?? heading.current)?.focus();
+    wasRecording.current = showForm;
+  }, [showForm]);
+  const high = !ended && incident.kind === 'high' && isOpen(incident);
+
   return (
-    <section className={`card hq-card hq-case${high ? ' hq-high-context' : ''}`}>
-      <IncidentSummary incident={incident} />
-      <DeliveryStep incident={incident} ended={ended} />
-      <ResultStep incident={incident} ended={ended} />
+    <section className={`card hq-live-case${high ? ' hq-live-high' : ''}`} aria-label="사건 처리">
+      <div className="hq-live-sr-only" role="status">{room.label} 사건 #{incident.incidentId} · {STATUS_LABEL[incident.status]}</div>
+      {showForm ? (
+        <>
+          <h2 ref={heading} tabIndex={-1}>{incident.status === 'revising' ? '확인 결과 수정' : '현장 확인 결과'}</h2>
+          <p className="hq-caption">{room.label} · {locationText(incident)}</p>
+          <ResultForm incident={incident} ended={ended} onClose={() => { setRecording(false); }} />
+        </>
+      ) : (
+        <>
+          <div className="hq-live-case-meta"><LevelBadge level={incident.kind} /><span>사건 #{incident.incidentId}</span></div>
+          {incident.status === 'new' ? (
+            <>
+              <h2 className="hq-live-location">{locationText(incident)}<br />{incident.alertLabel ?? '등록되지 않은 무선 신호'}</h2>
+              <p className="hq-caption">{incident.detectedAt} 감지 · {room.label}</p>
+              <p className="hq-caption">위치는 추정이며 현장 확인이 필요해요.</p>
+            </>
+          ) : (
+            <>
+              <h2 ref={heading} tabIndex={-1}>{incident.status === 'waiting' ? '현장 담당자에게 전달했어요' : incident.status === 'closed' ? `사건 종결${incident.result ? ` · ${RESULT_LABEL[incident.result]}` : ''}` : STATUS_LABEL[incident.status]}</h2>
+              <p className="hq-caption">{room.label} · {locationText(incident)}</p>
+            </>
+          )}
+          {incident.status !== 'closed' && <DeliveryStep incident={incident} ended={ended} />}
+          {incident.status === 'closed' ? <ClosedResult incident={incident} ended={ended} /> : (
+            <>
+              {incident.status === 'deferred' && <p className="hq-live-soft">판단 보류 · {incident.memo || '메모 없음'}<br />추가 확인 후 결과를 다시 기록해 주세요.</p>}
+              {canRecord(incident, ended) && (
+                <div className="hq-live-record-action">
+                  <p className="hq-caption">{ended ? '교시가 끝나 전달 없이 결과를 바로 기록해요.' : '현장 확인 결과를 받으면 기록해 주세요.'}</p>
+                  <button ref={recordButton} className="btn btn-primary" onClick={() => setRecording(true)}>{incident.status === 'revising' ? '확인 결과 수정' : '확인 결과 기록'}</button>
+                </div>
+              )}
+            </>
+          )}
+          <details className="hq-live-evidence"><summary>신호와 위치 추정 근거 보기</summary><SignalEvidence incident={incident} /></details>
+        </>
+      )}
     </section>
   );
 }
 
-function IncidentSummary({ incident }: { incident: HqIncident }) {
+/** 버튼 동작의 서버 실패를 그 자리에서 보여 준다 */
+function useAction() {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const run = async (work: () => Promise<void>) => {
+    setBusy(true);
+    setError(null);
+    try { await work(); return true; }
+    catch (e) { setError(e instanceof Error ? e.message : '처리하지 못했어요'); return false; }
+    finally { setBusy(false); }
+  };
+  return { busy, error, run };
+}
+
+function ClosedResult({ incident, ended }: { incident: HqIncident; ended: boolean }) {
+  const view = useHqView();
+  const action = useAction();
   return (
     <>
-      <div className="hq-card-head">
-        <LevelBadge level={!isOpen(incident) ? 'info' : incident.kind === 'high' ? 'high' : 'suspect'} />
-        <small>사건 #{incident.kind === 'high' ? 'AI-경고' : incident.incidentId}</small>
-        <small>{incident.detectedAt}</small>
-      </div>
-      <h1>{incident.title}</h1>
-      <p className="hq-caption">{STATUS_FLOW[incident.status]}</p>
-      <div className="hq-signal">
-        <div><small>신호</small><b>{signalName(incident)}</b></div>
-        <div><small>신호 세기</small><b>{dbm(incident.signal.rssi)}</b></div>
-        <div><small>지속</small><b>{mmss(incident.signal.durationSec)}</b></div>
-      </div>
-      <p className="hq-caption">후보 좌석 · 추정 가능성</p>
-      {incident.candidates.map((candidate) => (
-        <div className="hq-candidate" key={candidate.seatLabel}>
-          <b>{candidate.seatLabel}번</b>
-          <span><i style={{ width: `${candidate.pct}%` }} /></span>
-          <small>{candidateLevel(candidate.pct)}</small>
-        </div>
-      ))}
+      {incident.closedAt && <p className="hq-caption">{incident.closedAt} 종결</p>}
+      <div className="hq-live-soft">감독관 확인 결과 · {incident.result ? RESULT_LABEL[incident.result] : '기록 없음'}</div>
+      <div className="hq-live-soft">메모 · {incident.memo || '메모 없음'}</div>
+      <p className="hq-caption">{view.canSaveResults ? '결과 정정 시 처리 기록도 함께 남아요.' : '결과 정정은 서버 정책이 정해진 뒤 열려요.'}</p>
+      <button className="btn btn-primary hq-live-bottom-action" disabled={ended || !view.canSaveResults || action.busy} onClick={() => void action.run(() => view.revise(incident.incidentId))}>결과 바꾸기</button>
+      {action.error && <p className="hq-warning" role="alert">{action.error}</p>}
     </>
   );
 }
 
 function DeliveryStep({ incident, ended }: { incident: HqIncident; ended: boolean }) {
-  const { update } = useHq();
-  const [copied, setCopied] = useState(false);
+  const view = useHqView();
+  const action = useAction();
+  const [copyStatus, setCopyStatus] = useState('');
   const [now, setNow] = useState(Date.now);
-  const waiting = incident.status === 'waiting';
+  const waiting = incident.status === 'waiting' && !ended;
   useEffect(() => {
     if (!waiting) return;
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, [waiting]);
   const waitingSec = waiting && incident.deliveredAtMs ? Math.max(0, Math.floor((now - incident.deliveredAtMs) / 1000)) : 0;
-
-  return (
-    <div className="hq-case-step">
-      <b>01　복도감독관에게 전달</b>
-      <p>“{incident.message}”</p>
-      {incident.status === 'new' ? (
-        <div className="hq-buttons">
-          <button
-            className="btn btn-sm"
-            onClick={async () => {
-              try {
-                await navigator.clipboard.writeText(incident.message);
-                setCopied(true);
-              } catch {
-                setCopied(false);
-              }
-            }}
-          >
-            {copied ? '복사됨' : '문구 복사'}
-          </button>
-          <button className="btn btn-primary btn-sm" disabled={ended} onClick={() => update((previous) => markDelivered(previous, incident.incidentId))}>
-            전달 완료
-          </button>
+  if (incident.status === 'new' && !ended) {
+    return (
+      <div className="hq-live-delivery">
+        <p className="hq-caption">현재 단계</p><h3>현장에 전달할 내용</h3>
+        <p className="hq-caption">무전이나 전화로 직접 전달해 주세요.</p>
+        <blockquote>{incident.message}</blockquote>
+        <div className="hq-live-actions">
+          <button className="btn" onClick={async () => {
+            try { await navigator.clipboard.writeText(incident.message); setCopyStatus('전달 문구를 복사했어요.'); }
+            catch { setCopyStatus('복사하지 못했어요. 위 문구를 직접 선택해 복사해 주세요.'); }
+          }}>전달 문구 복사</button>
+          <button className="btn btn-primary" disabled={action.busy} onClick={() => void action.run(() => view.deliver(incident.incidentId))}>{action.busy ? '기록 중…' : '전달 기록하기'}</button>
         </div>
-      ) : !incident.deliveredAt ? (
-        // 교시가 끝난 뒤 전달 없이 결과만 기록한 사건
-        <p className="hq-message">전달하지 않음 · 교시 종료 후 처리</p>
-      ) : (
-        <p className="hq-message">
-          ✓ {incident.deliveredAt} 복도감독관에게 전달
-          {waiting && ` · 응답 대기 ${Math.floor(waitingSec / 60)}:${String(waitingSec % 60).padStart(2, '0')}`}
-          {waiting && waitingSec >= REDELIVER_AFTER_SEC && (
-            <>
-              {' '}<strong> · 다시 전달해 주세요</strong>{' '}
-              <button className="btn btn-sm" disabled={ended} onClick={() => update((previous) => markRedelivered(previous, incident.incidentId))}>
-                다시 전달
-              </button>
-            </>
-          )}
-        </p>
-      )}
+        <p className="hq-caption">전달을 기록하면 현장 확인 결과를 입력할 수 있어요.</p>
+        <p className="hq-caption" role="status">{copyStatus}</p>
+        {action.error && <p className="hq-warning" role="alert">{action.error}</p>}
+      </div>
+    );
+  }
+  return (
+    <div className="hq-live-delivery-status">
+      <p className="hq-caption">{incident.deliveredAt ? `${incident.deliveredAt} 전달${waiting ? ` · 응답 대기 ${mmss(waitingSec)}` : ''}` : '전달하지 않음 · 교시 종료 후 처리'}</p>
+      <details className="hq-live-soft"><summary>전달 내용 다시 보기</summary><p>{incident.message}</p></details>
+      {waiting && waitingSec >= REDELIVER_AFTER_SEC && <div className="hq-live-redeliver"><p>현장 응답이 없으면 다시 전달해 주세요.</p><button className="btn" disabled={action.busy} onClick={() => void action.run(() => view.redeliver(incident.incidentId))}>다시 전달</button></div>}
+      {action.error && <p className="hq-warning" role="alert">{action.error}</p>}
     </div>
   );
 }
 
-function ResultStep({ incident, ended }: { incident: HqIncident; ended: boolean }) {
-  const { update } = useHq();
+function ResultForm({ incident, ended, onClose }: { incident: HqIncident; ended: boolean; onClose: () => void }) {
+  const view = useHqView();
+  const action = useAction();
   const [result, setResult] = useState<IncidentResult | null>(null);
   const [memo, setMemo] = useState('');
-
-  if (incident.status === 'closed') {
-    return (
-      <div className="hq-case-step">
-        <b>02　감독관 확인 결과</b>
-        <div className="hq-message hq-result-summary">
-          <span>
-            {incident.result && RESULT_LABEL[incident.result]}
-            <br />
-            {incident.memo || '메모 없음'}
-            <br />
-            {incident.closedAt} 종결
-          </span>
-          <button className="btn btn-sm" disabled={ended} onClick={() => update((previous) => reviseResult(previous, incident.incidentId))}>
-            결과 바꾸기
-          </button>
-        </div>
-      </div>
-    );
-  }
-
+  const name = useId();
+  const allowed = canRecord(incident, ended) && view.canSaveResults;
   return (
-    <div className="hq-case-step">
-      <b>02　감독관 확인 결과</b>
-      <div className="hq-buttons">
-        {(Object.keys(RESULT_LABEL) as IncidentResult[]).map((item) => (
-          <button
-            key={item}
-            className={`btn btn-sm ${result === item ? 'btn-danger' : ''}`}
-            disabled={!canRecord(incident, ended)}
-            onClick={() => setResult(item)}
-          >
-            {RESULT_LABEL[item]}
-          </button>
+    <form className="hq-live-result-form" onSubmit={(event) => {
+      event.preventDefault();
+      if (!result || !allowed) return;
+      void action.run(() => view.record(incident.incidentId, result, memo)).then((ok) => { if (ok) onClose(); });
+    }}>
+      {!view.canSaveResults && <p className="hq-live-soft" role="status">현장 결과 기록은 서버 정책이 정해지기 전이라 아직 저장할 수 없어요. 결과는 무전·메모로 따로 남겨 주세요.</p>}
+      <fieldset disabled={!allowed}>
+        <legend>{incident.status === 'revising' ? '새 결과를 선택해 주세요' : '확인 결과를 선택해 주세요'}</legend>
+        {(Object.keys(RESULT_TEXT) as IncidentResult[]).map((item) => (
+          <label key={item} className={result === item ? 'selected' : ''}><input type="radio" name={name} checked={result === item} onChange={() => setResult(item)} />{RESULT_TEXT[item]}</label>
         ))}
-      </div>
-      {result && (
-        <>
-          <label className="hq-memo">
-            확인 메모
-            <textarea value={memo} onChange={(e) => setMemo(e.target.value)} placeholder="확인 결과를 기록해 주세요" />
-          </label>
-          <button
-            className="btn btn-primary btn-sm"
-            onClick={() => {
-              update((previous) => recordResult(previous, incident.incidentId, result, memo));
-              setResult(null);
-              setMemo('');
-            }}
-          >
-            {result === 'hold' ? '판단 보류 기록' : '결과 기록 · 종결'}
-          </button>
-        </>
-      )}
-      {incident.status === 'deferred' && (
-        <p className="hq-message">
-          판단 보류 · {incident.memo || '메모 없음'}
-          <br />
-          추가 확인 후 결과를 다시 기록해 주세요.
-        </p>
-      )}
-      {incident.status === 'revising' && <p className="hq-message">결과 수정 중 · 감독관 확인 결과를 다시 기록해 주세요.</p>}
-      {incident.status === 'new' && !ended && <p className="hq-caption">복도감독관에게 전달을 완료하면 결과를 기록할 수 있어요</p>}
-      {incident.status === 'new' && ended && <p className="hq-caption">교시가 끝나 전달 없이 결과를 바로 기록해요</p>}
-    </div>
+      </fieldset>
+      <label className="hq-live-memo">{incident.status === 'revising' ? '수정 메모 · 선택' : '메모 · 선택'}<textarea value={memo} disabled={!allowed} onChange={(event) => setMemo(event.target.value)} placeholder="확인한 내용을 간단히 적어 주세요" /></label>
+      <p className="hq-caption">담당 감독관 · {view.room(incident.roomId).proctorName}</p>
+      {incident.status === 'revising' && <p className="hq-caption">이전 처리 내역은 최근 기록에서 확인할 수 있어요.</p>}
+      {action.error && <p className="hq-warning" role="alert">{action.error}</p>}
+      <div className="hq-live-actions hq-live-form-actions"><button type="button" className="btn" onClick={onClose}>취소</button><button type="submit" className="btn btn-primary" disabled={!result || !allowed || action.busy}>{result === 'hold' ? '판단 보류 기록' : '결과 기록 · 종결'}</button></div>
+    </form>
   );
 }

@@ -1,5 +1,6 @@
 # 교시별 고사실 세션 생성·조회 API
 
+> 2026-11-04 갱신: 준비 완료·실제 교시 제어의 현재 동작은 [MVP 정책](control-mvp-policy.md), [준비 API](session-preparation-api.md), [교시 API](period-control-api.md), [내부 계약](service-interface.md)을 우선합니다. 아래 초기 검증 단계의 미정/차단 설명과 구분합니다. 기준선 요청 자체는 계속 영속 접수만 제공하며, 인증된 증거가 있는 baseline GET은 VERIFIED를 구분합니다.
 Jira S15P31B104-100 · 담당 강병구 · 에픽44 · High · 현재4주차 · 리뷰 목표2026-10-30 · 초기 추정3SP(팀 확정 전).
 
 ## 적용 명세와 범위
@@ -37,7 +38,7 @@ Content-Type: application/json
 
 기관은 자신의 시험에 속한 교시와 같은 기관 고사실만 연결합니다. HQ도 생성할 수 없습니다. 모든 방을 먼저 검증한 뒤 저장하며 한 방이라도 권한 밖·미존재·중복이면 전체를 저장하지 않습니다. 기존 교시와 방의 조합을 재전송하면409 DUPLICATE_ASSIGNMENT이며 기존 레코드를 upsert하거나 데이터 종류를 바꾸지 않습니다.
 
-생성은 대상 시험 PREPARING/READY, 교시 PREPARING에서만 허용합니다. READY 이후 추가·재준비 규칙이 없으므로 확정/진행/종료 교시에 조용히 세션을 추가하지 않습니다. 다른 교시의 같은 방에 별도 PREPARING 초안을 만드는 것은 가능하지만 센서 점유·기준선 공유·동시 시험 진행을 허용하는 정책이 아닙니다.
+생성은 대상 시험 PREPARING/READY, 교시 PREPARING에서만 허용합니다. 기준선 만료 후 재준비로 교시가 PREPARING이 된 경우에도 기관 계정에 같은 생성 조건을 적용합니다. 다른 교시의 같은 방에 별도 PREPARING 초안을 만드는 것은 가능하지만 센서 점유·기준선 공유·동시 시험 진행을 허용하는 정책이 아닙니다.
 
 배치 미확정·센서0개도 초안은 만들 수 있습니다. 생성 때 준비 완료 기준을 적용하지 않습니다. 요청의 state/version/configSnapshot/baseline/organizationId 등을 넣어도 실제 생성 상태와 소속으로 사용하지 않습니다. 생성 결과는 항상 PREPARING/version0/configSnapshot null/baseline null입니다. 부모 시험·교시 상태, 현재 방/센서, 다른 세션 기준선은 변경하지 않습니다.
 
@@ -95,9 +96,9 @@ POST는 위처럼 data.sessions 배열을 반환합니다. GET /sessions/101의 
 
 기준 커밋1c88642, 브랜치 feature/S15P31B104-100-period-session-api. 선행 MR21이 미병합이므로 임시 target은 feature/S15P31B104-24-sensor-placement-api입니다. 현재 checkout의 기본 push 옵션이 기존 MR target도 develop으로 바꿀 수 있으므로 **매 push에** `-o merge_request.target=feature/S15P31B104-24-sensor-placement-api`를 명시합니다. GitLab UI의 target·실제 변경 파일·커밋 목록도 확인합니다. 선행 MR17→18→19→20→21 병합 후 최신 develop으로 이번 변경만 정렬하고 target 변경·사람 리뷰·최종 CI를 진행합니다. 자동 병합·배포하지 않습니다.
 
-검증 명령은 service-api에서 `gradlew.bat integrationTest --tests '*SessionApiIntegrationTest'`와 전체 `gradlew.bat check bootJar javadoc`입니다. 최종 결과·후속 항목은 아래에 기록합니다.
+검증 명령은 backend에서 `gradlew.bat integrationTest --tests '*SessionApiIntegrationTest'`와 전체 `gradlew.bat check bootJar javadoc`입니다. 최종 결과·후속 항목은 아래에 기록합니다.
 
-2026-10-28 최종 전체 검증: **단위24 + 실제 PostgreSQL 통합125 =149개**, 실패·오류·건너뜀0. 신규 세션25개가 포함됩니다. Javadoc은 service-api/build/docs/javadoc/index.html에 생성되며 기존 기본 생성자 설명 경고6개가 유지됩니다. UTF-8/DocLint는 유지했습니다.
+2026-10-28 최종 전체 검증: **단위24 + 실제 PostgreSQL 통합125 =149개**, 실패·오류·건너뜀0. 신규 세션25개가 포함됩니다. Javadoc은 backend/build/docs/javadoc/index.html에 생성되며 기존 기본 생성자 설명 경고6개가 유지됩니다. UTF-8/DocLint는 유지했습니다.
 
 독립 Astra 리뷰에서 담당자 동시 생성의 FK 암묵 잠금과 새 시험 FOR UPDATE의 교착1건을 발견했습니다. 실제 PostgreSQL에서 방 우선 잠금→세션의 방 대기→담당자 FK INSERT 순서를 강제해 HTTP500과 deadlock을 재현한 뒤, 시험·교시 보호를 FOR NO KEY UPDATE로 변경하여 같은 테스트를 통과시켰습니다. 수정 후 전체149개를 재검증했습니다. 미해결 Critical/Important 또는 후속 Minor는 없습니다. 이는 이번 변경 리뷰 범위이며 사람 리뷰를 대체하지 않습니다.
 

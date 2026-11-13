@@ -86,10 +86,10 @@ PUT은 전체 최종 집합을 받습니다. `{"roomIds":[]}`는 전체 배정 �
 
 ## 실행·인수
 
-Docker 실행 후 service-api에서 `gradlew.bat check bootJar javadoc`를 실행합니다. 실제 PostgreSQL 통합 테스트이며 H2로 대체하지 않습니다. FE mock·기관/담당자 인증 화면은 이번 작업에서 변경하지 않습니다. Flyway V1·seed·ERD 구조도 변경하지 않습니다.
+Docker 실행 후 backend에서 `gradlew.bat check bootJar javadoc`를 실행합니다. 실제 PostgreSQL 통합 테스트이며 H2로 대체하지 않습니다. FE mock·기관/담당자 인증 화면은 이번 작업에서 변경하지 않습니다. Flyway V1·seed·ERD 구조도 변경하지 않습니다.
 
 브랜치 feature/S15P31B104-98-operator-assignment-api, base846f154. 선행 MR17→18→19가 미병합이므로 임시 target은 feature/S15P31B104-97-exam-room-api입니다. 선행 병합 뒤 새 develop 위로 이번 커밋만 정렬·target 변경하고 사람 리뷰1명·파이프라인·최종 검증을 거쳐야 합니다. 자동 병합/배포하지 않습니다.
 
 2026-10-28 검증 결과: `check bootJar javadoc` 성공, **단위24 + 실제 PostgreSQL 통합79 = 103개**, 실패·오류·건너뜀0. 새 담당자 API 통합24개는 권한/기관/시험/비밀값, 중복·미정 정책·실패 원자성, 재전송 ID 보존, 동시 최종 집합, 같은 기존 JWT의 REST 배정 변경을 포함합니다. 독립 리뷰의 숫자 role→enum 변환 문제를 HTTP 실패로 재현하고 FAIL_ON_NUMBERS_FOR_ENUMS로 보완했으며 정상 문자열 세 역할의 생성도 확인했습니다.
 
-별도 일회용 DB/dev JAR에서 기관 로그인 → 담당자 등록201 → 목록200 → 배정 변경200 → 비어 있지 않은 교시 요청409/기존 배정 보존 → 전체 배정 해제200과 NULL 자격/기본 접속 정책 유지까지 확인했습니다. 테스트 앱과 임시 DB를 종료했고 기존 개발 DB를 변경하지 않았습니다. Javadoc은 `service-api/build/docs/javadoc/index.html`에 생성했으며 기존 기본 생성자 설명 경고6개가 남습니다. UTF-8/DocLint를 유지하고 생성물은 커밋하지 않습니다.
+별도 일회용 DB/dev JAR에서 기관 로그인 → 담당자 등록201 → 목록200 → 배정 변경200 → 비어 있지 않은 교시 요청409/기존 배정 보존 → 전체 배정 해제200과 NULL 자격/기본 접속 정책 유지까지 확인했습니다. 테스트 앱과 임시 DB를 종료했고 기존 개발 DB를 변경하지 않았습니다. Javadoc은 `backend/build/docs/javadoc/index.html`에 생성했으며 기존 기본 생성자 설명 경고6개가 남습니다. UTF-8/DocLint를 유지하고 생성물은 커밋하지 않습니다.

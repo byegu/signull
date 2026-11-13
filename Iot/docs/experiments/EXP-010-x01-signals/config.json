@@ -1,0 +1,284 @@
+{
+  "experiment_id": "EXP-010-x01-signals",
+  "title": "X01 Ultra 스마트 카메라 안경의 상태별 BLE·Wi-Fi 신호 특성 파악 (ESP32-C5 단일 센서, 실시간 관측)",
+  "date": "2026-10-28",
+  "data_status": "real",
+  "research_question": "X01 Ultra 가 상태(꺼짐·부팅·페어링 대기·연결 대기·착용·촬영·미디어 전송·음성 AI·케이스 보관)마다 수동 관측 가능한 BLE 광고와 Wi-Fi 프레임을 내는가? ESP32-C5 가 어떤 필드(RSSI, PDU, 광고 간격, Company ID, UUID, 주소 종류, PHY)를 관측할 수 있는가?",
+  "hypotheses": [
+    "H1: 페어링 대기(pairing)에서 BLE 광고가 관측되고, 그 광고는 공개 자료의 HeyCyan 계열 식별자(UUID 7905FFF0-…, Company ID 0x05D6, 이름 패턴) 중 하나 이상과 일치한다",
+    "H2: 폰과 연결된 상태(connected_idle, worn_idle)에서는 BLE 광고가 줄거나 사라진다 (연결 중 데이터 채널 통신은 ESP32 로 관측 불가)",
+    "H3: 미디어 전송(media_transfer)에서 2.4 GHz Wi-Fi 프레임이 관측되고, 그 외 상태에서는 관측되지 않는다",
+    "H4: 착용(worn_idle)은 같은 거리·방향의 비착용(connected_idle) 대비 RSSI 중앙값이 낮다 (인체 차폐)"
+  ],
+  "inputs": {
+    "observations": "data/raw/EXP-010-x01-signals/observations.csv",
+    "trials": "data/raw/EXP-010-x01-signals/trials.csv",
+    "extra_columns_allowed": []
+  },
+  "targets": [
+    {
+      "label": "GLASSES-X01ULTRA",
+      "model": "X01 Ultra 스마트 카메라 안경 (판매 표기: BT 5.3, Wi-Fi 4, JL7018F6 + Allwinner V821, HeyCyan 앱 계열 — 미검증)",
+      "firmware": "TBD (수령 후 앱에서 확인)",
+      "settings": {
+        "companion_app": "TBD"
+      },
+      "device_ref": "devices/targets/GLASSES-X01ULTRA.md"
+    }
+  ],
+  "observers": [
+    {
+      "id": "OBS-C5-BLE",
+      "modality": "ble",
+      "model": "Espressif ESP32-C5-DevKitC-1-N8R8 (PCB 안테나)",
+      "settings": {
+        "scan_mode": "passive",
+        "duplicates": "allowed",
+        "scan_itvl_ms": 60,
+        "window_ms": 60,
+        "detail": true,
+        "output": "usb",
+        "firmware": "node_ble 0.2.0"
+      },
+      "device_ref": "devices/collectors/OBS-C5-BLE.md"
+    },
+    {
+      "id": "OBS-C5-WIFI",
+      "modality": "wifi",
+      "model": "Espressif ESP32-C5-DevKitC-1-N8R8 (PCB 안테나, 같은 보드에 node_wifi 를 따로 올림)",
+      "settings": {
+        "mode": "promiscuous",
+        "channel": "TBD (BLE 단계 후 확정)",
+        "output": "usb",
+        "firmware": "node_wifi 0.1.0"
+      },
+      "device_ref": "devices/collectors/OBS-C5-WIFI.md"
+    }
+  ],
+  "conditions": [
+    {
+      "condition_id": "P-X01-off",
+      "sample_type": "positive",
+      "target_label": "GLASSES-X01ULTRA",
+      "distance_m": 1,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "device_state": "off",
+      "distractor": "",
+      "duration_s": 60,
+      "repetitions": 3,
+      "description": "전원 꺼짐 (기준선)"
+    },
+    {
+      "condition_id": "P-X01-boot",
+      "sample_type": "positive",
+      "target_label": "GLASSES-X01ULTRA",
+      "distance_m": 1,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "device_state": "boot",
+      "distractor": "",
+      "duration_s": 60,
+      "repetitions": 3,
+      "description": "전원 켠 직후"
+    },
+    {
+      "condition_id": "P-X01-pairing",
+      "sample_type": "positive",
+      "target_label": "GLASSES-X01ULTRA",
+      "distance_m": 1,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "device_state": "pairing",
+      "distractor": "",
+      "duration_s": 60,
+      "repetitions": 3,
+      "description": "앱 연결 전 페어링 대기 / 앱의 기기 추가 화면"
+    },
+    {
+      "condition_id": "P-X01-connected_idle",
+      "sample_type": "positive",
+      "target_label": "GLASSES-X01ULTRA",
+      "distance_m": 1,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "device_state": "connected_idle",
+      "distractor": "",
+      "duration_s": 60,
+      "repetitions": 3,
+      "description": "폰 앱과 연결, 조작 없음, 비착용 (고정대)"
+    },
+    {
+      "condition_id": "P-X01-worn_idle",
+      "sample_type": "positive",
+      "target_label": "GLASSES-X01ULTRA",
+      "distance_m": 1,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "device_state": "worn_idle",
+      "distractor": "",
+      "duration_s": 60,
+      "repetitions": 3,
+      "description": "연결된 채 연구자가 착용, 조작 없음"
+    },
+    {
+      "condition_id": "P-X01-photo",
+      "sample_type": "positive",
+      "target_label": "GLASSES-X01ULTRA",
+      "distance_m": 1,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "device_state": "photo",
+      "distractor": "",
+      "duration_s": 60,
+      "repetitions": 3,
+      "description": "사진 촬영 3회"
+    },
+    {
+      "condition_id": "P-X01-video",
+      "sample_type": "positive",
+      "target_label": "GLASSES-X01ULTRA",
+      "distance_m": 1,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "device_state": "video",
+      "distractor": "",
+      "duration_s": 60,
+      "repetitions": 3,
+      "description": "동영상 촬영 20 s"
+    },
+    {
+      "condition_id": "P-X01-media_transfer",
+      "sample_type": "positive",
+      "target_label": "GLASSES-X01ULTRA",
+      "distance_m": 1,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "device_state": "media_transfer",
+      "distractor": "",
+      "duration_s": 60,
+      "repetitions": 3,
+      "description": "앱에서 미디어 가져오기 (Wi-Fi 전송 예상)"
+    },
+    {
+      "condition_id": "P-X01-voice_ai",
+      "sample_type": "positive",
+      "target_label": "GLASSES-X01ULTRA",
+      "distance_m": 1,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "device_state": "voice_ai",
+      "distractor": "",
+      "duration_s": 60,
+      "repetitions": 3,
+      "description": "음성 비서/통화 사용 (Classic 오디오 예상 — BLE 로는 관측 불가 예상)"
+    },
+    {
+      "condition_id": "P-X01-in_case",
+      "sample_type": "positive",
+      "target_label": "GLASSES-X01ULTRA",
+      "distance_m": 1,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "device_state": "in_case",
+      "distractor": "",
+      "duration_s": 60,
+      "repetitions": 3,
+      "description": "충전 케이스에 넣음"
+    },
+    {
+      "condition_id": "N-empty",
+      "sample_type": "negative",
+      "target_label": "none",
+      "distance_m": "",
+      "orientation": "",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "device_state": "",
+      "distractor": "",
+      "duration_s": 60,
+      "repetitions": 3,
+      "description": "안경 차폐·전원 꺼짐, 폰 블루투스 꺼짐"
+    },
+    {
+      "condition_id": "N-phone-app",
+      "sample_type": "negative",
+      "target_label": "none",
+      "distance_m": "",
+      "orientation": "",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "device_state": "",
+      "distractor": "phone",
+      "duration_s": 60,
+      "repetitions": 3,
+      "description": "페어링 폰만, 앱 실행 (안경은 차폐·꺼짐)"
+    }
+  ],
+  "detector": {
+    "type": "signature_rule",
+    "window_s": 60,
+    "min_rssi_dbm": -90,
+    "min_matching_observations": 2,
+    "signatures": {
+      "GLASSES-X01ULTRA": []
+    }
+  },
+  "evaluation": {
+    "modality_sets": [
+      [
+        "ble"
+      ],
+      [
+        "wifi"
+      ]
+    ],
+    "group_by": [
+      "device_state"
+    ]
+  },
+  "notice": "탐색(특성 파악) 실험. 판정 기준과 반복 수는 README §2. 단일 센서·단일 안경.",
+  "live": {
+    "onset": {
+      "_note": "make live-onset 귀속 후보 기준 (README §7.3, 2026-10-29 Wi-Fi 수집 전 고정). 직전 window_s 동안 0건이고 상태 구간 안 min_obs 건 이상",
+      "state": "media_transfer",
+      "window_s": 20,
+      "min_obs": 3
+    },
+    "states": [
+      "off",
+      "boot",
+      "pairing",
+      "connected_idle",
+      "worn_idle",
+      "photo",
+      "video",
+      "media_transfer",
+      "voice_ai",
+      "in_case"
+    ],
+    "watch": {
+      "_source": "Nearby Glasses README (yj_nearbyglasses, 확인 2026-10-28). X01 Ultra 해당 여부 미확인 — 화면 강조용이며 탐지 규칙 아님",
+      "company_ids": [
+        "0x05D6"
+      ],
+      "service_uuids": [
+        "7905FFF0-B5CE-4E99-A40F-4B1E122D00D0"
+      ],
+      "name_patterns": [
+        "heycyan",
+        "x01"
+      ]
+    }
+  }
+}

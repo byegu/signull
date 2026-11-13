@@ -203,7 +203,7 @@ export function PhotoImportPage() {
           : (tplError ?? '');
 
   return (
-    <Page crumbs={['감독관', '고사실', '사진']}>
+    <Page crumbs={['감독관', '고사실', '사진']} className="photo-import-page">
       <SetupHead step={0} title="사진으로 등록" roomName={home.data?.room?.name} />
       <div className="grid-main grid-scan">
         <div className="fields" style={{ gap: 20 }}>

@@ -82,6 +82,8 @@ export interface LayoutResult {
     objects: (LayoutDeskObject | { type: string; object_id?: string })[];
     seats: LayoutSeat[];
     layout: { rows: number; cols: number };
+    /** 책상으로 잡았지만 좌석 격자 칸에 넣지 못한 후보 (교실 좌표 m, 책상 가운데) */
+    unplaced_detections?: { x: number; y: number; score: number }[];
   };
   photos: LayoutPhotoPreview[];
   warnings: string[];

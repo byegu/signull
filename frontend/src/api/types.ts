@@ -8,7 +8,12 @@ export type Role = 'proctor' | 'hq_admin';
 
 /** app_user */
 export interface User {
-  userId: number;
+  userId: number | string;
+  subjectId?: string;
+  examName?: string | null;
+  enrollmentStatus?: 'PENDING' | 'APPROVED' | null;
+  credentialExpiresAt?: string | null;
+  roomIds?: string[];
   name: string;
   email: string;
   organizationName: string;
@@ -37,7 +42,7 @@ export interface LoginHistory {
 
 /** exam */
 export interface Exam {
-  examId: number;
+  examId: number | string;
   name: string;
   examDate: string; // YYYY-MM-DD
 }
@@ -53,7 +58,7 @@ export interface ExamPeriod {
 
 /** exam_room */
 export interface ExamRoom {
-  examRoomId: number;
+  examRoomId: number | string;
   name: string;
   building: string;
   widthM: number;
@@ -134,7 +139,8 @@ export interface RoomLayout {
   sensors: SensorPlacement[];
 }
 
-export type SensorStatus = 'online' | 'offline' | 'connecting';
+/** delayed: 서버 DELAYED — 수집기(노트북)가 받던 데이터가 늦어짐. 연결된 것으로 치지 않는다 (S15P31B104-197) */
+export type SensorStatus = 'online' | 'offline' | 'connecting' | 'delayed';
 
 /** sensor_node */
 export interface SensorNode {
@@ -147,6 +153,10 @@ export interface SensorNode {
   lastSeenAt: string | null;
   /** B-07a 끊긴 센서를 빼고 진행했을 때. 다시 연결되면 비운다 (초안) */
   excluded?: SensorExclusion | null;
+  /** 서버 센서의 DB ID(sensor_node_id). sensorNodeId는 화면용 설치 번호라 저장할 때 이 값을 쓴다 */
+  serverNodeId?: string;
+  /** 서버 장치 UID (예: OBS-B01). MAC 원문이 아니다 */
+  nodeUid?: string;
 }
 
 /** B-07a 센서를 빼는 사유. 리포트에 남는다 */
@@ -171,6 +181,8 @@ export interface SetupStep {
 export interface ProctorHome {
   exam: Exam;
   room: ExamRoom | null;
+  /** 본부가 배정한 고사실 이름. 영상 등록 전(room 이 null)에도 홈 제목에 보인다 */
+  assignedRoomName?: string;
   proctorName: string;
   periods: ExamPeriod[];
   steps: SetupStep[];

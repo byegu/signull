@@ -1,0 +1,6 @@
+# node_wifi (ESP32-C5 DevKitC-1). idf.py set-target esp32c5 후 빌드.
+# Bluetooth 는 쓰지 않는다 (BLE + 엿듣기 동시 사용은 공존 표상 불안정 C1).
+CONFIG_BT_ENABLED=n
+CONFIG_LOG_DEFAULT_LEVEL_WARN=y
+# 콘솔 = 칩 내장 USB (보드의 "USB" 표기 포트)
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y

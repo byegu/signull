@@ -1,0 +1,21 @@
+menu "AI glasses lab: node_gw (BLE gateway)"
+
+    config AIGLASS_FW_NAME
+        string "Firmware name"
+        default "node_gw-0.3.1"
+
+    config AIGLASS_OBSERVER_ID
+        string "Default gateway id"
+        default "OBS-GW-1"
+
+    config AIGLASS_GW_MAX_LINKS
+        int "Maximum sensor links"
+        default 8
+        range 1 16
+
+    config AIGLASS_GW_ITVL_MS
+        int "Default BLE connection interval (ms), start value (GWITVL)"
+        default 100
+        range 8 4000
+
+endmenu

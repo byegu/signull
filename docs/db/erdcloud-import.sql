@@ -132,13 +132,14 @@ CREATE TABLE `event_action` (
     `detection_event_id` BIGINT NOT NULL COMMENT '사건 ID',
     `request_id` VARCHAR(36) NOT NULL COMMENT '중복 방지 요청 ID. UNIQUE(detection_event_id,request_id)',
     `action_type` VARCHAR(30) NOT NULL COMMENT '조치 종류. HQ_ACK / HALLWAY_ACK / RELAY / FIELD_RESULT / CORRECTION',
-    `recorder_operator_id` BIGINT NOT NULL COMMENT '기록한 담당자 ID',
+    `recorder_operator_id` BIGINT NULL COMMENT '기록 담당자 ID',
     `actor_json` JSON NOT NULL COMMENT '실제 수행자·수신자. 이름,역할,담당자 ID(있을 때),전달 채널. 실제 확인자와 기록자를 구분',
     `result_value` VARCHAR(30) NULL COMMENT '현장 결과',
     `note` TEXT NULL COMMENT '메모·정정 사유',
     `corrects_action_id` BIGINT NULL COMMENT '정정 대상 조치 ID. 동일 사건의 기존 조치만 지정; 원본 삭제 금지',
     `acted_at` DATETIME NOT NULL COMMENT '실제 수행 시각',
-    `recorded_at` DATETIME NOT NULL COMMENT '시스템 기록 시각'
+    `recorded_at` DATETIME NOT NULL COMMENT '시스템 기록 시각',
+    `recorder_organization_id` BIGINT NULL COMMENT '기록 기관 ID'
 ) COMMENT = '사건 확인·전달·결과 이력';
 
 CREATE TABLE `sensor_fault` (
@@ -162,6 +163,125 @@ CREATE TABLE `exam_report` (
     `closed_at` DATETIME NOT NULL COMMENT '집계 종료 기준',
     `generated_at` DATETIME NULL COMMENT '생성 시각'
 ) COMMENT = '고사실·교시 리포트';
+
+CREATE TABLE `session_preparation_evidence` (
+    `session_id` BIGINT NOT NULL COMMENT '고사실 세션',
+    `report_id` VARCHAR(36) NOT NULL COMMENT '준비 보고 UUID',
+    `payload_hash` VARCHAR(64) NOT NULL COMMENT '보고 내용 정규화 해시',
+    `config_hash` VARCHAR(64) NOT NULL COMMENT '검사한 구성 해시',
+    `report_json` JSON NOT NULL COMMENT '인증된 노드·두 단계 측정·분석 준비 증거',
+    `accepted_version` INTEGER NOT NULL COMMENT '접수 이후 세션 버전. 최신 증거 선택 기준',
+    `prior_baseline_json` JSON NULL COMMENT '교체 전 기준선 원문 보존. 공개 응답에 포함하지 않음',
+    `accepted_at` DATETIME NOT NULL COMMENT '서비스 서버 접수 시각'
+) COMMENT = '분석 서비스 준비 증거의 불변 이력';
+
+CREATE TABLE `period_control_request` (
+    `request_record_id` BIGINT NOT NULL COMMENT '접수 레코드',
+    `period_id` BIGINT NOT NULL COMMENT '대상 교시',
+    `command_id` VARCHAR(36) NOT NULL COMMENT '교시 범위 클라이언트 명령 UUID',
+    `operation` VARCHAR(10) NOT NULL COMMENT '시작 또는 종료',
+    `generation` BIGINT NOT NULL COMMENT '교시 단조 증가 제어 세대',
+    `payload_hash` VARCHAR(64) NOT NULL COMMENT '요청 동일성 해시',
+    `receipt_json` JSON NOT NULL COMMENT '최초 접수 영수증. 중복 요청에 재사용',
+    `actor_json` JSON NOT NULL COMMENT '접수한 본부 담당자',
+    `accepted_at` DATETIME NOT NULL COMMENT '서비스 서버 접수 시각',
+    `effective_at` DATETIME NULL COMMENT '교시 공통 종료 기준 시각'
+) COMMENT = '교시 제어의 영속 접수';
+
+CREATE TABLE `session_control_command` (
+    `command_id` VARCHAR(36) NOT NULL COMMENT '고정 세션 명령 UUID',
+    `request_record_id` BIGINT NOT NULL COMMENT '부모 교시 접수',
+    `session_id` BIGINT NOT NULL COMMENT '대상 고사실 세션',
+    `generation` BIGINT NOT NULL COMMENT '명령 제어 세대',
+    `config_hash` VARCHAR(64) NOT NULL COMMENT '고정 구성 해시',
+    `operation` VARCHAR(10) NOT NULL COMMENT '시작 또는 종료',
+    `state` VARCHAR(20) NOT NULL COMMENT '전송·적용 상태. 세션 진행 상태와 구분',
+    `payload_json` JSON NOT NULL COMMENT '재전송해도 바뀌지 않는 명령 본문',
+    `attempts` INTEGER NOT NULL COMMENT '전체 전송 시도 횟수',
+    `round_attempts` INTEGER NOT NULL COMMENT '마지막 수동 재시도 이후 횟수',
+    `next_attempt_at` DATETIME NOT NULL COMMENT '다음 전송 또는 ACK 대기 만료',
+    `lease_id` VARCHAR(36) NULL COMMENT '전송 작업자 임대 UUID',
+    `lease_until` DATETIME NULL COMMENT '임대 만료. 서버 재시작 후 회수',
+    `last_error` VARCHAR(64) NULL COMMENT '안전한 전송·적용 오류 코드',
+    `result_hash` VARCHAR(64) NULL COMMENT '확정 적용 결과 동일성 해시',
+    `result_json` JSON NULL COMMENT '인증된 결과. 원시 관측과 자격은 제외',
+    `created_at` DATETIME NOT NULL COMMENT '서비스 서버 명령 생성 시각'
+) COMMENT = '세션별 전송·적용 명령';
+
+CREATE TABLE `exam_room_cloud` (
+    `exam_room_id` BIGINT NOT NULL COMMENT '고사실',
+    `point_count` INTEGER NOT NULL COMMENT '점 수',
+    `positions` LONGBLOB NOT NULL COMMENT '점 좌표 int16 little-endian mm (x 오른쪽, y 뒤쪽, z 위) × 점 수',
+    `colors` LONGBLOB NOT NULL COMMENT '점 색 uint8 RGB × 점 수',
+    `board_json` JSON NULL COMMENT '앞 칠판 가운데 [x, y] m (못 찾으면 null)',
+    `updated_at` DATETIME NOT NULL COMMENT '마지막 저장 시각'
+) COMMENT = '영상 등록으로 재구성한 고사실 3D 점군 (화면 배경용, 분석 입력 아님)';
+
+CREATE TABLE `exam_invitation` (
+    `exam_id` BIGINT NOT NULL COMMENT '초대를 발급한 시험',
+    `code_digest` VARCHAR(64) NOT NULL COMMENT '정규화한 공용 초대 코드의 SHA-256 다이제스트',
+    `issued_by` BIGINT NOT NULL COMMENT '현재 초대를 발급한 기관 계정',
+    `issued_at` DATETIME NOT NULL COMMENT '현재 초대 발급 시각',
+    `expires_at` DATETIME NOT NULL COMMENT '현재 초대 만료 시각',
+    `revoked_at` DATETIME NULL COMMENT '현재 초대 폐기 시각. 유효하면 NULL'
+) COMMENT = '시험별 현재 공용 초대. 원문 대신 SHA-256 다이제스트만 보관';
+
+CREATE TABLE `exam_proctor_registration` (
+    `operator_id` BIGINT NOT NULL COMMENT '시험 소속 감독관',
+    `status` VARCHAR(20) NOT NULL COMMENT 'PENDING 승인 대기, APPROVED 승인, REVOKED 해제',
+    `code_digest` VARCHAR(64) NOT NULL COMMENT '정규화한 개인 접속 코드의 SHA-256 다이제스트',
+    `credential_version` VARCHAR(36) NOT NULL COMMENT '코드 재발급과 해제 시 교체하는 JWT 자격 버전',
+    `created_at` DATETIME NOT NULL COMMENT '최초 등록 시각',
+    `expires_at` DATETIME NOT NULL COMMENT '현재 개인 자격 만료 시각',
+    `version` INTEGER NOT NULL COMMENT '본부 관리 요청의 낙관적 잠금 버전',
+    `changed_by` BIGINT NULL COMMENT '마지막 승인·해제·개인 코드 재발급을 실행한 기관 계정. 최초 가입은 NULL',
+    `updated_at` DATETIME NOT NULL COMMENT '가입 또는 마지막 관리 변경 시각'
+) COMMENT = '공개 초대 가입 감독관의 승인 상태와 개인 자격. 동명이인 허용';
+
+CREATE TABLE `sensor_ingest_batch` (
+    `batch_id` BIGINT NOT NULL COMMENT '묶음 ID',
+    `gateway_id` VARCHAR(32) NOT NULL COMMENT '현장 게이트웨이 ID. MQTT 토픽의 gatewayId',
+    `gw_boot_id` VARCHAR(32) NOT NULL COMMENT '게이트웨이 프로세스 시작마다 바뀌는 값',
+    `seq` BIGINT NOT NULL COMMENT '같은 gw_boot_id 안에서 PUBLISH 마다 1씩 늘어나는 번호',
+    `data_kind` VARCHAR(20) NOT NULL COMMENT 'LIVE 실장비, REPLAY 저장 로그 재생, SYNTHETIC 시뮬레이터',
+    `record_file` VARCHAR(128) NOT NULL COMMENT '게이트웨이 로컬 JSONL 파일 이름(경로 없음). 원본 추적용',
+    `record_from` BIGINT NOT NULL COMMENT '이 묶음 첫 원소의 JSONL 줄 번호(0부터)',
+    `published_at` DATETIME NOT NULL COMMENT '게이트웨이 발행 시각(t_publish_ms)',
+    `received_at` DATETIME NOT NULL COMMENT '서비스 서버 수신 시각',
+    `item_count` INTEGER NOT NULL COMMENT '묶음의 원소 수',
+    `accepted_count` INTEGER NOT NULL COMMENT '검증을 통과해 새로 저장한 원소 수',
+    `overlapped_count` INTEGER NOT NULL COMMENT '재발행 겹침으로 이미 저장된 줄이라 버린 원소 수',
+    `rejected_count` INTEGER NOT NULL COMMENT '검증에서 거부한 원소 수',
+    `missing_before` BIGINT NOT NULL COMMENT '같은 gw_boot_id 의 직전 최대 seq 와 사이에 빠진 묶음 수(게이트웨이 끊김)',
+    `request_hash` VARCHAR(64) NOT NULL COMMENT '요청 본문 SHA-256. 같은 키에 다른 내용이 오면 거부'
+) COMMENT = '분석 서버가 넘긴 게이트웨이 MQTT up 묶음 하나. (gateway_id, gw_boot_id, seq) 로 재전송을 한 번만 받는다';
+
+CREATE TABLE `sensor_ingest_message` (
+    `message_id` BIGINT NOT NULL COMMENT '저장 원소 ID',
+    `batch_id` BIGINT NOT NULL COMMENT '처음 이 줄을 받은 묶음',
+    `gateway_id` VARCHAR(32) NOT NULL COMMENT '게이트웨이 ID. 재발행 겹침 판정 키',
+    `record_file` VARCHAR(128) NOT NULL COMMENT '게이트웨이 JSONL 파일 이름. 재발행 겹침 판정 키',
+    `record_line` BIGINT NOT NULL COMMENT '게이트웨이 JSONL 줄 번호. 원본 로그 추적·재발행 겹침 판정 키',
+    `src` VARCHAR(20) NOT NULL COMMENT 'session·node·dgram·marker·pin',
+    `msg_type` VARCHAR(20) NOT NULL COMMENT 'src=node 이면 펌웨어 msg.type(obs·hb 등), 아니면 src',
+    `sensor_node_id` BIGINT NULL COMMENT 'observer_id 가 등록 센서이면 그 센서',
+    `node_uid` VARCHAR(100) NULL COMMENT '원소의 observer_id(장치 ID). 기기 주소 원문이 아님',
+    `device_boot_id` VARCHAR(32) NULL COMMENT '센서 boot_id',
+    `device_ms` BIGINT NULL COMMENT '측정 시각: 센서 부팅 후 ms(t_dev_ms). 절대 시각이 아님',
+    `gateway_at` DATETIME NOT NULL COMMENT '게이트웨이 수신 시각(t_host_ms)',
+    `body` JSON NOT NULL COMMENT '게이트웨이 JSONL 원소 원본. 금지 키·MAC 형태 값이 없는 것만 저장'
+) COMMENT = '검증을 통과한 게이트웨이 JSONL 원소 하나. 측정·게이트웨이·서버 수신 시각을 따로 보존한다';
+
+CREATE TABLE `sensor_ingest_rejection` (
+    `rejection_id` BIGINT NOT NULL COMMENT '거부 기록 ID',
+    `batch_id` BIGINT NULL COMMENT '원소 거부면 그 묶음, 묶음 전체 거부면 NULL',
+    `gateway_id` VARCHAR(32) NULL COMMENT '형식이 맞을 때만 기록',
+    `record_file` VARCHAR(128) NULL COMMENT '원소 거부면 그 게이트웨이 JSONL 파일 이름. 원본 줄 추적용',
+    `record_line` BIGINT NULL COMMENT '원소 거부면 JSONL 줄 번호',
+    `reason` VARCHAR(40) NOT NULL COMMENT '거부 이유 코드(docs/sensor-ingest-api.md)',
+    `node_uid` VARCHAR(100) NULL COMMENT '형식이 맞는 observer_id 만 기록',
+    `received_at` DATETIME NOT NULL COMMENT '서비스 서버 수신 시각'
+) COMMENT = '저장하지 않은 묶음·원소와 그 이유. 원본 내용은 남기지 않는다';
 
 ALTER TABLE organization ADD CONSTRAINT pk_organization PRIMARY KEY (organization_id);
 ALTER TABLE exam ADD CONSTRAINT pk_exam PRIMARY KEY (exam_id);
@@ -206,3 +326,33 @@ ALTER TABLE operator_room ADD CONSTRAINT uq_operator_room UNIQUE (operator_id, e
 ALTER TABLE detection_event ADD CONSTRAINT uq_detection_event UNIQUE (session_id, source_event_id);
 ALTER TABLE event_action ADD CONSTRAINT uq_event_action UNIQUE (detection_event_id, request_id);
 ALTER TABLE exam_report ADD CONSTRAINT uq_exam_report UNIQUE (session_id, revision_no);
+ALTER TABLE session_preparation_evidence ADD CONSTRAINT pk_preparation_evidence PRIMARY KEY (report_id);
+ALTER TABLE session_preparation_evidence ADD CONSTRAINT fk_evidence_session FOREIGN KEY (session_id) REFERENCES exam_room_session (session_id);
+ALTER TABLE session_preparation_evidence ADD CONSTRAINT uq_evidence_version UNIQUE (session_id, accepted_version);
+ALTER TABLE period_control_request ADD CONSTRAINT pk_control_request PRIMARY KEY (request_record_id);
+ALTER TABLE period_control_request ADD CONSTRAINT fk_control_request_period FOREIGN KEY (period_id) REFERENCES exam_period (period_id);
+ALTER TABLE period_control_request ADD CONSTRAINT uq_control_request_id UNIQUE (period_id, command_id);
+ALTER TABLE period_control_request ADD CONSTRAINT uq_control_generation UNIQUE (period_id, generation);
+ALTER TABLE session_control_command ADD CONSTRAINT pk_control_command PRIMARY KEY (command_id);
+ALTER TABLE session_control_command ADD CONSTRAINT fk_command_request FOREIGN KEY (request_record_id) REFERENCES period_control_request (request_record_id);
+ALTER TABLE session_control_command ADD CONSTRAINT fk_command_session FOREIGN KEY (session_id) REFERENCES exam_room_session (session_id);
+ALTER TABLE session_control_command ADD CONSTRAINT uq_command_target UNIQUE (request_record_id, session_id);
+ALTER TABLE exam_room_cloud ADD CONSTRAINT pk_exam_room_cloud PRIMARY KEY (exam_room_id);
+ALTER TABLE exam_room_cloud ADD CONSTRAINT fk_cloud_room FOREIGN KEY (exam_room_id) REFERENCES exam_room (exam_room_id) ON DELETE CASCADE;
+ALTER TABLE event_action ADD CONSTRAINT fk_event_action_recorder_organization FOREIGN KEY (recorder_organization_id) REFERENCES organization (organization_id);
+ALTER TABLE exam_invitation ADD CONSTRAINT pk_exam_invitation PRIMARY KEY (exam_id);
+ALTER TABLE exam_invitation ADD CONSTRAINT fk_exam_invitation_exam FOREIGN KEY (exam_id) REFERENCES exam (exam_id);
+ALTER TABLE exam_invitation ADD CONSTRAINT fk_exam_invitation_issuer FOREIGN KEY (issued_by) REFERENCES organization (organization_id);
+ALTER TABLE exam_invitation ADD CONSTRAINT uq_exam_invitation_digest UNIQUE (code_digest);
+ALTER TABLE exam_proctor_registration ADD CONSTRAINT pk_exam_proctor_registration PRIMARY KEY (operator_id);
+ALTER TABLE exam_proctor_registration ADD CONSTRAINT fk_exam_proctor_registration_operator FOREIGN KEY (operator_id) REFERENCES exam_operator (operator_id);
+ALTER TABLE exam_proctor_registration ADD CONSTRAINT fk_exam_proctor_registration_actor FOREIGN KEY (changed_by) REFERENCES organization (organization_id);
+ALTER TABLE exam_proctor_registration ADD CONSTRAINT uq_exam_proctor_registration_digest UNIQUE (code_digest);
+ALTER TABLE sensor_ingest_batch ADD CONSTRAINT pk_sensor_ingest_batch PRIMARY KEY (batch_id);
+ALTER TABLE sensor_ingest_batch ADD CONSTRAINT uq_sensor_ingest_batch_key UNIQUE (gateway_id, gw_boot_id, seq);
+ALTER TABLE sensor_ingest_message ADD CONSTRAINT pk_sensor_ingest_message PRIMARY KEY (message_id);
+ALTER TABLE sensor_ingest_message ADD CONSTRAINT fk_sensor_ingest_message_batch FOREIGN KEY (batch_id) REFERENCES sensor_ingest_batch (batch_id);
+ALTER TABLE sensor_ingest_message ADD CONSTRAINT fk_sensor_ingest_message_node FOREIGN KEY (sensor_node_id) REFERENCES sensor_node (sensor_node_id);
+ALTER TABLE sensor_ingest_message ADD CONSTRAINT uq_sensor_ingest_message_line UNIQUE (gateway_id, record_file, record_line);
+ALTER TABLE sensor_ingest_rejection ADD CONSTRAINT pk_sensor_ingest_rejection PRIMARY KEY (rejection_id);
+ALTER TABLE sensor_ingest_rejection ADD CONSTRAINT fk_sensor_ingest_rejection_batch FOREIGN KEY (batch_id) REFERENCES sensor_ingest_batch (batch_id);

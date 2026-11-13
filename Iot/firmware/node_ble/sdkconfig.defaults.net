@@ -1,0 +1,9 @@
+# node_ble + Wi-Fi 전송(단독 동작, XIAO ESP32-C3). 빌드:
+#   idf.py -B build_c3net -DSDKCONFIG=sdkconfig.c3net -DIDF_TARGET=esp32c3 \
+#          -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.net" build
+CONFIG_AIGLASS_NET_UPLINK=y
+CONFIG_AIGLASS_FW_NAME="node_ble-0.5.6-net"
+# Wi-Fi + NimBLE 로 앱이 1 MB 를 넘을 수 있어 큰 단일 앱 파티션
+CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE=y
+# 0.5.3: 보드는 거의 받지 않는다 → 고정 수신 버퍼를 줄여 힙(동적 송신 버퍼용)을 남긴다
+CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=6

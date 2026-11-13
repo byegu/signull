@@ -415,3 +415,288 @@ COMMENT ON COLUMN exam_report.summary_json IS '집계·조건·기록 스냅샷.
 COMMENT ON COLUMN exam_report.pdf_key IS 'PDF 파일 경로';
 COMMENT ON COLUMN exam_report.closed_at IS '집계 종료 기준';
 COMMENT ON COLUMN exam_report.generated_at IS '생성 시각';
+
+CREATE TABLE session_preparation_evidence (
+    session_id BIGINT NOT NULL,
+    report_id UUID NOT NULL,
+    payload_hash VARCHAR(64) NOT NULL,
+    config_hash VARCHAR(64) NOT NULL,
+    report_json JSONB NOT NULL,
+    accepted_version INTEGER NOT NULL,
+    prior_baseline_json JSONB,
+    accepted_at TIMESTAMPTZ NOT NULL
+);
+CREATE TABLE period_control_request (
+    request_record_id BIGSERIAL NOT NULL,
+    period_id BIGINT NOT NULL,
+    command_id UUID NOT NULL,
+    operation VARCHAR(10) NOT NULL,
+    generation BIGINT NOT NULL,
+    payload_hash VARCHAR(64) NOT NULL,
+    receipt_json JSONB NOT NULL,
+    actor_json JSONB NOT NULL,
+    accepted_at TIMESTAMPTZ NOT NULL,
+    effective_at TIMESTAMPTZ
+);
+CREATE TABLE session_control_command (
+    command_id UUID NOT NULL,
+    request_record_id BIGINT NOT NULL,
+    session_id BIGINT NOT NULL,
+    generation BIGINT NOT NULL,
+    config_hash VARCHAR(64) NOT NULL,
+    operation VARCHAR(10) NOT NULL,
+    state VARCHAR(20) NOT NULL,
+    payload_json JSONB NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    round_attempts INTEGER NOT NULL DEFAULT 0,
+    next_attempt_at TIMESTAMPTZ NOT NULL,
+    lease_id UUID,
+    lease_until TIMESTAMPTZ,
+    last_error VARCHAR(64),
+    result_hash VARCHAR(64),
+    result_json JSONB,
+    created_at TIMESTAMPTZ NOT NULL
+);
+ALTER TABLE session_preparation_evidence ADD CONSTRAINT pk_preparation_evidence PRIMARY KEY (report_id);
+ALTER TABLE session_preparation_evidence ADD CONSTRAINT fk_evidence_session FOREIGN KEY (session_id) REFERENCES exam_room_session (session_id);
+ALTER TABLE session_preparation_evidence ADD CONSTRAINT uq_evidence_version UNIQUE (session_id, accepted_version);
+ALTER TABLE period_control_request ADD CONSTRAINT pk_control_request PRIMARY KEY (request_record_id);
+ALTER TABLE period_control_request ADD CONSTRAINT fk_control_request_period FOREIGN KEY (period_id) REFERENCES exam_period (period_id);
+ALTER TABLE period_control_request ADD CONSTRAINT uq_control_request_id UNIQUE (period_id, command_id);
+ALTER TABLE period_control_request ADD CONSTRAINT uq_control_generation UNIQUE (period_id, generation);
+ALTER TABLE session_control_command ADD CONSTRAINT pk_control_command PRIMARY KEY (command_id);
+ALTER TABLE session_control_command ADD CONSTRAINT fk_command_request FOREIGN KEY (request_record_id) REFERENCES period_control_request (request_record_id);
+ALTER TABLE session_control_command ADD CONSTRAINT fk_command_session FOREIGN KEY (session_id) REFERENCES exam_room_session (session_id);
+ALTER TABLE session_control_command ADD CONSTRAINT uq_command_target UNIQUE (request_record_id, session_id);
+ALTER TABLE session_preparation_evidence ADD CONSTRAINT ck_evidence_json CHECK (jsonb_typeof(report_json) = 'object');
+ALTER TABLE period_control_request ADD CONSTRAINT ck_request_operation CHECK (operation IN ('START','STOP'));
+ALTER TABLE period_control_request ADD CONSTRAINT ck_request_generation CHECK (generation > 0);
+ALTER TABLE period_control_request ADD CONSTRAINT ck_request_json CHECK (jsonb_typeof(receipt_json) = 'object' AND jsonb_typeof(actor_json) = 'object');
+ALTER TABLE period_control_request ADD CONSTRAINT ck_request_cutoff CHECK ((operation = 'STOP') = (effective_at IS NOT NULL));
+ALTER TABLE session_control_command ADD CONSTRAINT ck_command_state CHECK (state IN ('QUEUED','WAITING_ACK','APPLIED','FAILED','SUPERSEDED'));
+ALTER TABLE session_control_command ADD CONSTRAINT ck_command_operation CHECK (operation IN ('START','STOP'));
+ALTER TABLE session_control_command ADD CONSTRAINT ck_command_counts CHECK (generation > 0 AND attempts >= 0 AND round_attempts >= 0);
+ALTER TABLE session_control_command ADD CONSTRAINT ck_command_json CHECK (jsonb_typeof(payload_json) = 'object' AND (result_json IS NULL OR jsonb_typeof(result_json) = 'object'));
+CREATE INDEX ix_control_request_period ON period_control_request (period_id, generation DESC);
+CREATE INDEX ix_command_pending ON session_control_command (next_attempt_at) WHERE state IN ('QUEUED','WAITING_ACK');
+CREATE INDEX ix_command_session ON session_control_command (session_id, generation DESC);
+COMMENT ON TABLE session_preparation_evidence IS '분석 서비스 준비 증거의 불변 이력';
+COMMENT ON COLUMN session_preparation_evidence.session_id IS '고사실 세션';
+COMMENT ON COLUMN session_preparation_evidence.report_id IS '준비 보고 UUID';
+COMMENT ON COLUMN session_preparation_evidence.payload_hash IS '보고 내용 정규화 해시';
+COMMENT ON COLUMN session_preparation_evidence.config_hash IS '검사한 구성 해시';
+COMMENT ON COLUMN session_preparation_evidence.report_json IS '인증된 노드·두 단계 측정·분석 준비 증거';
+COMMENT ON COLUMN session_preparation_evidence.accepted_version IS '접수 이후 세션 버전. 최신 증거 선택 기준';
+COMMENT ON COLUMN session_preparation_evidence.prior_baseline_json IS '교체 전 기준선 원문 보존. 공개 응답에 포함하지 않음';
+COMMENT ON COLUMN session_preparation_evidence.accepted_at IS '서비스 서버 접수 시각';
+COMMENT ON TABLE period_control_request IS '교시 제어의 영속 접수';
+COMMENT ON COLUMN period_control_request.request_record_id IS '접수 레코드';
+COMMENT ON COLUMN period_control_request.period_id IS '대상 교시';
+COMMENT ON COLUMN period_control_request.command_id IS '교시 범위 클라이언트 명령 UUID';
+COMMENT ON COLUMN period_control_request.operation IS '시작 또는 종료';
+COMMENT ON COLUMN period_control_request.generation IS '교시 단조 증가 제어 세대';
+COMMENT ON COLUMN period_control_request.payload_hash IS '요청 동일성 해시';
+COMMENT ON COLUMN period_control_request.receipt_json IS '최초 접수 영수증. 중복 요청에 재사용';
+COMMENT ON COLUMN period_control_request.actor_json IS '접수한 본부 담당자';
+COMMENT ON COLUMN period_control_request.accepted_at IS '서비스 서버 접수 시각';
+COMMENT ON COLUMN period_control_request.effective_at IS '교시 공통 종료 기준 시각';
+COMMENT ON TABLE session_control_command IS '세션별 전송·적용 명령';
+COMMENT ON COLUMN session_control_command.command_id IS '고정 세션 명령 UUID';
+COMMENT ON COLUMN session_control_command.request_record_id IS '부모 교시 접수';
+COMMENT ON COLUMN session_control_command.session_id IS '대상 고사실 세션';
+COMMENT ON COLUMN session_control_command.generation IS '명령 제어 세대';
+COMMENT ON COLUMN session_control_command.config_hash IS '고정 구성 해시';
+COMMENT ON COLUMN session_control_command.operation IS '시작 또는 종료';
+COMMENT ON COLUMN session_control_command.state IS '전송·적용 상태. 세션 진행 상태와 구분';
+COMMENT ON COLUMN session_control_command.payload_json IS '재전송해도 바뀌지 않는 명령 본문';
+COMMENT ON COLUMN session_control_command.attempts IS '전체 전송 시도 횟수';
+COMMENT ON COLUMN session_control_command.round_attempts IS '마지막 수동 재시도 이후 횟수';
+COMMENT ON COLUMN session_control_command.next_attempt_at IS '다음 전송 또는 ACK 대기 만료';
+COMMENT ON COLUMN session_control_command.lease_id IS '전송 작업자 임대 UUID';
+COMMENT ON COLUMN session_control_command.lease_until IS '임대 만료. 서버 재시작 후 회수';
+COMMENT ON COLUMN session_control_command.last_error IS '안전한 전송·적용 오류 코드';
+COMMENT ON COLUMN session_control_command.result_hash IS '확정 적용 결과 동일성 해시';
+COMMENT ON COLUMN session_control_command.result_json IS '인증된 결과. 원시 관측과 자격은 제외';
+COMMENT ON COLUMN session_control_command.created_at IS '서비스 서버 명령 생성 시각';
+
+CREATE TABLE exam_room_cloud (
+    exam_room_id BIGINT NOT NULL,
+    point_count INTEGER NOT NULL,
+    positions BYTEA NOT NULL,
+    colors BYTEA NOT NULL,
+    board_json JSONB,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+ALTER TABLE exam_room_cloud ADD CONSTRAINT pk_exam_room_cloud PRIMARY KEY (exam_room_id);
+ALTER TABLE exam_room_cloud ADD CONSTRAINT fk_cloud_room FOREIGN KEY (exam_room_id) REFERENCES exam_room (exam_room_id) ON DELETE CASCADE;
+ALTER TABLE exam_room_cloud ADD CONSTRAINT ck_cloud_size CHECK (point_count > 0 AND octet_length(positions) = point_count * 6 AND octet_length(colors) = point_count * 3);
+ALTER TABLE exam_room_cloud ADD CONSTRAINT ck_cloud_board CHECK (board_json IS NULL OR jsonb_typeof(board_json) = 'array');
+
+COMMENT ON TABLE exam_room_cloud IS '영상 등록으로 재구성한 고사실 3D 점군 (화면 배경용, 분석 입력 아님)';
+COMMENT ON COLUMN exam_room_cloud.exam_room_id IS '고사실';
+COMMENT ON COLUMN exam_room_cloud.point_count IS '점 수';
+COMMENT ON COLUMN exam_room_cloud.positions IS '점 좌표 int16 little-endian mm (x 오른쪽, y 뒤쪽, z 위) × 점 수';
+COMMENT ON COLUMN exam_room_cloud.colors IS '점 색 uint8 RGB × 점 수';
+COMMENT ON COLUMN exam_room_cloud.board_json IS '앞 칠판 가운데 [x, y] m (못 찾으면 null)';
+COMMENT ON COLUMN exam_room_cloud.updated_at IS '마지막 저장 시각';
+
+-- 기관 계정이 본부이며 기존 담당자 기록은 원본 그대로 유지합니다.
+ALTER TABLE event_action ADD COLUMN recorder_organization_id BIGINT;
+ALTER TABLE event_action ALTER COLUMN recorder_operator_id DROP NOT NULL;
+ALTER TABLE event_action ADD CONSTRAINT fk_event_action_recorder_organization FOREIGN KEY (recorder_organization_id) REFERENCES organization (organization_id);
+ALTER TABLE event_action ADD CONSTRAINT ck_event_action_single_recorder CHECK ((recorder_operator_id IS NOT NULL) <> (recorder_organization_id IS NOT NULL));
+COMMENT ON COLUMN event_action.recorder_organization_id IS '기록 기관 ID';
+COMMENT ON COLUMN event_action.recorder_operator_id IS '기록 담당자 ID';
+
+CREATE TABLE exam_invitation (
+    exam_id BIGINT NOT NULL,
+    code_digest VARCHAR(64) NOT NULL,
+    issued_by BIGINT NOT NULL,
+    issued_at TIMESTAMPTZ NOT NULL,
+    expires_at TIMESTAMPTZ NOT NULL,
+    revoked_at TIMESTAMPTZ
+);
+
+CREATE TABLE exam_proctor_registration (
+    operator_id BIGINT NOT NULL,
+    status VARCHAR(20) NOT NULL,
+    code_digest VARCHAR(64) NOT NULL,
+    credential_version UUID NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL,
+    expires_at TIMESTAMPTZ NOT NULL,
+    version INTEGER NOT NULL DEFAULT 0,
+    changed_by BIGINT,
+    updated_at TIMESTAMPTZ NOT NULL
+);
+
+ALTER TABLE exam_invitation ADD CONSTRAINT pk_exam_invitation PRIMARY KEY (exam_id);
+ALTER TABLE exam_invitation ADD CONSTRAINT fk_exam_invitation_exam FOREIGN KEY (exam_id) REFERENCES exam (exam_id);
+ALTER TABLE exam_invitation ADD CONSTRAINT fk_exam_invitation_issuer FOREIGN KEY (issued_by) REFERENCES organization (organization_id);
+ALTER TABLE exam_invitation ADD CONSTRAINT uq_exam_invitation_digest UNIQUE (code_digest);
+ALTER TABLE exam_invitation ADD CONSTRAINT ck_exam_invitation_digest CHECK (code_digest ~ '^[0-9a-f]{64}$');
+ALTER TABLE exam_proctor_registration ADD CONSTRAINT pk_exam_proctor_registration PRIMARY KEY (operator_id);
+ALTER TABLE exam_proctor_registration ADD CONSTRAINT fk_exam_proctor_registration_operator FOREIGN KEY (operator_id) REFERENCES exam_operator (operator_id);
+ALTER TABLE exam_proctor_registration ADD CONSTRAINT fk_exam_proctor_registration_actor FOREIGN KEY (changed_by) REFERENCES organization (organization_id);
+ALTER TABLE exam_proctor_registration ADD CONSTRAINT uq_exam_proctor_registration_digest UNIQUE (code_digest);
+ALTER TABLE exam_proctor_registration ADD CONSTRAINT ck_exam_proctor_registration_digest CHECK (code_digest ~ '^[0-9a-f]{64}$');
+ALTER TABLE exam_proctor_registration ADD CONSTRAINT ck_exam_proctor_registration_status CHECK (status IN ('PENDING','APPROVED','REVOKED'));
+ALTER TABLE exam_proctor_registration ADD CONSTRAINT ck_exam_proctor_registration_version CHECK (version >= 0);
+
+COMMENT ON TABLE exam_invitation IS '시험별 현재 공용 초대. 원문 대신 SHA-256 다이제스트만 보관';
+COMMENT ON COLUMN exam_invitation.exam_id IS '초대를 발급한 시험';
+COMMENT ON COLUMN exam_invitation.code_digest IS '정규화한 공용 초대 코드의 SHA-256 다이제스트';
+COMMENT ON COLUMN exam_invitation.issued_by IS '현재 초대를 발급한 기관 계정';
+COMMENT ON COLUMN exam_invitation.issued_at IS '현재 초대 발급 시각';
+COMMENT ON COLUMN exam_invitation.expires_at IS '현재 초대 만료 시각';
+COMMENT ON COLUMN exam_invitation.revoked_at IS '현재 초대 폐기 시각. 유효하면 NULL';
+COMMENT ON TABLE exam_proctor_registration IS '공개 초대 가입 감독관의 승인 상태와 개인 자격. 동명이인 허용';
+COMMENT ON COLUMN exam_proctor_registration.operator_id IS '시험 소속 감독관';
+COMMENT ON COLUMN exam_proctor_registration.status IS 'PENDING 승인 대기, APPROVED 승인, REVOKED 해제';
+COMMENT ON COLUMN exam_proctor_registration.code_digest IS '정규화한 개인 접속 코드의 SHA-256 다이제스트';
+COMMENT ON COLUMN exam_proctor_registration.credential_version IS '코드 재발급과 해제 시 교체하는 JWT 자격 버전';
+COMMENT ON COLUMN exam_proctor_registration.created_at IS '최초 등록 시각';
+COMMENT ON COLUMN exam_proctor_registration.expires_at IS '현재 개인 자격 만료 시각';
+COMMENT ON COLUMN exam_proctor_registration.version IS '본부 관리 요청의 낙관적 잠금 버전';
+COMMENT ON COLUMN exam_proctor_registration.changed_by IS '마지막 승인·해제·개인 코드 재발급을 실행한 기관 계정. 최초 가입은 NULL';
+COMMENT ON COLUMN exam_proctor_registration.updated_at IS '가입 또는 마지막 관리 변경 시각';
+
+CREATE TABLE sensor_ingest_batch (
+    batch_id BIGSERIAL NOT NULL,
+    gateway_id VARCHAR(32) NOT NULL,
+    gw_boot_id VARCHAR(32) NOT NULL,
+    seq BIGINT NOT NULL,
+    data_kind VARCHAR(20) NOT NULL,
+    record_file VARCHAR(128) NOT NULL,
+    record_from BIGINT NOT NULL,
+    published_at TIMESTAMPTZ NOT NULL,
+    received_at TIMESTAMPTZ NOT NULL,
+    item_count INTEGER NOT NULL,
+    accepted_count INTEGER NOT NULL,
+    overlapped_count INTEGER NOT NULL,
+    rejected_count INTEGER NOT NULL,
+    missing_before BIGINT NOT NULL,
+    request_hash VARCHAR(64) NOT NULL
+);
+
+CREATE TABLE sensor_ingest_message (
+    message_id BIGSERIAL NOT NULL,
+    batch_id BIGINT NOT NULL,
+    gateway_id VARCHAR(32) NOT NULL,
+    record_file VARCHAR(128) NOT NULL,
+    record_line BIGINT NOT NULL,
+    src VARCHAR(20) NOT NULL,
+    msg_type VARCHAR(20) NOT NULL,
+    sensor_node_id BIGINT,
+    node_uid VARCHAR(100),
+    device_boot_id VARCHAR(32),
+    device_ms BIGINT,
+    gateway_at TIMESTAMPTZ NOT NULL,
+    body JSONB NOT NULL
+);
+
+CREATE TABLE sensor_ingest_rejection (
+    rejection_id BIGSERIAL NOT NULL,
+    batch_id BIGINT,
+    gateway_id VARCHAR(32),
+    record_file VARCHAR(128),
+    record_line BIGINT,
+    reason VARCHAR(40) NOT NULL,
+    node_uid VARCHAR(100),
+    received_at TIMESTAMPTZ NOT NULL
+);
+
+ALTER TABLE sensor_ingest_batch ADD CONSTRAINT pk_sensor_ingest_batch PRIMARY KEY (batch_id);
+ALTER TABLE sensor_ingest_batch ADD CONSTRAINT uq_sensor_ingest_batch_key UNIQUE (gateway_id, gw_boot_id, seq);
+ALTER TABLE sensor_ingest_batch ADD CONSTRAINT ck_sensor_ingest_batch_kind CHECK (data_kind IN ('LIVE','REPLAY','SYNTHETIC'));
+ALTER TABLE sensor_ingest_batch ADD CONSTRAINT ck_sensor_ingest_batch_counts CHECK (seq >= 0 AND record_from >= 0 AND item_count > 0 AND accepted_count >= 0 AND overlapped_count >= 0 AND rejected_count >= 0 AND accepted_count + overlapped_count + rejected_count = item_count AND missing_before >= 0);
+ALTER TABLE sensor_ingest_batch ADD CONSTRAINT ck_sensor_ingest_batch_hash CHECK (request_hash ~ '^[0-9a-f]{64}$');
+ALTER TABLE sensor_ingest_message ADD CONSTRAINT pk_sensor_ingest_message PRIMARY KEY (message_id);
+ALTER TABLE sensor_ingest_message ADD CONSTRAINT fk_sensor_ingest_message_batch FOREIGN KEY (batch_id) REFERENCES sensor_ingest_batch (batch_id);
+ALTER TABLE sensor_ingest_message ADD CONSTRAINT fk_sensor_ingest_message_node FOREIGN KEY (sensor_node_id) REFERENCES sensor_node (sensor_node_id);
+ALTER TABLE sensor_ingest_message ADD CONSTRAINT uq_sensor_ingest_message_line UNIQUE (gateway_id, record_file, record_line);
+ALTER TABLE sensor_ingest_rejection ADD CONSTRAINT pk_sensor_ingest_rejection PRIMARY KEY (rejection_id);
+ALTER TABLE sensor_ingest_rejection ADD CONSTRAINT fk_sensor_ingest_rejection_batch FOREIGN KEY (batch_id) REFERENCES sensor_ingest_batch (batch_id);
+CREATE INDEX ix_sensor_ingest_message_node_time ON sensor_ingest_message (sensor_node_id, gateway_at);
+CREATE INDEX ix_sensor_ingest_rejection_time ON sensor_ingest_rejection (received_at);
+CREATE INDEX ix_sensor_ingest_rejection_line ON sensor_ingest_rejection (gateway_id, record_file, record_line);
+
+COMMENT ON TABLE sensor_ingest_batch IS '분석 서버가 넘긴 게이트웨이 MQTT up 묶음 하나. (gateway_id, gw_boot_id, seq) 로 재전송을 한 번만 받는다';
+COMMENT ON COLUMN sensor_ingest_batch.gateway_id IS '현장 게이트웨이 ID. MQTT 토픽의 gatewayId';
+COMMENT ON COLUMN sensor_ingest_batch.gw_boot_id IS '게이트웨이 프로세스 시작마다 바뀌는 값';
+COMMENT ON COLUMN sensor_ingest_batch.seq IS '같은 gw_boot_id 안에서 PUBLISH 마다 1씩 늘어나는 번호';
+COMMENT ON COLUMN sensor_ingest_batch.data_kind IS 'LIVE 실장비, REPLAY 저장 로그 재생, SYNTHETIC 시뮬레이터';
+COMMENT ON COLUMN sensor_ingest_batch.record_file IS '게이트웨이 로컬 JSONL 파일 이름(경로 없음). 원본 추적용';
+COMMENT ON COLUMN sensor_ingest_batch.record_from IS '이 묶음 첫 원소의 JSONL 줄 번호(0부터)';
+COMMENT ON COLUMN sensor_ingest_batch.published_at IS '게이트웨이 발행 시각(t_publish_ms)';
+COMMENT ON COLUMN sensor_ingest_batch.received_at IS '서비스 서버 수신 시각';
+COMMENT ON COLUMN sensor_ingest_batch.overlapped_count IS '재발행 겹침으로 이미 저장된 줄이라 버린 원소 수';
+COMMENT ON COLUMN sensor_ingest_batch.missing_before IS '같은 gw_boot_id 의 직전 최대 seq 와 사이에 빠진 묶음 수(게이트웨이 끊김)';
+COMMENT ON COLUMN sensor_ingest_batch.request_hash IS '요청 본문 SHA-256. 같은 키에 다른 내용이 오면 거부';
+COMMENT ON TABLE sensor_ingest_message IS '검증을 통과한 게이트웨이 JSONL 원소 하나. 측정·게이트웨이·서버 수신 시각을 따로 보존한다';
+COMMENT ON COLUMN sensor_ingest_message.record_line IS '게이트웨이 JSONL 줄 번호. 원본 로그 추적·재발행 겹침 판정 키';
+COMMENT ON COLUMN sensor_ingest_message.src IS 'session·node·dgram·marker·pin';
+COMMENT ON COLUMN sensor_ingest_message.msg_type IS 'src=node 이면 펌웨어 msg.type(obs·hb 등), 아니면 src';
+COMMENT ON COLUMN sensor_ingest_message.sensor_node_id IS 'observer_id 가 등록 센서이면 그 센서';
+COMMENT ON COLUMN sensor_ingest_message.node_uid IS '원소의 observer_id(장치 ID). 기기 주소 원문이 아님';
+COMMENT ON COLUMN sensor_ingest_message.device_boot_id IS '센서 boot_id';
+COMMENT ON COLUMN sensor_ingest_message.device_ms IS '측정 시각: 센서 부팅 후 ms(t_dev_ms). 절대 시각이 아님';
+COMMENT ON COLUMN sensor_ingest_message.gateway_at IS '게이트웨이 수신 시각(t_host_ms)';
+COMMENT ON COLUMN sensor_ingest_message.body IS '게이트웨이 JSONL 원소 원본. 금지 키·MAC 형태 값이 없는 것만 저장';
+COMMENT ON TABLE sensor_ingest_rejection IS '저장하지 않은 묶음·원소와 그 이유. 원본 내용은 남기지 않는다';
+COMMENT ON COLUMN sensor_ingest_rejection.batch_id IS '원소 거부면 그 묶음, 묶음 전체 거부면 NULL';
+COMMENT ON COLUMN sensor_ingest_rejection.gateway_id IS '형식이 맞을 때만 기록';
+COMMENT ON COLUMN sensor_ingest_rejection.record_file IS '원소 거부면 그 게이트웨이 JSONL 파일 이름. 원본 줄 추적용';
+COMMENT ON COLUMN sensor_ingest_rejection.record_line IS '원소 거부면 JSONL 줄 번호';
+COMMENT ON COLUMN sensor_ingest_rejection.reason IS '거부 이유 코드(docs/sensor-ingest-api.md)';
+COMMENT ON COLUMN sensor_ingest_rejection.node_uid IS '형식이 맞는 observer_id 만 기록';
+COMMENT ON COLUMN sensor_ingest_batch.batch_id IS '묶음 ID';
+COMMENT ON COLUMN sensor_ingest_batch.item_count IS '묶음의 원소 수';
+COMMENT ON COLUMN sensor_ingest_batch.accepted_count IS '검증을 통과해 새로 저장한 원소 수';
+COMMENT ON COLUMN sensor_ingest_batch.rejected_count IS '검증에서 거부한 원소 수';
+COMMENT ON COLUMN sensor_ingest_message.message_id IS '저장 원소 ID';
+COMMENT ON COLUMN sensor_ingest_message.batch_id IS '처음 이 줄을 받은 묶음';
+COMMENT ON COLUMN sensor_ingest_message.gateway_id IS '게이트웨이 ID. 재발행 겹침 판정 키';
+COMMENT ON COLUMN sensor_ingest_message.record_file IS '게이트웨이 JSONL 파일 이름. 재발행 겹침 판정 키';
+COMMENT ON COLUMN sensor_ingest_rejection.rejection_id IS '거부 기록 ID';
+COMMENT ON COLUMN sensor_ingest_rejection.received_at IS '서비스 서버 수신 시각';

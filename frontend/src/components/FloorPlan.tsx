@@ -1,13 +1,19 @@
 import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import type { RoomLayout, Seat, SensorNode, SensorPlacement, WallSegment, Zone } from '../api';
 import { CHAIR_D, CHAIR_GAP, CHAIR_W, DESK_D, DESK_FORWARD, DESK_W, round2 } from '../lib/grid';
+import { visibleZones } from '../lib/zones';
+import { sensorStateText, sensorTone, silentSensorCount } from '../lib/sensorTone';
+import { useFloorScale } from '../lib/useFloorScale';
 
 type DragKind = 'seat' | 'sensor' | 'zone';
 
 export interface FloorHit {
+  /** 원 안에 쓰는 숫자 (사건 번호, 또는 그 좌석에 잡힌 사건 수) */
   no: number;
   xM: number;
   yM: number;
+  /** 감독관이 이미 확인한 신호. 회색으로 멈춰 있고 퍼지지 않는다 */
+  quiet?: boolean;
 }
 
 interface Props {
@@ -25,6 +31,10 @@ interface Props {
   sensorNodes?: SensorNode[];
   zones?: Zone[];
   selectedSeatId?: string | null;
+  /** 여러 좌석을 함께 선택 표시 (배치 편집의 삭제 선택) */
+  selectedSeatIds?: ReadonlySet<string>;
+  /** 끌기가 끝났을 때 (놓았거나 브라우저가 취소했을 때) */
+  onMoveEnd?(): void;
   hits?: FloorHit[];
   /** 끌어서 옮길 수 있는 대상 */
   draggable?: Partial<Record<DragKind, boolean>>;
@@ -34,12 +44,19 @@ interface Props {
   onSeatClick?(seatId: string): void;
   onBackgroundClick?(xM: number, yM: number): void;
   onDraw?(rect: { xM: number; yM: number; wM: number; hM: number }): void;
+  /** 둘레를 강조할 센서 (센서·구역 지정에서 목록과 평면도를 잇는다) */
+  focusSensorId?: number | null;
+  /** 센서를 누르거나 끌어 옮긴 뒤 */
+  onSensorPick?(sensorNodeId: number): void;
+  /** 둘레를 강조할 감지 번호 (기준선 측정에서 기기 목록과 평면도를 잇는다) */
+  focusHitNo?: number | null;
 }
 
 const PAD = 0.45;
 
 /** 배치에서 평면도에 바로 넘길 값 (책상 크기·벽·구역) */
-export const layoutPlanProps = (l: RoomLayout) => ({ deskWM: l.deskWM, deskDM: l.deskDM, walls: l.walls, zones: l.zones });
+// 수거함·감독관 위치는 어느 화면에서도 그리지 않는다 (lib/zones, S15P31B104-200)
+export const layoutPlanProps = (l: RoomLayout) => ({ deskWM: l.deskWM, deskDM: l.deskDM, walls: l.walls, zones: visibleZones(l.zones) });
 /** 감독관이 옮길 수 있는 구역. 나머지(문·창문·고정 구역·장애물)는 스캔 결과라 고정 */
 const MOVABLE_ZONES = new Set(['collection', 'proctor', 'lectern']);
 
@@ -108,11 +125,21 @@ export function FloorPlan(props: Props) {
     }
     const d = drag.current;
     drag.current = null;
+    if (d) props.onMoveEnd?.();
     if (d && !d.moved && d.kind === 'seat') props.onSeatClick?.(d.id);
+    if (d && d.kind === 'sensor') props.onSensorPick?.(Number(d.id));
     if (!d && e.target === e.currentTarget.querySelector('.room-bg')) {
       const p = toRoom(e);
       props.onBackgroundClick?.(round2(clampX(p.x)), round2(clampY(p.y)));
     }
+  };
+
+  /** 터치가 끊기는 등 브라우저가 포인터를 취소하면 끌기·그리기를 끝낸다. 클릭으로 치지 않고 그리던 구역도 만들지 않는다 */
+  const onPointerCancel = () => {
+    setDraft(null);
+    const d = drag.current;
+    drag.current = null;
+    if (d) props.onMoveEnd?.();
   };
 
   const dots = [];
@@ -121,19 +148,33 @@ export function FloorPlan(props: Props) {
   }
 
   const nodeById = new Map(sensorNodes.map((n) => [n.sensorNodeId, n]));
+  // 화면 1px 당 m (--mpp). 글자·칠판 선의 화면 최소 크기에 쓴다 (S15P31B104-206)
+  const scaleStyle = useFloorScale(svgRef, widthM + PAD * 2, depthM + PAD * 2);
+  // 센서가 모두 응답 없으면 센서마다 "응답 없음"을 달지 않는다. 범례 아래 한 줄(SensorLegend)로 알린다
+  const allSilent = silentSensorCount(sensors, sensorNodes) !== null;
 
   return (
     <svg
       ref={svgRef}
       className={`floor ${props.drawing ? 'drawing' : ''}`}
       viewBox={`${-PAD} ${-PAD} ${widthM + PAD * 2} ${depthM + PAD * 2}`}
+      style={scaleStyle}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
+      onPointerCancel={onPointerCancel}
       role="img"
       aria-label={`교실 평면도 ${widthM} × ${depthM} m, 좌석 ${seats.length}개`}
     >
       <rect className="room-bg" x={-PAD} y={-PAD} width={widthM + PAD * 2} height={depthM + PAD * 2} fill="transparent" />
+      {/* 교실 바닥. 기본은 안 보이고, 테두리를 줄인 화면(.room-view)에서만 흰 바닥으로 칠한다 (S15P31B104-206) */}
+      <rect className="room-floor" x={0} y={0} width={widthM} height={depthM} pointerEvents="none" />
+      {/* 고정 구역 빗금 (.room-view 화면에서만 쓴다) */}
+      <defs>
+        <pattern id="floor-hatch" width={0.12} height={0.12} patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+          <line x1={0} y1={0} x2={0} y2={0.12} className="floor-hatch-line" />
+        </pattern>
+      </defs>
       {dots}
       {walls.length > 0 ? (
         walls.map((w, i) => <line key={i} className="wall-line" x1={w.x1} y1={w.y1} x2={w.x2} y2={w.y2} />)
@@ -141,6 +182,10 @@ export function FloorPlan(props: Props) {
         <rect x={0} y={0} width={widthM} height={depthM} fill="none" stroke="#d6d8de" strokeWidth={0.02} pointerEvents="none" />
       )}
       <line className="board" x1={widthM * 0.3} x2={widthM * 0.7} y1={0.06} y2={0.06} />
+      {/* 칠판 이름. 기본은 숨기고 .room-view 화면에서만 보인다 (S15P31B104-206) */}
+      <text className="board-label" x={widthM / 2} y={0.06} dy="1.3em" textAnchor="middle">
+        칠판
+      </text>
 
       {zones.map((z) => {
         if (z.zoneType === 'door' || z.zoneType === 'window') {
@@ -190,7 +235,7 @@ export function FloorPlan(props: Props) {
       {seats.map((s) => (
         <g
           key={s.seatId}
-          className={`seat ${s.seatId === props.selectedSeatId ? 'selected' : ''} ${props.alertSeatIds?.has(s.seatId) ? 'alert' : ''} ${draggable.seat ? 'draggable' : ''}`}
+          className={`seat ${s.seatId === props.selectedSeatId || props.selectedSeatIds?.has(s.seatId) ? 'selected' : ''} ${props.alertSeatIds?.has(s.seatId) ? 'alert' : ''} ${draggable.seat ? 'draggable' : ''}`}
           onPointerDown={draggable.seat ? startDrag('seat', s.seatId, s.posXM, s.posYM) : undefined}
           onClick={!draggable.seat && props.onSeatClick ? () => props.onSeatClick!(s.seatId) : undefined}
         >
@@ -217,6 +262,8 @@ export function FloorPlan(props: Props) {
             className={`sensor ${draggable.sensor ? 'grab' : ''}`}
             // 옮길 수 없는 화면에서는 센서 표시가 아래 좌석 클릭·끌기를 막지 않게 한다
             style={draggable.sensor ? undefined : { pointerEvents: 'none' }}
+            // 연결 상태별 모양은 index.css 의 .sensor[data-tone] (S15P31B104-206)
+            data-tone={sensorTone(node) ?? undefined}
             onPointerDown={startDrag('sensor', String(p.sensorNodeId), p.posXM, p.posYM)}
           >
             {!compact && <circle className="sensor-ring" cx={p.posXM} cy={p.posYM} r={0.26} />}
@@ -226,12 +273,28 @@ export function FloorPlan(props: Props) {
                 {name}
               </text>
             )}
+            {!compact && sensorStateText(node) && !(allSilent && sensorTone(node) === 'offline') && (
+              // 이름 바로 아래 줄. 글자가 커져도 겹치지 않게 글자 크기(em)만큼 내린다
+              <text className="sensor-state" x={p.posXM + (leftSide ? 0.34 : -0.34)} y={p.posYM + 0.06} dy="1.25em" textAnchor={leftSide ? 'start' : 'end'}>
+                {sensorStateText(node)}
+              </text>
+            )}
           </g>
         );
       })}
+      {/* 목록에서 고르거나 가리킨 센서 둘레. 끌기·클릭을 가리지 않는다 */}
+      {sensors
+        .filter((p) => p.sensorNodeId === props.focusSensorId)
+        .map((p) => (
+          <circle key="sensor-focus" className="sensor-focus" cx={p.posXM} cy={p.posYM} r={0.34} pointerEvents="none" />
+        ))}
 
       {hits.map((h) => (
-        <g key={h.no}>
+        // 숫자는 좌석별 사건 수라 겹칠 수 있어 위치로 구분한다
+        <g key={`${h.xM}:${h.yM}`} className={`hit-mark${h.quiet ? ' quiet' : ''}`}>
+          {/* 신호가 원에서 바깥으로 퍼져 나간다. 두 고리를 반 박자 어긋나게. 확인한 신호는 퍼지지 않는다 */}
+          {!h.quiet && <circle className="hit-wave" cx={h.xM} cy={h.yM} r={0.5} />}
+          {!h.quiet && <circle className="hit-wave hit-wave-late" cx={h.xM} cy={h.yM} r={0.5} />}
           <circle className="hit" cx={h.xM} cy={h.yM} r={0.5} />
           <circle className="hit-dot" cx={h.xM} cy={h.yM} r={0.15} />
           <text className="hit-no" x={h.xM} y={h.yM + 0.055} textAnchor="middle">
@@ -239,6 +302,12 @@ export function FloorPlan(props: Props) {
           </text>
         </g>
       ))}
+      {/* 목록에서 가리킨 감지 번호 둘레 */}
+      {hits
+        .filter((h) => h.no === props.focusHitNo)
+        .map((h) => (
+          <circle key="hit-focus" className="hit-focus" cx={h.xM} cy={h.yM} r={0.62} pointerEvents="none" />
+        ))}
 
       {draft && (
         <rect

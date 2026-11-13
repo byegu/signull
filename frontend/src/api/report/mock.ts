@@ -1,6 +1,7 @@
 import { db } from '../mock/db';
 import { getToken } from '../token';
-import { ApiError, type ExamRoom, type RoomLayout, type Seat } from '../types';
+import { room103 } from '../mock/room103';
+import { ApiError, type ExamRoom } from '../types';
 import type { ReportApi } from './client';
 import type { IncidentKind, PeriodSummary, ReportDetail, ReportIncident, ReportRow } from './types';
 
@@ -18,36 +19,15 @@ function requireHq() {
 
 // ---------- 목업 데이터: 2026 수능 1·2교시, 교육장 A·B ----------
 
-/** 4열 × 4행, 앞줄 왼쪽부터 1~16번 */
-function gridLayout(): RoomLayout {
-  const seats: Seat[] = [];
-  for (let r = 0; r < 4; r++)
-    for (let c = 0; c < 4; c++)
-      seats.push({ seatId: `s${r * 4 + c + 1}`, label: String(r * 4 + c + 1), posXM: 1.6 + c * 1.6, posYM: 2.0 + r * 1.5, rowNo: r + 1, colNo: c + 1, rotDeg: 0 });
-  return {
-    roomLayoutId: 1,
-    versionNo: 1,
-    source: 'scan',
-    deskWM: 0.65,
-    deskDM: 0.45,
-    walls: [],
-    seats,
-    zones: [{ zoneId: 'z-collection', zoneType: 'collection', label: '수거함', xM: 0.3, yM: 0.3, wM: 1.2, hM: 0.6 }],
-    sensors: [
-      { sensorNodeId: 1, anchorNo: 1, posXM: 0.3, posYM: 0.3, heightM: 2 },
-      { sensorNodeId: 2, anchorNo: 2, posXM: 7.2, posYM: 0.3, heightM: 2 },
-      { sensorNodeId: 3, anchorNo: 3, posXM: 0.3, posYM: 7.7, heightM: 2 },
-      { sensorNodeId: 4, anchorNo: 4, posXM: 7.2, posYM: 7.7, heightM: 2 },
-    ],
-  };
-}
+/** 실제 103호 영상으로 모델링한 고사실 (교육장 A·B 모두 같은 배치로 보여 준다) */
+const ROOM103 = room103();
 
 const ROOMS: Record<'A' | 'B', ExamRoom & { proctor: string; extension: string }> = {
-  A: { examRoomId: 1, name: '교육장 A', building: '내선 201', widthM: 7.5, depthM: 8.0, proctor: '홍길동', extension: '내선 201' },
-  B: { examRoomId: 2, name: '교육장 B', building: '내선 202', widthM: 7.5, depthM: 8.0, proctor: '김감독', extension: '내선 202' },
+  A: { examRoomId: 1, name: '교육장 A', building: '내선 201', widthM: ROOM103.widthM, depthM: ROOM103.depthM, proctor: '홍길동', extension: '내선 201' },
+  B: { examRoomId: 2, name: '교육장 B', building: '내선 202', widthM: ROOM103.widthM, depthM: ROOM103.depthM, proctor: '김감독', extension: '내선 202' },
 };
 
-const EXAM = { name: '2026 대학수학능력시험', date: '2026-11-13' };
+const EXAM = { name: '2026 대학수학능력시험', date: '2026-11-19' };
 const PERIODS: Record<number, { subject: string; startAt: string; endAt: string }> = {
   1: { subject: '국어', startAt: '08:40', endAt: '10:00' },
   2: { subject: '수학', startAt: '10:30', endAt: '12:10' },
@@ -58,21 +38,21 @@ const deviceFound: ReportIncident = {
   no: 1,
   kind: 'suspect',
   detectedAt: '10:54:30',
-  title: '4번 좌석 주변 미등록 무선 기기',
+  title: 'C3번 좌석 주변 미등록 무선 기기',
   result: 'found',
   candidates: [
-    { seatLabel: '4', pct: 62 },
-    { seatLabel: '3', pct: 21 },
-    { seatLabel: '8', pct: 11 },
+    { seatLabel: 'C3', pct: 62 },
+    { seatLabel: 'C2', pct: 21 },
+    { seatLabel: 'B3', pct: 11 },
   ],
   signal: { type: 'BLE', vendor: '미확인', rssi: -61, durationSec: 40 },
   steps: [
     { at: '10:54:30', title: '탐지', detail: '시스템 · 등급 의심' },
     { at: '10:54:41', title: '시험장 본부 확인', detail: '이본부 · 고사실 보기' },
     { at: '10:55:02', title: '복도감독관 전달', detail: '무전 3채널 · 김감독' },
-    { at: '10:57:15', title: '결과 기록', detail: '기기 발견 · 4번 소지품' },
+    { at: '10:57:15', title: '결과 기록', detail: '기기 발견 · C3번 소지품' },
   ],
-  memo: { at: '10:57:15', text: '4번 응시자 소지품에서 안경형 기기 확인. 시험 종료 후 본부에 인계, 무효 처리 검토 요청.' },
+  memo: { at: '10:57:15', text: 'C3번 응시자 소지품에서 안경형 기기 확인. 시험 종료 후 본부에 인계, 무효 처리 검토 요청.' },
 };
 
 const sensorWeak = (no: number, at: string, result: ReportIncident['result']): ReportIncident => ({
@@ -95,7 +75,7 @@ const bleIncrease: ReportIncident = {
   detectedAt: '10:42:05',
   title: '미확인 BLE 증가',
   result: 'false_positive',
-  candidates: [{ seatLabel: '10', pct: 34 }],
+  candidates: [{ seatLabel: 'D1', pct: 34 }],
   signal: { type: 'BLE', vendor: '미확인', rssi: -78, durationSec: 12 },
   steps: [
     { at: '10:42:05', title: '탐지', detail: '시스템 · 등급 참고' },
@@ -108,11 +88,11 @@ const morningSuspect: ReportIncident = {
   ...deviceFound,
   incidentId: 'inc-m1',
   detectedAt: '09:12:40',
-  title: '11번 좌석 주변 Wi-Fi 접속 시도',
+  title: 'B4번 좌석 주변 Wi-Fi 접속 시도',
   result: 'false_positive',
   candidates: [
-    { seatLabel: '11', pct: 48 },
-    { seatLabel: '15', pct: 30 },
+    { seatLabel: 'B4', pct: 48 },
+    { seatLabel: 'C5', pct: 30 },
   ],
   signal: { type: 'Wi-Fi', vendor: '미확인', rssi: -70, durationSec: 18 },
   steps: [
@@ -136,7 +116,7 @@ function report(id: string, periodNo: number, roomKey: 'A' | 'B', incidents: Rep
     startAt: period.startAt,
     endAt: period.endAt,
     room: { examRoomId: room.examRoomId, name: room.name, building: room.building, widthM: room.widthM, depthM: room.depthM },
-    layout: gridLayout(),
+    layout: ROOM103.layout,
     proctorName: room.proctor,
     authorName: '이본부',
     incidents,

@@ -1,0 +1,424 @@
+{
+ "room": {
+  "w": 7.41,
+  "d": 9.04,
+  "h": 2.7
+ },
+ "desk": {
+  "w": 0.65,
+  "d": 0.45,
+  "h": 0.75
+ },
+ "template": null,
+ "twin": {
+  "objects": [
+   {
+    "object_id": "desk-001",
+    "type": "desk",
+    "pose": {
+     "x": 4.113,
+     "y": 1.886,
+     "z": 0.0,
+     "yaw_deg": 5.9
+    },
+    "size": {
+     "width": 0.65,
+     "depth": 0.45,
+     "height": 0.75
+    },
+    "confidence": 0.879
+   },
+   {
+    "object_id": "desk-002",
+    "type": "desk",
+    "pose": {
+     "x": 1.034,
+     "y": 2.853,
+     "z": 0.0,
+     "yaw_deg": -2.0
+    },
+    "size": {
+     "width": 0.65,
+     "depth": 0.45,
+     "height": 0.75
+    },
+    "confidence": 0.668
+   },
+   {
+    "object_id": "desk-003",
+    "type": "desk",
+    "pose": {
+     "x": 1.058,
+     "y": 3.556,
+     "z": 0.0,
+     "yaw_deg": -2.0
+    },
+    "size": {
+     "width": 0.65,
+     "depth": 0.45,
+     "height": 0.75
+    },
+    "confidence": 0.668
+   },
+   {
+    "object_id": "desk-004",
+    "type": "desk",
+    "pose": {
+     "x": 3.606,
+     "y": 3.152,
+     "z": 0.0,
+     "yaw_deg": -0.6
+    },
+    "size": {
+     "width": 0.65,
+     "depth": 0.45,
+     "height": 0.75
+    },
+    "confidence": 0.91
+   },
+   {
+    "object_id": "desk-005",
+    "type": "desk",
+    "pose": {
+     "x": 4.97,
+     "y": 3.252,
+     "z": 0.0,
+     "yaw_deg": -4.5
+    },
+    "size": {
+     "width": 0.65,
+     "depth": 0.45,
+     "height": 0.75
+    },
+    "confidence": 0.914
+   },
+   {
+    "object_id": "desk-006",
+    "type": "desk",
+    "pose": {
+     "x": 6.539,
+     "y": 3.214,
+     "z": 0.0,
+     "yaw_deg": 1.9
+    },
+    "size": {
+     "width": 0.65,
+     "depth": 0.45,
+     "height": 0.75
+    },
+    "confidence": 0.821
+   },
+   {
+    "object_id": "desk-007",
+    "type": "desk",
+    "pose": {
+     "x": 1.082,
+     "y": 4.258,
+     "z": 0.0,
+     "yaw_deg": -2.0
+    },
+    "size": {
+     "width": 0.65,
+     "depth": 0.45,
+     "height": 0.75
+    },
+    "confidence": 0.668
+   },
+   {
+    "object_id": "desk-008",
+    "type": "desk",
+    "pose": {
+     "x": 1.107,
+     "y": 4.961,
+     "z": 0.0,
+     "yaw_deg": -2.0
+    },
+    "size": {
+     "width": 0.65,
+     "depth": 0.45,
+     "height": 0.75
+    },
+    "confidence": 0.668
+   },
+   {
+    "object_id": "desk-009",
+    "type": "desk",
+    "pose": {
+     "x": 3.689,
+     "y": 5.013,
+     "z": 0.0,
+     "yaw_deg": -0.7
+    },
+    "size": {
+     "width": 0.65,
+     "depth": 0.45,
+     "height": 0.75
+    },
+    "confidence": 0.875
+   },
+   {
+    "object_id": "desk-010",
+    "type": "desk",
+    "pose": {
+     "x": 4.948,
+     "y": 4.795,
+     "z": 0.0,
+     "yaw_deg": 12.8
+    },
+    "size": {
+     "width": 0.65,
+     "depth": 0.45,
+     "height": 0.75
+    },
+    "confidence": 0.875
+   },
+   {
+    "object_id": "desk-011",
+    "type": "desk",
+    "pose": {
+     "x": 6.418,
+     "y": 4.702,
+     "z": 0.0,
+     "yaw_deg": -10.6
+    },
+    "size": {
+     "width": 0.65,
+     "depth": 0.45,
+     "height": 0.75
+    },
+    "confidence": 0.91
+   },
+   {
+    "object_id": "desk-012",
+    "type": "desk",
+    "pose": {
+     "x": 1.919,
+     "y": 7.147,
+     "z": 0.0,
+     "yaw_deg": 0.6
+    },
+    "size": {
+     "width": 0.65,
+     "depth": 0.45,
+     "height": 0.75
+    },
+    "confidence": 0.742
+   },
+   {
+    "object_id": "desk-013",
+    "type": "desk",
+    "pose": {
+     "x": 1.295,
+     "y": 7.141,
+     "z": 0.0,
+     "yaw_deg": 0.6
+    },
+    "size": {
+     "width": 0.65,
+     "depth": 0.45,
+     "height": 0.75
+    },
+    "confidence": 0.742
+   },
+   {
+    "object_id": "desk-014",
+    "type": "desk",
+    "pose": {
+     "x": 3.669,
+     "y": 6.494,
+     "z": 0.0,
+     "yaw_deg": -3.8
+    },
+    "size": {
+     "width": 0.65,
+     "depth": 0.45,
+     "height": 0.75
+    },
+    "confidence": 0.832
+   },
+   {
+    "object_id": "desk-015",
+    "type": "desk",
+    "pose": {
+     "x": 4.914,
+     "y": 6.73,
+     "z": 0.0,
+     "yaw_deg": 1.0
+    },
+    "size": {
+     "width": 0.65,
+     "depth": 0.45,
+     "height": 0.75
+    },
+    "confidence": 0.82
+   },
+   {
+    "object_id": "desk-016",
+    "type": "desk",
+    "pose": {
+     "x": 6.248,
+     "y": 6.573,
+     "z": 0.0,
+     "yaw_deg": 3.7
+    },
+    "size": {
+     "width": 0.65,
+     "depth": 0.45,
+     "height": 0.75
+    },
+    "confidence": 0.848
+   }
+  ],
+  "seats": [
+   {
+    "seat_id": "R1-C3",
+    "label": "A3",
+    "row": 1,
+    "col": 3,
+    "desk_id": "desk-001",
+    "confidence": 0.879,
+    "detected": true
+   },
+   {
+    "seat_id": "R2-C1",
+    "label": "B1",
+    "row": 2,
+    "col": 1,
+    "desk_id": "desk-002",
+    "confidence": 0.668,
+    "detected": true
+   },
+   {
+    "seat_id": "R2-C2",
+    "label": "B2",
+    "row": 2,
+    "col": 2,
+    "desk_id": "desk-003",
+    "confidence": 0.668,
+    "detected": true
+   },
+   {
+    "seat_id": "R2-C3",
+    "label": "B3",
+    "row": 2,
+    "col": 3,
+    "desk_id": "desk-004",
+    "confidence": 0.91,
+    "detected": true
+   },
+   {
+    "seat_id": "R2-C4",
+    "label": "B4",
+    "row": 2,
+    "col": 4,
+    "desk_id": "desk-005",
+    "confidence": 0.914,
+    "detected": true
+   },
+   {
+    "seat_id": "R2-C5",
+    "label": "B5",
+    "row": 2,
+    "col": 5,
+    "desk_id": "desk-006",
+    "confidence": 0.821,
+    "detected": true
+   },
+   {
+    "seat_id": "R3-C1",
+    "label": "C1",
+    "row": 3,
+    "col": 1,
+    "desk_id": "desk-007",
+    "confidence": 0.668,
+    "detected": true
+   },
+   {
+    "seat_id": "R3-C2",
+    "label": "C2",
+    "row": 3,
+    "col": 2,
+    "desk_id": "desk-008",
+    "confidence": 0.668,
+    "detected": true
+   },
+   {
+    "seat_id": "R3-C3",
+    "label": "C3",
+    "row": 3,
+    "col": 3,
+    "desk_id": "desk-009",
+    "confidence": 0.875,
+    "detected": true
+   },
+   {
+    "seat_id": "R3-C4",
+    "label": "C4",
+    "row": 3,
+    "col": 4,
+    "desk_id": "desk-010",
+    "confidence": 0.875,
+    "detected": true
+   },
+   {
+    "seat_id": "R3-C5",
+    "label": "C5",
+    "row": 3,
+    "col": 5,
+    "desk_id": "desk-011",
+    "confidence": 0.91,
+    "detected": true
+   },
+   {
+    "seat_id": "R4-C1",
+    "label": "D1",
+    "row": 4,
+    "col": 1,
+    "desk_id": "desk-012",
+    "confidence": 0.742,
+    "detected": true
+   },
+   {
+    "seat_id": "R4-C2",
+    "label": "D2",
+    "row": 4,
+    "col": 2,
+    "desk_id": "desk-013",
+    "confidence": 0.742,
+    "detected": true
+   },
+   {
+    "seat_id": "R4-C3",
+    "label": "D3",
+    "row": 4,
+    "col": 3,
+    "desk_id": "desk-014",
+    "confidence": 0.832,
+    "detected": true
+   },
+   {
+    "seat_id": "R4-C4",
+    "label": "D4",
+    "row": 4,
+    "col": 4,
+    "desk_id": "desk-015",
+    "confidence": 0.82,
+    "detected": true
+   },
+   {
+    "seat_id": "R4-C5",
+    "label": "D5",
+    "row": 4,
+    "col": 5,
+    "desk_id": "desk-016",
+    "confidence": 0.848,
+    "detected": true
+   }
+  ],
+  "layout": {
+   "rows": 4,
+   "cols": 5
+  }
+ },
+ "sensors": []
+}

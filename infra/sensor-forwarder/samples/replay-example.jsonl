@@ -1,0 +1,11 @@
+{"t_host_ms":1794286859000,"src":"session","gateway_id":"OBS-GW-1","gw_boot_id":"20261113T010000Z-ab12","data_kind":"LIVE","listen_port":7777,"nodes":["OBS-B01","OBS-B02"]}
+{"t_host_ms":1794286860100,"src":"dgram","port":"udp:7777/OBS-B01","observer_id":"OBS-B01","boot_id":3405691582,"seq":118,"n_msgs":2,"wire_len":81,"raw_len":81,"bad_lines":0}
+{"t_host_ms":1794286860100,"src":"node","msg":{"type":"obs","observer_id":"OBS-B01","t_dev_ms":512340,"modality":"ble","device_token":"aaaaaaaaaaaaaaaa","rssi_dbm":-61,"channel":37},"port":"udp:7777/OBS-B01","boot_id":3405691582}
+{"t_host_ms":1794286860100,"src":"node","msg":{"type":"hb","observer_id":"OBS-B01","modality":"ble","t_dev_ms":515000,"started":true,"key_set":true},"port":"udp:7777/OBS-B01","boot_id":3405691582}
+{"t_host_ms":1794286860200,"src":"node","msg":{"type":"hello","fw":"0.4.0-net"},"port":"usb"}
+{"t_host_ms":1794286860300,"src":"host_cmd","cmd":"SYNC","port":"udp:7777/OBS-B01"}
+{"t_host_ms":1794286860400,"src":"node","msg":{"type":"obs","observer_id":"OBS-X99","t_dev_ms":1200,"modality":"ble","device_token":"bbbbbbbbbbbbbbbb","rssi_dbm":-70,"channel":38},"port":"udp:7777/OBS-X99","boot_id":17}
+{"t_host_ms":1794286860500,"src":"node","msg":{"type":"obs","observer_id":"OBS-B02","t_dev_ms":-1,"modality":"ble","device_token":"cccccccccccccccc","rssi_dbm":-66,"channel":39},"port":"udp:7777/OBS-B02","boot_id":21}
+{"t_host_ms":1794286860600,"src":"marker","state":"phone_on"}
+{"t_host_ms":1794286860700,"src":"node","msg":{"type":"obs","observer_id":"OBS-B02","t_dev_ms":88001,"modality":"ble","device_token":"dddddddddddddddd","rssi_dbm":-58,"channel":37},"port":"udp:7777/OBS-B02","boot_id":21}
+{"t_host_ms":1794286860800,"src":"node","msg":{"type":"obs","observer_id":"OBS-B02","t_dev_ms":88002,"ssid":"example"},"port":"udp:7777/OBS-B02","boot_id":21}

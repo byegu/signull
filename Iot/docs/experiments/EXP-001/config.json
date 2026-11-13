@@ -1,0 +1,442 @@
+{
+  "experiment_id": "EXP-001",
+  "title": "AI 안경 3종의 상태별 BLE·Wi-Fi 신호 특성 파악 (0단계)",
+  "date": "2026-10-16",
+  "data_status": "real",
+  "research_question": "연구실 소유 AI 안경 3종은 작동 상태(꺼짐·부팅·페어링·연결 대기·촬영·미디어 전송)마다 수동 관측 가능한 BLE 광고와 Wi-Fi 관리·액션 프레임을 내는가? 어떤 채널·프레임 종류·광고 필드로 나타나며, ESP32 센서(XIAO C3, C5)가 기준 수신기와 같은 신호를 관측하는가?",
+  "hypotheses": [
+    "H1: 각 안경은 boot·pairing 상태에서 BLE 광고가 관측되고, connected_idle 상태에서는 관측 시행 비율이 낮다",
+    "H2: 안경 유래 Wi-Fi 프레임은 media_transfer 상태에서 관측되고, off·connected_idle 상태에서는 관측되지 않는다",
+    "H3: 같은 위치에서 ESP32 센서가 안경 신호를 관측한 시행 집합은 기준 수신기가 관측한 시행의 80% 이상을 포함한다"
+  ],
+  "notice": "탐색(특성 파악) 실험이다. detector.signatures 는 이 실험의 1차 시행을 본 뒤 정하므로, 같은 데이터로 계산한 탐지 지표는 낙관적이며 확증 평가는 EXP-002(새 시행, 규칙 고정)에서 한다.",
+  "inputs": {
+    "observations": "data/raw/EXP-001/observations.csv",
+    "trials": "data/raw/EXP-001/trials.csv",
+    "extra_columns_allowed": []
+  },
+  "targets": [
+    {
+      "label": "GLASSES-PEJE",
+      "model": "PEJE AI 스마트 안경 (8MP 카메라, 300mAh, Wi-Fi 전송) — 판매 표기",
+      "firmware": "TBD",
+      "settings": {
+        "companion_app": "TBD"
+      },
+      "device_ref": "devices/targets/GLASSES-PEJE.md"
+    },
+    {
+      "label": "GLASSES-FIDPEFU",
+      "model": "FidPefu AI 스마트 안경 (블랙, ASIN B0HMBQWHSB) — 판매 표기",
+      "firmware": "TBD",
+      "settings": {
+        "companion_app": "TBD"
+      },
+      "device_ref": "devices/targets/GLASSES-FIDPEFU.md"
+    },
+    {
+      "label": "GLASSES-LINKTOONEX",
+      "model": "linktoonex AI 스마트 비디오 안경 (ASIN B0GKNG47FL) — 판매 표기",
+      "firmware": "TBD",
+      "settings": {
+        "companion_app": "TBD"
+      },
+      "device_ref": "devices/targets/GLASSES-LINKTOONEX.md"
+    }
+  ],
+  "observers": [
+    {
+      "id": "OBS-REF-WIFI",
+      "modality": "wifi",
+      "model": "모니터 모드 USB Wi-Fi (mt7921au 또는 mt7925, 구매 후 확정) + Linux",
+      "settings": {
+        "capture": "management_and_action_frames_only",
+        "snaplen_bytes": 256,
+        "survey_phase": "A1: 2.4/5/6 GHz 채널 순회로 사용 채널 탐색",
+        "fixed_channels": "TBD (A1 결과로 확정)",
+        "dwell_ms": "TBD"
+      },
+      "device_ref": "devices/collectors/OBS-REF-WIFI.md"
+    },
+    {
+      "id": "OBS-REF-BLE",
+      "modality": "ble",
+      "model": "nRF52840 Dongle + nRF Sniffer for Bluetooth LE (구매하지 않으면 이 항목 삭제)",
+      "settings": {
+        "scan_mode": "passive_sniffer",
+        "adv_channels": [
+          37,
+          38,
+          39
+        ],
+        "hop": "default 37-38-39"
+      },
+      "device_ref": "devices/collectors/OBS-REF-BLE.md"
+    },
+    {
+      "id": "OBS-C1-BLE",
+      "modality": "ble",
+      "model": "Seeed XIAO ESP32-C3 (외장 안테나)",
+      "settings": {
+        "scan_mode": "passive",
+        "duplicates": "allowed",
+        "output": "usb",
+        "firmware": "node_ble TBD"
+      },
+      "device_ref": "devices/collectors/OBS-C1-BLE.md"
+    },
+    {
+      "id": "OBS-C1-WIFI",
+      "modality": "wifi",
+      "model": "ESP32-C5 DevKitC-1 N8R8 (DOIT ESPC5-32 호환 보드)",
+      "settings": {
+        "mode": "promiscuous",
+        "fixed_channel": "TBD (A1 결과)",
+        "frames": "management_and_action_only",
+        "payload": "discarded_on_device",
+        "output": "usb",
+        "firmware": "node_wifi TBD"
+      },
+      "device_ref": "devices/collectors/OBS-C1-WIFI.md"
+    }
+  ],
+  "conditions": [
+    {
+      "condition_id": "P-PEJE-off",
+      "sample_type": "positive",
+      "target_label": "GLASSES-PEJE",
+      "device_state": "off",
+      "distance_m": 1,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "distractor": "",
+      "duration_s": 60,
+      "repetitions": 5,
+      "description": "GLASSES-PEJE 1 m 정면, 전원 꺼짐, 페어링 폰 근처에 둠"
+    },
+    {
+      "condition_id": "P-PEJE-boot",
+      "sample_type": "positive",
+      "target_label": "GLASSES-PEJE",
+      "device_state": "boot",
+      "distance_m": 1,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "distractor": "",
+      "duration_s": 60,
+      "repetitions": 5,
+      "description": "GLASSES-PEJE 1 m 정면, 시행 시작 10 s 후 전원 켬, 이후 50 s"
+    },
+    {
+      "condition_id": "P-PEJE-pairing",
+      "sample_type": "positive",
+      "target_label": "GLASSES-PEJE",
+      "device_state": "pairing",
+      "distance_m": 1,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "distractor": "",
+      "duration_s": 60,
+      "repetitions": 5,
+      "description": "GLASSES-PEJE 1 m 정면, 동반 앱 페어링 모드 진입"
+    },
+    {
+      "condition_id": "P-PEJE-connected_idle",
+      "sample_type": "positive",
+      "target_label": "GLASSES-PEJE",
+      "device_state": "connected_idle",
+      "distance_m": 1,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "distractor": "",
+      "duration_s": 60,
+      "repetitions": 5,
+      "description": "GLASSES-PEJE 1 m 정면, 폰과 연결된 채 착용, 조작 없음"
+    },
+    {
+      "condition_id": "P-PEJE-recording",
+      "sample_type": "positive",
+      "target_label": "GLASSES-PEJE",
+      "device_state": "recording",
+      "distance_m": 1,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "distractor": "",
+      "duration_s": 60,
+      "repetitions": 5,
+      "description": "GLASSES-PEJE 1 m 정면, 사진·동영상 촬영 동작"
+    },
+    {
+      "condition_id": "P-PEJE-media_transfer",
+      "sample_type": "positive",
+      "target_label": "GLASSES-PEJE",
+      "device_state": "media_transfer",
+      "distance_m": 1,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "distractor": "",
+      "duration_s": 60,
+      "repetitions": 5,
+      "description": "GLASSES-PEJE 1 m 정면, 동반 앱으로 미디어 가져오기(Wi-Fi 전송) 진행"
+    },
+    {
+      "condition_id": "P-FIDPEFU-off",
+      "sample_type": "positive",
+      "target_label": "GLASSES-FIDPEFU",
+      "device_state": "off",
+      "distance_m": 1,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "distractor": "",
+      "duration_s": 60,
+      "repetitions": 5,
+      "description": "GLASSES-FIDPEFU 1 m 정면, 전원 꺼짐, 페어링 폰 근처에 둠"
+    },
+    {
+      "condition_id": "P-FIDPEFU-boot",
+      "sample_type": "positive",
+      "target_label": "GLASSES-FIDPEFU",
+      "device_state": "boot",
+      "distance_m": 1,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "distractor": "",
+      "duration_s": 60,
+      "repetitions": 5,
+      "description": "GLASSES-FIDPEFU 1 m 정면, 시행 시작 10 s 후 전원 켬, 이후 50 s"
+    },
+    {
+      "condition_id": "P-FIDPEFU-pairing",
+      "sample_type": "positive",
+      "target_label": "GLASSES-FIDPEFU",
+      "device_state": "pairing",
+      "distance_m": 1,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "distractor": "",
+      "duration_s": 60,
+      "repetitions": 5,
+      "description": "GLASSES-FIDPEFU 1 m 정면, 동반 앱 페어링 모드 진입"
+    },
+    {
+      "condition_id": "P-FIDPEFU-connected_idle",
+      "sample_type": "positive",
+      "target_label": "GLASSES-FIDPEFU",
+      "device_state": "connected_idle",
+      "distance_m": 1,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "distractor": "",
+      "duration_s": 60,
+      "repetitions": 5,
+      "description": "GLASSES-FIDPEFU 1 m 정면, 폰과 연결된 채 착용, 조작 없음"
+    },
+    {
+      "condition_id": "P-FIDPEFU-recording",
+      "sample_type": "positive",
+      "target_label": "GLASSES-FIDPEFU",
+      "device_state": "recording",
+      "distance_m": 1,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "distractor": "",
+      "duration_s": 60,
+      "repetitions": 5,
+      "description": "GLASSES-FIDPEFU 1 m 정면, 사진·동영상 촬영 동작"
+    },
+    {
+      "condition_id": "P-FIDPEFU-media_transfer",
+      "sample_type": "positive",
+      "target_label": "GLASSES-FIDPEFU",
+      "device_state": "media_transfer",
+      "distance_m": 1,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "distractor": "",
+      "duration_s": 60,
+      "repetitions": 5,
+      "description": "GLASSES-FIDPEFU 1 m 정면, 동반 앱으로 미디어 가져오기(Wi-Fi 전송) 진행"
+    },
+    {
+      "condition_id": "P-LINKTOONEX-off",
+      "sample_type": "positive",
+      "target_label": "GLASSES-LINKTOONEX",
+      "device_state": "off",
+      "distance_m": 1,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "distractor": "",
+      "duration_s": 60,
+      "repetitions": 5,
+      "description": "GLASSES-LINKTOONEX 1 m 정면, 전원 꺼짐, 페어링 폰 근처에 둠"
+    },
+    {
+      "condition_id": "P-LINKTOONEX-boot",
+      "sample_type": "positive",
+      "target_label": "GLASSES-LINKTOONEX",
+      "device_state": "boot",
+      "distance_m": 1,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "distractor": "",
+      "duration_s": 60,
+      "repetitions": 5,
+      "description": "GLASSES-LINKTOONEX 1 m 정면, 시행 시작 10 s 후 전원 켬, 이후 50 s"
+    },
+    {
+      "condition_id": "P-LINKTOONEX-pairing",
+      "sample_type": "positive",
+      "target_label": "GLASSES-LINKTOONEX",
+      "device_state": "pairing",
+      "distance_m": 1,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "distractor": "",
+      "duration_s": 60,
+      "repetitions": 5,
+      "description": "GLASSES-LINKTOONEX 1 m 정면, 동반 앱 페어링 모드 진입"
+    },
+    {
+      "condition_id": "P-LINKTOONEX-connected_idle",
+      "sample_type": "positive",
+      "target_label": "GLASSES-LINKTOONEX",
+      "device_state": "connected_idle",
+      "distance_m": 1,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "distractor": "",
+      "duration_s": 60,
+      "repetitions": 5,
+      "description": "GLASSES-LINKTOONEX 1 m 정면, 폰과 연결된 채 착용, 조작 없음"
+    },
+    {
+      "condition_id": "P-LINKTOONEX-recording",
+      "sample_type": "positive",
+      "target_label": "GLASSES-LINKTOONEX",
+      "device_state": "recording",
+      "distance_m": 1,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "distractor": "",
+      "duration_s": 60,
+      "repetitions": 5,
+      "description": "GLASSES-LINKTOONEX 1 m 정면, 사진·동영상 촬영 동작"
+    },
+    {
+      "condition_id": "P-LINKTOONEX-media_transfer",
+      "sample_type": "positive",
+      "target_label": "GLASSES-LINKTOONEX",
+      "device_state": "media_transfer",
+      "distance_m": 1,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "distractor": "",
+      "duration_s": 60,
+      "repetitions": 5,
+      "description": "GLASSES-LINKTOONEX 1 m 정면, 동반 앱으로 미디어 가져오기(Wi-Fi 전송) 진행"
+    },
+    {
+      "condition_id": "N-empty",
+      "sample_type": "negative",
+      "target_label": "none",
+      "distractor": "",
+      "distance_m": "",
+      "orientation": "",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "device_state": "",
+      "duration_s": 60,
+      "repetitions": 5,
+      "description": "대상 안경 없음(빈 환경 기준선)"
+    },
+    {
+      "condition_id": "N-phone-app",
+      "sample_type": "negative",
+      "target_label": "none",
+      "distractor": "paired_phone_app_open",
+      "distance_m": "",
+      "orientation": "",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "device_state": "",
+      "duration_s": 60,
+      "repetitions": 5,
+      "description": "안경 없이 페어링 폰만, 동반 앱 실행"
+    },
+    {
+      "condition_id": "N-distractors",
+      "sample_type": "negative",
+      "target_label": "none",
+      "distractor": "phone+earbuds+watch",
+      "distance_m": "",
+      "orientation": "",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "device_state": "",
+      "duration_s": 60,
+      "repetitions": 5,
+      "description": "안경 없이 혼동 유발 기기(폰·이어폰·워치) 작동"
+    },
+    {
+      "condition_id": "C-beacon",
+      "sample_type": "control",
+      "target_label": "none",
+      "distractor": "",
+      "distance_m": 1,
+      "orientation": "front",
+      "obstruction": "none",
+      "rf_environment": "TBD",
+      "device_state": "beacon",
+      "duration_s": 60,
+      "repetitions": 3,
+      "description": "기준 비컨(XIAO C3, Company ID 0xFFFF) — 수집 장비 동작 확인용, 지표 제외"
+    }
+  ],
+  "detector": {
+    "type": "signature_rule",
+    "window_s": 60,
+    "min_rssi_dbm": -90,
+    "min_matching_observations": 2,
+    "signatures": {
+      "GLASSES-PEJE": [],
+      "GLASSES-FIDPEFU": [],
+      "GLASSES-LINKTOONEX": []
+    }
+  },
+  "evaluation": {
+    "modality_sets": [
+      [
+        "ble"
+      ],
+      [
+        "wifi"
+      ],
+      [
+        "ble",
+        "wifi"
+      ]
+    ],
+    "group_by": [
+      "device_state",
+      "target_label"
+    ]
+  }
+}

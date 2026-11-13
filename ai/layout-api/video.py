@@ -9,6 +9,8 @@
   2) 책상 추적 번호마다 마스크 × 깊이 → 3D 점 → 바닥 위 높이
   3) 크기 보정: 센서 시트 AprilTag → 책상 상판 높이 → 교실 실측 → 모델 값 그대로
      센서 시트가 보이면 마커 번호 = 센서 번호로 센서 자리(마커 중심 +X 13 cm)도 교실 좌표로 낸다
+     시트 값이 책상 높이 값과 크게 다르면(바닥만 보이는 접사는 재구성 깊이가 2배쯤 틀린다) 책상 높이 값을 쓰고,
+     고른 값으로 책상이 하나도 안 남으면 다음 후보로 다시 해 본다
   4) 상판 점 → 바닥 사각형(중심·방향). 두 책상을 한 번호로 잡았으면 나누고, 다시 보여 새 번호를 받은 같은 책상은 합친다
   5) 교실 축: 책상 방향으로 축을 맞추고 칠판 쪽이 앞, 바닥 점으로 앞-왼쪽 모서리(원점)를 정한다
 
@@ -17,6 +19,7 @@
 from __future__ import annotations
 
 import base64
+import logging
 from dataclasses import dataclass
 
 import cv2
@@ -24,6 +27,8 @@ import numpy as np
 
 from desk_fit import DeskSpec
 from markers import OFFSET_M, TAG_M, make_detector, marker_object
+
+log = logging.getLogger("uvicorn.error")
 
 
 @dataclass
@@ -58,8 +63,17 @@ SPLIT_RATIO = 1.6
 # 다시 보여 새 번호를 받은 같은 책상: 책상 방향 기준 폭 방향은 폭의 절반, 깊이 방향은 깊이만큼 안이면 합친다.
 # 붙은 짝꿍 책상은 폭 방향으로 폭만큼 떨어져 있어 합쳐지지 않는다
 MERGE_W, MERGE_D = 0.5, 1.0
+# 한 번도 같은 장면에 함께 나온 적 없는 두 책상은 이 범위(폭·깊이 배수)까지 같은 책상으로 본다.
+# 장면마다 재구성이 0.4~0.5 m 어긋나 같은 책상이 두 자리로 잡힌다 (103_test_6-4: 앞뒤 0.42~0.51 m, IMG_9562: 0.45 m).
+# 붙은 짝꿍·마주 보는 책상은 거의 항상 한 장면에 같이 보이므로 MERGE_W·MERGE_D 로만 합친다.
+UNSEEN_W, UNSEEN_D = 0.8, 1.4
 # 마커 한 변이 이보다 작게 보이면 크기 기준으로 쓰지 않는다 (px)
 MARKER_MIN_PX = 20.0
+# 센서 시트로 잰 크기가 책상 높이로 잰 크기와 이만큼 넘게 다르면 시트 값을 버린다.
+# 실제 영상(시트를 1 m 위에서 내려다본 접사 6장): 시트 0.40 · 책상 높이 0.75 → 상판이 0.39 m 로 계산돼 책상이 모두 걸러졌다
+MARKER_REJECT = 0.25
+# 키프레임 중 센서 시트 장면은 이 비율까지만 (나머지는 교실이 보이는 장면)
+SHEET_SHARE = 0.5
 # 센서 자리가 교실 밖으로 이만큼(m) 넘으면 다른 물건에 붙은 마커로 보고 뺀다 (스캔 등록 MARKER_MARGIN 과 같은 뜻)
 SENSOR_MARGIN = 0.5
 # 벽 찾기는 두 번: 먼저 책상·의자보다 높은 점(WALL_HIGH)으로 책상 묶음 바로 바깥(WALL_NEAR)부터 → 벽에 붙은 책상도 된다.
@@ -75,6 +89,10 @@ TRACK_TOP_MAX = 1.15
 TRACK_TOP_GAP = 0.06
 # 같은 책상으로 묶을 검출: 상판이 바닥에서 차지하는 칸(약 5 cm)이 작은 쪽의 이 비율 이상 겹치면
 GROUP_SHARE = 0.3
+# 상판 띠가 사각형 넓이의 이 비율 미만만 채운 관측은 뺀다 (멀리서 본 듬성한 점, drop_sparse)
+SPARSE_FILL = 0.3
+# 한 추적 번호의 관측이 이만큼(m) 넘게 떨어지면 다른 책상으로 나눈다 (split_jumps)
+TRACK_JUMP = 1.0
 # 묶은 상판의 긴 변이 책상 폭의 이 배수를 넘으면 다른 책상 (붙은 짝꿍 = 2배)
 GROUP_MAX = 1.4
 # 3D 점군: 3 cm 격자마다 점 하나, 최대 점 수 (positions int16 mm + colors uint8 → base64 약 1 MB)
@@ -152,7 +170,7 @@ def fit_floor(views: list[View], seed: int = 0, iters: int = 400) -> tuple[np.nd
     n, a = best
     inl = cand[np.abs((cand - a) @ n) < tol]
     c = inl.mean(axis=0)
-    n = np.linalg.svd(inl - c)[2][2]
+    n = np.linalg.svd(inl - c, full_matrices=False)[2][2]  # Vh(3×3)만 쓴다. 기본값이면 점 수 N에 대해 N×N 행렬을 만들어 느리고 메모리를 크게 쓴다
     if n @ up < 0:
         n = -n
     return n, float(-n @ c)
@@ -213,6 +231,55 @@ def scale_from_markers(views: list[View], grays: dict[int, np.ndarray], tag_m: f
     return [h["scale"] for h in marker_hits(views, grays, tag_m)]
 
 
+def sharpness(gray: np.ndarray, long: int = 192) -> float:
+    """선명도: 긴 변 long 으로 줄인 흑백의 라플라시안 분산 (프런트 frames.ts sharpness 와 같은 값)."""
+    h, w = gray.shape[:2]
+    s = min(1.0, long / max(h, w))
+    g = cv2.resize(gray, (max(2, round(w * s)), max(2, round(h * s))), interpolation=cv2.INTER_AREA).astype(np.float64)
+    lap = 4 * g[1:-1, 1:-1] - g[1:-1, :-2] - g[1:-1, 2:] - g[:-2, 1:-1] - g[2:, 1:-1]
+    return float(lap.var())
+
+
+def sheet_keyframes(grays: list[np.ndarray], count: int) -> list[int] | None:
+    """센서 시트가 보이는 영상이면 3D 재구성 키프레임을 다시 고른다 → 프레임 번호(오름차순). 시트가 없으면 None.
+
+    프런트는 구간마다 가장 선명한 프레임을 키프레임으로 고르는데, 시트 앞에서 멈춘 장면은 카펫 질감 때문에 선명도가 높아
+    키프레임 절반 가까이가 바닥 접사가 된다 (실제 영상 16장 중 6장). 접사는 교실이 안 보여 재구성이 약해지므로
+      - 시트 장면: 마커 번호마다 1장, 마커가 가장 작게(멀리) 보인 장면 (주변이 같이 보여 깊이가 덜 틀린다)
+      - 나머지: 시트가 안 보이는 프레임을 시간 순으로 나눠 구간마다 가장 선명한 장면
+    """
+    if len(grays) <= count:
+        return None
+    detector = make_detector()
+    best: dict[int, tuple[float, int]] = {}  # 마커 번호 → (한 변 px, 프레임)
+    sheet = set()
+    for i, g in enumerate(grays):
+        corners, ids, _ = detector.detectMarkers(g)
+        if ids is None:
+            continue
+        sheet.add(i)
+        for c, tag_id in zip(corners, ids.ravel()):
+            c = c.reshape(4, 2)
+            side = float(np.mean([np.linalg.norm(c[k] - c[(k + 1) % 4]) for k in range(4)]))
+            if side >= MARKER_MIN_PX and (int(tag_id) not in best or side < best[int(tag_id)][0]):
+                best[int(tag_id)] = (side, i)
+    if not best:
+        return None
+    picked = sorted({i for _, i in best.values()})
+    cap = max(1, int(count * SHEET_SHARE))
+    if len(picked) > cap:
+        picked = [picked[int(k)] for k in np.linspace(0, len(picked) - 1, cap).round()]
+    # 시트가 안 보이는 프레임부터 채우고, 그래도 모자라면(시트가 거의 내내 보이는 영상) 남은 시트 프레임으로 채워
+    # 언제나 count 장을 돌려준다 (재구성은 3장 이상 필요)
+    for pool in ([i for i in range(len(grays)) if i not in sheet],
+                 [i for i in range(len(grays)) if i in sheet and i not in picked]):
+        m = min(len(pool), count - len(picked))
+        for k in range(m):
+            seg = pool[k * len(pool) // m:(k + 1) * len(pool) // m]
+            picked.append(max(seg, key=lambda i: sharpness(grays[i])))
+    return sorted(set(picked))
+
+
 def sensor_positions(hits: list[dict], basis: np.ndarray, d: float, scale: float, to_room: np.ndarray,
                      lo: np.ndarray, room: dict, warnings: list[str]) -> list[dict]:
     """마커별 센서 자리 → 교실 좌표 (x, y, 바닥 위 높이 m). 검출들의 축별 중앙값, 흩어짐은 중앙값까지 거리의 중앙값."""
@@ -260,11 +327,16 @@ def split_rect(center, long, short, axis, spec: DeskSpec) -> list[np.ndarray]:
 
 def merge_close(items: list[dict], spec: DeskSpec) -> list[dict]:
     """같은 책상끼리 점 수로 가중 평균. 점이 많은(잘 보인) 것부터.
-    책상 방향 기준 폭 방향 MERGE_W × 폭, 깊이 방향 MERGE_D × 깊이 안이면 같은 책상 (붙은 짝꿍은 폭만큼 떨어져 있어 따로)."""
+    책상 방향 기준 폭 방향 MERGE_W × 폭, 깊이 방향 MERGE_D × 깊이 안이면 같은 책상 (붙은 짝꿍은 폭만큼 떨어져 있어 따로).
+    두 책상이 한 번도 같은 장면에 나온 적 없으면(item["frames"]) UNSEEN_W·UNSEEN_D 까지 넓혀 같은 책상으로 본다."""
     def same(o, it):
         dv = o["c"] - it["c"]
         ax = o["axis"]
-        return abs(dv @ ax) < MERGE_W * spec.w and abs(dv @ np.array([-ax[1], ax[0]])) < MERGE_D * spec.d
+        along, across = abs(dv @ ax), abs(dv @ np.array([-ax[1], ax[0]]))
+        if along < MERGE_W * spec.w and across < MERGE_D * spec.d:
+            return True
+        apart = o.get("frames") is not None and it.get("frames") is not None and not (o["frames"] & it["frames"])
+        return apart and along < UNSEEN_W * spec.w and across < UNSEEN_D * spec.d
 
     out: list[dict] = []
     for it in sorted(items, key=lambda q: -q["n"]):
@@ -275,6 +347,8 @@ def merge_close(items: list[dict], spec: DeskSpec) -> list[dict]:
             o["c"] = (o["c"] * o["n"] + it["c"] * it["n"]) / w
             o["score"] = max(o["score"], it["score"])
             o["n"], o["tracks"] = w, o["tracks"] | it["tracks"]
+            if o.get("frames") is not None and it.get("frames") is not None:
+                o["frames"] = o["frames"] | it["frames"]
         else:
             out.append({**it, "tracks": set(it["tracks"])})
     return out
@@ -311,6 +385,80 @@ def drop_off_desk(obs: dict) -> dict:
                 hs = min((low, high), key=lambda g: abs(np.median([h for h, _ in g]) - unit))
         if hs:
             out[k] = [o for _, o in hs]
+    return out
+
+
+def _top_xy(p: np.ndarray, unit: float) -> np.ndarray:
+    """관측 점 → 상판 띠(90% 높이 아래 0.1·위 0.05 × 책상 높이)의 바닥 xy."""
+    top = np.percentile(p[:, 2], 90)
+    return p[(p[:, 2] >= top - 0.1 * unit) & (p[:, 2] <= top + 0.05 * unit)][:, :2]
+
+
+def _desk_unit(obs: dict) -> float | None:
+    heights = [float(np.percentile(p[:, 2], 90)) for ob in obs.values() for _, _, p in ob if len(p)]
+    heights = [h for h in heights if h > 0]
+    return float(np.median(heights)) if heights else None
+
+
+def drop_sparse(obs: dict, spec: DeskSpec) -> dict:
+    """멀리서·비스듬히 본 책상은 상판 점이 듬성듬성 넓게 흩어진다 (IMG_9562: 3.4 m 넘게 떨어진 관측, 채움 0.17~0.27).
+    그런 관측으로 사각형을 만들면 책상보다 훨씬 커져 split_rect 가 가짜 책상 여러 개로 나눈다.
+    상판 띠가 사각형 넓이(5 cm 칸)의 SPARSE_FILL 미만만 채우면서 사각형이 나눌 만큼 크면(split_rect 기준) 뺀다.
+    책상 크기의 듬성한 관측(해상도가 낮거나 조금 먼 책상)은 남긴다. 같은 책상을 가까이서 본 관측도 남는다."""
+    unit = _desk_unit(obs)
+    if unit is None:
+        return obs
+    cell = 0.05 / spec.h * unit
+    big_w, big_d = SPLIT_RATIO * spec.w / spec.h * unit, SPLIT_RATIO * spec.d / spec.h * unit
+    out = {}
+    for k, ob in obs.items():
+        keep = []
+        for o in ob:
+            xy = _top_xy(o[2], unit)
+            if len(xy) < 10:
+                keep.append(o)
+                continue
+            _, long, short, _ = desk_rect(xy)
+            cells = len(set(map(tuple, np.floor(xy / cell).astype(np.int64))))
+            if cells >= SPARSE_FILL * long * short / cell ** 2 or (long <= big_w and short <= big_d):
+                keep.append(o)
+        if keep:
+            out[k] = keep
+    return out
+
+
+def split_jumps(obs: dict, spec: DeskSpec) -> dict:
+    """SAM 3 는 추적 번호를 다른 책상으로 옮겨 붙이기도 한다 (IMG_9562: 같은 번호가 장면에 따라 1.8 m·4.6 m 떨어진 책상).
+    번호대로 점을 합치면 두 책상을 감싼 큰 사각형이 되어 엉뚱한 자리에 나뉜 책상이 생긴다.
+    한 번호의 관측 상판 중심이 서로 TRACK_JUMP(m) 넘게 떨어진 무리로 갈리면 다른 책상으로 나눈다 → (번호, 무리) 키.
+    같은 책상의 장면 간 어긋남(약 0.4 m)보다 충분히 커서 진짜 책상은 나뉘지 않고, 나뉜 것도 group_detections 가 상판 겹침으로 다시 묶는다."""
+    unit = _desk_unit(obs)
+    if unit is None:
+        return obs
+    jump = TRACK_JUMP / spec.h * unit
+    out = {}
+    for k, ob in obs.items():
+        centers = []
+        for o in ob:
+            xy = _top_xy(o[2], unit)
+            centers.append(xy.mean(axis=0) if len(xy) else o[2][:, :2].mean(axis=0))
+        label = list(range(len(ob)))  # 단일 연결로 무리 짓기
+
+        def root(i):
+            while label[i] != i:
+                i = label[i]
+            return i
+
+        for i in range(len(ob)):
+            for j in range(i + 1, len(ob)):
+                if np.linalg.norm(centers[i] - centers[j]) <= jump:
+                    label[root(j)] = root(i)
+        roots = sorted({root(i) for i in range(len(ob))})
+        if len(roots) == 1:
+            out[k] = ob
+            continue
+        for n, r in enumerate(roots):
+            out[(k, n)] = [o for i, o in enumerate(ob) if root(i) == r]
     return out
 
 
@@ -433,16 +581,87 @@ def _groups(vals: np.ndarray, gap: float) -> int:
     return int(1 + (np.diff(v) > gap).sum()) if len(v) else 0
 
 
+def _split_widest(vals: np.ndarray, k: int, min_gap: float) -> np.ndarray | None:
+    """1차원 값들을 가장 넓은 틈 k − 1 곳에서 끊어 k 묶음 번호(작은 값부터 0)로. 끊는 틈이 min_gap 보다 좁으면 None."""
+    if k <= 1:
+        return np.zeros(len(vals), int)
+    if len(vals) < k:
+        return None
+    order = np.argsort(vals, kind="stable")
+    gaps = np.diff(vals[order])
+    cuts = np.sort(np.argsort(gaps, kind="stable")[-(k - 1):])
+    if gaps[cuts].min() < min_gap:
+        return None
+    lab = np.zeros(len(vals), int)
+    for c in cuts:
+        lab[c + 1:] += 1
+    out = np.empty(len(vals), int)
+    out[order] = lab
+    return out
+
+
+def pick_template_cells(desks: list[dict], template: dict, spec: DeskSpec) -> tuple[list[dict], list[dict]] | None:
+    """좌석 배치(행 × 열)에 맞는 책상 묶음을 칸 기준으로 고른다 → (좌석 책상, 바깥 책상). 칸으로 못 나누면 None.
+
+    책상 좌표로 만들 수 있는 직사각형마다 안쪽 책상을 가장 넓은 틈에서 행 × 열 칸으로 나누고
+    ① 빈 칸이 가장 적고 ② 한 칸에 둘 이상 잡힌 중복이 가장 적고 ③ 가장 작은 것을 고른다.
+    한 칸의 중복은 그 행·열 중앙에 가장 가까운 책상 하나만 남기고 버린다 (같은 책상을 두 번 잡은 것이라 바깥 책상도 아님)."""
+    rows, cols = template["rows"], template["cols"]
+    n = rows * cols
+    xy = np.array([[d["x"], d["y"]] for d in desks])
+    xs, ys = np.unique(xy[:, 0]), np.unique(xy[:, 1])
+    best, best_key = None, None
+    for i, x0 in enumerate(xs):
+        for x1 in xs[i:]:
+            in_x = (xy[:, 0] >= x0 - 1e-6) & (xy[:, 0] <= x1 + 1e-6)
+            if in_x.sum() < n / 2:
+                continue
+            for j, y0 in enumerate(ys):
+                for y1 in ys[j:]:
+                    inside = np.nonzero(in_x & (xy[:, 1] >= y0 - 1e-6) & (xy[:, 1] <= y1 + 1e-6))[0]
+                    if not n / 2 <= len(inside) <= 2 * n:
+                        continue
+                    r = _split_widest(xy[inside, 1], rows, spec.d / 2)
+                    c = _split_widest(xy[inside, 0], cols, spec.w / 2)
+                    if r is None or c is None:
+                        continue
+                    filled = len(set(zip(r.tolist(), c.tolist())))
+                    key = (n - filled, len(inside) - filled, (x1 - x0) * (y1 - y0))
+                    if best_key is None or key < best_key:
+                        best, best_key = (inside, r, c), key
+    if best is None:
+        return None
+    inside, r, c = best
+    pts = xy[inside]
+    row_y = {k: float(np.median(pts[r == k, 1])) for k in set(r.tolist())}
+    col_x = {k: float(np.median(pts[c == k, 0])) for k in set(c.tolist())}
+    keep: dict[tuple[int, int], tuple[int, float]] = {}
+    for idx, rk, ck in zip(inside.tolist(), r.tolist(), c.tolist()):
+        dist = abs(xy[idx, 0] - col_x[ck]) + abs(xy[idx, 1] - row_y[rk])
+        if (rk, ck) not in keep or dist < keep[(rk, ck)][1]:
+            keep[(rk, ck)] = (idx, dist)
+    seats = sorted(idx for idx, _ in keep.values())
+    in_block = set(inside.tolist())
+    return [desks[i] for i in seats], [d for i, d in enumerate(desks) if i not in in_block]
+
+
 def pick_template_block(desks: list[dict], template: dict, spec: DeskSpec) -> tuple[list[dict], list[dict]] | None:
     """좌석 배치(행 × 열)를 넣었을 때, 그에 맞는 책상 묶음만 좌석으로 쓴다 → (묶음 안, 밖). 맞는 묶음이 없으면 None.
 
     영상은 교실 전체를 훑어 벽 쪽 책상·교탁·보조 책상까지 책상으로 잡는다. 이것까지 행 × 열 격자에 넣으면
     격자가 끌려가 좌석 책상이 칸에 못 들어간다. 책상 좌표로 만들 수 있는 모든 직사각형 중
     ① 책상 수가 행 × 열에 가장 가깝고 ② 행·열 묶음 수가 맞고 ③ 가장 작은 것을 고른다.
+
+    같은 책상이 둘로 잡힌 중복이 있으면 좌석 묶음의 책상 수가 행 × 열보다 많아져 위 기준으로는 고를 수 없다
+    (IMG_9562: 가운데 3 × 3 에 중복 2개 → 11개라 빠지고, 앞쪽 벽 책상이 섞인 9개 묶음을 골랐다).
+    그래서 먼저 칸 기준으로 고른다 (pick_template_cells). 칸으로 나눌 수 있는 묶음이 없을 때만 위 기준을 쓴다.
     """
     n = template["rows"] * template["cols"]
     if len(desks) <= n:
         return None
+    by_cells = pick_template_cells(desks, template, spec)
+    if by_cells is not None:
+        return by_cells
     xy = np.array([[d["x"], d["y"]] for d in desks])
     xs, ys = np.unique(xy[:, 0]), np.unique(xy[:, 1])
     best, best_key = None, None
@@ -503,13 +722,15 @@ def analyze_video(views: list[View], tracks: list[Track], spec: DeskSpec, room: 
         meta.setdefault(t.id, {"label": t.label, "scores": [], "frames": set()})
     # 추적이 도중에 옆 의자로 옮겨 간 관측은 뺀다 (상판 높이가 책상보다 눈에 띄게 높음)
     desk_pts = {}
-    for k, ob in drop_off_desk(obs).items():
+    # 듬성한(멀리서 본) 관측을 빼고, 다른 책상으로 옮겨 간 번호는 나눈다
+    for k, ob in split_jumps(drop_sparse(drop_off_desk(obs), spec), spec).items():
         desk_pts[k] = np.concatenate([p for _, _, p in ob])
         meta[k] = {"label": "desk", "scores": [sc for _, sc, _ in ob], "frames": {f for f, _, _ in ob}}
     # 같은 책상 묶기 (추적 번호가 같으면 이미 한 검출, 다시 보여 새 번호를 받은 책상은 상판 자리로 묶는다)
     groups = group_detections(desk_pts, {k: meta[k]["frames"] for k in desk_pts}, spec)
     for g, members in groups.items():
-        meta[("desk", g)] = {"label": "desk", "scores": [x for m in members for x in meta[m]["scores"]]}
+        meta[("desk", g)] = {"label": "desk", "scores": [x for m in members for x in meta[m]["scores"]],
+                             "frames": set().union(*[meta[m]["frames"] for m in members])}
     desk_pts = {("desk", g): np.concatenate([desk_pts[m] for m in members]) for g, members in groups.items()}
     board_pts = [np.concatenate(v)[:, :2] for k, v in pts.items() if meta[k]["label"] == "board"]
     tops = {k: float(np.percentile(p[:, 2], 90)) for k, p in desk_pts.items()}
@@ -531,7 +752,7 @@ def analyze_video(views: list[View], tracks: list[Track], spec: DeskSpec, room: 
             parts = split_rect(c, long, short, axis, spec)
             for c2 in parts:
                 out.append({"c": c2, "axis": axis, "n": int(sel.sum()) / len(parts),
-                            "score": float(np.mean(meta[k]["scores"])), "tracks": {k}})
+                            "score": float(np.mean(meta[k]["scores"])), "tracks": {k}, "frames": meta[k]["frames"]})
         return merge_close(out, spec)
 
     def place(s: float) -> dict:
@@ -576,9 +797,27 @@ def analyze_video(views: list[View], tracks: list[Track], spec: DeskSpec, room: 
     marker_s = [h["scale"] for h in hits]
     good_tops = [h for h in tops.values() if h > 0]
     desk_s = spec.h / float(np.median(good_tops)) if len(good_tops) >= 3 else None
-    s0 = float(np.median(marker_s)) if marker_s else (desk_s or 1.0)
-    P = place(s0)
-    if marker_s:
+    sheet_s = float(np.median(marker_s)) if marker_s else None
+    if sheet_s and desk_s and abs(desk_s / sheet_s - 1) > MARKER_REJECT:
+        warnings.append(f"센서 시트로 잰 크기가 책상 높이로 잰 크기와 {abs(desk_s / sheet_s - 1) * 100:.0f}% 달라 책상 높이로 쟀어요. "
+                        "시트는 선 채로 주변 책상이 같이 보이게 찍어 주세요.")
+        sheet_s = None
+    # 고른 크기로 책상이 하나도 안 남으면(상판 높이가 범위 밖) 다음 후보로 다시 해 본다
+    tried = []
+    for s0 in dict.fromkeys(s for s in (sheet_s, desk_s, 1.0) if s):
+        try:
+            P = place(s0)
+            break
+        except ValueError:
+            tried.append(round(s0, 3))
+    else:
+        log.info("영상 책상 못 찾음: 책상 추적 %d개 → 묶음 %d개, 상판 높이(모델 단위) %s, 시도한 크기 %s (시트 %s, 책상 높이 %s)",
+                 len(obs), len(desk_pts), np.round(np.percentile(good_tops, [10, 50, 90]), 3).tolist() if good_tops else [],
+                 tried, None if not marker_s else round(float(np.median(marker_s)), 3), desk_s and round(desk_s, 3))
+        raise ValueError("영상에서 책상을 찾지 못했어요. 책상이 화면에 크게 들어오게 다시 찍어 주세요.")
+    if tried:
+        log.info("영상 크기 보정: %s 로는 책상이 없어 %.3f 로 계산했습니다.", tried, s0)
+    if sheet_s and s0 == sheet_s:
         scale, source = s0, "marker"
         if desk_s and abs(desk_s / scale - 1) > 0.15:
             warnings.append(f"센서 시트로 잰 크기와 책상 높이로 잰 크기가 {abs(desk_s / scale - 1) * 100:.0f}% 달라요. "
@@ -592,14 +831,19 @@ def analyze_video(views: list[View], tracks: list[Track], spec: DeskSpec, room: 
             if desk_s and abs(desk_s / scale - 1) > SCALE_MISMATCH:
                 warnings.append(f"교실 실측으로 잰 크기와 책상 높이로 잰 크기가 {abs(desk_s / scale - 1) * 100:.0f}% 달라요. "
                                 "책상 높이(규격)나 교실 크기를 확인해 주세요.")
-        elif desk_s:
+        elif desk_s and s0 == desk_s:
             scale, source = desk_s, "desk_height"
         else:
-            scale, source = 1.0, "model"
+            scale, source = s0, "model"
             warnings.append("크기 기준(센서 시트·책상·교실 크기)이 없어 모델이 추정한 크기를 그대로 썼어요. "
                             "교실 크기를 입력하면 정확해집니다.")
     if scale != s0:
-        P = place(scale)
+        try:
+            P = place(scale)
+        except ValueError:  # 교실 실측으로 맞춘 크기에서 책상이 다 걸러지면 처음 크기로 둔다
+            log.info("영상 크기 보정: 교실 실측 %.3f 로는 책상이 없어 %.3f 로 계산했습니다.", scale, s0)
+            scale, source = s0, "desk_height" if s0 == desk_s else "model"
+            warnings.append("교실 크기로 맞추면 책상이 모두 걸러져 영상에서 잰 크기를 그대로 썼어요. 교실 크기를 확인해 주세요.")
     if P["board"] is None:
         warnings.append("칠판을 찾지 못해 교실 앞쪽을 짐작했어요. 배치 편집에서 앞쪽을 확인해 주세요.")
     elif P["ambiguous"]:
@@ -640,9 +884,13 @@ def analyze_video(views: list[View], tracks: list[Track], spec: DeskSpec, room: 
     if template:
         picked = pick_template_block(result, template, spec)
         if picked:
+            dup = len(result) - len(picked[0]) - len(picked[1])
             result, extra = picked
-            warnings.append(f"좌석 배치({template['rows']}행 × {template['cols']}석)에 맞는 책상 묶음 바깥 책상 {len(extra)}개"
-                            "(벽 쪽 책상·교탁 등)는 좌석에서 뺐어요. 평면 미리보기에 회색으로 표시했어요.")
+            if extra:
+                warnings.append(f"좌석 배치({template['rows']}행 × {template['cols']}석)에 맞는 책상 묶음 바깥 책상 {len(extra)}개"
+                                "(벽 쪽 책상·교탁 등)는 좌석에서 뺐어요. 평면 미리보기에 회색으로 표시했어요.")
+            if dup:
+                warnings.append(f"한 자리에 겹쳐 잡힌 책상 {dup}개는 같은 책상으로 보고 하나만 남겼어요.")
 
     cam_h = float(np.median(cams[:, 2]) * scale)
     if not 0.7 <= cam_h <= 2.2:

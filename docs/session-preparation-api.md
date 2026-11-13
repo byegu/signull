@@ -1,83 +1,62 @@
-# 세션 준비 완료 요청 검증
+# 고사실 세션 준비 완료 API
 
-Jira S15P31B104-101 · 에픽44 · 담당 강병구 · 검토 목표2026-10-30 · 초기 추정3SP(팀 확정 전).
+S15P31B104-135 · SESSION-02 · 2026-11-04. 기존101의 검증 전용 구현을 확장합니다. 정책의 이유/기본값/수정 조건은 [control-mvp-policy.md](control-mvp-policy.md)에 있습니다.
 
-## 현재 제공 범위
+## 요청
 
-`POST /api/v1/sessions/{sessionId}/ready`에 Bearer 인증과 다음 본문을 보냅니다.
+`POST /api/v1/sessions/{sessionId}/ready`
+
+권한: 현재 ORG 또는 해당 시험 HQ, 배정된 PROCTOR. HALLWAY 불가. 담당자 자격 발급 방식은 이번에 결정하지 않습니다.
 
 ```json
-{"expectedVersion": 0}
+{"expectedVersion":3}
 ```
 
-ORG/HQ/PROCTOR의 기존 준비 권한, 실제 소유 기관·담당 시험·고사실 배정을 적용합니다. HALLWAY는 준비 변경을 할 수 없습니다. ID는 양의 BIGINT 문자열, expectedVersion은 비음수 JSON int 정수입니다. 문자열·소수·boolean·범위 초과 정수를 추정 변환하지 않습니다.
+버전은 0 이상 int 정수이며 문자열/소수/불리언을 변환하지 않습니다. ID는 양의 BIGINT 십진 문자열입니다. 클라이언트의 forceReady, baselinePassed, minimumSensors는 검사 근거가 될 수 없습니다.
 
-**현재는 준비 완료 요청의 검증과 차단 사유만 제공합니다.** 최소 센서 수, 사용할 기능·품질, 기준선 통과/검토, 분석 준비 상태를 확인하는 신뢰할 수 있는 계약이 미정입니다. 따라서200 READY 전환·snapshot 생성은 열지 않고409를 반환합니다. 센서가 많거나 baseline JSON에 valid=true가 있거나 FE mock의 진행 조건을 만족해도 성공으로 처리하지 않습니다.
+## 성공과 조회
 
-준비 완료 성공을 위해 기준을 먼저 임의로 채워 넣거나 클라이언트 forceReady/minimumSensors/baselinePassed로 우회하는 경로가 없습니다. 미정 기준 확정 및 신뢰할 수 있는 서버 증거 계약 후, 같은 트랜잭션 경계 안에 불변 snapshot 생성·버전 증가·READY 전이를 추가해야 합니다. 이번 구현을 준비 완료 성공 경로까지 완성한 것으로 보고하지 않습니다.
-
-## 검증 순서와 보존
-
-1. 현재 DB 주체·기관·시험·고사실·준비 권한·미정 접근 정책을 검사합니다.
-2. 시험/교시를 FOR NO KEY UPDATE, 방과 세션을 FOR UPDATE 순서로 잠급니다. 담당자 생성 FK KEY SHARE와 충돌하지 않는 기존 잠금 계약을 유지합니다.
-3. 잠금 대기 중 바뀐 권한·배정과 세션 문맥을 다시 검사합니다.
-4. expectedVersion을 현재 version과 비교합니다. 시험은 PREPARING/READY, 교시와 세션은 PREPARING이어야 합니다. 기존 config_snapshot이 있으면 재준비 정책이 없어 덮어쓰지 않습니다.
-5. 현재 방 배치의 confirmed와 유효성, baseline_json 존재라는 저장 사실을 확인하고 미정 정책을 blockers로 반환합니다.
-
-권한 거부 시 버전이나 blockers를 공개하지 않습니다. stale version·확정/진행/종료 세션에 대한 자동 재준비·READY 재호출 성공 정책은 추가하지 않습니다. 요청 후 세션 state/version/config_snapshot/baseline_json/control_json, 현재 방·센서·허용 기기에는 쓰지 않습니다. 분석 HTTP/WS/MQTT 호출도 없습니다.
-
-## 차단 응답
+200 공통 `data/meta` 응답의 data는 기존 SessionView입니다.
 
 ```json
 {
-  "error": {
-    "code": "PREPARATION_INCOMPLETE",
-    "message": "준비 기준 또는 검증 자료가 아직 확정되지 않았습니다.",
-    "details": {
-      "currentVersion": 0,
-      "policyResolved": false,
-      "blockers": [
-        "LAYOUT_NOT_CONFIRMED",
-        "BASELINE_REQUIRED",
-        "MINIMUM_SENSOR_COUNT_UNRESOLVED",
-        "SENSOR_READINESS_POLICY_UNRESOLVED",
-        "BASELINE_PASS_CRITERIA_UNRESOLVED",
-        "ANALYSIS_READINESS_UNVERIFIED"
-      ]
-    }
-  },
-  "meta": {"requestId": "example", "serverTime": "2026-10-29T00:00:00Z"}
+  "sessionId":"1","periodId":"1","roomId":"1","state":"READY","version":4,
+  "readiness":{"ready":true,"policyVersion":"control-mvp-v1","reportId":"4548fa2e-fbd1-48da-b051-60ff355f1cb7"},
+  "analysisState":"READY","dataKind":"LIVE",
+  "configSnapshot":{"schemaVersion":2,"policyVersion":"control-mvp-v1","configHash":"SHA256","layoutVersion":1,"layout":{},"sensors":[],"allowedSignals":[],"baselineEvidence":{}},
+  "baseline":{}
 }
 ```
 
-| blocker | 의미 |
-|---|---|
-| LAYOUT_NOT_CONFIRMED | 현재 방의 layout_confirmed=false |
-| LAYOUT_INVALID | 현재 저장 배치가 기존 schemaVersion1/m/FRONT_LEFT 검증을 통과하지 못함 |
-| BASELINE_REQUIRED | baseline_json 자체가 NULL. 존재만으로 성공을 뜻하지 않음 |
-| MINIMUM_SENSOR_COUNT_UNRESOLVED | 최소 사용 센서 수가 미정. 0/3/4 등의 기본값 없음 |
-| SENSOR_READINESS_POLICY_UNRESOLVED | 사용 기능·품질·제외/복구 정책이 미정. 설치 초안 enabled를 세션 제외로 해석하지 않음 |
-| BASELINE_PASS_CRITERIA_UNRESOLVED | 단계별 측정·검토·유효성 판정 계약이 미정. valid=true/미검토0을 임의 통과로 보지 않음 |
-| ANALYSIS_READINESS_UNVERIFIED | 신뢰할 수 있는 분석 준비 상태 계약/증거 없음. 연결 성공·ACK를 만들지 않음 |
+위 layout/sensors/baseline의 빈 값은 필드 구조를 줄여 표시한 것이며 준비 성공 fixture가 아닙니다. 실제 응답은 검증한 전체 구성과 증거입니다. GET session 및 시험 상세도 저장된 readiness/analysisState를 읽습니다. 준비 전 미산출 값은 계속 null입니다. READY 이후 배치/설치/허용 기기 변경은 기존 가드로 막습니다. heartbeat/분석 준비 증거만 동일 baseline phases/configHash와 더 늦은 checkedAt으로 갱신 가능합니다. 인증된 최신 부정 보고는 준비 완료와 구분해 접수하며 readiness.ready=false/analysisState=NOT_READY로 표시합니다. READY 구성 자체는 유지하고 START를 차단합니다.
 
-앞의 저장 사실 blocker는 해당할 때만 반환하고, 뒤의 미정 정책4개는 현재 항상 남습니다. blocker는 문자열 코드이며 개인정보·baseline 원문·원시 MAC을 포함하지 않습니다. 기존 GET 세션/시험 상세의 readiness/analysisState는 아직 미산출 null을 유지하고, 이번 POST 오류 상세와 혼동하지 않습니다.
+## 검증·오류
 
-| HTTP / code | 상황 |
-|---|---|
-| 400 INVALID_REQUEST | 잘못된 경로 ID, expectedVersion 누락/잘못된 타입/범위 |
-| 401 AUTH_REQUIRED | 인증 실패·해석 불가능한 주체 정책 |
-| 403 ACCESS_DENIED | 역할·기관·시험·고사실·현재 배정·감독관 준비 범위 밖. 미존재도 동일 |
-| 409 SESSION_STATE_CONFLICT | version/문맥/상태/기존 snapshot 충돌. details.currentVersion과 reason |
-| 409 PREPARATION_INCOMPLETE | 알려진 미완료 사실 또는 미정 정책. details.blockers/currentVersion/policyResolved=false |
+인증401, 권한/소속403, 잘못된 입력400입니다. 검사 순서는 권한→시험/교시/고사실/세션 잠금→권한 재검사→버전→상태→증거/배치입니다. 외부 기관의 상태/버전을 노출하지 않습니다.
 
-SESSION_STATE_CONFLICT의 reason은 VERSION_MISMATCH, CONTEXT_CHANGED, NOT_PREPARING, SNAPSHOT_ALREADY_EXISTS입니다. 클라이언트는 최신 세션을 다시 읽고 충돌을 안내해야 합니다. 기준 미정을 자동 재시도로 해결할 수는 없습니다.
+- 409 SESSION_STATE_CONFLICT: VERSION_MISMATCH(currentVersion), NOT_PREPARING, SNAPSHOT_ALREADY_EXISTS, VERSION_EXHAUSTED 등.
+- 409 PREPARATION_INCOMPLETE: `details={currentVersion,policyResolved:true,blockers:[...]}`. 정책값을 정했어도 실제 증거가 없으면 통과하지 않습니다.
+- 주요 blocker: LAYOUT_NOT_CONFIRMED, LAYOUT_INVALID, MINIMUM_SENSOR_COUNT, SENSOR_PLACEMENT_INVALID, SENSOR_POSITIONS_DUPLICATED, SENSOR_POSITIONS_COLLINEAR, SENSOR_CAPABILITY_UNVERIFIED, TRUSTED_BASELINE_REQUIRED, ANALYSIS_READINESS_UNVERIFIED/STALE, SENSOR_HEARTBEAT_STALE, SENSOR_SET_MISMATCH, BASELINE_MEASUREMENT_MISMATCH, BASELINE_BEFORE_REQUEST, BASELINE_NOT_PASSED, BASELINE_PHASE_ORDER, CONFIGURATION_CHANGED.
 
-## develop 점검과 검증
+준비 증거의 내부 인증/JSON은 [service-interface.md](service-interface.md)를 확인합니다. 같은 버전으로 동시에 요청하면 성공은 한 번이며 나머지는 버전 충돌입니다.
 
-기준 origin/develop287298c에는 FE 설정·본부 화면이 이미 병합되어 있습니다. HEAD3284be3의 서버와 대조한 결과, 화면은 mock 기반이며 현재 API 실연동은 아닙니다. 사용자 최신 지시에 따라 연동 코드는 수정하지 않았습니다. 필요한 후속 요구사항과 미정 계약은 [backend-requirements-audit.md](backend-requirements-audit.md)에 분리했습니다.
+## 기준선 만료 후 재준비
 
-최초22개 테스트에서 미구현 경로 실패를 확인하고 구현 후 모두 통과했습니다. 전체 `gradlew.bat check bootJar javadoc`는 **단위24+실제 PostgreSQL 통합147=171개**, 실패/오류/건너뜀0입니다. 잠금 대기 중 배정 취소, 담당자 FK 교착 회귀, 동시 준비 요청, state/version/snapshot/baseline 보존을 포함합니다. 기존 Javadoc 기본 생성자 경고6개와 UTF-8/DocLint를 유지합니다.
+S15P31B104-143 · `POST /api/v1/sessions/{sessionId}/reprepare`
 
-현재 FE도 소스 수정 없이 lockfile의 npm ci 후 테스트60개와 tsc/Vite 빌드가 성공했습니다. 실연동 검증을 수행한 것은 아닙니다. DB V1/seed는 수정하지 않았고 실기기나 Python 서비스를 가정하지 않습니다. 병합·검증 근거는 [작업 인수 기록](backend-merge-handoff.md)에 남깁니다.
+기관 계정 또는 해당 시험의 본부가 같은 세션에서 새 기준선을 측정하도록 요청합니다.
 
-독립 Astra 코드 리뷰는 새 변경과 주변 누적 권한·잠금 코드를 확인했고 Critical/Important/Minor 지적0건입니다. 별도 일회용 PostgreSQL/dev JAR에서 실제409/PREPARATION_INCOMPLETE와 blockers, stale409, 타입 오류400, 무인증401, 요청 전후 세션 동일함을 확인했습니다. 검증 앱·DB는 종료했습니다. 첫 JAR 기동은 기존에 관측된 Windows Bad address: listen으로 실패했으나 동일 loopback 설정의 재기동은 성공했습니다. 원인 해결을 주장하거나 OS·방화벽·바인딩 보안 설정을 바꾸지 않았습니다.
+```json
+{"expectedVersion":4,"reason":"기준선 재측정"}
+```
+
+버전은 0 이상 int 정수입니다. 사유는 공백만 있는 값을 제외한 500자 이하 문자열입니다. 두 단계 중 하나의 완료 시각이 설정된 기준선 유효기간보다 오래된 READY 세션에서 사용할 수 있습니다. 시험과 교시가 준비 상태이고 교시 제어 명령이 접수되기 전이어야 합니다.
+
+성공 시 HTTP 200의 `data`는 새 버전의 `SessionView`입니다. 상태는 PREPARING이며 `configSnapshot`, `baseline`, `readiness`, `analysisState`는 null입니다. 이전 스냅샷, 기준선, 준비 판정, 요청자와 사유를 이력으로 보존합니다. 교시와 시험 상태를 재집계합니다.
+
+반환된 버전에서 새 기준선 측정을 시작할 때는 단계마다 새 `commandId`를 사용합니다. 새 측정 ID를 참조하는 분석 증거도 새 `reportId`로 제출한 뒤 READY를 다시 요청합니다. 이전 식별자를 다시 보내면 최초 접수 응답만 반환되므로, 그 응답으로 새 측정이 접수됐다고 판단하면 안 됩니다. 재준비 버전 이전의 측정과 증거는 현재 준비 검사와 기준선 최신 조회에서 제외합니다.
+
+- 400 `INVALID_REQUEST`는 필수 입력과 타입 오류입니다.
+- 401은 인증 필요, 403은 권한 또는 소속 위반입니다. PROCTOR와 HALLWAY는 재준비 권한이 없습니다.
+- 409 `SESSION_STATE_CONFLICT`의 대표 사유는 `VERSION_MISMATCH`, `REPREPARE_NOT_ALLOWED`, `BASELINE_NOT_EXPIRED`, `PREPARATION_SNAPSHOT_UNSUPPORTED`입니다. 버전 충돌 뒤에는 세션을 다시 조회합니다.
+- `PREPARATION_SNAPSHOT_UNSUPPORTED`이면 저장된 READY 스냅샷에서 만료를 판정할 수 없어 세션을 그대로 둡니다. 같은 재준비 요청을 반복해도 상태가 바뀌지 않습니다.
