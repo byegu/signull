@@ -9,6 +9,7 @@ cd frontend
 npm install
 npm run dev        # http://localhost:5173
 npm test           # 단위 테스트 (vitest)
+npm run coverage   # 단위 테스트 + 커버리지 → coverage/index.html (CI frontend-test 잡과 같음)
 ```
 
 목업 계정 (로그인 화면의 "목업 … 계정 채우기" 버튼):

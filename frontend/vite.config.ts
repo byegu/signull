@@ -1,3 +1,4 @@
+/// <reference types="vitest/config" />
 import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import { sensorAgentZipPlugin } from './sensor-agent-zip';
@@ -16,5 +17,9 @@ export default defineConfig(({ mode }) => {
     },
     // Three.js(3D 보기)는 처음 열 때만 불러오는 별도 파일이라 600KB 까지 허용
     build: { chunkSizeWarningLimit: 600 },
+    // npm run coverage → coverage/ (text-summary 는 CI 커버리지 % 추출, cobertura 는 GitLab MR 표시용)
+    test: {
+      coverage: { provider: 'v8', include: ['src/**/*.{ts,tsx}'], reporter: ['text-summary', 'html', 'lcov', 'cobertura'] },
+    },
   };
 });

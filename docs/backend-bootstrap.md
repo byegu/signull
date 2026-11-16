@@ -85,6 +85,7 @@ docker compose -f infra/compose.local.yml exec postgres psql -U signull_dev -d s
 .\gradlew.bat test
 .\gradlew.bat check bootJar
 .\gradlew.bat javadoc
+.\gradlew.bat check jacocoTestReport
 ```
 
 - `test`: DB 없이 공통 오류 응답 단위 테스트를 실행합니다.
@@ -92,6 +93,7 @@ docker compose -f infra/compose.local.yml exec postgres psql -U signull_dev -d s
 - `check`: 위 두 종류를 모두 실행합니다. Docker가 없으면 통합 테스트를 조용히 건너뛰지 않고 실패합니다.
 - `bootJar`: `build/libs/signull-service-api-0.1.0-SNAPSHOT.jar`를 생성합니다.
 - `javadoc`: UTF-8·DocLint를 유지하여 `build/docs/javadoc/`을 생성합니다. 생성물은 Git에서 제외합니다.
+- `jacocoTestReport`: 앞서 실행한 단위·통합 테스트의 커버리지를 합쳐 `build/reports/jacoco/test/`(HTML·XML·CSV)에 만듭니다. 테스트를 직접 실행하지 않으므로 `check` 뒤에 붙여 씁니다. CI `backend-test`는 줄 커버리지를 파이프라인에 표시합니다.
 
 통합 테스트의 스키마 초기화는 Testcontainers가 만든 임시 DB에만 적용합니다. 로컬 Compose 볼륨이나 운영 DB에는 연결하지 않습니다. `ddl-auto=validate`는 이후 엔티티 매핑 검증용이며 현재 엔티티가 없는 상태에서 119개 컬럼 검증을 대신하지 않습니다.
 

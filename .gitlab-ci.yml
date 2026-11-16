@@ -76,7 +76,10 @@ backend-test:
     - docker version --format 'Docker client={{.Client.Version}} server={{.Server.Version}}'
     - cd backend
     # 이전 실행 리포트를 재사용하지 않고 실제 PostgreSQL 검증·패키징·DocLint 를 실행한다.
-    - ./gradlew --no-daemon --console=plain clean check bootJar javadoc
+    - ./gradlew --no-daemon --console=plain clean check jacocoTestReport bootJar javadoc
+    # 줄 커버리지를 한 줄로 찍어 GitLab 이 아래 coverage 정규식으로 MR·파이프라인에 표시합니다(S15P31B104-212).
+    - awk -F, 'NR>1{m+=$8;c+=$9} END{printf "BE line coverage %.1f%%\n", 100*c/(m+c)}' build/reports/jacoco/test/jacocoTestReport.csv
+  coverage: '/BE line coverage (\d+\.\d+)%/'
   artifacts:
     when: always # 실패했을 때야말로 리포트가 필요하다
     expire_in: 1 day
@@ -84,8 +87,32 @@ backend-test:
       - backend/build/libs/*.jar # deploy 잡이 다시 빌드하지 않게 넘긴다
       - backend/build/reports/tests/
       - backend/build/test-results/
+      - backend/build/reports/jacoco/
     reports:
       junit: backend/build/test-results/*/TEST-*.xml
+      coverage_report:
+        coverage_format: jacoco
+        path: backend/build/reports/jacoco/test/jacocoTestReport.xml
+
+# 프론트 단위 테스트와 커버리지(S15P31B104-212). 그동안 CI 에는 FE 테스트가 없고 배포 잡의 빌드만 있었습니다.
+frontend-test:
+  stage: test
+  rules: *verified-branches
+  script:
+    - node --version
+    - cd frontend
+    - npm ci
+    - npm run coverage
+  coverage: '/Lines\s*:\s*(\d+(?:\.\d+)?)%/'
+  artifacts:
+    when: always
+    expire_in: 1 day
+    paths:
+      - frontend/coverage/
+    reports:
+      coverage_report:
+        coverage_format: cobertura
+        path: frontend/coverage/cobertura-coverage.xml
 
 # 테스트가 통과한 MR만 리뷰한다. 컴파일도 안 되는 코드를 읽을 이유가 없다.
 # CLAUDE_CODE_OAUTH_TOKEN 은 구독 토큰(추론 전용), GITLAB_TOKEN 은 코멘트 작성용.
