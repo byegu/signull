@@ -99,7 +99,7 @@ export async function loadServerProctorHome(): Promise<ProctorHome> {
   mirrorToMock(roomInfo, layout, room.confirmed);
   const rows = layout ? rowCount(layout.seats) : 0;
   const periods: ExamPeriod[] = (exam?.periods ?? []).slice().sort((a, b) => a.periodNo - b.periodNo)
-    .map((p) => ({ periodId: Number(p.periodId), periodNo: p.periodNo, subject: subjectOf(p.name), startAt: hhmm(p.scheduledStart), endAt: hhmm(p.scheduledEnd) }));
+    .map((p) => ({ periodId: Number(p.periodId), periodNo: p.periodNo, subject: subjectOf(p.name), startAt: hhmm(p.scheduledStart), endAt: hhmm(p.scheduledEnd), inProgress: p.inProgress }));
   const steps: SetupStep[] = [
     { key: 'room', state: registered ? 'done' : 'todo', summary: registered ? `${room.name} · 영상 등록 ${room.layout.width.toFixed(1)} × ${room.layout.depth.toFixed(1)} m` : '교실 영상 등록하기' },
     { key: 'layout', state: registered && room.confirmed ? 'done' : 'todo', summary: registered && room.confirmed && layout ? `${layout.seats.length}석 · ${rows}행` : '좌석 위치·번호 확인' },
@@ -123,6 +123,35 @@ export const syncServerRoomToMock = async () => { await loadServerProctorHome();
 
 /** 감독관 홈 자료. 로그인은 서버 계정뿐이라 서버에서 읽는다 */
 export const proctorHome = (): Promise<ProctorHome> => loadServerProctorHome();
+
+/** 서버 감독관이 시험 준비(배치·센서·구역·기준선)를 바꿀 수 없는 이유. 바꿀 수 있으면 null */
+export interface PreparationClosed {
+  examId: string;
+  /** 시험이 끝났다 */
+  ended: boolean;
+  /** 진행 중인 교시 이름 (예: 5교시 제2외국어) */
+  running: string[];
+}
+
+/**
+ * 서버는 같은 시험에 진행 중인 교시나 고사실이 하나라도 있거나 시험이 끝나면 감독관의 준비 쓰기를 막고,
+ * /me 의 permissions 에서 PREPARATION_WRITE 를 뺀다. 그때 어느 교시가 진행 중인지 함께 돌려준다
+ */
+export async function preparationClosed(): Promise<PreparationClosed | null> {
+  const me = await serviceRequest<{ role: string; examId?: string | null; permissions?: string[] }>('GET', '/me');
+  // permissions 가 없는 구버전 서버는 막지 않는다 (저장할 때 서버가 다시 검사한다)
+  if (me.role !== 'PROCTOR' || !me.examId || !me.permissions || me.permissions.includes('PREPARATION_WRITE')) return null;
+  const exam = await serviceRequest<HqExamDetail>('GET', `/exams/${encodeURIComponent(me.examId)}`);
+  return {
+    examId: me.examId,
+    ended: exam.status === 'ENDED',
+    running: exam.periods.filter((p) => p.inProgress).sort((a, b) => a.periodNo - b.periodNo).map((p) => p.name),
+  };
+}
+
+/** 개발 서버 시험용: 시험의 모든 고사실을 교시 시작 전(준비 중)으로 되돌린다. 기준선·배치·사건 기록은 남는다 */
+export const resetExamStart = (examId: string) =>
+  serviceRequest<{ resetSessions: number }>('POST', `/dev/exams/${encodeURIComponent(examId)}/reset-start`);
 
 /** 감독관 실시간 탐지 화면의 고사실 */
 export interface ProctorLiveRoom {

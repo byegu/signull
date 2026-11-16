@@ -6,7 +6,11 @@ export interface HqRoomDetail extends HqRoom { layout: Room04 }
 export function roomLayoutLabel(room: HqRoom) { return room.layoutVersion === 0 ? '배치 미등록' : room.confirmed ? '배치 확정' : '배치 저장 · 미확정'; }
 export interface HqExam { examId: string; name: string; examDate: string; status: string }
 export interface HqSession { sessionId: string; roomId: string; state: string; dataKind: string }
-export interface HqPeriod { periodId: string; periodNo: number; name: string; status: string; scheduledStart: string; scheduledEnd: string; sessions: HqSession[] }
+export interface HqPeriod {
+  periodId: string; periodNo: number; name: string; status: string; scheduledStart: string; scheduledEnd: string; sessions: HqSession[];
+  /** 교시나 그 교시의 어느 고사실이라도 시작·진행·종료 중. 일부 고사실만 시작되면 status 는 PREPARING 으로 남아 이 값으로 본다. 구버전 서버는 없음 */
+  inProgress?: boolean;
+}
 export interface HqExamDetail extends HqExam { periods: HqPeriod[] }
 export interface HqOperator { operatorId: string; name: string; role: string; roomIds: string[]; contact: string | null }
 export interface HqSensor {
