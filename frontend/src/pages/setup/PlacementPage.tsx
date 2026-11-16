@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom';
 import { Link, useNavigate } from 'react-router-dom';
 import { api, type RoomLayout, type SensorPlacement, type Zone } from '../../api';
 import { mirrorPlacementToMock, saveRoomSensorPlacements } from '../../api/placementSync';
-import { isServerProctor, loadProctorWorkspace } from '../../api/service';
+import { isServerProctor, loadProctorWorkspace, saveRoomZones } from '../../api/service';
 import { useAuth } from '../../app/authContext';
 import { FloorPlan, layoutPlanProps } from '../../components/FloorPlan';
 import { Page } from '../../components/Shell';
@@ -42,8 +42,8 @@ function Check() {
 export function PlacementPage() {
   const navigate = useNavigate();
   const home = useAsync(() => api.getHome());
-  // 서버 감독관: 센서 목록·설치 위치는 서버 고사실 센서를 쓰고, 저장도 서버에 한다 (S15P31B104-199).
-  // 구역과 고사실 평면은 지금처럼 목업 세션(서버 배치를 옮겨 둔 것)에서 읽는다
+  // 서버 감독관: 센서 목록·설치 위치와 구역은 서버 고사실을 쓰고, 저장도 서버에 한다 (S15P31B104-199, 218).
+  // 고사실 평면은 목업 세션(서버 배치를 옮겨 둔 것)에서 읽는다
   const { user } = useAuth();
   const managed = isServerProctor(user);
   const server = useAsync(() => (managed ? loadProctorWorkspace() : Promise.resolve(null)));
@@ -64,7 +64,7 @@ export function PlacementPage() {
   useEffect(() => {
     const l = home.data?.layout;
     if (!l || (managed && !server.data)) return;
-    const zs = withoutUnusedZones(l.zones);
+    const zs = withoutUnusedZones((managed && server.data?.layout ? server.data.layout : l).zones);
     // 서버에 저장된 설치 위치가 있으면 그것을, 아직 하나도 없으면(처음 지정) 목업 세션의 기본 위치를 쓴다
     const serverSensors = server.data?.layout?.sensors ?? [];
     const ss = managed && serverSensors.length ? serverSensors : l.sensors;
@@ -180,9 +180,10 @@ export function PlacementPage() {
     setSaveError(null);
     try {
       if (managed && server.data) {
-        // 센서는 서버에 저장해 센서 연결 화면과 맞추고, 구역·진행 표시는 목업 세션에 남긴다
+        // 센서·구역은 서버에 저장하고, 홈 진행 표시용으로 목업 세션에도 남긴다
         const ws = server.data;
         await saveRoomSensorPlacements(ws.serverRoom.roomId, ws.serverRoom.layout, sensors);
+        await saveRoomZones(ws.serverRoom, zones);
         mirrorPlacementToMock(sensors, zones);
       } else await api.savePlacement(sensors, zones);
       // 다음 화면으로 이동하기 전에 차단 조건을 해제한다.
