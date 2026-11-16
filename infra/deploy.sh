@@ -147,7 +147,9 @@ if [ -n "$mqtt" ]; then
     rsync -a --delete --exclude=__pycache__/ ai/glasses-pipeline/glasspipe/ "$gp_src/ai/glasses-pipeline/glasspipe/" &&
     rsync -a --delete --exclude=__pycache__/ ai/ble-detect/bledetect/ "$gp_src/ai/ble-detect/bledetect/"; }; then
     echo "경고: $gp_src 에 복사하지 못해 분석기 없이 배포합니다. 폴더 소유자를 확인하세요."
-  elif ! (cd "$dir" && docker compose --profile glasses build glasses-analyzer); then
+  # 분석기는 mosquitto(profile mqtt)에 depends_on 이 있어 mqtt 도 켜야 Compose 가 설정을 받는다.
+  # glasses 만 켜면 "depends on undefined service mosquitto: invalid compose project" 로 빌드가 실패한다
+  elif ! (cd "$dir" && docker compose --profile mqtt --profile glasses build glasses-analyzer); then
     echo "경고: 안경 분석기 이미지 빌드에 실패해 분석기 없이 배포합니다."
   else
     glasses=glasses
