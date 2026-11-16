@@ -29,7 +29,9 @@ powershell -ExecutionPolicy Bypass -File infra\sensor-forwarder\install.ps1
 
 **동작**
 - 상태 판정은 데이터그램 머리말(observer_id·boot_id·seq)만 읽는다. BLE 관측 내용은 아래 **관측 전송(MQTT)** 이 켜졌을 때만 해석·기록·발행하고, 화면·로그에는 출력하지 않는다.
-- 센서가 처음 보이거나 재부팅하면 `STOP · FILTER ALL · DETAIL OFF · START` 를 보낸다(실험실 live 와 같은 설정, ID·키·Wi-Fi 는 보드 저장값).
+- 센서가 처음 보이거나 재부팅하면 `STOP · FILTER ALL · DETAIL OFF · NAMEPAT x01 · START` 를 보낸다(실험실 live 와 같은 설정, ID·키·Wi-Fi 는 보드 저장값).
+  `NAMEPAT` 은 설정 `name_patterns`(기본 `["x01"]`, X01 Ultra)이다. 펌웨어가 Local Name 에 패턴이 든 광고에 `ble_name_pattern: "P<번호>"` 만 붙이고 이름 원문은 지운다.
+  기록·발행 줄에는 헤더가 없어 분석기 쪽 `name_pattern_id` 는 `?P1` 로 보인다. 탐지 특징이 아니라 확인용 표시다. 바꾼 패턴은 프로그램을 다시 켜면(센서 재설정) 반영된다.
   UDP 명령 유실에 대비해 `START` 만 10 s 마다 다시 보낸다(펌웨어는 이미 시작이면 ack 만 함).
 - 위 목록의 센서 ID 만 다룬다. 데이터그램에는 인증이 없어 같은 핫스팟 기기가 ID 를 흉내 낼 수 있다 — 현장 핫스팟을 신뢰하는 전제이며, 센서당 설정 전송은 2 s 간격·한 번에 하나로 제한한다.
 - 경과 시간은 단조 시계로 재서 노트북 시각 보정에 흔들리지 않는다. 창을 닫으면 보고를 먼저 멈춘 뒤 OFFLINE 을 보내 늦은 ONLINE 이 덮어쓰지 않게 한다.
