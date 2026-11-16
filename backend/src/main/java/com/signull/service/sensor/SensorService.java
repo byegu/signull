@@ -23,6 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
  * 기관 소유 수신 노드의 현재 설치 초안을 관리합니다.
  * <p>이동은 센서 행 → 이전·새 고사실 ID 오름차순 잠금 후 다시 검사합니다.
  * snapshot·기준선·장비 지원 기능·수신 상태는 수정하지 않으며 설치 저장이 탐지 준비 완료를 뜻하지 않습니다.
+ * <p>응답의 {@code status}는 저장값이 아니라 {@link SensorLiveness}로 마지막 서버 수신 시각을 반영한 값입니다(LR-11).
  */
 @Service
 public class SensorService {
@@ -31,8 +32,9 @@ public class SensorService {
     private final AuthStore auth;
     private final ObjectMapper json;
     private final LayoutValidator validator;
-    SensorService(JdbcClient jdbc,AccessPolicy access,AuthStore auth,ObjectMapper json,LayoutValidator validator) {
-        this.jdbc=jdbc;this.access=access;this.auth=auth;this.json=json;this.validator=validator;
+    private final SensorLiveness liveness;
+    SensorService(JdbcClient jdbc,AccessPolicy access,AuthStore auth,ObjectMapper json,LayoutValidator validator,SensorLiveness liveness) {
+        this.jdbc=jdbc;this.access=access;this.auth=auth;this.json=json;this.validator=validator;this.liveness=liveness;
     }
 
     @Transactional(readOnly=true)
@@ -103,8 +105,9 @@ public class SensorService {
         if(frozen) throw new ApiProblem(HttpStatus.CONFLICT,"SESSION_STATE_CONFLICT","확정 구성이나 기준선이 있는 고사실의 센서 위치는 변경할 수 없습니다.",Map.of());
     }
     private View view(ResultSet rs) throws SQLException {
-        return new View(rs.getString("sensor_node_id"),rs.getString("node_uid"),rs.getString("label"),rs.getString("status"),
-                instant(rs,"heartbeat_at"),instant(rs,"observed_at"),instant(rs,"last_seen_at"),rs.getString("exam_room_id"),
+        var lastSeen=instant(rs,"last_seen_at");
+        return new View(rs.getString("sensor_node_id"),rs.getString("node_uid"),rs.getString("label"),liveness.status(rs.getString("status"),lastSeen),
+                instant(rs,"heartbeat_at"),instant(rs,"observed_at"),lastSeen,rs.getString("exam_room_id"),
                 read(rs.getString("placement_json")),read(rs.getString("capabilities_json")));
     }
     private Instant instant(ResultSet rs,String field) throws SQLException {var value=rs.getObject(field,OffsetDateTime.class);return value==null?null:value.toInstant();}

@@ -8,6 +8,7 @@ import com.fasterxml.jackson.databind.*;
 import com.signull.service.access.AccessPolicy;
 import com.signull.service.auth.*;
 import com.signull.service.common.*;
+import com.signull.service.sensor.SensorLiveness;
 import java.time.*;
 import java.util.*;
 import org.springframework.http.HttpStatus;
@@ -16,7 +17,10 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 현재 고사실 편집을 소유합니다. 행 잠금·버전 비교 후 저장하며 세션 snapshot에는 쓰지 않습니다. */
+/**
+ * 현재 고사실 편집을 소유합니다. 행 잠금·버전 비교 후 저장하며 세션 snapshot에는 쓰지 않습니다.
+ * <p>상세의 센서 {@code status}는 {@link SensorLiveness}로 마지막 서버 수신 시각을 반영한 값입니다(LR-11).
+ */
 @Service
 public class RoomService {
     private final JdbcClient jdbc;
@@ -24,8 +28,9 @@ public class RoomService {
     private final AuthStore auth;
     private final ObjectMapper json;
     private final LayoutValidator validator;
-    RoomService(JdbcClient jdbc,AccessPolicy access,AuthStore auth,ObjectMapper json,LayoutValidator validator) {
-        this.jdbc=jdbc;this.access=access;this.auth=auth;this.json=json;this.validator=validator;
+    private final SensorLiveness liveness;
+    RoomService(JdbcClient jdbc,AccessPolicy access,AuthStore auth,ObjectMapper json,LayoutValidator validator,SensorLiveness liveness) {
+        this.jdbc=jdbc;this.access=access;this.auth=auth;this.json=json;this.validator=validator;this.liveness=liveness;
     }
 
     @Transactional
@@ -59,7 +64,8 @@ public class RoomService {
         access.requireRoom(subject,roomId,ROOM_READ);
         var p=access.requireCapability(subject,ROOM_READ); auth.scope(p);
         var sensors=jdbc.sql("SELECT * FROM sensor_node WHERE exam_room_id=:room AND organization_id=:org ORDER BY sensor_node_id")
-                .param("room",roomId).param("org",p.organizationId()).query((rs,n)->new Sensor(rs.getString("sensor_node_id"),rs.getString("node_uid"),rs.getString("label"),rs.getString("status"),
+                .param("room",roomId).param("org",p.organizationId()).query((rs,n)->new Sensor(rs.getString("sensor_node_id"),rs.getString("node_uid"),rs.getString("label"),
+                        liveness.status(rs.getString("status"),instant(rs.getObject("last_seen_at",OffsetDateTime.class))),
                         instant(rs.getObject("heartbeat_at",OffsetDateTime.class)),instant(rs.getObject("observed_at",OffsetDateTime.class)))).list();
         var scan=jdbc.sql("SELECT status FROM room_scan WHERE exam_room_id=:room ORDER BY created_at DESC,scan_id DESC LIMIT 1").param("room",roomId).query(String.class).optional().orElse(null);
         return jdbc.sql("SELECT * FROM exam_room WHERE exam_room_id=:room").param("room",roomId)
