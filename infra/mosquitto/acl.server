@@ -20,3 +20,9 @@ pattern write signull/+/v1/gw/%u/status
 user sensor-bridge
 topic read signull/+/v1/gw/+/up
 topic read signull/+/v1/gw/+/status
+
+# 안경 탐지 분석기(S15P31B104-213): 모든 게이트웨이의 up 만 읽습니다. status·발행 권한은 없습니다.
+# 이름은 glasses-analyzer 로 고정하고 비밀번호 파일 계정으로 수동 발급합니다(자동 발급 형식 아님).
+# 위 pattern 은 모든 사용자에게 적용되므로 게이트웨이 ID 로 glasses-analyzer 를 발급하지 않습니다.
+user glasses-analyzer
+topic read signull/+/v1/gw/+/up

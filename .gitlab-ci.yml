@@ -36,6 +36,33 @@ sensor-bridge-test:
     - .venv/bin/pip install --no-cache-dir --disable-pip-version-check -r requirements.txt
     - .venv/bin/python -m unittest -v
 
+# 안경 탐지 분석기(S15P31B104-213) 시험. 분석기·bledetect·이미지 파일이 바뀔 때만 돕니다.
+# 러너가 shell executor 라 image: 가 먹지 않고, 호스트 python3 가 3.10 이라는 보장도 없습니다
+# (ai/ble-detect 는 >=3.10,<3.11). 그래서 docker 로 python 3.10 컨테이너 안에서 돌립니다.
+# slim 이 아닌 이미지는 LightGBM 에 필요한 libgomp1 이 들어 있습니다. 소스는 읽기 전용으로 붙이고
+# venv·캐시는 컨테이너 /tmp 에만 만들어 체크아웃을 더럽히지 않습니다. 합성·고정 데이터 시험만 돕니다.
+glasses-pipeline-test:
+  stage: test
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes: &glasses-pipeline-paths
+        - ai/glasses-pipeline/**/*
+        - ai/ble-detect/bledetect/**/*
+        - infra/glasses-analyzer/**/*
+    - if: $CI_COMMIT_BRANCH == "develop" || $CI_COMMIT_BRANCH == "master"
+      changes: *glasses-pipeline-paths
+  timeout: 20m
+  script:
+    - docker version --format 'Docker client={{.Client.Version}} server={{.Server.Version}}'
+    - >-
+      docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1
+      -e PYTHONPATH=/src/ai/glasses-pipeline:/src/ai/ble-detect
+      -v "$CI_PROJECT_DIR:/src:ro" -w /src python:3.10.21-bookworm
+      sh -euc 'python --version
+      && python -m venv /tmp/venv
+      && /tmp/venv/bin/pip install --no-cache-dir --disable-pip-version-check -r ai/glasses-pipeline/requirements.txt pytest==9.2.0
+      && /tmp/venv/bin/python -m pytest -p no:cacheprovider ai/glasses-pipeline/tests'
+
 # 백엔드 검증. check 는 build.gradle 에서 integrationTest 를 물고 있어
 # Testcontainers 가 실제 PostgreSQL 컨테이너를 띄운다 (러너의 docker 소켓 사용).
 backend-test:
@@ -49,7 +76,10 @@ backend-test:
     - docker version --format 'Docker client={{.Client.Version}} server={{.Server.Version}}'
     - cd backend
     # 이전 실행 리포트를 재사용하지 않고 실제 PostgreSQL 검증·패키징·DocLint 를 실행한다.
-    - ./gradlew --no-daemon --console=plain clean check bootJar javadoc
+    - ./gradlew --no-daemon --console=plain clean check jacocoTestReport bootJar javadoc
+    # 줄 커버리지를 한 줄로 찍어 GitLab 이 아래 coverage 정규식으로 MR·파이프라인에 표시합니다(S15P31B104-212).
+    - awk -F, 'NR>1{m+=$8;c+=$9} END{printf "BE line coverage %.1f%%\n", 100*c/(m+c)}' build/reports/jacoco/test/jacocoTestReport.csv
+  coverage: '/BE line coverage (\d+\.\d+)%/'
   artifacts:
     when: always # 실패했을 때야말로 리포트가 필요하다
     expire_in: 1 day
@@ -57,8 +87,32 @@ backend-test:
       - backend/build/libs/*.jar # deploy 잡이 다시 빌드하지 않게 넘긴다
       - backend/build/reports/tests/
       - backend/build/test-results/
+      - backend/build/reports/jacoco/
     reports:
       junit: backend/build/test-results/*/TEST-*.xml
+      coverage_report:
+        coverage_format: jacoco
+        path: backend/build/reports/jacoco/test/jacocoTestReport.xml
+
+# 프론트 단위 테스트와 커버리지(S15P31B104-212). 그동안 CI 에는 FE 테스트가 없고 배포 잡의 빌드만 있었습니다.
+frontend-test:
+  stage: test
+  rules: *verified-branches
+  script:
+    - node --version
+    - cd frontend
+    - npm ci
+    - npm run coverage
+  coverage: '/Lines\s*:\s*(\d+(?:\.\d+)?)%/'
+  artifacts:
+    when: always
+    expire_in: 1 day
+    paths:
+      - frontend/coverage/
+    reports:
+      coverage_report:
+        coverage_format: cobertura
+        path: frontend/coverage/cobertura-coverage.xml
 
 # 테스트가 통과한 MR만 리뷰한다. 컴파일도 안 되는 코드를 읽을 이유가 없다.
 # CLAUDE_CODE_OAUTH_TOKEN 은 구독 토큰(추론 전용), GITLAB_TOKEN 은 코멘트 작성용.

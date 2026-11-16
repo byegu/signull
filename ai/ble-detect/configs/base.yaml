@@ -1,0 +1,69 @@
+# 공통 파이프라인 기본 설정. 수치(창 길이 등)는 검증되지 않은 시작값이다 — docs/CONTRACT.md §4.
+data_status: real            # real | synthetic. 섞어 쓰지 않는다(split 이 거부).
+
+paths:
+  raw_root: ~/aiglass/data/raw          # 읽기 전용 원본(make live JSONL)
+  collectors_dir: ~/aiglass/devices/collectors
+  experiments_dir: ~/aiglass/experiments
+  data_dir: data                        # ai/ble-detect 기준 상대 경로. gitignore.
+  runs_dir: runs
+
+ingest:
+  sessions:                              # BLE 세션만. EXP-017(ble_coex)은 안경 없음 → 제외.
+    - EXP-010-x01-signals
+    - EXP-015-multi-uplink
+    - EXP-018-ble-tri-loc
+    - EXP-020-wknn-map
+  workers: 6                             # 파일 단위 프로세스 풀
+  chunk_rows: 200000                     # 파케이 row group 크기(메모리 상한)
+  glasses_pattern: x01                   # name_pattern_id 가 이 값이면 정답 근거(label source)
+  glasses_label: GLASSES-X01ULTRA
+  physical_device_id: X01ULTRA-unit1
+  sub_interval_ms: 20                    # 같은 수신기·토큰·내용이 이 간격 미만으로 반복되면 '광고 간격 미만 반복'으로 센다(보고용)
+
+window:
+  bin_s: 1.0
+  window_s: 10.0
+  hop_s: 1.0
+  min_obs_in_window: 1                   # 관측 0 창은 만들지 않는다(음성이 아니라 '예측 없음')
+  long_gap_s: 1.0                        # obs_gap_long_frac 기준
+  tsl_cap_s: 10.0                        # time_since_last_obs 상한(초)
+  lateness_s: 1.5                        # replay/live 에서 창 끝 뒤 기다리는 시간(C3 UDP 묶음 1 s)
+
+features:
+  include_detail_features: false         # DETAIL 필드(EXP-010 C5 만)는 실험·하드웨어와 겹친다 → 기본 끔
+  use_rssi: false                        # 기본 실험에서 RSSI·공간 특징 금지
+  vocab_min_count: 20
+  vocab_max_size: 256
+
+split:
+  seed: 20261114
+  fractions: {train: 0.6, val: 0.2, test: 0.2}
+  min_attributed_for_meaningful_test: 3  # 시험 세트의 귀속 세션이 이보다 적으면 manifest warnings
+
+sampling:                                # TRAIN 에만 적용(결정적, seed 고정)
+  seed: 20261114
+  max_train_windows_per_src: 300         # OTHER 토큰별 상한
+  max_train_pos_windows_per_src: null    # 안경 토큰 창 상한(null = 전부)
+  neg_pos_ratio: 20                      # OTHER 창 ≤ ratio × 안경 창
+  max_eval_windows: 3000000              # val/test 상한(넘으면 결정적으로 자르고 manifest 에 기록)
+
+featurize:
+  workers: 2
+
+alert:
+  k: 3
+  n: 5
+  release_after_n: 5          # 연속 비후보 갱신 수
+  gap_release_s: 30.0         # 관측(창) 공백이 이보다 길면 해제
+  merge_gap_s: 10.0           # 이 간격보다 가까운 경보 사건은 하나로 합침
+
+evaluate:
+  batch_size: 4096
+  bootstrap_iters: 300
+  bootstrap_seed: 7
+  sweep_points: 41
+
+replay:
+  queue_max: 8
+  drop_policy: drop_oldest    # drop_oldest | block

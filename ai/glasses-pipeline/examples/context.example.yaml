@@ -1,0 +1,10 @@
+# 정적 세션 문맥 예시(GLASSPIPE_CONTEXT_FILE=/config/context.yaml). 값은 예시이며 실제 세션·고사실 ID 로 바꾼다.
+# fpmap_id 가 없으면 위치는 UNAVAILABLE(seatCandidates: null)로 사건이 나간다. 비밀값을 넣지 않는다.
+version: 1
+rooms:
+  - session_id: "101"
+    room_id: "27"
+    sensor_uids: [OBS-B01, OBS-B02, OBS-B03, OBS-B04]
+    gateway_ids: [gw-room27]
+    layout_version: 3
+    data_kind: LIVE
