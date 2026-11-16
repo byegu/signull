@@ -63,6 +63,7 @@ services:
       GLASSPIPE_MAX_SOURCES_PER_ROOM:
       GLASSPIPE_MAX_OBS_PER_SOURCE:
       GLASSPIPE_MAX_TOTAL_OBS:
+      GLASSPIPE_STATUS_LOG_S:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:

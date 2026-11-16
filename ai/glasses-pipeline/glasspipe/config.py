@@ -13,7 +13,7 @@
 - 추가(보고함, 수집부 전달용 선택값): GLASSPIPE_MQTT_CLIENT_ID GLASSPIPE_MQTT_TLS_CA GLASSPIPE_MQTT_KEEPALIVE_S
   GLASSPIPE_MQTT_CLEAN_START GLASSPIPE_MQTT_SESSION_EXPIRY_S GLASSPIPE_LATENESS_S
   GLASSPIPE_MAX_LAG_S(기록 재생 REPLAY 는 0 — 아니면 stale_backlog 로 버려짐) GLASSPIPE_MAX_SOURCES_PER_ROOM
-  GLASSPIPE_MAX_OBS_PER_SOURCE GLASSPIPE_MAX_TOTAL_OBS. 비밀 두 개는 `<이름>_FILE`(파일 경로) 변형도 받는다.
+  GLASSPIPE_MAX_OBS_PER_SOURCE GLASSPIPE_MAX_TOTAL_OBS GLASSPIPE_STATUS_LOG_S(60, 상태·게이트웨이 요약 로그 주기). 비밀 두 개는 `<이름>_FILE`(파일 경로) 변형도 받는다.
 
 규칙
 - 빈 문자열은 설정 안 함과 같다(compose 가 선택값을 빈 값으로 넘길 수 있음).
@@ -128,6 +128,8 @@ class GlasspipeConfig:
             raise ConfigError("GLASSPIPE_CONTEXT_SOURCE 는 api|file")
         if self.context_source == "api" and not self.api_base_url:
             raise ConfigError("GLASSPIPE_CONTEXT_SOURCE=api 는 GLASSPIPE_API_BASE_URL 필요")
+        if not self.status_log_interval_s >= 1:
+            raise ConfigError("GLASSPIPE_STATUS_LOG_S ≥ 1")
         if not self.context_poll_s > 0:
             raise ConfigError("GLASSPIPE_CONTEXT_POLL_S > 0")
         if self.log_level not in _LOG_LEVELS:
@@ -279,4 +281,5 @@ class GlasspipeConfig:
             max_sources_per_room=num("GLASSPIPE_MAX_SOURCES_PER_ROOM", None, int),
             max_obs_per_source=num("GLASSPIPE_MAX_OBS_PER_SOURCE", None, int),
             max_total_obs=num("GLASSPIPE_MAX_TOTAL_OBS", None, int),
+            status_log_interval_s=num("GLASSPIPE_STATUS_LOG_S", 60.0, float),
         )

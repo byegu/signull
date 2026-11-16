@@ -223,6 +223,22 @@ def test_f7_missing_seq_counted(make_rig, svc):
     assert any(k.startswith("missing") and v > 0 for k, v in c.items()), f"seq 건너뜀 계수 없음: {c}"
 
 
+def test_run_log_room_started_and_gateway_summary(make_rig, svc, caplog):
+    """실측 진행 확인 로그: 고사실 시작과 게이트웨이별 구간 요약(수신기별 관측 수, seq)이 한 줄씩 남는다."""
+    import logging
+    caplog.set_level(logging.INFO)
+    rig = make_rig()
+    g, bs = scenario_batches(PHONES, START, 20)
+    rig.run_timeline({g.gateway_id: bs})
+    rig.engine._log_gateways()
+    ev = [json.loads(r.getMessage()) for r in caplog.records if r.getMessage().startswith("{")]
+    started = [e for e in ev if e.get("event") == "room_started"]
+    assert started and started[0]["room_session_id"] == f"{SESSION}/{ROOM}" and started[0]["fpmap_id"] == FPMAP_ID
+    row = next(e for e in ev if e.get("event") == "gateway_summary" and e["gateway_id"] == g.gateway_id)
+    assert row["last_seq"] == len(bs) - 1 and row["obs_accepted"] > 0 and set(row["receivers"]) <= set(SENSORS)
+    assert all(p.token not in caplog.text for p in PHONES)
+
+
 # ----------------------------------------------------------------------------- F8 주소 변경·만료
 
 def test_f8_token_change_new_track(make_rig, svc):
