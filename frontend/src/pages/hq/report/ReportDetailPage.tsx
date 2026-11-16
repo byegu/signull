@@ -19,7 +19,8 @@ const revisionTime = (report: ReportDetail) => {
   const mmdd = report.examDate.slice(5).replace('-', '.');
   return at.startsWith(`${mmdd} `) ? at.slice(mmdd.length + 1) : at;
 };
-const incidentNo = (no: number) => `#${String(no).padStart(3, '0')}`;
+// 리포트 안에서 사건에 붙인 순번. '#001'은 무엇인지 알기 어려워 '사건 1'로 보여 준다.
+const incidentNo = (no: number) => `사건 ${no}`;
 
 /** D-03. 리포트가 바뀌면 불러오기와 사건 선택 상태를 초기화한다. */
 export function ReportDetailPage() {
@@ -159,7 +160,7 @@ function IncidentSummary({ report, incident, onSelect }: { report: ReportDetail;
         <div className="hq-report-incident-intro">
           <div className="hq-report-incident-title"><KindBadge kind={incident.kind} /><h2>{incident.title}</h2></div>
           <div className="hq-report-incident-picker no-print" role="group" aria-labelledby="report-incident-picker-title">
-            <h3 id="report-incident-picker-title">기록 {report.incidents.length}건</h3>
+            <h3 id="report-incident-picker-title">이 리포트의 사건 {report.incidents.length}건</h3>
             {report.incidents.map((item) => (
               <button key={item.incidentId} type="button" aria-pressed={item.incidentId === incident.incidentId} onClick={() => { setDetailsOpen(false); onSelect(item.incidentId); }}>
                 <span>{incidentNo(item.no)} · {item.detectedAt}</span>
@@ -189,7 +190,7 @@ function IncidentSummary({ report, incident, onSelect }: { report: ReportDetail;
       </section>
       <section id="report-incident-details" className="card hq-report-expanded hq-report-print-content" hidden={!detailsOpen} aria-labelledby="report-detail-title">
         <div className="hq-report-expanded-heading">
-          <h2 id="report-detail-title" ref={detailTitleRef} tabIndex={-1}>사건 {incidentNo(incident.no)} · 상세 정보</h2>
+          <h2 id="report-detail-title" ref={detailTitleRef} tabIndex={-1}>{incidentNo(incident.no)} · 상세 정보</h2>
           <button type="button" className="link no-print" onClick={() => { setDetailsOpen(false); toggleRef.current?.focus(); }}>접기</button>
         </div>
         <IncidentDetail report={report} incident={incident} />

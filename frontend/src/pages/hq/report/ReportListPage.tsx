@@ -54,7 +54,9 @@ export function ReportListPage() {
     resetFilters();
     examSelectRef.current?.focus();
   };
-  const statusText = loading ? '리포트를 불러오는 중…' : error ? '' : `리포트 ${rows.length}개`;
+  // 리포트는 고사실·교시마다 하나라서 사건 수와 다를 수 있다. 둘을 함께 보여 준다.
+  const incidentTotal = rows.reduce((sum, row) => sum + row.incidentCount, 0);
+  const statusText = loading ? '리포트를 불러오는 중…' : error ? '' : `고사실·교시별 리포트 ${rows.length}개 · 사건 ${incidentTotal}건`;
 
   return (
     <Page crumbs={['본부', '리포트 목록']} className="hq-report-list-page">

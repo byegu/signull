@@ -41,3 +41,18 @@
 
 /* 미처리 먼저 보기 */
 .hq-report-stats .link { display: inline-block; margin-top: 6px; padding: 0; border: 0; background: none; font-size: 12px; cursor: pointer; }
+
+/* 표 열 너비: list.css와 선택자 세기가 같으면 CSS 불러오는 순서에 따라 덮여서 '열기'가 카드 밖으로 밀렸다.
+   목록 화면 선택자를 붙여 항상 이 너비가 쓰이게 하고, '열기'는 표 오른쪽 끝 안쪽에 맞춘다. */
+.hq-report-list-page .hq-report-list-table th:nth-child(1) { width: 13%; }
+.hq-report-list-page .hq-report-list-table th:nth-child(2) { width: 27%; }
+.hq-report-list-page .hq-report-list-table th:nth-child(3) { width: 20%; }
+.hq-report-list-page .hq-report-list-table th:nth-child(4) { width: 14%; }
+.hq-report-list-page .hq-report-list-table th:nth-child(5) { width: 16%; }
+.hq-report-list-page .hq-report-list-table th:nth-child(6) { width: 10%; }
+.hq-report-list-page .hq-report-list-table td.hq-report-open { padding-right: 0; text-align: right; }
+.hq-report-list-page .hq-report-open a { margin: -4px 0; }
+@media (max-width: 760px) {
+  .hq-report-list-page .hq-report-list-table th { width: auto; }
+  .hq-report-list-page .hq-report-open a { margin: -12px 0; }
+}
