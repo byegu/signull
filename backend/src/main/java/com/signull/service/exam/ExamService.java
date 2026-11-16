@@ -84,9 +84,14 @@ public class ExamService {
         sessions=statement.query((rs,n)->SessionView.fromRow(rs,json)).list();
         }
         var visible=sessions;
-        return jdbc.sql("SELECT * FROM exam_period WHERE exam_id=:exam ORDER BY period_no").param("exam",examId)
+        // 교시 상태는 세션을 모아 정하므로 일부 고사실만 시작된 교시는 PREPARING 으로 남을 수 있습니다. 진행 여부는 세션까지 봅니다
+        return jdbc.sql("""
+                SELECT ep.*,ep.status IN ('STARTING','RUNNING','STOPPING') OR EXISTS(SELECT 1 FROM exam_room_session s
+                WHERE s.period_id=ep.period_id AND s.state IN ('STARTING','RUNNING','STOPPING')) AS in_progress
+                FROM exam_period ep WHERE ep.exam_id=:exam ORDER BY ep.period_no
+                """).param("exam",examId)
                 .query((rs,n)-> { String periodId=rs.getString("period_id"); return new Period(periodId,rs.getInt("period_no"),rs.getString("name"),
                         rs.getObject("scheduled_start",OffsetDateTime.class).toInstant(),rs.getObject("scheduled_end",OffsetDateTime.class).toInstant(),
-                        rs.getString("status"),visible.stream().filter(s->s.periodId().equals(periodId)).toList()); }).list();
+                        rs.getString("status"),rs.getBoolean("in_progress"),visible.stream().filter(s->s.periodId().equals(periodId)).toList()); }).list();
     }
 }
