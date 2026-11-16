@@ -33,6 +33,8 @@ export interface HqView {
   activeTime: string;
   rooms: HqRoom[];
   incidents: HqIncident[];
+  /** 지금 교시(종료할 교시)의 세션. 종료 확인 창의 미처리 수를 이 교시 사건으로만 센다 */
+  periodSessionIds: string[];
   ended: boolean;
   summaryLink: string;
   room(roomId: string): HqRoom;
@@ -99,11 +101,11 @@ async function loadServerHq(wanted: string | null, signal: AbortSignal): Promise
   const overview = await loadHqOverview((exams) => pickExam(exams, wanted), '', signal);
   const examId = overview.exam?.examId ?? null;
   const period = activePeriod(overview.exam?.periods ?? []);
-  // 진행 중인 교시면 그 교시 세션의 사건, 아니면 고사실마다 서버가 고른 현재 세션의 사건.
-  // 서버는 진행 중 세션이 없으면 가장 최근 세션에 사건을 저장하므로, 시험 전에는 화면의 교시 대신 서버 규칙으로 읽는다
-  const live = period && LIVE_PERIOD.has(period.status) ? period : null;
-  const events = (await Promise.all(live
-    ? live.sessions.map((session) => sessionEvents(session.sessionId, signal))
+  // 시험의 모든 교시 세션 사건을 읽는다. 교시가 끝난 뒤에도 남은(미처리) 사건을 보고, 지금 교시 사건과 함께 처리한다.
+  // 세션이 아직 없는 시험은 고사실마다 서버가 고른 현재 세션으로 읽는다
+  const sessions = (overview.exam?.periods ?? []).flatMap((p) => p.sessions);
+  const events = (await Promise.all(sessions.length
+    ? sessions.map((session) => sessionEvents(session.sessionId, signal))
     : overview.rooms.map((room) => roomEvents(room.roomId, signal)))).flat();
   const actions = Object.fromEntries(await Promise.all(events.map(async (event) => [event.eventId, await eventActions(event.eventId, signal)] as const)));
   return { overview, examId, period, events, actions };
@@ -139,6 +141,7 @@ export function toServerIncident(event: HqEvent, actions: HqEventAction[], room:
   const place = seatLabel ? `${seatLabel}번 좌석 주변` : '위치 추정 전';
   return {
     incidentId: event.eventId,
+    sessionId: event.sessionId,
     roomId: event.roomId,
     kind: SEVERITY[event.severity] ?? 'suspect',
     title: event.message ?? (seatLabel ? `${seatLabel}번 좌석 주변에서 미등록 무선 신호` : '미등록 무선 신호'),
@@ -194,6 +197,7 @@ function ServerHqView({ organizationId, userKey, children }: { organizationId: s
       activeLabel: period ? periodLabel(period) : '',
       activeTime: period ? `${hhmm(period.scheduledStart)} – ${hhmm(period.scheduledEnd)}` : '',
       rooms, incidents,
+      periodSessionIds: period?.sessions.map((s) => s.sessionId) ?? [],
       ended: period?.status === 'ENDED',
       summaryLink: period ? summaryLink(period.periodNo) : '/hq/reports',
       room: (roomId) => rooms.find((room) => room.roomId === roomId) ?? fallbackRoom,

@@ -51,6 +51,8 @@ export interface IncidentStep {
 
 export interface HqIncident {
   incidentId: string;
+  /** 사건이 저장된 교시×고사실 세션 */
+  sessionId?: string;
   roomId: RoomId;
   kind: IncidentKind;
   title: string;

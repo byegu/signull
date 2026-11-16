@@ -63,7 +63,8 @@ export function HqHeader({ title, room, dashboard = false, live = false }: { tit
   const [ending, setEnding] = useState(false);
   const [endError, setEndError] = useState<string | null>(null);
   const navigate = useNavigate();
-  const pending = view.incidents.filter(isOpen);
+  // 종료할 교시의 미처리만 센다. 앞 교시에 남은 사건은 그 교시 보고서에 이미 들어가 있다
+  const pending = view.incidents.filter((incident) => isOpen(incident) && (!incident.sessionId || view.periodSessionIds.includes(incident.sessionId)));
   const { activeLabel, activeTime } = view;
 
   const schedule = (
@@ -135,7 +136,7 @@ export function HqHeader({ title, room, dashboard = false, live = false }: { tit
           </>
         }
       >
-        <p>모든 고사실의 탐지를 같은 시각으로 끝내도록 요청합니다. 분석 서버가 확인하면 고사실마다 리포트가 만들어져요. 처리하지 않은 사건은 미처리로 남아요.</p>
+        <p>모든 고사실의 탐지를 같은 시각으로 끝내도록 요청합니다. 종료하면 고사실마다 리포트가 바로 만들어져요. 처리하지 않은 사건은 미처리로 남고, 감독관이 나중에 현장 결과를 보내면 리포트에 반영돼요.</p>
         <div className="hq-warning">
           미처리 {pending.length}건
           {pending.map((incident) => <p key={incident.incidentId}>{incident.detectedAt} · {view.room(incident.roomId).label} · {incident.title}</p>)}
