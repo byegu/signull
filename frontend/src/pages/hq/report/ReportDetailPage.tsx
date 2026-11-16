@@ -163,44 +163,41 @@ function IncidentPanel({ report, incident }: { report: ReportDetail; incident: R
   const candidateIds = new Set(incident.candidates.flatMap((c) => seatOf(c.seatLabel)?.seatId ?? []));
   const top = incident.candidates[0] && seatOf(incident.candidates[0].seatLabel);
   const hits: FloorHit[] = top ? [{ no: 1, xM: top.posXM, yM: top.posYM }] : [];
+  const hasFacts = incident.candidates.length > 0 || !!incident.signal;
   return (
     <section className="card hq-report-incident hq-report-detail-mainarea" aria-labelledby="report-incident-title">
       <div className="hq-report-incident-top">
         <span>{incidentNo(incident.no)} · 상세</span>
-        <span>{incident.detectedAt} 감지</span>
+        <span>{incident.detectedAt} 감지{report.proctorName && <> · 담당 감독관 {report.proctorName}</>}</span>
       </div>
       <div className="hq-report-incident-title">
         <KindBadge kind={incident.kind} />
         <h2 id="report-incident-title">{incident.title}</h2>
         <ResultBadge result={incident.result} />
       </div>
-      <div className="hq-report-detail-body">
+      {/* 기록이 없는 칸은 '없어요'만 남으므로 아예 숨기고, 평면도만 남으면 한 칸으로 보여 준다 */}
+      <div className={`hq-report-detail-body${hasFacts ? '' : ' is-plan-only'}`}>
         <figure>
           <FloorPlan widthM={room.widthM} depthM={room.depthM} {...layoutPlanProps(layout)} seats={layout.seats} sensors={layout.sensors} alertSeatIds={candidateIds} hits={hits} compact />
-          <figcaption>{report.layoutNote ?? '사건 발생 당시 배치'}</figcaption>
+          <figcaption>{report.layoutNote ?? '사건 발생 당시 배치'}{incident.candidates.length === 0 && ' · 후보 좌석 기록 없음'}</figcaption>
         </figure>
-        <div className="hq-report-incident-facts">
-          <section>
+        {hasFacts && <div className="hq-report-incident-facts">
+          {incident.candidates.length > 0 && <section>
             <h3>후보 좌석</h3>
-            {incident.candidates.length === 0 ? <p className="muted">이 사건에 기록된 후보 좌석이 없어요.</p> : (
-              <>
-                {incident.candidates.map((candidate, index) => (
-                  <div key={candidate.seatLabel} className="candidate-row">
-                    <b>{candidate.seatLabel}번</b>
-                    <div className="bar" aria-hidden="true"><div className={index === 0 ? 'top' : ''} style={{ width: `${candidate.pct}%` }} /></div>
-                    <span>{candidate.pct}%</span>
-                  </div>
-                ))}
-                <p className="hq-report-detail-note">위치 추정 가능성이며, 실제 기기 위치를 확정하지 않아요.</p>
-              </>
-            )}
-          </section>
-          <section>
+            {incident.candidates.map((candidate, index) => (
+              <div key={candidate.seatLabel} className="candidate-row">
+                <b>{candidate.seatLabel}번</b>
+                <div className="bar" aria-hidden="true"><div className={index === 0 ? 'top' : ''} style={{ width: `${candidate.pct}%` }} /></div>
+                <span>{candidate.pct}%</span>
+              </div>
+            ))}
+            <p className="hq-report-detail-note">위치 추정 가능성이며, 실제 기기 위치를 확정하지 않아요.</p>
+          </section>}
+          {incident.signal && <section>
             <h3>신호</h3>
-            {incident.signal ? <SignalInfo incident={incident} /> : <p className="muted">기록된 신호 정보가 없어요.</p>}
-          </section>
-          {report.proctorName && <p className="hq-report-incident-proctor">담당 감독관 <b>{report.proctorName}</b></p>}
-        </div>
+            <SignalInfo incident={incident} />
+          </section>}
+        </div>}
       </div>
       <section className="hq-report-incident-steps">
         <h3>처리 기록</h3>
@@ -212,10 +209,12 @@ function IncidentPanel({ report, incident }: { report: ReportDetail; incident: R
           </ol>
         )}
       </section>
-      <div className={`hq-report-memo${incident.memo ? '' : ' is-empty'}`}>
-        <p className="hq-report-memo-title">감독관 메모{incident.memo && <> · <time>{incident.memo.at}</time></>}</p>
-        <p>{incident.memo?.text ?? '등록된 확인 메모가 없어요.'}</p>
-      </div>
+      {incident.memo && (
+        <div className="hq-report-memo">
+          <p className="hq-report-memo-title">감독관 메모 · <time>{incident.memo.at}</time></p>
+          <p>{incident.memo.text}</p>
+        </div>
+      )}
     </section>
   );
 }

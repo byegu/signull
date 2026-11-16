@@ -38,8 +38,8 @@
 .hq-report-incident-facts { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
 .hq-report-incident-facts section + section { padding-top: 16px; border-top: 1px solid var(--line); }
 .hq-report-incident-facts .hq-report-detail-note { margin: 8px 0 0; }
-.hq-report-incident-proctor { margin: 0; color: var(--muted); font-size: 12px; }
-.hq-report-incident-proctor b { color: var(--ink); font-weight: 500; }
+.hq-report-detail-page .hq-report-detail-body.is-plan-only { grid-template-columns: minmax(0, 1fr); }
+.hq-report-detail-body.is-plan-only figure { max-width: 520px; }
 .hq-report-detail-page .hq-report-signal { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 .hq-report-incident-steps h3, .hq-report-conditions h3 { margin: 0 0 14px; font-size: 13px; font-weight: 500; }
 
@@ -54,10 +54,8 @@
 
 /* 감독관 메모 */
 .hq-report-detail-page .hq-report-memo { margin-top: auto; padding: 14px 16px; border-radius: 8px; background: #fdf4d8; white-space: normal; }
-.hq-report-detail-page .hq-report-memo.is-empty { background: #faf9f5; color: var(--muted); }
 .hq-report-memo p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .hq-report-detail-page .hq-report-memo .hq-report-memo-title { margin-bottom: 4px; color: #9a5b10; font-size: 11px; }
-.hq-report-memo.is-empty .hq-report-memo-title { color: var(--muted); }
 
 /* 오른쪽: 사건 목록 */
 .hq-report-detail-page .hq-report-incident-picker { padding: 20px; gap: 10px; }

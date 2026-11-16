@@ -1,13 +1,5 @@
 /* S15P31B104-216: 리포트 화면에 덧붙인 요약·처리 상태·다시 만들기·해석 주의. 기존 list/detail CSS는 그대로 둔다 */
 
-/* D-02 요약 */
-.hq-report-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: -6px 0 0; }
-.hq-report-stats > div { padding: 16px 18px; border: 1px solid var(--line); border-radius: 10px; background: #fff; min-width: 0; }
-.hq-report-stats dt { color: var(--muted); font-size: 12px; line-height: 1.6; }
-.hq-report-stats dd { margin: 6px 0 0; font-size: 20px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
-.hq-report-stats dd small { font-size: 12px; font-weight: 400; color: var(--muted); }
-.hq-report-stats .is-alert dd { color: #c7472d; }
-.hq-report-stats .is-notice dd { color: #9a5b10; }
 
 /* D-02 표: 처리 칸이 늘어 너비를 다시 나눈다 */
 .hq-report-list-table th:nth-child(1) { width: 13%; }
@@ -31,7 +23,6 @@
 .hq-report-limitations ul { margin: 0; padding-left: 18px; color: var(--muted); font-size: 12px; line-height: 1.8; }
 
 @media (max-width: 760px) {
-  .hq-report-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .hq-report-list-table td:nth-child(5) { grid-column: 2; text-align: right; }
   .hq-report-regenerate .btn { width: 100%; min-height: 44px; }
 }
@@ -40,7 +31,6 @@
 }
 
 /* 미처리 먼저 보기 */
-.hq-report-stats .link { display: inline-block; margin-top: 6px; padding: 0; border: 0; background: none; font-size: 12px; cursor: pointer; }
 
 /* 표 열 너비: list.css와 선택자 세기가 같으면 CSS 불러오는 순서에 따라 덮여서 '열기'가 카드 밖으로 밀렸다.
    목록 화면 선택자를 붙여 항상 이 너비가 쓰이게 하고, '열기'는 표 오른쪽 끝 안쪽에 맞춘다. */
@@ -77,4 +67,18 @@
   .hq-report-sort button, .hq-report-period-chips button { min-height: 44px; }
   .hq-report-period-chips { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; }
   .hq-report-period-chips button { flex: none; }
+}
+
+/* S15P31B104-219 표 위 한 줄 요약 (예전 요약 카드 3개를 대신) */
+.hq-report-list-page .hq-report-list-context { align-items: center; justify-content: flex-start; gap: 8px 16px; font-size: 13px; color: var(--ink); }
+.hq-report-stats-line { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.hq-report-stats-pending { padding: 4px 10px; border: 0; border-radius: 999px; background: var(--orange-soft); color: #9a5b10; font: inherit; font-weight: 600; }
+button.hq-report-stats-pending { cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.hq-report-stats-done { color: var(--green); font-weight: 500; }
+.hq-report-stats-sensor { color: #9a5b10; }
+/* 행 전체를 눌러 연다 */
+.hq-report-list-page .hq-report-row { cursor: pointer; }
+.hq-report-list-page .hq-report-row:hover .hq-report-open a { text-decoration-thickness: 2px; }
+@media (max-width: 760px) {
+  button.hq-report-stats-pending { min-height: 44px; }
 }

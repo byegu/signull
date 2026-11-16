@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { reportApi, reportsFromServer, type ReportRow } from '../../../api/report';
 import { Page } from '../../../components/Shell';
 import { EmptyState, ErrorState } from '../../../components/ui';
@@ -20,6 +20,7 @@ function IncidentCount({ row }: { row: ReportRow }) {
 export function ReportListPage() {
   const { data, error, loading, reload } = useAsync(() => reportApi.listReports());
   const [params, setParams] = useSearchParams();
+  const navigate = useNavigate();
   const examSelectRef = useRef<HTMLSelectElement>(null);
   const periodNo = params.get('period') ? Number(params.get('period')) : null;
   const examName = params.get('exam');
@@ -57,7 +58,7 @@ export function ReportListPage() {
   };
   // 리포트는 고사실·교시마다 하나라서 사건 수와 다를 수 있다. 둘을 함께 보여 준다.
   const incidentTotal = rows.reduce((sum, row) => sum + row.incidentCount, 0);
-  const statusText = loading ? '리포트를 불러오는 중…' : error ? '' : `고사실·교시별 리포트 ${rows.length}개 · 사건 ${incidentTotal}건`;
+  const statusText = loading ? '리포트를 불러오는 중…' : error ? '' : `리포트 ${rows.length}개 (고사실·교시별) · 사건 ${incidentTotal}건`;
 
   return (
     <Page crumbs={['본부', '리포트 목록']} className="hq-report-list-page">
@@ -90,12 +91,12 @@ export function ReportListPage() {
           <button key={no} type="button" className={String(periodNo) === no ? 'on' : ''} aria-pressed={String(periodNo) === no} disabled={!data} onClick={() => set('period', no)}>{label}</button>
         ))}
       </div>
-      {!loading && !error && rows.length > 0 && <ReportListStats rows={rows} onShowPending={sort === 'pending' ? undefined : () => set('sort', 'pending')} />}
 
       <section className="card hq-report-list-main" aria-label="리포트 목록" aria-busy={loading}>
         <div className="hq-report-list-context">
           {/* 안내 영역은 항상 두고 글자만 바꿔야 화면 낭독기가 바뀐 개수를 읽는다. */}
           <span role="status">{statusText}</span>
+          {!loading && !error && rows.length > 0 && <ReportListStats rows={rows} onShowPending={sort === 'pending' ? undefined : () => set('sort', 'pending')} />}
           {hasPeriodReports && <Link to={`/hq/summary/${periodNo}`} className="link">{periodNo}교시 종료 요약 보기 →</Link>}
         </div>
 
@@ -124,7 +125,8 @@ export function ReportListPage() {
             </thead>
             <tbody>
               {rows.map((row) => (
-                <tr key={row.reportId}>
+                // 행 어디를 눌러도 열린다. 키보드·화면 낭독기는 오른쪽 '열기' 링크를 쓴다.
+                <tr key={row.reportId} className="hq-report-row" onClick={(e) => { if (!(e.target as HTMLElement).closest('a')) navigate(`/hq/reports/${row.reportId}`, { state: { listSearch: params.toString() } }); }}>
                   <td data-label="날짜" className="hq-report-date"><time dateTime={row.examDate}>{row.examDate.replaceAll('-', '.')}</time></td>
                   <td data-label={oneExam ? '교시' : '시험 · 교시'}>{oneExam ? '' : `${shortExamName(row.examName)} · `}{row.periodNo}교시 {row.subject}</td>
                   <td data-label="고사실">{row.roomName}</td>
