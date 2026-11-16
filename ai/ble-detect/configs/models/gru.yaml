@@ -1,0 +1,20 @@
+# GRU 탐지기(단방향 1층, 인과). 예산(TCN 과 공통, 오케스트레이터 고정): 파라미터 5k–30k, 조합 ≤ 6,
+# 조합당 ≤ 20 에폭 + 조기 종료(patience 3), batch 512, seed 고정, torch 스레드 = resources.yaml, CPU.
+seed: 20261114
+num_layers: 1
+dropout: 0.1
+weight_decay: 0.0001
+batch_size: 512
+max_epochs: 20
+patience: 3
+grad_clip: 1.0
+class_weight: balanced        # 클래스 가중 CE: w_c = N / (2·N_c) (TRAIN 표본 1:20 기준)
+max_configs: 6
+search:                       # 4 조합. 파라미터: hidden 48 → 9,026 / hidden 64 → 15,106
+  - {hidden: 48, lr: 0.001}
+  - {hidden: 48, lr: 0.003}
+  - {hidden: 64, lr: 0.001}
+  - {hidden: 64, lr: 0.003}
+val_es_neg_max: 300000        # 조기 종료용 val 부분표본(안경 창 전부 + 세션별 같은 비율 OTHER). 임계값은 val 전체
+abstain_val_frac: 0.005       # 임계값 바로 아래 기권 구간에 들어갈 val 창 비율 상한
+infer_batch: 16384

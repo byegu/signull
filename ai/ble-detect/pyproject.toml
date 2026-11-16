@@ -1,0 +1,12 @@
+[project]
+name = "bledetect"
+version = "0.1.0"
+description = "BLE 관측 메타데이터로 AI 안경(GLASSES-X01ULTRA) 탐지 모델을 같은 조건에서 비교하는 공통 파이프라인"
+requires-python = ">=3.10,<3.11"
+
+[tool.setuptools.packages.find]
+include = ["bledetect*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--import-mode=importlib -q"

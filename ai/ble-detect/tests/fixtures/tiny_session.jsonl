@@ -1,0 +1,17 @@
+{"t_host_ms": 1000000, "src": "session", "experiment_id": "FIX-001", "data_status": "synthetic", "port": "udp:0", "watch": {"name_patterns": ["heycyan", "x01"]}, "states": ["off", "worn_idle"], "started_at_utc": "fixture"}
+{"t_host_ms": 1000100, "src": "marker", "state": "worn_idle"}
+{"t_host_ms": 1000200, "src": "node", "port": "udp:0/FIX-R1", "boot_id": 11, "msg": {"type": "sync", "observer_id": "FIX-R1", "t_ref_ms": 1000195, "t_dev_ms": 5195, "src": "host", "n": 1}}
+{"t_host_ms": 1000210, "src": "node", "port": "udp:0/FIX-R1", "boot_id": 11, "msg": {"type": "sync", "observer_id": "FIX-R1", "t_ref_ms": 1005195, "t_dev_ms": 10197, "src": "host", "n": 2}}
+{"t_host_ms": 1000220, "src": "node", "port": "udp:0/FIX-R1", "boot_id": 11, "msg": {"type": "sync", "observer_id": "FIX-R1", "t_ref_ms": 1010195, "t_dev_ms": 15196, "src": "host", "n": 3}}
+{"t_host_ms": 1001500, "src": "node", "port": "udp:0/FIX-R1", "boot_id": 11, "msg": {"type": "obs", "observer_id": "FIX-R1", "t_dev_ms": 6000, "modality": "ble", "device_token": "00000000aaaa0001", "rssi_dbm": -60, "channel": "", "ble_pdu_type": "ADV_IND", "ble_company_id": "", "ble_service_uuids": "FFF0", "ble_name_pattern": "P2", "ble_tx_power_dbm": ""}}
+{"t_host_ms": 1001500, "src": "node", "port": "udp:0/FIX-R1", "boot_id": 11, "msg": {"type": "obs", "observer_id": "FIX-R1", "t_dev_ms": 6000, "modality": "ble", "device_token": "00000000aaaa0001", "rssi_dbm": -60, "channel": "", "ble_pdu_type": "ADV_IND", "ble_company_id": "", "ble_service_uuids": "FFF0", "ble_name_pattern": "P2", "ble_tx_power_dbm": ""}}
+{"t_host_ms": 1001600, "src": "node", "port": "udp:0/FIX-R1", "boot_id": 11, "msg": {"type": "obs", "observer_id": "FIX-R1", "t_dev_ms": 6100, "modality": "ble", "device_token": "00000000bbbb0002", "rssi_dbm": -70, "channel": "", "ble_pdu_type": "ADV_NONCONN_IND", "ble_company_id": "0x004C", "ble_service_uuids": "", "ble_name_pattern": "", "ble_tx_power_dbm": "8"}}
+{"t_host_ms": 1001700, "src": "node", "port": "udp:0/FIX-R2", "boot_id": 22, "msg": {"type": "obs", "observer_id": "FIX-R2", "t_dev_ms": 900, "modality": "ble", "device_token": "00000000aaaa0001", "rssi_dbm": -65, "channel": "", "ble_pdu_type": "ADV_IND", "ble_company_id": "", "ble_service_uuids": "FFF0", "ble_name_pattern": "P2", "ble_tx_power_dbm": ""}}
+{"t_host_ms": 1001800, "src": "node", "port": "udp:0/FIX-R1", "boot_id": 11, "msg": {"type": "obs", "observer_id": "FIX-R1", "t_dev_ms": 6200, "modality": "wifi", "device_token": "00000000cccc0003", "rssi_dbm": -50}}
+{"t_host_ms": 1001900, "src": "node", "port": "udp:0/FIX-R1", "boot_id": 11, "msg": {"type": "hb", "observer_id": "FIX-R1", "t_dev_ms": 6300, "n_rx": 10, "n_out": 10, "n_drop": 0, "n_filtered": 0, "n_trunc": 0, "q_free": 64}}
+{"t_host_ms": 1002900, "src": "node", "port": "udp:0/FIX-R1", "boot_id": 11, "msg": {"type": "hb", "observer_id": "FIX-R1", "t_dev_ms": 7300, "n_rx": 25, "n_out": 23, "n_drop": 2, "n_filtered": 0, "n_trunc": 0, "q_free": 60}}
+{"t_host_ms": 1003000, "src": "trial", "action": "start", "trial_id": "fix_t1", "attempt": 1, "seat_id": "fix-seat", "label": "S1", "x": 0.0, "y": 0.0, "wearer_id": "W00", "device_state": "worn_idle"}
+{"t_host_ms": 1004000, "src": "trial", "action": "end", "trial_id": "fix_t1", "attempt": 1}
+{"t_host_ms": 1005000, "src": "marker", "state": "off"}
+{"t_host_ms": 1006000, "src": "cls", "msg": "model output — ignored"}
+not json

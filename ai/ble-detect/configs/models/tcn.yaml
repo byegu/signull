@@ -1,0 +1,32 @@
+# 인과 TCN(model_id tcn). 설명: bledetect/models/tcn/detector.py, net.py. 수치는 검증되지 않은 시작값.
+# 구조: kernel_size=3, 블록당 인과 conv 2개, 팽창 2^i, 블록 수는 T(=window_s/bin_s)에서 RF ≥ T 가 되는 최소값.
+#   기본 T=10 → 팽창 [1, 2], 수용 영역 RF = 1 + 2·(3−1)·(1+2) = 13 ≥ 10 (초과 3칸은 창 이전 = 합성곱 0 덧대기만 봄).
+# 예산(GRU 와 공통, 오케스트레이터 고정): 학습 파라미터 5k–30k, 후보 ≤ 6, 후보마다 ≤ 20 에폭·patience 3(VAL), batch 512,
+#   seed 고정, torch_threads 4(resources.yaml), CPU.
+seed: 20261114
+kernel_size: 3
+batch_size: 512
+max_epochs: 20
+patience: 3
+weight_decay: 1.0e-4
+pos_weight: balanced          # BCE pos_weight = n_OTHER / n_GLASSES (TRAIN). 숫자도 가능.
+seq_clip: 8.0                 # 표준화된 seq 를 ±8 로 자름(외톨이 값 안정화)
+param_budget: [5000, 30000]
+max_configs: 6
+early_stop:                   # VAL 이 full_if_le 창보다 크면: 안경 창 전부 + 세션별 OTHER neg_frac 표본(seed 고정)
+  neg_frac: 0.1
+  full_if_le: 200000
+  seed: 20261114
+threshold:                    # VAL 전체 예측 + 공통 경보 후처리로 선택(detector.py 문서 참고)
+  fa_budget_per_h: 1.0
+  abstain_band_logit: [0.0, 1.0, 2.0]
+  max_abstain_rate: 0.02
+  n_pos_quantiles: 21
+  n_neg_tail: 20
+search:                       # 6 개 후보(param 수: c24 ≈ 6.5k, c32 ≈ 10.9k, c48 ≈ 23.3k)
+  - {channels: 24, lr: 0.002, dropout: 0.1}
+  - {channels: 32, lr: 0.002, dropout: 0.1}
+  - {channels: 48, lr: 0.002, dropout: 0.1}
+  - {channels: 32, lr: 0.001, dropout: 0.1}
+  - {channels: 32, lr: 0.004, dropout: 0.1}
+  - {channels: 32, lr: 0.002, dropout: 0.0}
