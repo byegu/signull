@@ -5,7 +5,7 @@ import { useAuth } from '../app/authContext';
 import { useEditProtection } from '../app/editProtection';
 import { ROLE_HOME, ROLE_LABEL, ROLE_NAV, shellClassFor, shellClassesFor, type NavIcon } from '../app/roles';
 import { Logo } from './Logo';
-import { Modal } from './ui';
+import { Modal, StatusDot } from './ui';
 import { isOpen } from '../pages/hq/hqModel';
 import { useHqView } from '../pages/hq/hqView';
 import { SERVICE_API, hasServiceToken } from '../api/service';
@@ -169,7 +169,7 @@ function HqSide() {
         const warning = view.incidents.some((incident) => incident.roomId === room.roomId && isOpen(incident));
         return (
           <Link key={room.roomId} className="hq-side-room" to={`/hq/live?room=${encodeURIComponent(room.roomId)}`}>
-            <span>{warning ? '🔴' : '🟢'}　{room.label}</span>
+            <StatusDot tone={warning ? 'danger' : 'ok'}>{room.label}</StatusDot>
             <small>{warning ? '확인 필요' : '정상'}</small>
           </Link>
         );

@@ -39,7 +39,6 @@ describe('shellClassFor', () => {
   });
 
   it('하위 화면·다른 화면은 기존 사이드바 그대로', () => {
-    expect(shellClassFor('proctor', '/setup/room/photo')).toBeUndefined();
     expect(shellClassFor('proctor', '/setup/baseline/unknown')).toBeUndefined();
     expect(shellClassFor('proctor', '/account/unknown')).toBeUndefined();
   });
@@ -107,8 +106,14 @@ describe('shellClassesFor', () => {
     expect(shellClassesFor('hq_admin', '/hq/reports/r-2-B')).toBe('design-shell hq-dashboard-shell hq-report-detail-shell');
   });
 
-  it('감독관 탐지 시험에는 공통 틀만 붙이고 compact는 제외한다', () => {
-    expect(shellClassesFor('proctor', '/setup/detect-test')).toBe('design-shell proctor-home-shell detection-shell');
+  it('감독관 탐지 시험에는 공통 틀과 공통 사이드바를 붙이고 compact는 제외한다', () => {
+    expect(shellClassesFor('proctor', '/setup/detect-test')).toBe('design-shell proctor-home-shell detection-shell proctor-flow-shell');
+  });
+
+  // 사진 등록·탐지 시험도 다른 준비 화면과 같은 사이드바 (S15P31B104-215)
+  it('감독관 사진 등록도 홈·준비 화면과 같은 사이드바를 쓴다', () => {
+    expect(shellClassFor('proctor', '/setup/room/photo')).toBe('proctor-home-shell photo-import-shell');
+    expect(shellClassesFor('proctor', '/setup/room/photo/')).toBe('design-shell proctor-home-shell photo-import-shell proctor-flow-shell');
   });
 
   it('감독관 홈과 01~05 준비 화면에만 공통 사이드바를 붙인다', () => {
@@ -119,7 +124,6 @@ describe('shellClassesFor', () => {
     expect(shellClassesFor('proctor', '/setup/placement')).toBe('design-shell proctor-home-shell placement-shell proctor-flow-shell');
     expect(shellClassesFor('proctor', '/setup/baseline')).toBe('design-shell proctor-home-shell baseline-shell proctor-flow-shell');
     for (const [role, path] of [
-      ['proctor', '/setup/detect-test'],
       ['hq_admin', '/hq'],
       ['hq_admin', '/hq/live'],
       ['hq_admin', '/hq/reports'],
@@ -131,7 +135,6 @@ describe('shellClassesFor', () => {
 
   it('시안 미적용 경로에는 화면 틀 클래스를 붙이지 않는다', () => {
     for (const [role, path] of [
-      ['proctor', '/setup/room/photo'],
       ['proctor', '/account/unknown'],
       ['proctor', '/hq/reports'],
       ['hq_admin', '/hq/summary/0'],

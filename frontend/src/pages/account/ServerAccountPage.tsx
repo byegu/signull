@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { serviceMe } from '../../api/service';
 import { ROLE_LABEL } from '../../app/roles';
+import { useAuth } from '../../app/authContext';
 import { LogoutDialog, Page } from '../../components/Shell';
 import { ErrorState } from '../../components/ui';
 import { useAsync } from '../../lib/useAsync';
@@ -10,10 +11,11 @@ import './account.css';
 /** 서버 로그인 계정은 실제 /me만 조회한다. 미지원 수정·이력·코드 기능을 목업으로 대신하지 않는다. */
 export function ServerAccountPage({ editing = false }: { editing?: boolean }) {
   const profile = useAsync(serviceMe);
+  const { user: account } = useAuth();
   const [confirmLogout, setConfirmLogout] = useState(false);
   const user = profile.data;
   return (
-    <Page crumbs={['공통', '내 정보']} className="account-page">
+    <Page crumbs={[account?.role === 'hq_admin' ? '본부' : '감독관', '내 정보']} className="account-page">
       <header className="account-heading">
         <h1>내 정보</h1>
         <p>로그인한 계정의 소속기관과 역할을 확인해 주세요.</p>
@@ -44,7 +46,9 @@ export function ServerAccountPage({ editing = false }: { editing?: boolean }) {
               <Link to="/join" className="btn btn-primary">시험 초대 코드 등록</Link>
             </>
           )}
-          <p className="account-code-help">로그인 이력과 기존 코드 조회는 현재 지원하지 않아요. 개인 코드를 분실하면 본부에 재발급을 요청해 주세요.</p>
+          {user?.role === 'hq_admin'
+            ? <p className="account-code-help">로그인 이력 조회는 현재 지원하지 않아요. 기관 계정 정보 변경은 운영팀에 문의해 주세요.</p>
+            : <p className="account-code-help">로그인 이력과 기존 코드 조회는 현재 지원하지 않아요. 개인 코드를 분실하면 본부에 재발급을 요청해 주세요.</p>}
           <p className="account-help">공용 기기에서는 사용 후 로그아웃해 주세요.</p>
           <button type="button" className="btn" onClick={() => setConfirmLogout(true)}>로그아웃</button>
           <LogoutDialog open={confirmLogout} onClose={() => setConfirmLogout(false)} />

@@ -43,3 +43,9 @@
   .hq-dashboard-shell.hq-live-shell .side-nav a { padding: 9px 12px; font-size: 14px; }
 }
 .hq-dashboard-shell.hq-live-shell .side-nav a.active { background: #ffede3; }
+
+/* 사이드바 고사실 상태: 이모지 대신 공용 상태 점(StatusDot). 고사실 이름은 원래 글자색·크기 그대로 (S15P31B104-215) */
+.hq-side-room .status-dot { color: inherit; font-size: inherit; }
+
+/* 위쪽 바 시험 선택: 누를 자리 32px 이상 (S15P31B104-215) */
+.hq-exam-select select { min-height: 32px; }

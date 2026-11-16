@@ -8,6 +8,7 @@ import { RoomEvents, eventHits, eventSeatIds, useRoomEvents } from '../component
 import { Page } from '../components/Shell';
 import { SensorLegend, SilentSensorBanner } from '../components/SensorLegend';
 import { useAsync } from '../lib/useAsync';
+import { ErrorState } from '../components/ui';
 
 // Three.js 는 3D 를 처음 열 때만 불러온다
 const Room3D = lazy(() => import('../components/Room3D').then((m) => ({ default: m.Room3D })));
@@ -27,7 +28,7 @@ function LiveRoom({ wanted }: { wanted: string | null }) {
   const events = useRoomEvents(room?.roomId ?? null);
   const [view3d, setView3d] = useState(false);
 
-  if (error) return <Page crumbs={['감독관', '실시간 탐지']}><p className="error-text">{error}</p></Page>;
+  if (error) return <Page crumbs={['감독관', '실시간 탐지']}><ErrorState message={error} /></Page>;
   if (!room) return <Page crumbs={['감독관', '실시간 탐지']}><p className="muted">불러오는 중…</p></Page>;
   const { layout } = room;
   const alerts = layout ? eventSeatIds(events.data, layout.seats) : new Set<string>();

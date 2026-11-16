@@ -100,8 +100,8 @@ export function HqHeader({ title, room, dashboard = false, live = false }: { tit
       <header className="hq-top">
         <div>
           {dashboard ? (
-            <span className="hq-dashboard-crumb">시험장 본부 / 대시보드</span>
-          ) : <><span className="hq-muted">{room ? '대시보드 / ' : ''}</span><b>{room ?? title}</b></>}
+            <span className="hq-dashboard-crumb">본부 / 대시보드</span>
+          ) : <><span className="hq-muted">본부 / {room ? `${title} / ` : ''}</span><b>{room ?? title}</b></>}
           <span className="hq-pill">{!dashboard && '● '}{view.ended ? '종료됨' : activeLabel ? '진행 중' : '교시 없음'}</span>
         </div>
         <div className="hq-top-actions">
