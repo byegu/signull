@@ -22,7 +22,7 @@ describe('eventHits', () => {
     // B1 3건(최근 관측 순으로 먼저), A2 1건. 닫힌 C3·위치 없는 4는 없음
     expect(hits).toEqual([{ no: 3, xM: 3, yM: 1 }, { no: 1, xM: 2, yM: 1 }]);
   });
-  it('감독관이 확인한 사건만 남은 좌석은 회색 정지 표시, 미확인이 하나라도 있으면 빨간 표시(미확인 수)', () => {
+  it('감독관이 확인한 사건은 신호를 그리지 않고, 미확인 사건만 센다', () => {
     const seats = [seat('A1', 1), seat('B1', 3)];
     const ack = '2026-11-10T09:10:00Z';
     const hits = eventHits([
@@ -31,7 +31,7 @@ describe('eventHits', () => {
       event('3', 'OPEN', '2026-11-10T09:02:00Z', 'B1', ack),
       event('4', 'OPEN', '2026-11-10T09:03:00Z', 'B1'),
     ], seats);
-    expect(hits).toEqual([{ no: 1, xM: 3, yM: 1 }, { no: 2, xM: 1, yM: 1, quiet: true }]);
+    expect(hits).toEqual([{ no: 1, xM: 3, yM: 1 }]);
   });
   it('목록이 없으면 빈 배열', () => {
     expect(eventHits(null, [seat('A1', 1)])).toEqual([]);
