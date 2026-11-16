@@ -50,6 +50,13 @@ function ReportDetailView({ reportId }: { reportId: string }) {
   const uptime = averageUptime(report.sensorUptime);
   // 서버 리포트는 가동률을 아직 저장하지 않는다. 빈 칸만 남는 묶음은 보이지 않는다
   const hasUptime = report.sensorUptime.length > 0 || !report.sensorFaults;
+  // 서버 리포트의 배치·정책 버전과 데이터 종류는 시스템 내부 값이라 화면에 싣지 않는다(데이터 종류는 실측이 아닐 때 제목 옆 배지)
+  const { conditions } = report;
+  const conditionRows: [string, string][] = report.revision
+    ? []
+    : [['감독관', conditions.proctor], ['기준선', conditions.baseline], ['환경 신호', conditions.envSignals], ['수거함 구역', conditions.collection]];
+  const shownConditions = conditionRows.filter(([, value]) => value);
+  const hasConditionsCard = shownConditions.length > 0 || hasUptime;
   const selected = report.incidents.find((i) => i.incidentId === selectedId) ?? report.incidents[0] ?? null;
   const madeBy = report.revision
     ? `제${report.revision.revisionNo}판 · ${revisionTime(report)} 자동 생성`
@@ -63,6 +70,7 @@ function ReportDetailView({ reportId }: { reportId: string }) {
           <div className="hq-report-detail-meta">
             <span className={`badge ${report.status === 'final' ? 'badge-green' : 'badge-orange'}`}>{report.status === 'final' ? '확정' : '처리 중'}</span>
             {report.laterRecords && !report.revision && <span className="badge badge-orange">이후 추가 기록 있음</span>}
+            {report.notRealData && <span className="badge badge-gray" title="실제 시험에서 관측한 기록이 아니에요">{report.notRealData}</span>}
           </div>
           <h1>{report.room.name} 리포트</h1>
           <p>
@@ -107,12 +115,12 @@ function ReportDetailView({ reportId }: { reportId: string }) {
       </section>
 
       {/* 넓은 화면: 왼쪽 선택한 사건, 오른쪽 사건 목록·시험 조건. 좁은 화면: 사건 목록 → 사건 → 시험 조건 */}
-      <div className="hq-report-detail-layout">
+      <div className={`hq-report-detail-layout${hasConditionsCard || report.incidents.length > 0 ? '' : ' is-single'}`}>
         {selected ? (
           <IncidentPanel report={report} incident={selected} />
         ) : (
           <section className="card hq-report-detail-empty hq-report-detail-mainarea">
-            <EmptyState title="이 교시에는 기록된 사건이 없어요" description={hasUptime ? '시험 조건과 센서 가동률을 함께 확인할 수 있어요.' : '시험 조건을 함께 확인할 수 있어요.'} />
+            <EmptyState title="이 교시에는 기록된 사건이 없어요" description={hasConditionsCard ? '시험 조건과 센서 가동률은 함께 확인할 수 있어요.' : undefined} />
           </section>
         )}
 
@@ -129,26 +137,27 @@ function ReportDetailView({ reportId }: { reportId: string }) {
           </section>
         )}
 
-        <section className="card hq-report-conditions" aria-labelledby="report-conditions-title">
-          <h2 id="report-conditions-title">시험 조건</h2>
-          <dl className="hq-report-condition-values">
-            {report.conditions.proctor && <div><dt>감독관</dt><dd>{report.conditions.proctor}</dd></div>}
-            <div><dt>{report.revision ? '배치·정책' : '기준선'}</dt><dd>{report.conditions.baseline}</dd></div>
-            <div><dt>{report.revision ? '데이터' : '환경 신호'}</dt><dd>{report.conditions.envSignals}</dd></div>
-            {report.conditions.collection && <div><dt>수거함 구역</dt><dd>{report.conditions.collection}</dd></div>}
-          </dl>
-          {hasUptime && <>
-            <h3>센서 가동률</h3>
-            {report.sensorUptime.length === 0 && <p className="muted">기록된 가동률이 없어요.</p>}
-            {report.sensorUptime.map((sensor) => (
-              <div key={sensor.name} className="uptime-row">
-                <span>{sensor.name}</span>
-                <div className="bar" aria-hidden="true"><div className={sensor.pct < 99 ? 'low' : ''} style={{ width: `${sensor.pct}%` }} /></div>
-                <span>{sensor.pct.toFixed(1)}%</span>
-              </div>
-            ))}
-          </>}
-        </section>
+        {hasConditionsCard && (
+          <section className="card hq-report-conditions" aria-labelledby="report-conditions-title">
+            <h2 id="report-conditions-title">{shownConditions.length > 0 ? '시험 조건' : '센서 가동률'}</h2>
+            {shownConditions.length > 0 && (
+              <dl className="hq-report-condition-values">
+                {shownConditions.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+              </dl>
+            )}
+            {hasUptime && <>
+              {shownConditions.length > 0 && <h3>센서 가동률</h3>}
+              {report.sensorUptime.length === 0 && <p className="muted">기록된 가동률이 없어요.</p>}
+              {report.sensorUptime.map((sensor) => (
+                <div key={sensor.name} className="uptime-row">
+                  <span>{sensor.name}</span>
+                  <div className="bar" aria-hidden="true"><div className={sensor.pct < 99 ? 'low' : ''} style={{ width: `${sensor.pct}%` }} /></div>
+                  <span>{sensor.pct.toFixed(1)}%</span>
+                </div>
+              ))}
+            </>}
+          </section>
+        )}
       </div>
       <ReportLimitations items={report.limitations} />
       {!reportsFromServer() && <p className="hq-report-detail-note no-print">개발용 예시 리포트예요. 실제 시험 기록과 연동되지 않았어요.</p>}

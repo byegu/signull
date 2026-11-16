@@ -88,6 +88,8 @@ export interface ReportDetail {
   limitations?: string[];
   /** 센서 이상 기록. 가동률이 없는 서버 보고서에서 대신 보여 준다 */
   sensorFaults?: { total: number; unrecovered: number };
+  /** 실측이 아닌 데이터로 만든 리포트일 때 그 종류(합성 데이터·재생). 제목 옆 배지로 경고한다 */
+  notRealData?: string;
 }
 
 /** D-01 교시 종료 요약 */

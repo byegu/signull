@@ -26,6 +26,7 @@
 .hq-report-detail-layout > .hq-report-incident-picker { grid-area: picker; }
 .hq-report-detail-layout > .hq-report-conditions { grid-area: cond; }
 .hq-report-detail-layout:not(:has(> .hq-report-incident-picker)) { grid-template-areas: "main cond"; grid-template-rows: auto; }
+.hq-report-detail-layout.is-single { grid-template-columns: minmax(0, 1fr); grid-template-areas: "main"; }
 
 /* 선택한 사건 */
 .hq-report-incident { padding: 24px; display: flex; flex-direction: column; gap: 20px; }
