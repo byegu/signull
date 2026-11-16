@@ -17,6 +17,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -33,6 +34,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class AnalysisEventCallbackService {
     private static final Set<String> SEVERITY = Set.of("INFO", "SUSPICIOUS", "HIGH");
     private static final Set<String> ACTIVE = Set.of("STARTING", "RUNNING", "STOPPING");
+    /** 시연 모드(signull.demo.open, 기본 꺼짐. 서버 .env 의 SIGNULL_DEMO_OPEN=true). 켜면 세션 상태와 상관없이 사건을 받습니다(활성 고사실 목록과 같은 기준). 운영에서는 켜지 않습니다(S15P31B104-221). */
+    @Value("${signull.demo.open:false}") boolean demoOpen;
     private final JdbcClient jdbc;
     private final ObjectMapper json;
     private final Clock clock;
@@ -89,7 +92,7 @@ public class AnalysisEventCallbackService {
                         r.getLong("period_id"), r.getLong("exam_id"), r.getString("room_name")))
                 .optional().orElseThrow(() -> new ApiProblem(HttpStatus.NOT_FOUND, "RESOURCE_NOT_FOUND", "세션을 찾을 수 없습니다.", Map.of("sessionId", Long.toString(sessionId))));
         if (session.roomId() != in.roomId()) throw invalid("roomId");
-        if (!ACTIVE.contains(session.state()))
+        if (!demoOpen && !ACTIVE.contains(session.state()))
             throw new ApiProblem(HttpStatus.CONFLICT, "SESSION_STATE_CONFLICT", "진행 중인 세션에만 사건을 넣을 수 있습니다.",
                     Map.of("reason", "SESSION_NOT_ACTIVE", "state", session.state()));
 

@@ -6,6 +6,7 @@ import com.signull.service.auth.SignullPrincipal.Role;
 import com.signull.service.auth.SignullPrincipal.Type;
 import java.util.List;
 import java.util.Set;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
@@ -21,6 +22,8 @@ public class AccessPolicy {
     static final Set<Permission> PROCTOR_LIVE=Set.of(Permission.EXAM_READ,Permission.ROOM_READ,Permission.EVENT_READ,Permission.ACTION_WRITE);
     private final JdbcClient jdbc;
     private final AuthStore store;
+    /** 시연 모드(signull.demo.open, 기본 꺼짐. 서버 .env 의 SIGNULL_DEMO_OPEN=true). 켜면 시험 진행 중에도 감독관 준비 쓰기(배치·센서·기준선)를 막지 않습니다. 운영에서는 켜지 않습니다(S15P31B104-221). */
+    @Value("${signull.demo.open:false}") boolean demoOpen;
     AccessPolicy(JdbcClient jdbc, AuthStore store) { this.jdbc=jdbc; this.store=store; }
 
     /** 기관 관리 기능에 기관 주체만 허용합니다.
@@ -98,7 +101,7 @@ public class AccessPolicy {
         if (p.type()==Type.ORG) return;
         if (s.examId()!=p.examId()) throw denied();
         if (p.role()!=Role.HQ && !assigned(p,s.roomId())) throw denied();
-        if (p.role()==Role.PROCTOR && !PROCTOR_LIVE.contains(permission)
+        if (p.role()==Role.PROCTOR && !PROCTOR_LIVE.contains(permission) && !demoOpen
                 && (!readyState(s.state()) || !readyState(s.periodState()) || !preparationOpen(p.examId()))) throw denied();
     }
 
@@ -146,6 +149,7 @@ public class AccessPolicy {
                 .query(Boolean.class).optional().orElse(false);
     }
     private boolean preparationOpen(long exam) {
+        if (demoOpen) return true;
         return jdbc.sql("""
                 SELECT e.status IN ('PREPARING','READY') AND
                 NOT EXISTS(SELECT 1 FROM exam_period ep WHERE ep.exam_id=e.exam_id AND ep.status IN ('STARTING','RUNNING','STOPPING')) AND

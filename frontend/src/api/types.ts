@@ -54,6 +54,8 @@ export interface ExamPeriod {
   subject: string;
   startAt: string; // HH:mm
   endAt: string | null;
+  /** 서버 감독관: 이 교시가 진행 중(시작·진행·종료 중)이면 true */
+  inProgress?: boolean;
 }
 
 /** exam_room */

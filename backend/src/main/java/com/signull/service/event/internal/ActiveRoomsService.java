@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.List;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,6 +29,17 @@ public class ActiveRoomsService {
     private final JdbcClient jdbc;
     private final ObjectMapper json;
     private final Clock clock;
+    /** 시연 모드(signull.demo.open, 기본 꺼짐. 서버 .env 의 SIGNULL_DEMO_OPEN=true). 켜면 시험 진행과 상관없이 세션이 있는 고사실마다 세션 하나를 돌려줍니다:
+     * 진행 중 세션 → 끝나지 않은 세션 → 시험일이 오늘에 가까운 시험 → 앞 교시 순. 운영에서는 켜지 않습니다(S15P31B104-221). */
+    @Value("${signull.demo.open:false}") boolean demoOpen;
+
+    /** 시연 모드의 고사실별 세션 하나. 결과는 기본과 같이 sessionId 오름차순 */
+    private static final String DEMO_SESSIONS = """
+            SELECT * FROM (SELECT DISTINCT ON (s.exam_room_id) s.session_id, s.exam_room_id, s.state, s.data_kind,
+                   s.config_snapshot::text AS snapshot, s.started_at
+            FROM exam_room_session s JOIN exam_period ep ON ep.period_id=s.period_id JOIN exam e ON e.exam_id=ep.exam_id
+            ORDER BY s.exam_room_id, s.state IN ('STARTING','RUNNING','STOPPING') DESC, s.state<>'ENDED' DESC,
+                     abs(e.exam_date - CURRENT_DATE), ep.period_no, s.session_id) picked ORDER BY session_id""";
 
     ActiveRoomsService(JdbcClient jdbc, ObjectMapper json, Clock clock) { this.jdbc = jdbc; this.json = json; this.clock = clock; }
 
@@ -64,7 +76,7 @@ public class ActiveRoomsService {
      */
     @Transactional(readOnly = true)
     public ActiveRooms list() {
-        var rows = jdbc.sql("""
+        var rows = jdbc.sql(demoOpen ? DEMO_SESSIONS : """
                 SELECT session_id, exam_room_id, state, data_kind, config_snapshot::text AS snapshot, started_at
                 FROM exam_room_session WHERE state IN ('STARTING','RUNNING','STOPPING') ORDER BY session_id""")
                 .query((r, n) -> new Row(r.getLong("session_id"), r.getLong("exam_room_id"), r.getString("state"), r.getString("data_kind"),

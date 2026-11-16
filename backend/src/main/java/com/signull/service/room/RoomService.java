@@ -11,6 +11,7 @@ import com.signull.service.common.*;
 import java.time.*;
 import java.util.*;
 import org.springframework.http.HttpStatus;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -65,13 +66,15 @@ public class RoomService {
                 .query((rs,n)->new Detail(rs.getString("exam_room_id"),rs.getString("name"),rs.getInt("layout_version"),rs.getBoolean("layout_confirmed"),read(rs.getString("layout_json")),scan,sensors)).single();
     }
 
+    /** 시연 모드(signull.demo.open, 기본 꺼짐. 서버 .env 의 SIGNULL_DEMO_OPEN=true). 켜면 확정·진행 중 세션이 있어도 좌석 배치를 저장할 수 있습니다. 운영에서는 켜지 않습니다(S15P31B104-221). */
+    @Value("${signull.demo.open:false}") boolean demoOpen;
     @Transactional
     Saved save(SignullPrincipal subject,long roomId,Save input) {
         // 범위 밖 ID에는 잠금·충돌 정보도 노출하지 않고, 잠금 대기 후 현재 권한을 다시 검사합니다.
         access.requireRoom(subject,roomId,PREPARATION_WRITE);
         int version=jdbc.sql("SELECT layout_version FROM exam_room WHERE exam_room_id=:id FOR UPDATE").param("id",roomId).query(Integer.class).single();
         access.requireRoom(subject,roomId,PREPARATION_WRITE);
-        boolean frozen=jdbc.sql("""
+        boolean frozen=!demoOpen && jdbc.sql("""
                 SELECT EXISTS(SELECT 1 FROM exam_room_session s JOIN exam_period ep ON ep.period_id=s.period_id JOIN exam e ON e.exam_id=ep.exam_id
                 WHERE s.exam_room_id=:id AND (s.state IN ('READY','STARTING','RUNNING','STOPPING') OR
                 ep.status IN ('READY','STARTING','RUNNING','STOPPING') OR e.status='RUNNING'))

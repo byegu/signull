@@ -31,7 +31,7 @@
 
 name과 examDate, 한 개 이상의 periods가 필요합니다. 교시 번호는 양의 정수이며 같은 시험에서 유일해야 합니다. scheduledEnd는 scheduledStart보다 뒤여야 합니다. 시험과 교시는 PREPARING으로만 생성합니다. 한 교시라도 잘못되면 시험·교시 전체를 저장하지 않습니다. 교시 간 중복 시간·시험일과 지역 날짜의 추가 관계는 확정 규칙이 없어 임의 제한하지 않습니다. 같은 이름 시험을 금지하거나 생성 요청을 임의 멱등 처리하지 않습니다.
 
-생성 결과는 examId와 periods이며 교시에 periodId/periodNo/name/scheduledStart/scheduledEnd/status/sessions를 반환합니다. 상세 결과는 examId/name/examDate/status/periods입니다. 세션이 없으면 sessions는 빈 배열입니다. 기존 세션은 sessionId/periodId/roomId/state/version/configSnapshot/baseline과 함께 반환합니다. **readiness와 analysisState는 계산·연동 전이므로 null**이며 성공 또는 IDLE을 만들어 넣지 않습니다. snapshot과 baseline도 DB에 없으면 null입니다.
+생성 결과는 examId와 periods이며 교시에 periodId/periodNo/name/scheduledStart/scheduledEnd/status/inProgress/sessions를 반환합니다. `inProgress`는 교시 상태나 그 교시의 어느 고사실 세션이라도 `STARTING`·`RUNNING`·`STOPPING`이면 `true`입니다. 교시 상태는 세션을 모아 정하므로 일부 고사실만 시작되면 `PREPARING`으로 남을 수 있어 이 값으로 진행 여부를 봅니다. 감독관에게는 진행 중인 세션이 sessions에 보이지 않아도 이 값은 보입니다. 하나라도 `true`이면 같은 시험의 감독관 준비 쓰기(`PREPARATION_WRITE`)가 막힙니다 (S15P31B104-218). 상세 결과는 examId/name/examDate/status/periods입니다. 세션이 없으면 sessions는 빈 배열입니다. 기존 세션은 sessionId/periodId/roomId/state/version/configSnapshot/baseline과 함께 반환합니다. **readiness와 analysisState는 계산·연동 전이므로 null**이며 성공 또는 IDLE을 만들어 넣지 않습니다. snapshot과 baseline도 DB에 없으면 null입니다.
 
 ORG는 자신의 기관, HQ/HALLWAY/PROCTOR는 한 담당 시험만 조회합니다. 상세 세션 SQL도 기관·실제 배정 방으로 제한합니다. PROCTOR는 준비 단계에서 볼 수 있는 세션만 받으며 진행 중에는 세션 상세를 노출하지 않습니다. 해석할 수 없는 담당자 access_policy_json은 인증 단계401, 배정 validity_json은 범위 검사403으로 차단합니다. 다른 기관의 고사실을 잘못 FK로 연결해도 해당 세션은 반환하지 않습니다.
 

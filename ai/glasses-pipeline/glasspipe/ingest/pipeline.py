@@ -59,10 +59,13 @@ class GatewayLog:
 
     - 바뀐 것만 즉시 남긴다: 새 (게이트웨이, gw_boot_id) 첫 묶음, status online/offline 변화, seq 빈칸(누락).
     - `report()` 는 직전 호출 이후의 묶음·줄·받은 관측·거부 사유와 수신기별 받은 관측 수를 돌려주고 구간 값을 비운다.
+      offline 이 된 뒤 IDLE_MS 동안 아무것도 오지 않은 게이트웨이는 빼서, 끝난 실측의 노트북 줄이 요약을 채우지 않게 한다.
+      다시 묶음·상태가 오면 다시 나온다.
     수집 작업 스레드가 쓰고 엔진 스레드가 `report()` 로 읽으므로 잠금으로 보호한다. 관측 값·토큰은 담지 않는다.
     """
 
     MAX_GATEWAYS = 256
+    IDLE_MS = 10 * 60 * 1000
 
     def __init__(self):
         self._lock = threading.Lock()
@@ -74,7 +77,7 @@ class GatewayLog:
             if len(self._gw) >= self.MAX_GATEWAYS:   # 흉내 낸 게이트웨이 ID 로 무한히 늘지 않게
                 self._gw.pop(next(iter(self._gw)))
             g = self._gw[gateway] = {"state": None, "boot": None, "seq": None, "data_kind": None, "record_file": None,
-                                     "last_ms": None, "total_batches": 0, "total_obs": 0, "missing_total": 0,
+                                     "last_ms": None, "seen_ms": None, "total_batches": 0, "total_obs": 0, "missing_total": 0,
                                      "batches": 0, "items": 0, "obs": 0, "missing": 0, "rejected": Counter(),
                                      "receivers": Counter(), "lags": []}
         return g
@@ -82,7 +85,7 @@ class GatewayLog:
     def status(self, gateway: str, state: str, t_server_ms: int) -> None:
         with self._lock:
             g = self._get(gateway)
-            old, g["state"] = g["state"], state
+            old, g["state"], g["seen_ms"] = g["state"], state, t_server_ms
         if old != state:
             _event(logging.INFO if state == "online" else logging.WARNING, "gateway_status",
                    gateway_id=gateway, state=state, previous=old)
@@ -92,7 +95,7 @@ class GatewayLog:
             g = self._get(b.gateway_id)
             new_boot = g["boot"] != b.gw_boot_id
             g.update(boot=b.gw_boot_id, seq=b.seq, data_kind=b.data_kind.value, record_file=b.record_file,
-                     last_ms=t_server_ms)
+                     last_ms=t_server_ms, seen_ms=t_server_ms)
             g["batches"] += 1
             g["total_batches"] += 1
             g["items"] += len(b.items)
@@ -128,6 +131,10 @@ class GatewayLog:
         out = []
         with self._lock:
             for gid, g in self._gw.items():
+                idle = (g["state"] == "offline" and not (g["batches"] or g["rejected"])
+                        and g["seen_ms"] is not None and now_ms - g["seen_ms"] > self.IDLE_MS)
+                if idle:
+                    continue
                 out.append({"gateway_id": gid, "state": g["state"], "gw_boot_id": g["boot"], "last_seq": g["seq"],
                             "data_kind": g["data_kind"], "record_file": g["record_file"],
                             "last_batch_age_s": None if g["last_ms"] is None else round((now_ms - g["last_ms"]) / 1000, 1),

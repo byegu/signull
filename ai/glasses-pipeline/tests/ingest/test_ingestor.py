@@ -251,3 +251,9 @@ def test_gateway_log_session_gap_status_and_interval_report(cfg, ctx, s, caplog)
     again, = ing.gateways.report(s.T_HOST0 + 3_000)                                       # 구간 값은 비워진다
     assert again["batches"] == 0 and again["rejected"] == {} and again["total_obs"] == 2
     assert s.TOK_A not in str(caplog.text)                                                # 토큰은 로그에 없다
+    # offline 뒤 오래 조용하면 요약에서 빠지고, 다시 상태가 오면 돌아온다
+    later = s.T_HOST0 + 900 + ing.gateways.IDLE_MS + 1
+    assert ing.gateways.report(later) == []
+    ing.handle_message(st, s.enc({"v": 1, "gateway_id": "GW1", "state": "online"}), later)
+    back, = ing.gateways.report(later + 1)
+    assert back["state"] == "online" and back["total_obs"] == 2
