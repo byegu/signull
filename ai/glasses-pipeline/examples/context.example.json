@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "rooms": [
+    {
+      "session_id": "101",
+      "room_id": "27",
+      "sensor_uids": ["OBS-B01", "OBS-B02", "OBS-B03", "OBS-B04"],
+      "gateway_ids": ["gw-room27"],
+      "layout_version": 3,
+      "fpmap_id": null,
+      "data_kind": "LIVE"
+    }
+  ]
+}

@@ -28,3 +28,19 @@
     min-height: 44px !important;
   }
 }
+
+/*
+ * 글자 링크(.link)·글자 버튼도 누를 자리는 32px 이상 (S15P31B104-215)
+ * 글자 크기·밑줄은 그대로 두고 높이만 늘린다. 문장 안 링크(p 안)는 줄 높이가 바뀌므로 제외한다.
+ */
+a.link:not(p *),
+button.link:not(p *),
+.placement-page .placement-reset {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  min-width: 44px;
+}
+
+/* 문장 안 글자 버튼: 줄 높이는 그대로 두고 위아래 누를 자리만 넓힌다 */
+.setup-heading .layout-reregister { display: inline-block; padding: 8px 0; margin: -8px 0; }

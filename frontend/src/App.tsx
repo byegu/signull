@@ -38,6 +38,7 @@ import { useAsync } from './lib/useAsync';
 import { Page } from './components/Shell';
 import { AppError } from './components/AppError';
 import { HqViewProvider } from './pages/hq/hqView';
+import { ErrorState } from './components/ui';
 
 /**
  * 서버 계정 감독관도 목업 계정과 같은 화면을 쓴다. 서버와 아직 연동되지 않은 세팅 화면(03~05)은 목업 세션으로 동작하므로,
@@ -49,7 +50,7 @@ function ProctorRoute({ children, home = false }: { children: ReactNode; home?: 
 }
 function ServerRoomSync({ children }: { children: ReactNode }) {
   const sync = useAsync(syncServerRoomToMock);
-  if (sync.error) return <Page crumbs={['감독관', '고사실']}><p className="error-text">{sync.error}</p></Page>;
+  if (sync.error) return <Page crumbs={['감독관', '고사실']}><ErrorState message={sync.error} onRetry={sync.reload} /></Page>;
   if (!sync.data) return <Page crumbs={['감독관', '고사실']}><p className="muted">고사실 배치를 맞추는 중…</p></Page>;
   return children;
 }

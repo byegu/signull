@@ -1,0 +1,3 @@
+# rule 의 변형: 이름 패턴(정답 근거) 규칙을 싣지 않고 name_pattern_id 열도 읽지 않는다 → uses_label_source=False.
+base: rule
+use_name_pattern: false

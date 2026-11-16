@@ -1,0 +1,11 @@
+# 기기 토큰(제3자 포함)이 든 생성물은 절대 커밋하지 않는다.
+.venv/
+data/
+data_synth/
+runs/
+artifacts/
+*.parquet
+*.npy
+__pycache__/
+.pytest_cache/
+*.egg-info/

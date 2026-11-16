@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../../../api';
 import { analyzeRoomPhotos, type CornerPoint, type LayoutResult, type WallPoint } from '../../../api/layout';
+import { useConfirm } from '../../../components/ConfirmDialog';
 import { FloorPlan } from '../../../components/FloorPlan';
 import { Page } from '../../../components/Shell';
 import { SetupHead } from '../../../components/Stepper';
@@ -52,6 +53,7 @@ function imageSize(url: string) {
 export function PhotoImportPage() {
   const navigate = useNavigate();
   const home = useAsync(() => api.getHome());
+  const { confirm, dialog } = useConfirm();
   const [slots, setSlots] = useState<Slot[]>([]);
   const [picking, setPicking] = useState<number | null>(null);
   const [over, setOver] = useState(false);
@@ -179,7 +181,7 @@ export function PhotoImportPage() {
 
   const confirmLayout = async () => {
     if (!result) return;
-    if (home.data?.layout && !confirm('지금 배치가 이 사진 분석 결과로 바뀌어요. 배치 편집에서 옮긴 좌석과 센서·구역 위치도 다시 잡아야 해요. 계속할까요?')) return;
+    if (home.data?.layout && !(await confirm({ title: '지금 배치를 바꿀까요?', message: '지금 배치가 이 사진 분석 결과로 바뀌어요. 배치 편집에서 옮긴 좌석과 센서·구역 위치도 다시 잡아야 해요.', confirmLabel: '배치 바꾸기', danger: true }))) return;
     setBusy(true);
     setError(null);
     try {
@@ -205,6 +207,7 @@ export function PhotoImportPage() {
   return (
     <Page crumbs={['감독관', '고사실', '사진']} className="photo-import-page">
       <SetupHead step={0} title="사진으로 등록" roomName={home.data?.room?.name} />
+      {dialog}
       <div className="grid-main grid-scan">
         <div className="fields" style={{ gap: 20 }}>
           <section className="card">

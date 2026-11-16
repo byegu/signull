@@ -76,7 +76,6 @@ export function HqLivePage() {
             </div>
           </>
         )}
-        <p className="hq-live-demo">서버에 저장된 사건을 5초마다 다시 읽어요. 신호 상세와 센서 수신 상태는 아직 연동 전이에요.</p>
       </main>
     </>
   );
@@ -85,7 +84,7 @@ export function HqLivePage() {
 function ObservationCard({ room, ended }: { room: HqRoom; ended: boolean }) {
   return (
     <section className="card hq-live-observation" aria-label="고사실 상태">
-      <h2>{room.label} · {ended ? '교시 종료' : '신호 확인'}</h2>
+      <h2>{ended ? '교시 종료' : '신호 확인'}</h2>
       <p className="hq-caption">담당 {room.proctorName}{room.extension ? ` · 내선 ${room.extension}` : ''}</p>
       <div className="hq-live-soft"><b>현재 확인할 사건이 없어요</b></div>
       <dl className="hq-live-facts">

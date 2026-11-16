@@ -34,13 +34,13 @@ function ReportDetailView({ reportId }: { reportId: string }) {
   const listHref = useReportListHref();
 
   if (error) return (
-    <Page crumbs={['시험장 본부', '리포트 상세']} className="hq-report-detail-page">
+    <Page crumbs={['본부', '리포트 상세']} className="hq-report-detail-page">
       <ErrorState message={error} onRetry={reload} />
       <Link to={listHref} className="link">← 리포트 목록으로</Link>
     </Page>
   );
   if (loading || !report) return (
-    <Page crumbs={['시험장 본부', '리포트 상세']} className="hq-report-detail-page">
+    <Page crumbs={['본부', '리포트 상세']} className="hq-report-detail-page">
       <p className="muted" role="status">리포트를 불러오는 중…</p>
     </Page>
   );
@@ -53,7 +53,7 @@ function ReportDetailView({ reportId }: { reportId: string }) {
   const selected = report.incidents.find((i) => i.incidentId === selectedId) ?? report.incidents[0] ?? null;
 
   return (
-    <Page crumbs={['시험장 본부', '리포트 상세']} className="hq-report-detail-page">
+    <Page crumbs={['본부', '리포트 상세']} className="hq-report-detail-page">
       <header className="hq-report-detail-heading">
         <div>
           <h1>{report.room.name} 리포트</h1>

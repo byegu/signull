@@ -1,0 +1,168 @@
+# 안경 탐지 분석기 glasses-analyzer (S15P31B104-213)
+
+브로커의 게이트웨이 `up`을 **읽기 전용 계정으로 따로 구독**해 안경 탐지·자리 추정을 하고, 결과를 api 내부
+사건 콜백(`PUT /internal/v1/sessions/{sessionId}/events/{sourceEventId}`)으로 보내는 서비스의 이미지·운영 절차입니다.
+
+- 설계: [`docs/glasses-pipeline/00-decisions.md`](../../docs/glasses-pipeline/00-decisions.md)(우선),
+  [`02-deploy-design.md`](../../docs/glasses-pipeline/02-deploy-design.md). 코드는 `ai/glasses-pipeline/`(glasspipe),
+  bledetect는 `ai/ble-detect/bledetect`를 라이브러리로만 씁니다.
+- 아래 값(자원 상한, readiness 대기 60초, 보관 120 s 등)은 **잠정 시작값**이며 팀 확정이 아닙니다.
+- 서버에서 실제로 빌드·기동해 본 적은 아직 **없습니다**(작성 환경에 docker 없음).
+
+```
+게이트웨이 ─TLS 8883─▶ mosquitto ─1883─┬─▶ sensor-bridge ─▶ api (원본 저장, 기존)
+                                        └─▶ glasses-analyzer ─http://api:8080─▶ api (사건 콜백)
+```
+
+| 항목 | 값 |
+|---|---|
+| Compose 서비스 / profile | `glasses-analyzer` / `glasses` (`infra/compose.server.yml`). 기본 꺼짐 |
+| 이미지 | 서버 로컬 빌드 `signull-glasses-analyzer:<env>` (`python:3.10.21-slim-bookworm` + `libgomp1`, 비루트 uid 10090). 레지스트리 없음 |
+| 진입점 | `python -m glasspipe` |
+| 상태 HTTP | 컨테이너 내부 `8090`: `/healthz`(liveness, Docker healthcheck), `/readyz`(모델 검증·MQTT·전송 준비), `/status`(계수). **호스트 포트 없음** |
+| 브로커 계정 | `glasses-analyzer` (ACL: `signull/+/v1/gw/+/up` 읽기만) |
+| 마운트 | `./glasses/bundles:/bundles:ro`, `./glasses/config:/config:ro`, 볼륨 `glasses-state:/var/lib/glasspipe`(SQLite 송신함), `tmpfs /tmp`, 루트 FS 읽기 전용 |
+| 자원 | `cpus 1.0`, `mem_limit 1g`, `pids_limit 128`, 로그 json-file 10 MB × 5 |
+| CI | `glasses-pipeline-test` (`.gitlab-ci.yml`) — 분석기·bledetect·이 폴더가 바뀐 MR·develop·master |
+
+## 이미지
+
+- 빌드 컨텍스트는 저장소 루트와 같은 배치입니다. 들어가는 파일은 `Dockerfile.dockerignore`(허용 목록)가
+  정합니다: `ai/glasses-pipeline/requirements.txt`, `ai/glasses-pipeline/glasspipe/`, `ai/ble-detect/bledetect/`.
+  `runs/`·`data/`·`.venv`·시험 파일은 들어가지 않습니다.
+- 의존성은 `ai/glasses-pipeline/requirements.txt`의 정확한 버전(`==`)만 설치합니다. torch·pytest·scikit-learn은 넣지 않습니다.
+- 모델·맵 번들은 이미지에 넣지 않습니다. 코드 배포와 모델 교체를 나눠 롤백을 단순하게 하려는 것입니다.
+
+```sh
+# 로컬(저장소 루트)
+docker build -f infra/glasses-analyzer/Dockerfile -t signull-glasses-analyzer:local .
+```
+
+베이스 태그는 정확한 패치 버전으로 고정했습니다. 서버 첫 빌드 뒤 digest를 확인해 `FROM ...@sha256:<digest>`로
+고정하는 것을 권합니다(`docker image inspect --format '{{index .RepoDigests 0}}' python:3.10.21-slim-bookworm`).
+
+## deploy.sh 동작
+
+브로커가 켜지는 배포(`docs/infra-setup.md` 11절)에서만 봅니다.
+
+1. `.env`에 `GLASSPIPE_DETECT_BUNDLE_ID`가 없으면 "띄우지 않습니다" 한 줄만 찍고 건너뜁니다(기본 꺼짐).
+2. 있으면 `SIGNULL_ENV`·`GLASSPIPE_DETECT_BUNDLE_SHA256`·`GLASSES_ANALYZER_MQTT_PASSWORD`, API 토큰(`CONTROL_SERVICE_TOKEN`·`GLASSES_ANALYZER_API_TOKEN`·`GLASSPIPE_API_TOKEN_FILE` 중 하나)이
+   비었는지(값은 출력하지 않음), 번들 ID가 `[A-Za-z0-9._-]`인지,
+   `/srv/signull/<env>/glasses/bundles/detect/<ID>/bundle_manifest.json`이 있고 sha256이 `.env` 값과 같은지,
+   소스가 있는지 봅니다. 하나라도 어긋나면 **경고만** 찍고 분석기 없이 배포를 계속합니다.
+3. 소스를 `/srv/signull/<env>/glasses/src/`로 복사하고 **api를 멈추기 전에** `docker compose build glasses-analyzer`를
+   합니다. 빌드 실패도 경고만 합니다.
+4. `COMPOSE_PROFILES`에 `glasses`를 더해 `up -d`. 이 서비스 라벨의 옛 dangling 이미지만 정리합니다.
+5. api 헬스체크가 통과한 뒤 `/readyz`를 최대 60초 봅니다. 실패해도 **경고 + 로그 50줄**만 내고 배포는 성공입니다
+   (readiness를 배포 차단 조건으로 올릴지는 팀 결정).
+6. 분석기를 빼는 배포에서는 남은 컨테이너를 `docker compose rm -sf glasses-analyzer`로 치웁니다.
+
+## 서버 1회 준비 (사람 작업, dev 기준)
+
+### 1) 브로커 계정
+
+`infra/mosquitto/README.md` "비밀값"의 수동 발급 절차와 같습니다. 비밀번호 파일 내용은 저장소에 넣지 않습니다.
+
+```sh
+openssl rand -hex 24          # 이 값을 아래 프롬프트와 .env 두 곳에 같게 넣습니다($ 없는 hex)
+f=/srv/signull/dev/mqtt/passwd
+sudo docker run --rm -it -v "$(dirname "$f")":/p eclipse-mosquitto:2 mosquitto_passwd /p/passwd glasses-analyzer
+sudo chown 1883:1883 "$f" && sudo chmod 600 "$f"
+cd /srv/signull/dev && docker compose kill -s HUP mosquitto   # ACL(acl.server)은 다음 배포 때 복사됩니다
+```
+
+### 2) 번들 배치
+
+```
+/srv/signull/<env>/glasses/
+  bundles/
+    detect/<bundle_id>/      bundle_manifest.json, model.txt, detector.json, featurizer.json, alert.json
+    fpmap/<fpmap_id>.json    (선택) 고사실 자리 맵
+  config/                    (선택) 정적 세션 문맥 파일. GLASSPIPE_CONTEXT_FILE=/config/<파일>
+  src/                       deploy.sh 가 채웁니다. 손대지 않습니다
+```
+
+- 번들은 연구 PC에서 `ai/glasses-pipeline/tools/export_bundle.py`로 만들고 사람이 복사합니다. **Git·CI에는 넣지 않습니다.**
+- 한 번 둔 번들 디렉터리는 고치지 않습니다(불변). 새 모델은 새 ID로 둡니다. 옛 번들은 롤백용으로 남깁니다.
+- 컨테이너(uid 10090)가 읽을 수 있게 디렉터리 755·파일 644로 둡니다. 소유자는 러너(`gitlab-runner`)로 둡니다.
+- 현재 연구실 모델(`lab-v0`, `data_status=lab_experiment`)과 연구실 맵은 **dev 확인용**입니다. 정확도·운영 사용은 미확정입니다.
+
+```sh
+# 연구 PC → 서버 임시 경로로 복사한 뒤(scp 는 기존 접속 절차대로), 서버에서
+d=/srv/signull/dev/glasses/bundles/detect
+sudo install -d -o gitlab-runner -g gitlab-runner -m 755 /srv/signull/dev/glasses /srv/signull/dev/glasses/bundles "$d" \
+  /srv/signull/dev/glasses/bundles/fpmap /srv/signull/dev/glasses/config
+sudo cp -r /tmp/lab-v0 "$d/" && sudo chown -R gitlab-runner:gitlab-runner "$d/lab-v0"
+sudo chmod 755 "$d/lab-v0" && sudo chmod 644 "$d/lab-v0"/*
+sha256sum "$d/lab-v0/bundle_manifest.json"     # 이 값을 .env 의 GLASSPIPE_DETECT_BUNDLE_SHA256 에
+(cd "$d/lab-v0" && python3 -c 'import json,hashlib,sys;m=json.load(open("bundle_manifest.json"));bad=[n for n,h in m["files"].items() if hashlib.sha256(open(n,"rb").read()).hexdigest()!=h];print("파일 sha256 불일치:",bad) if bad else print("파일 sha256 일치")')
+```
+
+### 3) `.env` (레포에 없음, 600, gitlab-runner 소유)
+
+```sh
+# /srv/signull/dev/.env 에 추가. 이름은 .env.example 에도 있습니다.
+GLASSPIPE_DETECT_BUNDLE_ID=lab-v0
+GLASSPIPE_DETECT_BUNDLE_SHA256=<위 sha256sum 값>
+GLASSES_ANALYZER_MQTT_PASSWORD=<1)의 hex 값>
+# API 토큰: 기본은 기존 CONTROL_SERVICE_TOKEN 재사용(따로 넣을 것 없음). 전용 키를 두면 아래 값이 우선
+# GLASSES_ANALYZER_API_TOKEN=<api 가 받는 내부 키>
+# 선택. 안 쓰면 줄을 아예 두지 않습니다(빈 값으로 두면 빈 문자열이 넘어갑니다)
+# GLASSPIPE_FPMAP_ID=lab-grid4-20261113
+# GLASSPIPE_CONTEXT_FILE=/config/context.json
+# GLASSPIPE_QUEUE_MAX=...
+# GLASSPIPE_BUFFER_SECONDS=120   GLASSPIPE_LOG_LEVEL=INFO   GLASSPIPE_ALLOW_DEV_DETECTOR=false
+# GLASSPIPE_BUFFER_SECONDS: 기본 120초. 줄이면 HMM 자리 추정 lookback(맵 L=120 s)보다 짧아질 수 있음
+# MQTT 세부: GLASSPIPE_MQTT_CLIENT_ID GLASSPIPE_MQTT_TLS_CA GLASSPIPE_MQTT_KEEPALIVE_S
+#            GLASSPIPE_MQTT_CLEAN_START GLASSPIPE_MQTT_SESSION_EXPIRY_S
+# 지연·상한: GLASSPIPE_LATENESS_S GLASSPIPE_MAX_LAG_S(재생 입력은 0) GLASSPIPE_MAX_SOURCES_PER_ROOM
+#            GLASSPIPE_MAX_OBS_PER_SOURCE GLASSPIPE_MAX_TOTAL_OBS
+# 비밀 파일 변형: GLASSPIPE_MQTT_PASSWORD_FILE·GLASSPIPE_API_TOKEN_FILE=/config/<파일> (설정 시 위 비밀 대신 사용)
+```
+
+- 빈 값은 분석기가 "설정 안 함"으로 봅니다. 기본값은 `ai/glasses-pipeline/glasspipe/config.py`가 정합니다.
+- prod에서는 API 주소·토큰·MQTT 비밀번호·번들 ID·sha256 중 하나라도 없으면 분석기가 **exit 2로 시작을 거부**합니다.
+  deploy.sh는 이 값(비밀은 `_FILE` 변형 포함)이 갖춰졌을 때만 켭니다. 번들 디렉터리가 없으면 분석기는 뜨되 `/readyz`가 503입니다.
+
+- `SIGNULL_ENV`(기존 값)가 분석기의 `GLASSPIPE_ENV`와 토픽 `signull/{env}/v1/gw/+/up`이 됩니다.
+- `GLASSPIPE_ALLOW_DEV_DETECTOR=true`는 dev 확인 때만. prod에서는 분석기가 시작을 거부합니다.
+- 값 확인은 출력 없이 길이만: `docs/infra-setup.md` 12절의 awk 명령.
+
+그다음 develop 배포(또는 MR의 `deploy-dev` 버튼)가 돌면 분석기가 뜹니다.
+
+## 상태 확인·로그
+
+```sh
+cd /srv/signull/dev
+docker compose ps glasses-analyzer                    # STATUS 에 (healthy) — liveness
+docker compose exec -T glasses-analyzer python -c "import urllib.request as u;print(u.urlopen('http://127.0.0.1:8090/readyz').read().decode())"
+docker compose exec -T glasses-analyzer python -c "import urllib.request as u;print(u.urlopen('http://127.0.0.1:8090/status').read().decode())"
+docker compose logs --tail=100 -f glasses-analyzer
+```
+
+- `/readyz`가 503이면 본문의 이유 코드를 봅니다(번들 sha 불일치·모델 검증 실패·브로커 끊김·전송 실패).
+  **관측이 없는 것은 not-ready가 아닙니다**(시험이 없을 때가 정상). 마지막 관측 시각은 `/status`에서 봅니다.
+- 브로커 인증 실패가 반복되면 `.env`의 `GLASSES_ANALYZER_MQTT_PASSWORD`와 `mosquitto_passwd`에 넣은 값이 다른 것입니다.
+- 사건 전송 401이면 api가 기대하는 내부 키(`CONTROL_SERVICE_TOKEN`)와 분석기 토큰(`GLASSES_ANALYZER_API_TOKEN`이 있으면 그 값)이 다른 것입니다.
+
+## 롤백·중지
+
+```sh
+cd /srv/signull/dev
+docker compose stop glasses-analyzer        # 탐지만 즉시 중단. 원본 저장(sensor-bridge→api)은 계속
+# 모델 롤백: .env 의 GLASSPIPE_DETECT_BUNDLE_ID·_SHA256 을 직전 값으로 고친 뒤(직전 값은 주석으로 남겨 두기)
+docker compose up -d glasses-analyzer       # 환경변수가 바뀌어 컨테이너가 다시 만들어집니다
+docker compose logs --tail=50 glasses-analyzer
+```
+
+- 코드 롤백은 기존 정책대로 되돌림 커밋 머지 → 재배포입니다.
+- 완전히 끄려면 `.env`에서 `GLASSPIPE_DETECT_BUNDLE_ID` 줄을 지웁니다. 다음 배포에서 컨테이너가 제거됩니다
+  (즉시는 `docker compose rm -sf glasses-analyzer`). 송신함 볼륨 `signull-<env>_glasses-state`는 남습니다.
+
+## 남은 결정·확인
+
+- api 내부 키: 기존 `CONTROL_SERVICE_TOKEN` 재사용으로 결정됐습니다. 전용 키 `GLASSES_ANALYZER_API_TOKEN`을 두면 그 값이 우선합니다
+  (api 쪽도 그 키를 받도록 바뀌어야 의미가 있습니다).
+- prod: 브로커가 꺼져 있어(`MQTT_ENABLED` 없음) 분석기도 뜨지 않습니다. prod 운영 여부는 팀 결정.
+- readiness 실패를 배포 실패로 볼지, 자원 상한(1 CPU·1 GiB)·보관 120 s — EC2 실측 뒤 조정.
+- 서버 로컬 이미지 빌드는 기존 "전용 이미지 없음" 관례와 다릅니다(00-decisions에서 채택, 팀 확인 필요).

@@ -49,15 +49,42 @@
 | --- | --- | --- |
 | EVENT-01 목록 | `GET /api/v1/sessions/{sessionId}/events`, severity/status/cursor/limit. 센서 장애는 별도 리소스 | 필터 허용값과 정렬·동점 기준, 안정적 커서, 빈 목록/권한 오류, 응답 예시 |
 | EVENT-02 상세 | `GET /api/v1/events/{eventId}`, 사건·분석 근거·좌석 후보·조치·스냅샷 | 예시의 `id`와 메시지의 `eventId` 통일 여부, 상세의 조치 포함 범위와 독립 이력 API 관계, `snapshotVersion`의 참조·null, 분석 결과 공개 범위 |
-| 분석 콜백 | `PUT /internal/v1/sessions/{sessionId}/events/{sourceEventId}`. 동일 키에 더 높은 revision만 분석 필드 갱신, 낮은 revision 무시 제안 | 같은 revision의 다른 payload 처리, 인증·세션 상태·종료 경계, 변경 커밋 후 전달. 기존 운영 상태/현장 결과 보존 |
 | 실시간 전달 | `/ws` STOMP, 교시·세션 구독과 EVENT_CREATED / EVENT_UPDATED / ACTION_RECORDED 제안 | 실제 프로토콜·프록시 경로·토픽, 메시지 유형과 DTO, 구독/재접속/배정 변경 시 권한, 전송 실패 및 재동기화 |
 | 운영 정책 | ACK와 전달·현장 결과·정정을 분리 | 조회/버튼 중 어느 시점에 ACK 요청을 보낼지, 전달 채널, 직접 확인 예외, 결과·정정·종결 전이 |
 
 현재 사건 목록·상세는 라우팅·입력·권한 검사까지 구현되어 있습니다. 유효한 요청도 조회 로직에 도달하면 `501 FEATURE_NOT_IMPLEMENTED`를 반환합니다. 확인·메모와 조치 이력은 기존대로 동작합니다.
 
-분석 콜백은 아직 없습니다. 추가할 때 `ControlConfiguration`의 내부 전용 필터 체인에 정확한 메서드와 경로를 등록하고 `ANALYSIS_SERVICE` 인증을 검토합니다. 저장소의 nginx 설정에는 `/internal/` 프록시가 없으므로 분석 서버의 접속 경로와 담당자를 합의해야 합니다.
-
 FE 목업의 `/api/ws`와 명세 제안 `/ws` 모두 현재 nginx 설정에서 WebSocket 프록시가 구성되지 않았습니다. #27에서 경로·Upgrade 헤더·타임아웃·서버 반영 담당자를 정합니다. 본부 고사실의 5초 REST 폴링은 배치 조회에 사용합니다.
+
+## 분석 콜백
+
+S15P31B104-213에서 최소 구현했습니다. 본문과 잠정값의 근거는 [glasses-pipeline/01-pipeline-design.md](glasses-pipeline/01-pipeline-design.md) §4.8~§4.11, [00-decisions.md](glasses-pipeline/00-decisions.md)입니다. 코드는 `backend/.../service/event/internal/`입니다.
+
+| 항목 | 현재 동작 |
+| --- | --- |
+| 경로·인증 | `PUT /internal/v1/sessions/{sessionId}/events/{sourceEventId}`. `ControlConfiguration` 내부 체인에 PUT만 등록했고 `Authorization: Bearer <CONTROL_SERVICE_TOKEN>`→`ANALYSIS_SERVICE` 역할입니다(새 비밀 없음). 사용자 JWT는 401입니다. nginx에는 `/internal/` 프록시가 없으며 분석 서버는 서버 내부망으로 접속합니다. |
+| 본문 | 필수: `schemaVersion`(=1), `revision`(1 이상 정수), `roomId`(세션 고사실과 같아야 함), `severity`(`INFO`/`SUSPICIOUS`/`HIGH`), `signalKey`(≤128자), `firstObservedAt`≤`lastObservedAt`(ISO-8601), `seatCandidates`(키 필수, `null`=미산출 / `[]`=후보 없음 / 객체 배열), `analysis`(객체). 선택: `message`(문자열 또는 null). `sourceEventId`는 1~100자. |
+| 저장 | `detection_event`의 기존 열을 씁니다(Flyway 추가 없음). `analysis_json`은 `{schemaVersion, seatCandidates, message, analysis}`이며 조회 API가 읽는 `seatCandidates`·`message` 키는 기존과 같습니다. 시각은 마이크로초로 자릅니다. |
+| 상태 보존 | `status`·`fieldResult`는 받지 않습니다(있으면 400). 새 사건은 `OPEN`, 갱신은 `status`·`field_result`를 바꾸지 않습니다. |
+| 멱등·순서 | 키 `(session_id, source_event_id)`. 없으면 생성(`CREATED`). 저장값보다 높은 revision이면 분석 필드 전체를 갱신하고 `version`+1(`UPDATED`). 같은 revision·같은 내용은 `DUPLICATE`, 같은 revision·다른 내용은 `REVISION_CONFLICT_IGNORED`, 낮은 revision은 `STALE_IGNORED`이며 셋 다 변경·전달 없이 200입니다. |
+| 실시간 전달 | `CREATED`·`UPDATED`만 커밋 뒤 기존 SSE 허브로 `EVENT_CREATED`/`EVENT_UPDATED`를 보냅니다(개발 publish와 같은 메시지 모양, `status`는 저장된 감독관 상태). |
+
+성공 응답 `data`: `outcome`, `applied`, `eventId`, `eventVersion`(문자열), `revision`(처리 후 저장값), `sessionId`, `sourceEventId`, `delivered`.
+
+| HTTP | 오류 코드 | 조건 |
+| --- | --- | --- |
+| 200 | — | 위 다섯 결과 모두. 새로 만들어도 201이 아니라 200입니다(01 §4.11의 "200 → 완료"에 맞춤) |
+| 400 | INVALID_REQUEST | sessionId 형식, 필드 누락·형식·허용값, `status`/`fieldResult` 포함, roomId 불일치, 시각 역전. `error.details.field`로 필드를 알립니다 |
+| 401 | AUTH_REQUIRED | 토큰 없음·불일치·사용자 JWT |
+| 404 | RESOURCE_NOT_FOUND | 세션 없음 |
+| 409 | SESSION_STATE_CONFLICT | 세션이 `STARTING`/`RUNNING`/`STOPPING`이 아님(`details.reason=SESSION_NOT_ACTIVE`, `details.state`) |
+
+미정(팀 결정 필요, 현재는 보수적 처리):
+
+- 같은 revision·다른 payload: 거부 대신 무시하고 `REVISION_CONFLICT_IGNORED`로 구분만 합니다. 409로 바꿀지 결정 필요.
+- 세션 경계: 시작 전(`PREPARING`/`READY`)·종료(`ENDED`) 세션은 새 사건과 기존 사건 갱신 모두 409로 거부합니다. 종료 직후 늦게 온 갱신을 받을지 결정 필요.
+- 404의 재시도: 01 §4.11은 404를 백오프 재시도 대상으로 두었으나 세션이 없는 경우에도 404이므로, 분석기 쪽 재시도 상한을 함께 정해야 합니다.
+- severity 대응(경보 ACTIVE=`SUSPICIOUS`)과 `analysis` 객체의 공개 범위는 잠정입니다. 조회 API는 아직 `analysis`를 노출하지 않습니다.
 
 ## 구현 전에 맞출 기준
 

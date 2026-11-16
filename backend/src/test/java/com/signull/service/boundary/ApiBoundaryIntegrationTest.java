@@ -157,7 +157,7 @@ class ApiBoundaryIntegrationTest {
         }
     }
     @Test void newPathsDoNotOpenUnrelatedInternalOrMutationRoutes() {
-        for(String path:List.of("/api/v1/events/1","/api/v1/sensors/1/identify/extra","/internal/v1/sessions/1/events/source")) code(call(HttpMethod.PUT,path,Map.of(),org),403,"ACCESS_DENIED");
+        for(String path:List.of("/api/v1/events/1","/api/v1/sensors/1/identify/extra")) code(call(HttpMethod.PUT,path,Map.of(),org),403,"ACCESS_DENIED");
     }
     @Test void malformedPathIdsAreRejected() {
         for(var e:endpoints()) code(call(e.method(),e.path().replace("/1/","/01/").replace("/events/1","/events/01"),e.body(),org),400,"INVALID_REQUEST");

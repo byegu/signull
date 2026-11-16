@@ -9,6 +9,7 @@ import { Page } from '../components/Shell';
 import { PREPARATION_STEPS, REGISTRATION_STEPS, preparationCard, registrationCard, setupProgress, type HomeCard } from '../lib/setupProgress';
 import { usedSensors } from '../lib/sensorUse';
 import { useAsync } from '../lib/useAsync';
+import { ErrorState } from '../components/ui';
 
 // Three.js 는 3D 를 처음 열 때만 불러온다
 const Room3D = lazy(() => import('../components/Room3D').then((m) => ({ default: m.Room3D })));
@@ -110,7 +111,7 @@ export function HomePage() {
     return () => window.removeEventListener('keydown', onKey);
   }, [expanded]);
 
-  if (error) return <Page crumbs={['감독관', '홈']}><p className="error-text">{error}</p></Page>;
+  if (error) return <Page crumbs={['감독관', '홈']}><ErrorState message={error} /></Page>;
   if (!home) return <Page crumbs={['감독관', '홈']}><p className="muted">불러오는 중…</p></Page>;
 
   const { exam, room, steps, layout: fullLayout, sensors, periods } = home;

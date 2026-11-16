@@ -12,7 +12,7 @@ export function PeriodSummaryPage() {
   // 양의 정수가 아닌 주소는 API를 부르지 않는다. 화면 틀 판정(app/roles.ts)과 같은 기준이다.
   if (!/^[1-9]\d*$/.test(param)) {
     return (
-      <Page crumbs={['시험장 본부', '시험 종료 요약']} className="hq-summary-page">
+      <Page crumbs={['본부', '시험 종료 요약']} className="hq-summary-page">
         <EmptyState
           title="잘못된 교시 주소예요"
           description="주소의 교시 번호를 확인하거나 대시보드에서 다시 들어와 주세요."
@@ -28,7 +28,7 @@ export function PeriodSummaryPage() {
 
 function PeriodSummaryView({ periodNo }: { periodNo: number }) {
   const { data: summary, error, reload } = useAsync(() => reportApi.getPeriodSummary(periodNo));
-  const crumbs = ['시험장 본부', '시험 종료 요약'];
+  const crumbs = ['본부', '시험 종료 요약'];
 
   if (error) {
     return (

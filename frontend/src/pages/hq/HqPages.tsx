@@ -105,8 +105,8 @@ export function HqHeader({ title, room, dashboard = false, live = false }: { tit
       <header className="hq-top">
         <div>
           {dashboard ? (
-            <span className="hq-dashboard-crumb">시험장 본부 / 대시보드</span>
-          ) : <><span className="hq-muted">{room ? '대시보드 / ' : ''}</span><b>{room ?? title}</b></>}
+            <span className="hq-dashboard-crumb">본부 / 대시보드</span>
+          ) : <><span className="hq-muted">본부 / {room ? `${title} / ` : ''}</span><b>{room ?? title}</b></>}
           <span className="hq-pill">{!dashboard && '● '}{view.ended ? '종료됨' : !activeLabel ? '교시 없음' : notStarted ? '시작 전' : '진행 중'}</span>
         </div>
         <div className="hq-top-actions">
@@ -177,8 +177,8 @@ export function HqDashboardPage() {
       <main className="hq-dashboard-page">
         <header className="hq-dashboard-heading">
           <h1>고사실 현황</h1>
-          <StatusDot tone={ended ? 'idle' : high ? 'danger' : pending.length ? 'warn' : 'ok'}>{statusLabel}</StatusDot>
-          <p>{view.examLabel}{view.activeLabel ? ` · ${view.activeLabel}` : ''}{view.activeTime ? ` · ${view.activeTime}` : ''}</p>
+          {(ended || pending.length > 0) && <StatusDot tone={ended ? 'idle' : high ? 'danger' : 'warn'}>{statusLabel}</StatusDot>}
+          {view.exams.length <= 1 && <p>{view.examLabel}</p>}
         </header>
 
         {view.error && <ErrorState message={view.error} onRetry={view.refresh} />}
@@ -189,7 +189,7 @@ export function HqDashboardPage() {
             <span className={`hq-dashboard-summary-icon ${ended ? 'is-ended' : pending.length ? 'needs-attention' : ''}`} aria-hidden="true">{ended ? '—' : pending.length ? '!' : '✓'}</span>
             <div>
               <h2>{ended ? '교시가 종료됐어요' : pending.length ? `확인이 필요한 사건 ${pending.length}건이 있어요` : '현재 확인할 알림이 없어요'}</h2>
-              <p>{ended ? '남은 사건의 결과를 기록하거나 종료 요약을 확인해 주세요.' : pending.length ? '추정 위치와 신호를 확인하고 현장 확인을 진행해 주세요.' : '새 알림이 있으면 이곳에 표시돼요.'}</p>
+              {(ended || pending.length > 0) && <p>{ended ? '남은 사건의 결과를 기록하거나 종료 요약을 확인해 주세요.' : '추정 위치와 신호를 확인하고 현장 확인을 진행해 주세요.'}</p>}
             </div>
           </div>
           <dl>
@@ -237,7 +237,7 @@ export function HqDashboardPage() {
         )}
 
         <section aria-labelledby="hq-dashboard-rooms-title">
-          <h2 id="hq-dashboard-rooms-title" className="hq-dashboard-section-title">고사실 {rooms.length}곳</h2>
+          <h2 id="hq-dashboard-rooms-title" className="hq-dashboard-section-title">고사실별 현황</h2>
           {!rooms.length && !view.loading && <EmptyState title="표시할 고사실이 없어요" description="시험의 교시별 세션이나 감독관 배정을 확인해 주세요." />}
           <div className="hq-dashboard-rooms">
             {rooms.map((room) => {
@@ -253,7 +253,7 @@ export function HqDashboardPage() {
                     <span className={`hq-dashboard-room-badge ${roomPending.length ? 'needs-attention' : ''}`}>{roomStatus}</span>
                   </div>
                   <p>담당 {room.proctorName}{room.extension ? ` · 내선 ${room.extension}` : ''}</p>
-                  <p>센서 {room.sensorCount}개 · 미처리 {roomPending.length}건</p>
+                  <p>센서 {room.sensorCount}개{roomPending.length ? ` · 미처리 ${roomPending.length}건` : ''}</p>
                   {weakSensorNo && <p className="hq-dashboard-weak">센서 {weakSensorNo} 신호 약함 · 연결 상태 확인</p>}
                 </Link>
               );
@@ -271,9 +271,6 @@ export function HqDashboardPage() {
             </Link>
           )) : <EmptyState title="누적 기록이 없어요" />}
         </details>
-        <footer className="hq-dashboard-demo">
-          <span>서버에 저장된 시험·고사실·사건을 5초마다 다시 읽어요. 센서 수신 상태와 신호 상세는 아직 연동 전이에요.</span>
-        </footer>
       </main>
     </>
   );
