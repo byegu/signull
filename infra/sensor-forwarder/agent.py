@@ -35,6 +35,7 @@ import struct
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -54,6 +55,9 @@ DEFAULTS = {
     # 받침 S1~S4 마다 BLE(OBS-B0x, C3)·와이파이(OBS-W0x, C5) 센서가 하나씩. 이 프로그램은 UDP 로 오는 BLE 센서만 받는다
     # (와이파이 센서는 BLE 게이트웨이 경유라 아직 못 받음). 표시 이름은 개발 DB 라벨과 같은 "종류+받침 번호"
     "nodes": {"OBS-B01": "B1", "OBS-B02": "B2", "OBS-B03": "B3", "OBS-B04": "B4"},
+    # 로그인·고사실 선택 뒤에는 서버의 그 고사실 "사용" 센서 목록(웹 센서·구역 지정)을 이 주기로 받아 nodes 를 바꾸고 저장한다.
+    # 위 nodes 는 서버에 닿기 전·서버 목록을 못 받을 때만 쓴다
+    "sensor_sync_s": 10.0,
     "stale_s": 3.0,
     "offline_s": 10.0,
     "report_s": 1.0,
@@ -224,6 +228,15 @@ class Tracker:
         st = "ONLINE" if age <= self.stale_s else "DELAYED" if age <= self.offline_s else "OFFLINE"
         return st, age, wall
 
+    def set_nodes(self, nodes: dict) -> bool:
+        """센서 목록(장치 ID → 표시 이름)을 통째로 바꾼다. 바뀌었으면 True.
+        dict 를 고치지 않고 새 dict 로 갈아 끼워, 다른 스레드가 이전 목록을 돌고 있어도 깨지지 않게 한다."""
+        with self.lock:
+            if nodes == self.nodes:
+                return False
+            self.nodes = dict(nodes)
+            return True
+
     def report(self, now: float, wall_now: float, all_offline: bool = False) -> dict:
         nodes = []
         for uid in self.nodes:
@@ -272,6 +285,23 @@ class ServiceClient:
         for rid in self.call("GET", "/me").get("roomIds") or []:
             out.append((str(rid), self.call("GET", f"/rooms/{rid}").get("name") or f"고사실 {rid}"))
         return out
+
+    def room_sensors(self, room_id: str) -> dict:
+        """고사실의 "사용" 센서 {장치 ID: 라벨}. 웹 센서 연결 화면과 같은 기준(placement.enabled 가 false 인 센서는 뺌)."""
+        out, cursor = {}, None
+        for _ in range(20):   # 100개씩, 고사실 센서는 많지 않다. 서버가 커서를 잘못 줘도 끝나게 상한을 둔다
+            q = f"/sensors?roomId={urllib.parse.quote(str(room_id))}&limit=100"
+            if cursor:
+                q += f"&cursor={urllib.parse.quote(str(cursor))}"
+            page = self.call("GET", q)
+            for s in page.get("items") or []:
+                uid, placement = s.get("nodeUid"), s.get("placement") or {}
+                if isinstance(uid, str) and uid and placement.get("enabled") is not False:
+                    out[uid] = str(s.get("label") or uid)
+            cursor = page.get("nextCursor")
+            if not cursor:
+                return out
+        raise ValueError("센서 목록 페이지가 너무 많아요")
 
     def gateway_credentials(self, room_id: str, device_key: str, token: str) -> dict:
         """MQTT 자격 증명 발급(S15P31B104-207). 응답에 비밀번호가 있으므로 결과를 출력하지 않는다."""
@@ -418,6 +448,8 @@ class Agent:
         self.auth_lock = threading.Lock()
         self.rejected = 0   # 새로 로그인한 직후에도 401 이 이어지면 로그인 연타를 막으려고 멈춘다
         self.report_thread: threading.Thread | None = None
+        self.synced_room = ""      # 센서 목록을 받아 온 고사실. 고사실이 바뀌면 바로 다시 받는다
+        self.next_sync = 0.0       # monotonic
         self.setup_lock = threading.Lock()
         self.setup_busy: set[str] = set()
         self.setup_at: dict[str, float] = {}
@@ -623,13 +655,43 @@ class Agent:
             self.rooms = rooms   # 0개면 배정 없음, 여럿이면 화면에서 고른다
             return False
 
+    # --- 센서 목록 ---
+    def sync_nodes(self) -> None:
+        """서버의 고사실 "사용" 센서 목록을 따른다(웹에서 센서를 더하거나 빼면 다음 주기에 반영).
+        못 받으면 지금 목록을 그대로 쓴다(보고 실패 처리는 report_once 가 한다). 바뀌면 설정 파일에도 남겨
+        다음 실행 때 서버에 닿기 전부터 같은 목록으로 받는다."""
+        room = self.cfg.get("room_id") or ""
+        if not room or (room == self.synced_room and time.monotonic() < self.next_sync):
+            return
+        self.next_sync = time.monotonic() + float(self.cfg.get("sensor_sync_s", 10.0))
+        try:
+            nodes = self.client.room_sensors(room)
+        except urllib.error.HTTPError as e:   # 401·404 등: 다음 주기에 다시. 응답 연결은 바로 닫는다
+            e.close()
+            return
+        except Exception:  # noqa: BLE001 — 네트워크·형식 오류: 다음 주기에 다시
+            return
+        self.synced_room = room
+        if self.tracker.set_nodes(nodes):
+            self.cfg["nodes"] = dict(nodes)
+            self.log(f"센서 목록 갱신: {', '.join(nodes.values()) or '없음'}")
+            try:
+                save_config(self.cfg, self.config_file)
+            except OSError:
+                pass
+
     # --- 보고 ---
     def report_once(self, all_offline: bool = False) -> None:
-        body = self.tracker.report(time.monotonic(), time.time(), all_offline)
         try:
             if not self.ensure_ready():
                 msg = self.auth_error or ("고사실을 골라 주세요" if self.rooms else "배정된 고사실이 없어요")
                 self.server = {"ok": False, "message": msg, "unknown": []}
+                return
+            if not all_offline:
+                self.sync_nodes()
+            body = self.tracker.report(time.monotonic(), time.time(), all_offline)
+            if not body["nodes"]:   # 서버가 빈 목록을 거절(400)하므로 보내지 않는다
+                self.server = {"ok": True, "message": "서버 연결됨 · 이 고사실에 사용하는 센서가 없어요", "unknown": []}
                 return
             res = self.client.call("PUT", f"/rooms/{self.cfg['room_id']}/sensor-heartbeats", body)
             self.rejected = 0
