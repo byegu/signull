@@ -1,4 +1,4 @@
-import type { BaselineState, Exam, ExamPeriod, ExamRoom, RoomCloud, RoomLayout, SensorNode, User } from '../types';
+import type { Exam, ExamPeriod, ExamRoom, RoomCloud, RoomLayout, SensorNode, User } from '../types';
 
 /** 목업 서버의 상태. localStorage 에 저장해서 새로고침해도 흐름이 이어진다 */
 export interface MockDb {
@@ -11,9 +11,6 @@ export interface MockDb {
   layoutConfirmed: boolean;
   placementSaved: boolean;
   sensors: SensorNode[];
-  baseline: BaselineState;
-  afterEntryRuns: number;
-  allowed: string[];
   lastLoginAt: string | null;
 }
 
@@ -26,18 +23,6 @@ export const DEMO_LOGINS = {
   proctor: { name: '홍길동', code: '7KQ2M9XD' },
   hq_admin: { name: '이본부', code: 'HQ2M4TH0' },
 } as const;
-
-export function emptyBaseline(): BaselineState {
-  return {
-    periodNo: 0,
-    empty: { status: 'idle', measuredAt: null, envCount: 0 },
-    afterEntry: { status: 'idle', measuredAt: null },
-    durationSec: 12,
-    envSignals: [],
-    newSignals: [],
-    completed: false,
-  };
-}
 
 function seedUsers(): MockDb['users'] {
   return [
@@ -87,9 +72,6 @@ function seed(): MockDb {
       { sensorNodeId: 5, name: 'S5', positionHint: '좌측 가운데', macSuffix: 'C4:6D', status: 'online', lastRssi: -52, lastSeenAt: null },
       { sensorNodeId: 6, name: 'S6', positionHint: '우측 가운데', macSuffix: 'E2:19', status: 'online', lastRssi: -58, lastSeenAt: null },
     ],
-    baseline: emptyBaseline(),
-    afterEntryRuns: 0,
-    allowed: [],
     lastLoginAt: null,
   };
 }

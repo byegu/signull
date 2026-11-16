@@ -2,9 +2,7 @@ import type { SetupStep, SetupStepKey } from '../api/types';
 
 /** 고사실 등록: 01 영상 · 02 배치. 배치를 확인·저장하면 등록 완료 */
 export const REGISTRATION_STEPS: readonly SetupStepKey[] = ['room', 'layout'];
-/** 시험 준비: 03 센서·구역 · 04 센서 연결 · 05 기준선. 쓸 센서를 먼저 정해야 연결 확인 대상이 정해진다. 등록 뒤 이어서 하거나 나중에 진행한다 */
-// 05 기준선 측정은 서버 연동 전(목업)이라 흐름·진행 수(n / 2)에서 뺀다 (S15P31B104-200). 단계 상태 자체는 그대로 둔다.
-// 그래서 /setup/baseline 에서 점검을 완료해도 홈 진행 수·카드에는 반영되지 않는다 (의도). 되살릴 때는 아래 baseline 분기도 함께 본다
+/** 시험 준비: 03 센서·구역 · 04 센서 연결. 쓸 센서를 먼저 정해야 연결 확인 대상이 정해진다. 등록 뒤 이어서 하거나 나중에 진행한다 */
 export const PREPARATION_STEPS: readonly SetupStepKey[] = ['placement', 'sensors'];
 
 export const SETUP_STEP_PATH: Record<SetupStepKey, string> = {
@@ -12,7 +10,6 @@ export const SETUP_STEP_PATH: Record<SetupStepKey, string> = {
   layout: '/setup/layout',
   sensors: '/setup/sensors',
   placement: '/setup/placement',
-  baseline: '/setup/baseline',
 };
 
 export interface SetupProgress {
@@ -35,7 +32,6 @@ export const STEP_ACTION: Record<SetupStepKey, string> = {
   layout: '좌석 배치를 확인해 주세요',
   sensors: '센서를 연결해 주세요',
   placement: '센서와 구역 위치를 지정해 주세요',
-  baseline: '기준선을 측정해 주세요',
 };
 
 export interface HomeAction {
@@ -88,7 +84,7 @@ export function registrationCard(steps: SetupStep[]): HomeCard {
 }
 
 /**
- * 시험 준비 카드. 우선순위: 등록 전 안내 → 전체 완료 → 경고(센서 미연결 등) → 기준선만 남음 → 시작 전 → 진행 중.
+ * 시험 준비 카드. 우선순위: 등록 전 안내 → 전체 완료 → 경고(센서 미연결 등) → 시작 전 → 진행 중.
  * 등록 전에는 등록 버튼을 겹쳐 두지 않고 안내만 한다. 단계 판정은 그대로 쓰고 여기서 바꾸지 않는다.
  * offlineSensorNames: 제외하지 않은 미연결 센서 이름 (센서 경고 문구용)
  */
@@ -126,17 +122,6 @@ export function preparationCard(steps: SetupStep[], offlineSensorNames: string[]
       secondary: null,
     };
   }
-  // TODO(S15P31B104-107): 05 기준선을 서버와 연동해 PREPARATION_STEPS 에 되살리면 다시 쓰는 분기. 지금은 baseline 이 준비 단계에서 빠져 있어 닿지 않는다.
-  // (되살렸을 때) 기준선이 남았으면 시험 준비는 미완료다. 머리의 "n / 3 · 나중에 진행"과 어긋나지 않게 완료 배지를 달지 않는다
-  if (p.nextPreparation.key === 'baseline')
-    return {
-      tone: null,
-      label: null,
-      title: '사전 점검을 마쳤어요',
-      description: '기준선은 시험 당일 측정해 주세요.',
-      primary: { label: '기준선 측정', path: SETUP_STEP_PATH.baseline },
-      secondary: null,
-    };
   if (!p.preparationStarted)
     return {
       tone: null,
@@ -172,7 +157,7 @@ export function afterLayoutSave(steps: SetupStep[] | null): AfterLayoutSave {
 }
 
 /**
- * 기존 5단계 상태를 고사실 등록·시험 준비 두 묶음으로 나눠 센다.
+ * 단계 상태를 고사실 등록·시험 준비 두 묶음으로 나눠 센다.
  * 단계 완료 판정은 바꾸지 않는다. 화면 표시용이며 시험 시작(READY) 조건과는 별개다.
  */
 export function setupProgress(steps: SetupStep[]): SetupProgress {

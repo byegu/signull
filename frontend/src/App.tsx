@@ -25,7 +25,6 @@ import { SetupEntry } from './pages/setup/SetupEntry';
 import { LayoutEditPage } from './pages/setup/LayoutEditPage';
 import { SensorConnectPage } from './pages/setup/SensorConnectPage';
 import { PlacementPage } from './pages/setup/PlacementPage';
-import { BaselinePage } from './pages/setup/BaselinePage';
 import { DetectTestPage } from './pages/setup/DetectTestPage';
 import { PeriodSummaryPage } from './pages/hq/report/PeriodSummaryPage';
 import { ReportDetailPage } from './pages/hq/report/ReportDetailPage';
@@ -112,7 +111,6 @@ const router = createBrowserRouter(createRoutesFromElements(
         <Route path="setup/layout" element={<LayoutEditPage />} />
         <Route path="setup/sensors" element={<ProctorRoute><SensorConnectPage /></ProctorRoute>} />
         <Route path="setup/placement" element={<ProctorRoute><PlacementPage /></ProctorRoute>} />
-        <Route path="setup/baseline" element={<ProctorRoute><BaselinePage /></ProctorRoute>} />
         <Route path="setup/detect-test" element={<ProctorRoute><DetectTestPage /></ProctorRoute>} />
       </Route>
 

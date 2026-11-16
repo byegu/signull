@@ -5,10 +5,9 @@ export const SETUP_STEPS = [
   { no: '02', label: '배치 편집', path: '/setup/layout' },
   { no: '03', label: '센서·구역', path: '/setup/placement' },
   { no: '04', label: '센서 연결', path: '/setup/sensors' },
-  { no: '05', label: '기준선', path: '/setup/baseline' },
 ] as const;
 
-/** 사전 세팅 5단계 중 현재 위치. current 는 0부터. done 은 완료로 표시할 단계 수 (없으면 current 앞 단계 모두) */
+/** 사전 세팅 4단계 중 현재 위치. current 는 0부터. done 은 완료로 표시할 단계 수 (없으면 current 앞 단계 모두) */
 export function Stepper({ current, done = current }: { current: number; done?: number }) {
   return (
     <nav className="stepper" aria-label="사전 세팅 단계">

@@ -3,7 +3,7 @@ import { toScanLayoutInput } from '../lib/photo/toLayout';
 import { videoSensors } from '../lib/video/sensors';
 import type { LayoutResult, VideoLayoutResult } from './layout';
 import result from './mock/fixtures/room103.json';
-import { fromRoom04, toRoom04, saveServerRoom, isServerProctor, serviceLogin, serviceLogout, serviceMe, serviceProctorLogin } from './service';
+import { fromRoom04, toRoom04, saveRoomZones, saveServerRoom, isServerProctor, serviceLogin, serviceLogout, serviceMe, serviceProctorLogin } from './service';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -188,4 +188,32 @@ describe('ROOM-04 변환 (103호 영상 결과)', () => {
     const back = fromRoom04(room, 1, []);
     expect(back.seats.map((s) => [s.label, s.posXM, s.posYM, s.rotDeg])).toEqual(input.seats.map((s) => [s.label, s.posXM, s.posYM, 0]));
   });
+});
+
+it('03 에서 옮긴 구역만 서버 배치에 사각형으로 저장하고, 나머지 구역·버전·확인 여부는 그대로 보낸다', async () => {
+  vi.stubGlobal('sessionStorage', { getItem: () => 'token' });
+  const bodies: { url: string; body: { expectedVersion: number; confirmed: boolean; layout: { zones: unknown[] } } }[] = [];
+  vi.stubGlobal('fetch', async (url: string, options: RequestInit) => {
+    bodies.push({ url, body: JSON.parse(String(options.body)) });
+    return Response.json({ data: { roomId: '3', layoutVersion: 5, confirmed: true } });
+  });
+  const lectern = { id: 'z-lectern', type: 'LECTERN', label: '교탁', polygon: [[1, 0.5], [2, 0.5], [2, 1], [1, 1]] as [number, number][], zoneType: 'lectern' as const };
+  const door = { id: 'z-door', type: 'DOOR', label: '문', polygon: [[0, 3], [0.05, 3], [0.05, 4], [0, 4]] as [number, number][] };
+  const room = { roomId: '3', name: 'A실', layoutVersion: 4, confirmed: true,
+    layout: { schemaVersion: 1, unit: 'm', origin: 'FRONT_LEFT', width: 7, depth: 9, height: 2.7, boundary: [], objects: [], seats: [], zones: [lectern, door] } };
+  const zones = fromRoom04(room.layout as never, 4, []).zones;
+
+  // 아무것도 안 옮겼으면 요청하지 않는다
+  expect(await saveRoomZones(room as never, zones)).toBeNull();
+  expect(bodies).toHaveLength(0);
+
+  await saveRoomZones(room as never, zones.map((z) => (z.zoneId === 'z-lectern' ? { ...z, xM: 3, yM: 2 } : z)));
+  expect(bodies).toHaveLength(1);
+  expect(bodies[0].url).toBe('/api/v1/rooms/3/layout');
+  expect(bodies[0].body.expectedVersion).toBe(4);
+  expect(bodies[0].body.confirmed).toBe(true);
+  expect(bodies[0].body.layout.zones).toEqual([
+    { ...lectern, polygon: [[3, 2], [4, 2], [4, 2.5], [3, 2.5]] },
+    door,
+  ]);
 });

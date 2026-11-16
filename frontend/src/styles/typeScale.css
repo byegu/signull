@@ -33,7 +33,6 @@ html body .hq-live-plan-head h2,
 html body .hq-report-incident-title h2,
 html body .hq-report-expanded h2,
 html body .hq-summary-main h2,
-html body .baseline-card-title,
 html body .detection-card-title,
 html body .detect-title,
 html body .placement-page .card-label,
@@ -95,7 +94,6 @@ html body .hq-summary-note,
 html body .hq-server-badge,
 /* S15P31B104-215: 빠져 있던 작은 글자 */
 html body .hq-side-room small,
-html body .baseline-step-no,
 html body .hq-period-pill small,
 html body .hq-candidate small { font-size: 12px; }
 
