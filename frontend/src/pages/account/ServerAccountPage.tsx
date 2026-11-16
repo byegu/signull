@@ -47,7 +47,7 @@ export function ServerAccountPage({ editing = false }: { editing?: boolean }) {
             </>
           )}
           {user?.role === 'hq_admin'
-            ? <p className="account-code-help">로그인 이력 조회는 현재 지원하지 않아요. 기관 계정 정보 변경은 운영팀에 문의해 주세요.</p>
+            ? <p className="account-code-help">로그인 이력 조회는 현재 지원하지 않아요.</p>
             : <p className="account-code-help">로그인 이력과 기존 코드 조회는 현재 지원하지 않아요. 개인 코드를 분실하면 본부에 재발급을 요청해 주세요.</p>}
           <p className="account-help">공용 기기에서는 사용 후 로그아웃해 주세요.</p>
           <button type="button" className="btn" onClick={() => setConfirmLogout(true)}>로그아웃</button>
