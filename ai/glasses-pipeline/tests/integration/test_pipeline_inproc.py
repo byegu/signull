@@ -239,6 +239,28 @@ def test_run_log_room_started_and_gateway_summary(make_rig, svc, caplog):
     assert all(p.token not in caplog.text for p in PHONES)
 
 
+def test_run_log_performance_fields(make_rig, svc, caplog):
+    """성능 확인용 로그(판정 아님): 경보 점수·지연, 보낸 사건의 위치 상태·1순위 자리·확률, 수집 지연 분포."""
+    import logging
+    caplog.set_level(logging.INFO)
+    rig = make_rig()
+    devs = [synth.glasses_like(A1, rssi_at("P2"))] + PHONES
+    g, bs = scenario_batches(devs, START, 60)
+    rig.run_timeline({g.gateway_id: bs})
+    wait_sink_drained(rig, svc)
+    rig.engine._log_gateways()
+    ev = [json.loads(r.getMessage()) for r in caplog.records if r.getMessage().startswith("{")]
+    alerts = [e for e in ev if e.get("event") == "alert"]
+    assert alerts and alerts[0]["max_raw_score"] is not None and "lag_ms" in alerts[0]
+    sent = [e for e in ev if e.get("event") == "event_sent"]
+    conf = [e for e in sent if e["loc_state"] == "CONFIRMED"]
+    assert conf and conf[-1]["seat_layout"] == "seat-p2" and 0 < conf[-1]["top_p"] <= 1
+    assert all("decision_lag_ms" in e for e in sent)
+    row = next(e for e in ev if e.get("event") == "gateway_summary")
+    assert row["ingest_lag_ms"]["n"] > 0
+    assert A1 not in caplog.text
+
+
 # ----------------------------------------------------------------------------- F8 주소 변경·만료
 
 def test_f8_token_change_new_track(make_rig, svc):
