@@ -9,6 +9,8 @@ import com.signull.service.common.ApiProblem;
 import java.nio.charset.StandardCharsets;
 import java.time.*;
 import java.util.*;
+
+import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -20,7 +22,9 @@ import org.springframework.transaction.annotation.Transactional;
 public class LifecycleService {
     private final JdbcClient jdbc;private final ControlJson json;private final LifecycleStore store;private final PreparationEvidenceService preparation;
     private final AccessPolicy access;private final AuthStore auth;private final Clock clock;private final ControlProperties policy;private final ApplicationEventPublisher events;
-    LifecycleService(JdbcClient jdbc,ControlJson json,LifecycleStore store,PreparationEvidenceService preparation,AccessPolicy access,AuthStore auth,Clock clock,ControlProperties policy,ApplicationEventPublisher events){this.events=events;this.jdbc=jdbc;this.json=json;this.store=store;this.preparation=preparation;this.access=access;this.auth=auth;this.clock=clock;this.policy=policy;}
+    LifecycleService(JdbcClient jdbc,ControlJson json,LifecycleStore store,PreparationEvidenceService preparation,AccessPolicy access,AuthStore auth,Clock clock,ControlProperties policy,ApplicationEventPublisher events){this.events=events;this.jdbc=jdbc;this.json=json;this.store=store;this.preparation=preparation;this.access=access;this.auth=auth;this.clock=clock;this.policy=policy;
+        // 분석 서버 주소가 비어 즉시 종료 모드로 뜬 것을 기동 로그에 남긴다. 운영에서 주소가 빠진 실수를 알아챌 수 있게 한다
+        if(policy.appliesStopLocally())LoggerFactory.getLogger(LifecycleService.class).warn("control.analysis-base-url 이 비어 교시 종료를 분석 서버 확인 없이 바로 적용합니다(control.apply-without-analysis=true).");}
 
     /** 현재 본부 권한을 재검사하고 동일 요청의 최초 영수증을 재사용합니다.
      * @param subject 인증 주체
@@ -59,6 +63,10 @@ public class LifecycleService {
         }else if(local){
             // 시작 명령을 적용할 분석 서버가 없으므로 준비 중·준비 완료 교시도 종료합니다. 이미 끝난 세션은 그대로 둡니다.
             if(!Set.of("PREPARING","READY","STARTING","RUNNING","STOPPING").contains(locked.periodState()))throw ControlJson.conflict("STOP_NOT_ALLOWED");
+            // 다만 예정 시작 전 교시는 끝내지 않습니다. 앞 교시를 끝낸 직후 다음 교시를 잘못 눌러도 탐지 전에 잠기지 않게 합니다
+            Instant scheduledStart=jdbc.sql("SELECT scheduled_start FROM exam_period WHERE period_id=:id").param("id",period)
+                .query((r,n)->r.getObject(1,OffsetDateTime.class).toInstant()).single();
+            if(clock.instant().isBefore(scheduledStart))throw ControlJson.conflict("PERIOD_NOT_STARTED");
         }else{
             if(!Set.of("STARTING","RUNNING","STOPPING").contains(locked.periodState()))throw ControlJson.conflict("STOP_NOT_ALLOWED");
             if(locked.periodState().equals("STOPPING"))throw ControlJson.conflict("STOP_ALREADY_REQUESTED");

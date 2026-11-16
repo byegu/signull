@@ -13,6 +13,8 @@ import java.time.format.DateTimeParseException;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import com.signull.service.control.SessionEndedEvent;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.access.AccessDeniedException;
@@ -27,16 +29,17 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class EventStore {
     /**
-     * 고사실의 현재 세션 순서: 진행 중 세션 → 끝나지 않았고 지금이 교시 예정 시간 안인 세션 → 가장 최근 세션.
+     * 사건을 저장할 고사실 세션 순서: 진행 중 세션 → 끝나지 않았고 지금이 교시 예정 시간 안인 세션 → 끝나지 않은 세션 → 가장 최근 세션.
      * 분석 서버가 없어 교시가 시작 상태가 되지 않아도 지금 교시의 사건이 그 교시 세션(보고서)에 들어가게 합니다(S15P31B104-217).
-     * 저장과 고사실 사건 목록이 같은 규칙을 씁니다(별칭 s).
+     * 교시 사이에 들어온 사건은 끝나지 않은 다음 교시 세션에 들어갑니다. 모든 세션이 끝났을 때만 가장 최근(끝난) 세션에 넣고,
+     * 그때는 보고서를 다시 만들어 사건과 보고서가 어긋나지 않게 합니다(별칭 s).
      */
     static final String CURRENT_SESSION_ORDER = "ORDER BY s.state IN ('STARTING','RUNNING','STOPPING') DESC, "
             + "(s.state <> 'ENDED' AND EXISTS(SELECT 1 FROM exam_period cp WHERE cp.period_id=s.period_id AND now() >= cp.scheduled_start AND now() < cp.scheduled_end)) DESC, "
-            + "s.session_id DESC";
+            + "(s.state <> 'ENDED') DESC, s.session_id DESC";
     /**
      * 고사실 사건 목록이 보여 줄 세션 순서. 저장 순서와 같되, 지금 교시가 없으면 가장 최근에 끝난 세션을 먼저 보여 줍니다.
-     * 교시가 끝난 뒤(6시간 안) 다음 교시 전까지 미처리 사건에 현장 결과를 남길 수 있게 합니다. 새 사건은 끝난 세션에 저장하지 않습니다.
+     * 교시가 끝난 뒤(6시간 안) 다음 교시 전까지 미처리 사건에 현장 결과를 남길 수 있게 합니다. 다음 교시가 시작되면 그 교시를 보여 줍니다.
      */
     static final String LISTED_SESSION_ORDER = "ORDER BY s.state IN ('STARTING','RUNNING','STOPPING') DESC, "
             + "(s.state <> 'ENDED' AND EXISTS(SELECT 1 FROM exam_period cp WHERE cp.period_id=s.period_id AND now() >= cp.scheduled_start AND now() < cp.scheduled_end)) DESC, "
@@ -47,7 +50,9 @@ public class EventStore {
     private final ObjectMapper json;
     private final Clock clock;
 
-    EventStore(JdbcClient jdbc, ObjectMapper json, Clock clock) { this.jdbc = jdbc; this.json = json; this.clock = clock; }
+    private final ApplicationEventPublisher events;
+
+    EventStore(JdbcClient jdbc, ObjectMapper json, Clock clock, ApplicationEventPublisher events) { this.jdbc = jdbc; this.json = json; this.clock = clock; this.events = events; }
 
     /**
      * 사건을 저장하고 보낼 메시지를 돌려줍니다.
@@ -64,11 +69,11 @@ public class EventStore {
         String requested = text(input, "sessionId");
         // 세션을 지정하지 않으면 진행 중인 세션, 없으면 가장 최근 세션에 넣는다
         var session = jdbc.sql("""
-                SELECT s.session_id, s.data_kind, ep.period_id, ep.exam_id, r.name AS room_name
+                SELECT s.session_id, s.data_kind, s.state, ep.period_id, ep.exam_id, r.name AS room_name
                 FROM exam_room_session s JOIN exam_period ep ON ep.period_id=s.period_id JOIN exam_room r ON r.exam_room_id=s.exam_room_id
                 WHERE s.exam_room_id=:room AND (CAST(:session AS bigint) IS NULL OR s.session_id=CAST(:session AS bigint))
                 """ + CURRENT_SESSION_ORDER + " LIMIT 1").param("room", roomId).param("session", requested == null ? null : ListQuery.id(requested))
-                .query((r, n) -> new Session(r.getLong("session_id"), r.getString("data_kind"), r.getLong("period_id"), r.getLong("exam_id"), r.getString("room_name")))
+                .query((r, n) -> new Session(r.getLong("session_id"), r.getString("data_kind"), r.getString("state"), r.getLong("period_id"), r.getLong("exam_id"), r.getString("room_name")))
                 .optional().orElseThrow(() -> new ApiProblem(HttpStatus.CONFLICT, "SESSION_REQUIRED",
                         "이 고사실에 교시 세션이 없습니다. POST /api/v1/periods/{periodId}/sessions로 먼저 만들어 주세요.", Map.of("roomId", Long.toString(roomId))));
         String source = text(input, "sourceEventId") != null ? text(input, "sourceEventId") : text(input, "eventId");
@@ -102,6 +107,8 @@ public class EventStore {
         var message = json.createObjectNode().put("messageId", UUID.randomUUID().toString())
                 .put("type", row.created() ? "EVENT_CREATED" : "EVENT_UPDATED").put("occurredAt", clock.instant().toString());
         message.set("event", event);
+        // 끝난 세션에 들어간 사건은 커밋 뒤 그 세션 보고서를 다시 만든다(ReportService.onSessionEnded)
+        if ("ENDED".equals(session.state())) events.publishEvent(new SessionEndedEvent(session.id()));
         return message;
     }
 
@@ -162,6 +169,6 @@ public class EventStore {
         return new Stored(r.getLong("detection_event_id"), r.getInt("revision"), r.getLong("version"),
                 r.getTimestamp("first_observed_at").toInstant(), r.getTimestamp("last_observed_at").toInstant(), r.getBoolean("created"));
     }
-    private record Session(long id, String dataKind, long periodId, long examId, String roomName) { }
+    private record Session(long id, String dataKind, String state, long periodId, long examId, String roomName) { }
     private record Stored(long id, int revision, long version, Instant first, Instant last, boolean created) { }
 }
