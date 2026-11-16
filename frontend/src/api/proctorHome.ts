@@ -80,7 +80,8 @@ export async function loadServerProctorHome(): Promise<ProctorHome> {
   const layout = registered ? fromRoom04(room.layout, room.layoutVersion, sensors.placements) : null;
   const roomInfo: ExamRoom = { examRoomId: roomId, name: room.name, building: '', widthM: room.layout.width, depthM: room.layout.depth };
   mirrorToMock(roomInfo, layout, room.confirmed);
-  const mock = getToken() ? await api.getHome().catch(() => null) : null;
+  // 목업이 꺼져 있으면 api.getHome 이 다시 이 함수라, 예전 목업 토큰이 남아 있어도 부르지 않는다
+  const mock = USE_MOCK && getToken() ? await api.getHome().catch(() => null) : null;
   const rows = layout ? rowCount(layout.seats) : 0;
   const periods: ExamPeriod[] = (exam?.periods ?? []).slice().sort((a, b) => a.periodNo - b.periodNo)
     .map((p) => ({ periodId: Number(p.periodId), periodNo: p.periodNo, subject: subjectOf(p.name), startAt: hhmm(p.scheduledStart), endAt: hhmm(p.scheduledEnd) }));

@@ -27,7 +27,7 @@ export interface ProfileInput {
 
 /**
  * 화면은 이 인터페이스로만 서버와 이야기한다.
- * 지금은 mock 구현이 응답하고, 백엔드가 준비되면 http 구현으로 바꾼다 (VITE_USE_MOCK=false).
+ * 기본은 mock 구현이 응답하고, VITE_USE_MOCK=false 면 서버(service-api) 구현(api/server.ts)이 응답한다.
  */
 export interface Api {
   login(name: string, code: string): Promise<Session>;
