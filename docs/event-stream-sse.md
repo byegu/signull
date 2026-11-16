@@ -97,7 +97,7 @@ data: {"messageId":"2f1c0a9e-...","type":"EVENT_CREATED",...}
 
 ## 개발 서버에서 직접 넣어 보기
 
-`POST /api/v1/dev/events/publish`는 받은 사건을 고사실 세션의 `detection_event`에 저장하고, 커밋 뒤 연결된 화면에 보냅니다(`EventStore`). `signull.dev-proctor.enabled=true`(개발 Compose, dev 서버 8443)에서만 열리는 **임시 API**입니다. 분석 서버가 쓸 정식 내부 콜백(`PUT /internal/v1/sessions/{sessionId}/events/{sourceEventId}`, [event-api-contract](event-api-contract.md))은 아직 구현 전입니다. 로그인한 주체와 같은 기관의 고사실에만 넣을 수 있고, 보는 화면이 없어도 저장됩니다.
+`POST /api/v1/dev/events/publish`는 받은 사건을 고사실 세션의 `detection_event`에 저장하고, 커밋 뒤 연결된 화면에 보냅니다(`EventStore`). `signull.dev-proctor.enabled=true`(개발 Compose, dev 서버 8443)에서만 열리는 **임시 API**입니다. 분석 서버가 쓸 정식 내부 콜백(`PUT /internal/v1/sessions/{sessionId}/events/{sourceEventId}`, [event-api-contract](event-api-contract.md#분석-콜백))은 백엔드에 구현되어 있으며(S15P31B104-213), 반영(CREATED·UPDATED)된 경우에만 커밋 뒤 같은 `EVENT_CREATED`/`EVENT_UPDATED` 메시지로 이 스트림에 보냅니다. 로그인한 주체와 같은 기관의 고사실에만 넣을 수 있고, 보는 화면이 없어도 저장됩니다.
 
 화면에서는 이렇게 보입니다.
 - 본부 실시간 탐지(`/hq/live`)와 감독관 실시간 탐지(`/live`, 배정 고사실만)가 고사실 사건 목록(`GET /api/v1/rooms/{roomId}/events`)을 읽습니다. 목록은 저장과 같은 규칙의 현재 세션(진행 중 세션, 없으면 가장 최근 세션) 사건만 줍니다.
