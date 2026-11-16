@@ -8,6 +8,7 @@ import { averageUptime, incidentTotals, shortExamName } from '../../../lib/repor
 import { useAsync } from '../../../lib/useAsync';
 import { KindBadge, ResultBadge, resultLabel } from './reportBadges';
 import './detail.css';
+import { RegenerateNotice, ReportLimitations } from './reportExtras';
 
 const WEEK = '일월화수목금토';
 const dateText = (d: string) => `${d.slice(5).replace('-', '.')} (${WEEK[new Date(`${d}T00:00:00`).getDay()]})`;
@@ -57,12 +58,18 @@ function ReportDetailView({ reportId }: { reportId: string }) {
         {report.laterRecords && <span className="badge badge-orange">이후 추가 기록 있음</span>}
         <span>{shortExamName(report.examName)} · {dateText(report.examDate)} · {report.startAt} – {report.endAt}</span>
         <span>{report.authorName ? `작성 시험장 본부 ${report.authorName}` : '교시 종료 때 자동으로 만든 리포트'}</span>
+        {report.revision && <span>제{report.revision.revisionNo}판 · {report.revision.generatedAt} 생성</span>}
       </div>
+      <RegenerateNotice report={report} onSame={reload} />
       <dl className="hq-report-detail-totals">
         <div><dt>기기 발견</dt><dd>{totals.found}건</dd></div>
         <div><dt>오탐</dt><dd>{totals.falsePositive}건</dd></div>
         <div><dt>미처리</dt><dd>{totals.pending}건</dd></div>
-        <div><dt>센서 가동률</dt><dd>{report.sensorUptime.length ? `${uptime}%` : '—'}</dd></div>
+        {report.sensorUptime.length || !report.sensorFaults ? (
+          <div><dt>센서 가동률</dt><dd>{report.sensorUptime.length ? `${uptime}%` : '—'}</dd></div>
+        ) : (
+          <div><dt>센서 이상</dt><dd>{report.sensorFaults.total}건{report.sensorFaults.unrecovered > 0 && ` (미복구 ${report.sensorFaults.unrecovered}건)`}</dd></div>
+        )}
       </dl>
       {/* 화면에서는 한 사건만 펼치므로, PDF에는 선택하지 않은 사건도 남도록 전체 목록을 따로 싣는다. */}
       <section className="hq-report-print-incidents">
@@ -102,15 +109,15 @@ function ReportDetailView({ reportId }: { reportId: string }) {
             <section>
               <h3>시험 조건</h3>
               <dl className="hq-report-condition-values">
-                <div><dt>감독관</dt><dd>{report.conditions.proctor}</dd></div>
-                <div><dt>기준선</dt><dd>{report.conditions.baseline}</dd></div>
-                <div><dt>환경 신호</dt><dd>{report.conditions.envSignals}</dd></div>
-                <div><dt>수거함 구역</dt><dd>{report.conditions.collection}</dd></div>
+                {report.conditions.proctor && <div><dt>감독관</dt><dd>{report.conditions.proctor}</dd></div>}
+                <div><dt>{report.revision ? '배치·정책' : '기준선'}</dt><dd>{report.conditions.baseline}</dd></div>
+                <div><dt>{report.revision ? '데이터' : '환경 신호'}</dt><dd>{report.conditions.envSignals}</dd></div>
+                {report.conditions.collection && <div><dt>수거함 구역</dt><dd>{report.conditions.collection}</dd></div>}
               </dl>
             </section>
             <section>
               <h3>센서 가동률</h3>
-              {report.sensorUptime.length === 0 && <p className="muted">기록된 가동률이 없어요.</p>}
+              {report.sensorUptime.length === 0 && <p className="muted">{report.sensorFaults ? `가동률은 아직 기록하지 않아요. ${report.sensorFaults.total ? `센서 이상 ${report.sensorFaults.total}건은 사건 목록에 함께 있어요.` : '센서 이상 기록은 없어요.'}` : '기록된 가동률이 없어요.'}</p>}
               {report.sensorUptime.map((sensor) => (
                 <div key={sensor.name} className="uptime-row">
                   <span>{sensor.name}</span>
@@ -122,6 +129,7 @@ function ReportDetailView({ reportId }: { reportId: string }) {
           </div>
         </div>
       </section>
+      <ReportLimitations items={report.limitations} />
       {!reportsFromServer() && <p className="hq-report-detail-note no-print">개발용 예시 리포트예요. 실제 시험 기록과 연동되지 않았어요.</p>}
     </Page>
   );
@@ -164,7 +172,7 @@ function IncidentSummary({ report, incident, onSelect }: { report: ReportDetail;
           {incident.steps.length === 0 && <p className="muted">아직 처리 기록이 없어요.</p>}
           <div className="hq-report-result-line">결과 <span aria-hidden="true">·</span> <ResultBadge result={incident.result} /></div>
           <p className="hq-report-result-help">감독관 확인 메모와 후보 좌석은 상세 정보에서 확인할 수 있어요.</p>
-          <p>담당 감독관 <b>{report.proctorName}</b></p>
+          {report.proctorName && <p>담당 감독관 <b>{report.proctorName}</b></p>}
           <p>감지 시각 {incident.detectedAt}</p>
           {incident.signal && <p>신호 {incident.signal.type} · {incident.signal.rssi === null ? '세기 기록 없음' : `${incident.signal.rssi} dBm`} · {incident.signal.durationSec}초</p>}
         </div>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ReportIncident, ReportRow } from '../api/report';
-import { averageUptime, durationText, filterReports, incidentTotals, subjectParticle } from './reports';
+import { averageUptime, durationText, filterReports, incidentTotals, reportRowTotals, subjectParticle } from './reports';
 
 const row = (reportId: string, periodNo: number, roomName: string, incidentCount: number, examName = '2026 수능'): ReportRow => ({
   reportId,
@@ -58,5 +58,18 @@ describe('subjectParticle', () => {
     expect(subjectParticle('한국사·탐구')).toBe('가');
     expect(subjectParticle('영어')).toBe('가');
     expect(subjectParticle('제2외국어')).toBe('가');
+  });
+});
+
+describe('미처리 정렬과 목록 요약', () => {
+  const withPending = [{ ...row('a', 1, '교육장 A', 2), pendingCount: 0 }, { ...row('b', 2, '교육장 B', 3), pendingCount: 2, sensorFaultCount: 1 }, { ...row('c', 2, '교육장 A', 1), pendingCount: 1 }];
+
+  it('미처리 많은 순, 같으면 최신순', () => {
+    expect(filterReports(withPending, { examName: null, periodNo: null, sort: 'pending' }).map((r) => r.reportId)).toEqual(['b', 'c', 'a']);
+  });
+
+  it('보이는 행의 사건·미처리·센서 이상과 미처리 고사실 수를 센다', () => {
+    expect(reportRowTotals(withPending)).toEqual({ reports: 3, incidents: 6, pending: 3, sensorFaults: 1, pendingRooms: 2 });
+    expect(reportRowTotals(rows)).toMatchObject({ pending: 0, sensorFaults: 0 });
   });
 });

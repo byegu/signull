@@ -14,5 +14,8 @@ export const reportApi: ReportApi = {
   getPeriodSummary: (periodNo) => pick().getPeriodSummary(periodNo),
 };
 
+/** 다시 만들기는 서버 보고서만 된다. 목업이면 undefined */
+export const regenerateReport = (): ReportApi['regenerateReport'] => pick().regenerateReport;
+
 export * from './types';
 export type { ReportApi } from './client';

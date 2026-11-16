@@ -1,6 +1,6 @@
 import type { ReportIncident, ReportRow } from '../api/report';
 
-export type ReportSort = 'latest' | 'incidents';
+export type ReportSort = 'latest' | 'incidents' | 'pending';
 
 export interface ReportFilter {
   examName: string | null;
@@ -13,7 +13,20 @@ export function filterReports(rows: ReportRow[], f: ReportFilter): ReportRow[] {
   const latest = (a: ReportRow, b: ReportRow) => b.examDate.localeCompare(a.examDate) || b.periodNo - a.periodNo || b.roomName.localeCompare(a.roomName);
   return rows
     .filter((r) => (f.examName === null || r.examName === f.examName) && (f.periodNo === null || r.periodNo === f.periodNo))
-    .sort(f.sort === 'incidents' ? (a, b) => b.incidentCount - a.incidentCount || latest(a, b) : latest);
+    .sort(f.sort === 'incidents' ? (a, b) => b.incidentCount - a.incidentCount || latest(a, b)
+      : f.sort === 'pending' ? (a, b) => (b.pendingCount ?? 0) - (a.pendingCount ?? 0) || latest(a, b)
+        : latest);
+}
+
+/** D-02 목록 위 요약: 리포트·사건·미처리·센서 이상 합계 */
+export function reportRowTotals(rows: ReportRow[]) {
+  return {
+    reports: rows.length,
+    incidents: rows.reduce((s, r) => s + r.incidentCount, 0),
+    pending: rows.reduce((s, r) => s + (r.pendingCount ?? 0), 0),
+    sensorFaults: rows.reduce((s, r) => s + (r.sensorFaultCount ?? 0), 0),
+    pendingRooms: rows.filter((r) => (r.pendingCount ?? 0) > 0).length,
+  };
 }
 
 /** 리포트 상단 지표: 사건 · 기기 발견 · 오탐 · 미처리 */

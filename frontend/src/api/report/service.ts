@@ -82,6 +82,26 @@ export const toReportRow = (r: ServerReportRow): ReportRow => ({
   topKind: topKind(r.summary),
 });
 
+/** 목록 행에 더 싣는 값: 미처리·센서 이상 수 */
+export const rowExtras = (r: ServerReportRow): Pick<ReportRow, 'pendingCount' | 'sensorFaultCount'> => ({
+  pendingCount: r.summary.pendingCount,
+  sensorFaultCount: r.summary.sensorFaultCount,
+});
+
+/** 서버 시각을 한국 시각 MM.DD HH:mm 으로 */
+const dateClock = (iso: string) => {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Seoul', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })
+    .formatToParts(new Date(iso)).map((x) => [x.type, x.value]));
+  return `${p.month}.${p.day} ${p.hour === '24' ? '00' : p.hour}:${p.minute}`;
+};
+
+/** 상세에 더 싣는 값: 개정판·한계 문구·센서 이상 수 */
+export const detailExtras = (d: ServerReportDetail & { conditions: { limitations?: string[] } }): Pick<ReportDetail, 'revision' | 'limitations' | 'sensorFaults'> => ({
+  revision: { sessionId: d.sessionId, revisionNo: d.revisionNo, generatedAt: dateClock(d.generatedAt) },
+  limitations: d.conditions.limitations ?? [],
+  sensorFaults: { total: d.summary.sensorFaultCount, unrecovered: d.summary.unrecoveredSensorFaultCount },
+});
+
 export function toIncidents(d: Pick<ServerReportDetail, 'events' | 'actions' | 'sensorFaults'>): ReportIncident[] {
   const events = d.events.map((e): Omit<ReportIncident, 'no'> => {
     const kind = KIND[e.severity] ?? 'info';
@@ -139,14 +159,14 @@ export function toReportDetail(d: ServerReportDetail, room: RoomDetail, placemen
     room: { examRoomId: d.roomId, name: d.roomName, building: '', widthM: room.layout.width, depthM: room.layout.depth },
     layout: fromRoom04(room.layout, room.layoutVersion, placements),
     layoutNote: changed ? `보고서 작성 뒤 배치가 바뀌었어요(v${c.layoutVersion} → v${room.layoutVersion}) · 현재 고사실 배치` : '현재 고사실 배치',
-    proctorName: '기록 없음',
+    proctorName: '',
     authorName: '',
     incidents: toIncidents(d),
     conditions: {
-      proctor: '기록 없음',
+      proctor: '',
       baseline: `배치 v${c.layoutVersion ?? '—'} · 정책 ${c.policyVersion ?? '—'}`,
       envSignals: c.dataKind ? DATA_KIND[c.dataKind] ?? c.dataKind : '—',
-      collection: '기록 없음',
+      collection: '',
     },
     sensorUptime: [],
     laterRecords: d.laterRecordsExist,
@@ -170,7 +190,7 @@ async function allRows(): Promise<ServerReportRow[]> {
 
 export const serviceReportApi: ReportApi = {
   async listReports() {
-    return (await allRows()).map(toReportRow);
+    return (await allRows()).map((r) => ({ ...toReportRow(r), ...rowExtras(r) }));
   },
   async getReport(reportId) {
     const detail = await serviceRequest<ServerReportDetail>('GET', `/reports/${encodeURIComponent(reportId)}`);
@@ -180,7 +200,10 @@ export const serviceReportApi: ReportApi = {
       // 센서 설치 위치는 고사실 상세가 아니라 센서 목록에 있다
       allPages<HqSensor>('/sensors').catch(() => []),
     ]);
-    return toReportDetail(detail, room, toPlacements(sensors, detail.roomId));
+    return { ...toReportDetail(detail, room, toPlacements(sensors, detail.roomId)), ...detailExtras(detail) };
+  },
+  async regenerateReport(sessionId) {
+    return serviceRequest<{ reportId: string; created: boolean }>('POST', `/sessions/${encodeURIComponent(sessionId)}/reports`);
   },
   async getPeriodSummary(periodNo) {
     const rows = (await allRows()).filter((r) => r.periodNo === periodNo);

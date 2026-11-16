@@ -6,6 +6,7 @@ import { EmptyState, ErrorState } from '../../../components/ui';
 import { filterReports, shortExamName, type ReportSort } from '../../../lib/reports';
 import { useAsync } from '../../../lib/useAsync';
 import './list.css';
+import { PendingCell, ReportListStats } from './reportExtras';
 
 const PERIOD_LABEL: Record<number, string> = { 1: '1교시 국어', 2: '2교시 수학', 3: '3교시 영어', 4: '4교시 한국사·탐구', 5: '5교시 제2외국어' };
 
@@ -21,7 +22,8 @@ export function ReportListPage() {
   const examSelectRef = useRef<HTMLSelectElement>(null);
   const periodNo = params.get('period') ? Number(params.get('period')) : null;
   const examName = params.get('exam');
-  const sort: ReportSort = params.get('sort') === 'incidents' ? 'incidents' : 'latest';
+  const sortValue = params.get('sort');
+  const sort: ReportSort = sortValue === 'incidents' || sortValue === 'pending' ? sortValue : 'latest';
 
   const set = (key: string, value: string | null) =>
     setParams((p) => {
@@ -56,6 +58,7 @@ export function ReportListPage() {
         <h1>리포트</h1>
         <p>{examName ? shortExamName(examName) : '전체 시험'} <span>·</span> {periodNo === null ? '전체 교시' : validPeriod ? `${periodNo}교시` : '교시 선택을 확인해 주세요'}</p>
       </header>
+      {!loading && !error && rows.length > 0 && <ReportListStats rows={rows} />}
 
       <section className="card hq-report-list-main" aria-label="리포트 목록" aria-busy={loading}>
         <div className="hq-report-list-filters">
@@ -77,9 +80,10 @@ export function ReportListPage() {
           </label>
           <label>
             정렬
-            <select value={sort} disabled={!data} onChange={(e) => set('sort', e.target.value === 'latest' ? null : 'incidents')}>
+            <select value={sort} disabled={!data} onChange={(e) => set('sort', e.target.value === 'latest' ? null : e.target.value)}>
               <option value="latest">최신순</option>
               <option value="incidents">사건 많은 순</option>
+              <option value="pending">미처리 많은 순</option>
             </select>
           </label>
         </div>
@@ -101,13 +105,14 @@ export function ReportListPage() {
           />
         ) : (
           <table className="hq-report-list-table">
-            <caption>고사실별 리포트 · {sort === 'latest' ? '최신순' : '사건 많은 순'}</caption>
+            <caption>고사실별 리포트 · {sort === 'latest' ? '최신순' : sort === 'pending' ? '미처리 많은 순' : '사건 많은 순'}</caption>
             <thead>
               <tr>
                 <th scope="col">날짜</th>
                 <th scope="col">시험 · 교시</th>
                 <th scope="col">고사실</th>
                 <th scope="col">사건</th>
+                <th scope="col">처리</th>
                 <th scope="col"><span className="hq-report-list-sr">리포트 열기</span></th>
               </tr>
             </thead>
@@ -118,6 +123,7 @@ export function ReportListPage() {
                   <td data-label="시험 · 교시">{shortExamName(row.examName)} · {row.periodNo}교시 {row.subject}</td>
                   <td data-label="고사실">{row.roomName}</td>
                   <td data-label="사건"><IncidentCount row={row} /></td>
+                  <td data-label="처리"><PendingCell row={row} /></td>
                   <td className="hq-report-open"><Link to={`/hq/reports/${row.reportId}`} aria-label={`${row.roomName} ${row.periodNo}교시 리포트 열기`}>열기</Link></td>
                 </tr>
               ))}

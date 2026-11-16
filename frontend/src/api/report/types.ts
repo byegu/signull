@@ -21,6 +21,18 @@ export interface ReportRow {
   incidentCount: number;
   /** 가장 높은 사건 등급. 사건이 없으면 null */
   topKind: IncidentKind | null;
+  /** 현장 결과가 아직 없는 사건 수 */
+  pendingCount?: number;
+  /** 센서 이상(응답 끊김 등) 기록 수 */
+  sensorFaultCount?: number;
+}
+
+/** 서버 보고서 개정판 정보. 교시 종료 뒤 기록이 더 생기면 다시 만들어 새 판이 된다 */
+export interface ReportRevision {
+  sessionId: string;
+  revisionNo: number;
+  /** 만든 시각 MM.DD HH:mm (한국 시각) */
+  generatedAt: string;
 }
 
 export interface CandidateSeat {
@@ -69,6 +81,12 @@ export interface ReportDetail {
   laterRecords?: boolean;
   /** 평면도 설명. 없으면 "사건 발생 당시 배치"(목업) */
   layoutNote?: string;
+  /** 서버 보고서만 있다. 목업은 없음 */
+  revision?: ReportRevision;
+  /** 이 리포트로 단정할 수 없는 것 (서버 conditions.limitations) */
+  limitations?: string[];
+  /** 센서 이상 기록. 가동률이 없는 서버 보고서에서 대신 보여 준다 */
+  sensorFaults?: { total: number; unrecovered: number };
 }
 
 /** D-01 교시 종료 요약 */

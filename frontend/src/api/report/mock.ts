@@ -103,6 +103,9 @@ const morningSuspect: ReportIncident = {
   memo: { at: '09:15:30', text: '11번 주변 확인 결과 기기 없음. 옆 교실 공유기로 추정.' },
 };
 
+/** 서버 보고서의 conditions.limitations 와 같은 문구 */
+const LIMITATIONS = ['무선 관측만으로 안경 모델·부정행위·정확한 좌석을 확정하지 않습니다.', '관측이 없다는 것은 기기가 없다는 뜻이 아닙니다.'];
+
 function report(id: string, periodNo: number, roomKey: 'A' | 'B', incidents: ReportIncident[], s4Pct = 100): ReportDetail {
   const room = ROOMS[roomKey];
   const period = PERIODS[periodNo];
@@ -127,6 +130,7 @@ function report(id: string, periodNo: number, roomKey: 'A' | 'B', incidents: Rep
       { name: 'S3', pct: 100 },
       { name: 'S4', pct: s4Pct },
     ],
+    limitations: LIMITATIONS,
   };
 }
 
@@ -142,7 +146,11 @@ const KIND_LABEL: Record<IncidentKind, string> = { high: '높음', suspect: '의
 
 function toRow(r: ReportDetail): ReportRow {
   const top = r.incidents.reduce<IncidentKind | null>((acc, i) => (!acc || KIND_RANK[i.kind] > KIND_RANK[acc] ? i.kind : acc), null);
-  return { reportId: r.reportId, examName: r.examName, examDate: r.examDate, periodNo: r.periodNo, subject: r.subject, roomName: r.room.name, incidentCount: r.incidents.length, topKind: top };
+  return {
+    reportId: r.reportId, examName: r.examName, examDate: r.examDate, periodNo: r.periodNo, subject: r.subject, roomName: r.room.name, incidentCount: r.incidents.length, topKind: top,
+    pendingCount: r.incidents.filter((i) => i.result === 'pending').length,
+    sensorFaultCount: r.incidents.filter((i) => i.kind === 'sensor').length,
+  };
 }
 
 export const mockReportApi: ReportApi = {
