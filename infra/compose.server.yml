@@ -85,6 +85,89 @@ services:
       - "${MQTT_TLS_PORT:-8883}:8883"
     restart: unless-stopped
 
+  # 안경 탐지 분석기(S15P31B104-213). 브로커 up 을 읽기 전용 계정으로 따로 구독해 탐지·위치를 판단하고
+  # api 의 내부 사건 콜백으로 보냅니다. sensor-bridge(원본 저장)와 독립입니다.
+  # 설계: docs/glasses-pipeline/02-deploy-design.md, 운영: infra/glasses-analyzer/README.md.
+  # profile "glasses" 를 켜야 뜹니다. deploy.sh 가 브로커가 켜지고 .env 값과 번들 manifest 가 있을 때만
+  # 소스를 ./glasses/src/ 로 복사·빌드한 뒤 켭니다. 직접 켜지 않습니다(빈 바인드 폴더를 root 가 만듭니다).
+  # 전용 이미지를 서버에서 로컬 빌드합니다(LightGBM 의 libgomp1·대형 의존성 때문, 레지스트리 없음).
+  glasses-analyzer:
+    build:
+      context: ./glasses/src
+      dockerfile: infra/glasses-analyzer/Dockerfile
+    image: signull-glasses-analyzer:${SIGNULL_ENV:-unset}
+    profiles: ["glasses"]
+    environment:
+      # 토픽의 {env} 와 같은 값(dev|prod). 비면 분석기가 시작을 거부합니다.
+      GLASSPIPE_ENV: ${SIGNULL_ENV:-}
+      GLASSPIPE_MQTT_HOST: mosquitto
+      GLASSPIPE_MQTT_PORT: "1883"
+      GLASSPIPE_MQTT_USERNAME: glasses-analyzer
+      GLASSPIPE_MQTT_TOPIC: signull/${SIGNULL_ENV:-}/v1/gw/+/up
+      GLASSPIPE_API_BASE_URL: http://api:8080
+      GLASSPIPE_BUNDLE_ROOT: /bundles
+      GLASSPIPE_STATE_DIR: /var/lib/glasspipe
+      GLASSPIPE_HTTP_PORT: "8090"
+      # 번들 ID·manifest sha256 고정. 롤백은 이 두 값을 직전 값으로 되돌리고 up -d.
+      GLASSPIPE_DETECT_BUNDLE_ID: ${GLASSPIPE_DETECT_BUNDLE_ID:-}
+      GLASSPIPE_DETECT_BUNDLE_SHA256: ${GLASSPIPE_DETECT_BUNDLE_SHA256:-}
+      # 개발용 대체 탐지기. 기본 false, prod 에서는 분석기가 거부합니다.
+      GLASSPIPE_ALLOW_DEV_DETECTOR: ${GLASSPIPE_ALLOW_DEV_DETECTOR:-false}
+      GLASSPIPE_BUFFER_SECONDS: ${GLASSPIPE_BUFFER_SECONDS:-120}
+      GLASSPIPE_LOG_LEVEL: ${GLASSPIPE_LOG_LEVEL:-INFO}
+      OMP_NUM_THREADS: "1"
+      # 비밀값은 .env 에서만 옵니다. api 토큰을 CONTROL_SERVICE_TOKEN 과 같게 둘지는 팀 결정이라 별도 변수입니다.
+      GLASSPIPE_MQTT_PASSWORD: ${GLASSES_ANALYZER_MQTT_PASSWORD:-}
+      GLASSPIPE_API_TOKEN: ${GLASSES_ANALYZER_API_TOKEN:-}
+      # 선택값은 값 없이 이름만 둡니다. .env 에 있으면 그 값이 들어가고, 없으면 변수 자체가 없어
+      # 분석기 기본값을 씁니다(빈 문자열을 넘기지 않음). api 처럼 env_file: .env 를 통째로 읽지 않는 것은
+      # 다른 비밀값(DB·JWT 등)이 분석기 환경에 들어가지 않게 하려는 것입니다.
+      GLASSPIPE_FPMAP_ID:
+      GLASSPIPE_CONTEXT_FILE:
+      GLASSPIPE_QUEUE_MAX:
+      GLASSPIPE_MQTT_CLIENT_ID:
+      GLASSPIPE_MQTT_TLS_CA:
+      GLASSPIPE_MQTT_KEEPALIVE_S:
+      GLASSPIPE_MQTT_CLEAN_START:
+      GLASSPIPE_MQTT_SESSION_EXPIRY_S:
+      GLASSPIPE_LATENESS_S:
+      GLASSPIPE_MAX_LAG_S:
+      GLASSPIPE_MAX_SOURCES_PER_ROOM:
+      GLASSPIPE_MAX_OBS_PER_SOURCE:
+      GLASSPIPE_MAX_TOTAL_OBS:
+      # 비밀 파일 변형(컨테이너 경로, 예: /config/mqtt_password). 설정되면 위 값 대신 파일을 읽습니다.
+      GLASSPIPE_MQTT_PASSWORD_FILE:
+      GLASSPIPE_API_TOKEN_FILE:
+    volumes:
+      # 호스트 /srv/signull/<env>/glasses/bundles/{detect,fpmap}/ . 읽기 전용.
+      - ./glasses/bundles:/bundles:ro
+      # 정적 세션 문맥 파일(GLASSPIPE_CONTEXT_FILE=/config/<파일>)을 둘 곳. 읽기 전용.
+      - ./glasses/config:/config:ro
+      - glasses-state:/var/lib/glasspipe
+    read_only: true
+    tmpfs:
+      - /tmp
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8090/healthz',timeout=4)"]
+      interval: 15s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
+    stop_signal: SIGTERM
+    stop_grace_period: 20s
+    cpus: 1.0
+    mem_limit: 1g
+    pids_limit: 128
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+    depends_on:
+      - mosquitto
+    restart: unless-stopped
+
 volumes:
   postgres-data:
   mosquitto-data:
+  glasses-state:

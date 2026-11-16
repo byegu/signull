@@ -17,7 +17,7 @@
 
 | 포트 | 대상 | 노출 | 암호화 |
 |---|---|---|---|
-| 1883 | 중계기 `sensor-bridge`, api의 계정 관리(`signull-api`) | Compose 네트워크 안에서만. 호스트로 열지 않음 | 없음 |
+| 1883 | 중계기 `sensor-bridge`, 안경 분석기 `glasses-analyzer`, api의 계정 관리(`signull-api`) | Compose 네트워크 안에서만. 호스트로 열지 않음 | 없음 |
 | 8883 | 게이트웨이(현장 노트북) | 호스트 `8883` | TLS (nginx와 같은 Let's Encrypt 인증서) |
 
 - 익명 접속은 두 리스너 모두 거부합니다(`allow_anonymous false`).
@@ -32,13 +32,18 @@
 | 게이트웨이(수동 발급) | gatewayId (`[A-Za-z0-9_-]{1,32}`, 자동 발급 형식 제외) | `signull/+/v1/gw/<자기 이름>/up`, `.../status` 발행만 |
 | 게이트웨이(자동 발급) | `^pr[0-9]{1,19}-[0-9a-f]{8}$` (`pr<감독관 ID>-<노트북 키 앞 8자리>`) | 위와 같음(같은 `%u` 규칙) |
 | 중계기 | `sensor-bridge` (고정) | `signull/+/v1/gw/+/up`, `.../status` 구독만 |
+| 안경 탐지 분석기 | `glasses-analyzer` (고정, S15P31B104-213) | `signull/+/v1/gw/+/up` 구독만. `status`·발행 없음 |
 | dynsec 관리자 | `signull-api` (고정) | 플러그인 `admin` 역할(`dynsec init` 기본값: `$CONTROL/dynamic-security/#` 관리, `#` 구독 가능, 일반 토픽 발행 불가). api 컨테이너만 씀 |
 
 - ACL 파일에는 사용자 이름을 적지 않고 `%u` 패턴만 씁니다. 그래서 게이트웨이를 늘려도
   ACL은 그대로이고 비밀번호 파일에 계정만 추가합니다.
 - 게이트웨이는 다른 gatewayId의 토픽에 발행할 수 없고, 어떤 토픽도 구독할 수 없습니다.
 - `cmd` 토픽(서버 → 게이트웨이)은 계약상 v1에서 쓰지 않으므로 ACL에 없습니다.
-- `sensor-bridge`라는 이름의 게이트웨이는 발급하지 않습니다. 패턴 규칙이 모든 사용자에게 적용되기 때문입니다.
+- `sensor-bridge`·`glasses-analyzer`라는 이름의 게이트웨이는 발급하지 않습니다. 패턴 규칙이 모든 사용자에게 적용되기 때문입니다.
+- `glasses-analyzer`는 sensor-bridge와 **독립 구독자**입니다. 브로커가 `up` 사본을 각각 보내므로 분석기 장애·지연이
+  저장 경로를 막지 않습니다. 계정 발급은 아래 "비밀값"의 수동 발급 절차와 같고, 비밀번호는 `.env`의
+  `GLASSES_ANALYZER_MQTT_PASSWORD`와 같은 값입니다(`openssl rand -hex 24` 권장). 절차는
+  [`infra/glasses-analyzer/README.md`](../glasses-analyzer/README.md).
 - 수동 발급 gatewayId는 자동 발급 형식(`pr`+숫자+`-`+16진수 8자리)을 쓰지 않습니다. 서비스 API가
   같은 이름을 만들면 플러그인 계정이 먼저 인증되어 수동 계정 비밀번호가 안 먹습니다.
 - 토픽의 `{env}` 자리는 `+`입니다. 이 브로커는 개발 서버에만 뜨므로, 게이트웨이가

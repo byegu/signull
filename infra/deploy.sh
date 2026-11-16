@@ -92,8 +92,55 @@ if [ -n "$mqtt" ]; then
   fi
 fi
 
+# 안경 탐지 분석기(S15P31B104-213). 브로커가 켜질 때만 profile "glasses" 를 더합니다. 기본은 꺼짐입니다.
+#   .env 에 GLASSPIPE_DETECT_BUNDLE_ID 가 없으면 조용히 건너뜁니다.
+#   있으면 나머지 값·번들 manifest(sha256 일치)·소스를 확인하고, 하나라도 빠지면 경고만 하고 건너뜁니다.
+#   (분석기 자체는 번들이 없으면 /readyz 503 으로 대기하지만, 배포는 manifest 가 있을 때만 켭니다.)
+# 이미지는 api 를 멈추기 전에 여기서 빌드합니다. 빌드가 실패해도 API 배포는 계속합니다.
+# 설명은 docs/infra-setup.md 의 "안경 탐지 분석기"와 infra/glasses-analyzer/README.md.
+glasses=
+if [ -n "$mqtt" ]; then
+  gp_bundle=$(env_value GLASSPIPE_DETECT_BUNDLE_ID)
+  gp_manifest="$dir/glasses/bundles/detect/$gp_bundle/bundle_manifest.json"
+  gp_src="$dir/glasses/src"
+  gp_missing=
+  # 분석기는 prod 에서 API 주소·토큰·MQTT 비밀번호·번들 ID·sha256 중 하나라도 없으면 시작을 거부(exit 2)하므로
+  # 여기서 먼저 걸러 재시작 반복을 막습니다. API 주소는 compose 에 고정입니다. 비밀은 _FILE 변형도 인정합니다.
+  for key in SIGNULL_ENV GLASSPIPE_DETECT_BUNDLE_SHA256; do
+    [ -n "$(env_value "$key")" ] || gp_missing="$gp_missing $key"
+  done
+  [ -n "$(env_value GLASSES_ANALYZER_MQTT_PASSWORD)$(env_value GLASSPIPE_MQTT_PASSWORD_FILE)" ] ||
+    gp_missing="$gp_missing GLASSES_ANALYZER_MQTT_PASSWORD"
+  [ -n "$(env_value GLASSES_ANALYZER_API_TOKEN)$(env_value GLASSPIPE_API_TOKEN_FILE)" ] ||
+    gp_missing="$gp_missing GLASSES_ANALYZER_API_TOKEN"
+  if [ -z "$gp_bundle" ]; then
+    echo "$env: 안경 분석기를 띄우지 않습니다(.env 에 GLASSPIPE_DETECT_BUNDLE_ID 가 없음)."
+  elif [ -n "$gp_missing" ]; then
+    echo "경고: .env 에 안경 분석기 값이 비어 있어 분석기 없이 배포합니다:$gp_missing"
+  elif printf '%s' "$gp_bundle" | grep -q '[^A-Za-z0-9._-]' || [ "${gp_bundle#.}" != "$gp_bundle" ]; then
+    echo "경고: GLASSPIPE_DETECT_BUNDLE_ID 는 영문·숫자·._- 만 씁니다. 분석기 없이 배포합니다."
+  elif [ ! -f "$gp_manifest" ]; then
+    echo "경고: 번들 manifest($gp_manifest)가 없어 분석기 없이 배포합니다."
+  elif [ "$(sha256sum "$gp_manifest" | cut -d' ' -f1)" != "$(env_value GLASSPIPE_DETECT_BUNDLE_SHA256 | tr 'A-F' 'a-f')" ]; then
+    echo "경고: 번들 manifest sha256 이 .env 의 GLASSPIPE_DETECT_BUNDLE_SHA256 과 달라 분석기 없이 배포합니다."
+  elif [ ! -f infra/glasses-analyzer/Dockerfile ] || [ ! -f ai/glasses-pipeline/requirements.txt ] ||
+    [ ! -d ai/glasses-pipeline/glasspipe ] || [ ! -d ai/ble-detect/bledetect ]; then
+    echo "경고: 분석기 소스(infra/glasses-analyzer, ai/glasses-pipeline, ai/ble-detect/bledetect)가 없어 분석기 없이 배포합니다."
+  elif ! { mkdir -p "$gp_src/infra/glasses-analyzer" "$gp_src/ai/glasses-pipeline" "$gp_src/ai/ble-detect" "$dir/glasses/config" &&
+    cp infra/glasses-analyzer/Dockerfile infra/glasses-analyzer/Dockerfile.dockerignore "$gp_src/infra/glasses-analyzer/" &&
+    cp ai/glasses-pipeline/requirements.txt "$gp_src/ai/glasses-pipeline/" &&
+    rsync -a --delete --exclude=__pycache__/ ai/glasses-pipeline/glasspipe/ "$gp_src/ai/glasses-pipeline/glasspipe/" &&
+    rsync -a --delete --exclude=__pycache__/ ai/ble-detect/bledetect/ "$gp_src/ai/ble-detect/bledetect/"; }; then
+    echo "경고: $gp_src 에 복사하지 못해 분석기 없이 배포합니다. 폴더 소유자를 확인하세요."
+  elif ! (cd "$dir" && docker compose --profile glasses build glasses-analyzer); then
+    echo "경고: 안경 분석기 이미지 빌드에 실패해 분석기 없이 배포합니다."
+  else
+    glasses=glasses
+  fi
+fi
+
 # 환경 변수가 .env 의 COMPOSE_PROFILES 보다 우선합니다. 비어 있으면 브로커는 뜨지 않습니다.
-COMPOSE_PROFILES=$mqtt${bridge:+,$bridge}
+COMPOSE_PROFILES=$mqtt${bridge:+,$bridge}${glasses:+,$glasses}
 export COMPOSE_PROFILES
 
 # 먼저 멈춥니다. 두 가지 이유가 있습니다.
@@ -133,6 +180,12 @@ else
   # 중계기를 뺀 배포에서는 브로커와 같은 방식으로 남은 컨테이너를 치웁니다.
   docker compose rm -sf sensor-bridge >/dev/null 2>&1 || true
 fi
+if [ -n "$glasses" ]; then
+  # 새로 빌드한 이미지면 up 이 컨테이너를 다시 만듭니다. 이 라벨의 옛 이미지만 치웁니다.
+  docker image prune -f --filter label=org.signull.service=glasses-analyzer >/dev/null 2>&1 || true
+else
+  docker compose rm -sf glasses-analyzer >/dev/null 2>&1 || true
+fi
 
 # 새 jar 보다 먼저 뜬 컨테이너면 재시작이 안 된 겁니다. 헬스체크는 이걸 못 잡습니다 —
 # 옛 코드도 200 을 주기 때문입니다. 위의 stop 이 사라지면 여기서 걸립니다.
@@ -153,6 +206,20 @@ while [ "$i" -lt 60 ]; do
     if [ -n "$mqtt" ] && [ -z "$(docker compose ps -q --status running mosquitto 2>/dev/null)" ]; then
       echo "경고: MQTT 브로커가 돌고 있지 않습니다. 인증서·비밀번호 파일 권한을 확인하세요."
       docker compose logs --tail=30 mosquitto || true
+    fi
+    # 분석기 readiness(모델 검증·브로커 연결·전송 준비)는 처음에는 경고만 냅니다(배포 실패 아님).
+    if [ -n "$glasses" ]; then
+      j=0
+      until docker compose exec -T glasses-analyzer python -c \
+        "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8090/readyz',timeout=4)" >/dev/null 2>&1; do
+        j=$((j + 1))
+        if [ "$j" -ge 30 ]; then
+          echo "경고: 안경 분석기가 60초 안에 ready 가 되지 않았습니다. /readyz 이유와 로그를 확인하세요."
+          docker compose logs --tail=50 glasses-analyzer || true
+          break
+        fi
+        sleep 2
+      done
     fi
     echo "$env 배포 완료 ($url)"
     exit 0

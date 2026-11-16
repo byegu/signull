@@ -36,6 +36,33 @@ sensor-bridge-test:
     - .venv/bin/pip install --no-cache-dir --disable-pip-version-check -r requirements.txt
     - .venv/bin/python -m unittest -v
 
+# 안경 탐지 분석기(S15P31B104-213) 시험. 분석기·bledetect·이미지 파일이 바뀔 때만 돕니다.
+# 러너가 shell executor 라 image: 가 먹지 않고, 호스트 python3 가 3.10 이라는 보장도 없습니다
+# (ai/ble-detect 는 >=3.10,<3.11). 그래서 docker 로 python 3.10 컨테이너 안에서 돌립니다.
+# slim 이 아닌 이미지는 LightGBM 에 필요한 libgomp1 이 들어 있습니다. 소스는 읽기 전용으로 붙이고
+# venv·캐시는 컨테이너 /tmp 에만 만들어 체크아웃을 더럽히지 않습니다. 합성·고정 데이터 시험만 돕니다.
+glasses-pipeline-test:
+  stage: test
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes: &glasses-pipeline-paths
+        - ai/glasses-pipeline/**/*
+        - ai/ble-detect/bledetect/**/*
+        - infra/glasses-analyzer/**/*
+    - if: $CI_COMMIT_BRANCH == "develop" || $CI_COMMIT_BRANCH == "master"
+      changes: *glasses-pipeline-paths
+  timeout: 20m
+  script:
+    - docker version --format 'Docker client={{.Client.Version}} server={{.Server.Version}}'
+    - >-
+      docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1
+      -e PYTHONPATH=/src/ai/glasses-pipeline:/src/ai/ble-detect
+      -v "$CI_PROJECT_DIR:/src:ro" -w /src python:3.10.21-bookworm
+      sh -euc 'python --version
+      && python -m venv /tmp/venv
+      && /tmp/venv/bin/pip install --no-cache-dir --disable-pip-version-check -r ai/glasses-pipeline/requirements.txt pytest==9.2.0
+      && /tmp/venv/bin/python -m pytest -p no:cacheprovider ai/glasses-pipeline/tests'
+
 # 백엔드 검증. check 는 build.gradle 에서 integrationTest 를 물고 있어
 # Testcontainers 가 실제 PostgreSQL 컨테이너를 띄운다 (러너의 docker 소켓 사용).
 backend-test:
