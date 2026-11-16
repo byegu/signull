@@ -91,6 +91,24 @@ state는 APPLIED/FAILED만, FAILED errorCode는64자 이하 `[A-Z0-9_]+`입니�
 
 200 data: `{commandId,state,sessionState,ignored}`. 이미 STOP으로 대체된 START는 ignored=true/state=SUPERSEDED입니다. 같은 의미의 결과 재전송은200, 동일 명령의 다른 결과/시각/errorCode는409입니다. 따라서 콜백 재시도 시 최초 결과 body를 보존해야 합니다. session/command/generation/configHash 불일치409, 인증401입니다. 최종 FAILED는 후속 APPLIED로 번복할 수 없습니다. 전송 타임아웃만 난 명령은 최신 세대에 한해 늦은 유효 APPLIED를 받을 수 있습니다.
 
+## 4-1. 활성 고사실 조회 (분석→서비스, 계약 ar-1)
+
+`GET /internal/v1/analysis/active-rooms` · S15P31B104-213 · 안경 분석기 문맥 연결 안 B([glasses-pipeline/03-context-linkage.md](glasses-pipeline/03-context-linkage.md) §4, [00-decisions.md](glasses-pipeline/00-decisions.md) "active-rooms 계약 ar-1"). 코드 `backend/.../service/event/internal/ActiveRooms*`.
+
+- 인증: 위 `CONTROL_SERVICE_TOKEN` → `ANALYSIS_SERVICE`(사건 콜백과 같음). GET만 열려 있습니다. 토큰 없음·불일치·사용자 JWT는 401 `AUTH_REQUIRED`입니다.
+- 범위: 서비스 토큰에는 기관 구분이 없어 **전 기관**의 활성 세션을 돌려줍니다. 기존 내부 API(`preparation-context`, `sensor-batches`, 사건 콜백)도 기관 검사 없이 세션·센서 ID로 동작합니다.
+- 대상: `exam_room_session.state IN (STARTING, RUNNING, STOPPING)`, sessionId 오름차순. 사건 콜백이 받는 세션 집합과 같습니다. 없으면 `rooms: []`.
+- `sensors`: `config_snapshot.sensors` 배열이 있으면 그것을 씁니다(빈 배열 포함, READY 때 배치에서 켠 센서만 저장됨 → `enabled`는 항목의 `enabled`, 없으면 `placement.enabled`, 없으면 true). 배열이 없으면 현재 `sensor_node WHERE exam_room_id`를 쓰고 `placement_json.enabled = true`만 `enabled: true`입니다. nodeUid 오름차순.
+- `layoutVersion`: 스냅샷의 정수 값, 없으면 null. `startedAt`: 없으면 null.
+- `version`: 정렬된 `rooms` 배열을 JSON으로 직렬화한 SHA-256(16진수 64자). `generatedAt`은 포함하지 않으므로 내용이 같으면 같은 값입니다. 분석기는 이 값으로 변경 여부만 비교합니다.
+
+```json
+{"data":{"version":"<sha256 hex>","generatedAt":"2026-11-20T01:12:00Z",
+  "rooms":[{"sessionId":"101","roomId":"27","state":"RUNNING","dataKind":"LIVE","layoutVersion":3,
+            "sensors":[{"nodeUid":"OBS-B01","enabled":true}],"startedAt":"2026-11-20T01:00:00Z"}]},
+ "meta":{"requestId":"…","serverTime":"…"}}
+```
+
 ## 5. 후속 구현에서 맞출 항목
 
 RF 분석팀은 위 명령 수신·세대 fencing·멱등 저장·실제 센서 적용 판단·결과 콜백을 구현해야 합니다. 기존 MQTT 수집/기준선 검토와 연결한 실측 검증은 별도입니다. 서비스 서버는 추정 ACK나 개발 fixture로 RUNNING/ENDED를 만들지 않습니다. 이벤트 수집 cutoff/재준비/강제 종료/STOP 최종 실패 수습 UI는 [정책 문서의 제한](control-mvp-policy.md)을 확인합니다.
