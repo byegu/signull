@@ -46,7 +46,7 @@ docker build -f infra/glasses-analyzer/Dockerfile -t signull-glasses-analyzer:lo
 브로커가 켜지는 배포(`docs/infra-setup.md` 11절)에서만 봅니다.
 
 1. `.env`에 `GLASSPIPE_DETECT_BUNDLE_ID`가 없으면 "띄우지 않습니다" 한 줄만 찍고 건너뜁니다(기본 꺼짐).
-2. 있으면 `SIGNULL_ENV`·`GLASSPIPE_DETECT_BUNDLE_SHA256`·`GLASSES_ANALYZER_MQTT_PASSWORD`·`GLASSES_ANALYZER_API_TOKEN`이
+2. 있으면 `SIGNULL_ENV`·`GLASSPIPE_DETECT_BUNDLE_SHA256`·`GLASSES_ANALYZER_MQTT_PASSWORD`, API 토큰(`CONTROL_SERVICE_TOKEN`·`GLASSES_ANALYZER_API_TOKEN`·`GLASSPIPE_API_TOKEN_FILE` 중 하나)이
    비었는지(값은 출력하지 않음), 번들 ID가 `[A-Za-z0-9._-]`인지,
    `/srv/signull/<env>/glasses/bundles/detect/<ID>/bundle_manifest.json`이 있고 sha256이 `.env` 값과 같은지,
    소스가 있는지 봅니다. 하나라도 어긋나면 **경고만** 찍고 분석기 없이 배포를 계속합니다.
@@ -105,12 +105,14 @@ sha256sum "$d/lab-v0/bundle_manifest.json"     # 이 값을 .env 의 GLASSPIPE_D
 GLASSPIPE_DETECT_BUNDLE_ID=lab-v0
 GLASSPIPE_DETECT_BUNDLE_SHA256=<위 sha256sum 값>
 GLASSES_ANALYZER_MQTT_PASSWORD=<1)의 hex 값>
-GLASSES_ANALYZER_API_TOKEN=<api 가 받는 내부 키. 아래 "남은 결정">
+# API 토큰: 기본은 기존 CONTROL_SERVICE_TOKEN 재사용(따로 넣을 것 없음). 전용 키를 두면 아래 값이 우선
+# GLASSES_ANALYZER_API_TOKEN=<api 가 받는 내부 키>
 # 선택. 안 쓰면 줄을 아예 두지 않습니다(빈 값으로 두면 빈 문자열이 넘어갑니다)
 # GLASSPIPE_FPMAP_ID=lab-grid4-20261113
 # GLASSPIPE_CONTEXT_FILE=/config/context.json
 # GLASSPIPE_QUEUE_MAX=...
 # GLASSPIPE_BUFFER_SECONDS=120   GLASSPIPE_LOG_LEVEL=INFO   GLASSPIPE_ALLOW_DEV_DETECTOR=false
+# GLASSPIPE_BUFFER_SECONDS: 기본 120초. 줄이면 HMM 자리 추정 lookback(맵 L=120 s)보다 짧아질 수 있음
 # MQTT 세부: GLASSPIPE_MQTT_CLIENT_ID GLASSPIPE_MQTT_TLS_CA GLASSPIPE_MQTT_KEEPALIVE_S
 #            GLASSPIPE_MQTT_CLEAN_START GLASSPIPE_MQTT_SESSION_EXPIRY_S
 # 지연·상한: GLASSPIPE_LATENESS_S GLASSPIPE_MAX_LAG_S(재생 입력은 0) GLASSPIPE_MAX_SOURCES_PER_ROOM
@@ -141,7 +143,7 @@ docker compose logs --tail=100 -f glasses-analyzer
 - `/readyz`가 503이면 본문의 이유 코드를 봅니다(번들 sha 불일치·모델 검증 실패·브로커 끊김·전송 실패).
   **관측이 없는 것은 not-ready가 아닙니다**(시험이 없을 때가 정상). 마지막 관측 시각은 `/status`에서 봅니다.
 - 브로커 인증 실패가 반복되면 `.env`의 `GLASSES_ANALYZER_MQTT_PASSWORD`와 `mosquitto_passwd`에 넣은 값이 다른 것입니다.
-- 사건 전송 401이면 api가 기대하는 내부 키와 `GLASSES_ANALYZER_API_TOKEN`이 다른 것입니다.
+- 사건 전송 401이면 api가 기대하는 내부 키(`CONTROL_SERVICE_TOKEN`)와 분석기 토큰(`GLASSES_ANALYZER_API_TOKEN`이 있으면 그 값)이 다른 것입니다.
 
 ## 롤백·중지
 
@@ -159,8 +161,8 @@ docker compose logs --tail=50 glasses-analyzer
 
 ## 남은 결정·확인
 
-- api 내부 키: `CONTROL_SERVICE_TOKEN` 재사용 vs 분석 전용 키. 지금은 별도 변수 `GLASSES_ANALYZER_API_TOKEN`으로 두고
-  어느 값을 넣을지는 팀 결정입니다(재사용이면 같은 값을 넣으면 됩니다).
+- api 내부 키: 기존 `CONTROL_SERVICE_TOKEN` 재사용으로 결정됐습니다. 전용 키 `GLASSES_ANALYZER_API_TOKEN`을 두면 그 값이 우선합니다
+  (api 쪽도 그 키를 받도록 바뀌어야 의미가 있습니다).
 - prod: 브로커가 꺼져 있어(`MQTT_ENABLED` 없음) 분석기도 뜨지 않습니다. prod 운영 여부는 팀 결정.
 - readiness 실패를 배포 실패로 볼지, 자원 상한(1 CPU·1 GiB)·보관 120 s — EC2 실측 뒤 조정.
 - 서버 로컬 이미지 빌드는 기존 "전용 이미지 없음" 관례와 다릅니다(00-decisions에서 채택, 팀 확인 필요).

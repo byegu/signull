@@ -111,8 +111,9 @@ if [ -n "$mqtt" ]; then
   done
   [ -n "$(env_value GLASSES_ANALYZER_MQTT_PASSWORD)$(env_value GLASSPIPE_MQTT_PASSWORD_FILE)" ] ||
     gp_missing="$gp_missing GLASSES_ANALYZER_MQTT_PASSWORD"
-  [ -n "$(env_value GLASSES_ANALYZER_API_TOKEN)$(env_value GLASSPIPE_API_TOKEN_FILE)" ] ||
-    gp_missing="$gp_missing GLASSES_ANALYZER_API_TOKEN"
+  # API 토큰은 기본으로 CONTROL_SERVICE_TOKEN 을 재사용합니다(전용 키 GLASSES_ANALYZER_API_TOKEN 이 있으면 우선).
+  [ -n "$(env_value GLASSES_ANALYZER_API_TOKEN)$(env_value GLASSPIPE_API_TOKEN_FILE)$(env_value CONTROL_SERVICE_TOKEN)" ] ||
+    gp_missing="$gp_missing CONTROL_SERVICE_TOKEN(또는 GLASSES_ANALYZER_API_TOKEN)"
   if [ -z "$gp_bundle" ]; then
     echo "$env: 안경 분석기를 띄우지 않습니다(.env 에 GLASSPIPE_DETECT_BUNDLE_ID 가 없음)."
   elif [ -n "$gp_missing" ]; then
