@@ -34,9 +34,9 @@ it('VITE_USE_MOCK=false 면 api 는 서버 구현이고, 예전 목업 토큰이
 
   const home = await api.getHome();
   expect(home.room).toMatchObject({ examRoomId: '3', name: 'A실' });
-  expect(home.steps.map((s) => s.state)).toEqual(['done', 'todo', 'todo', 'todo', 'todo']);
+  expect(home.steps.map((s) => s.state)).toEqual(['done', 'todo', 'todo', 'todo']);
   expect(urls.filter((u) => u.endsWith('/me'))).toHaveLength(1);
 
   // 서버에 대응 API가 없는 기능은 501
-  await expect(api.getBaseline()).rejects.toMatchObject({ status: 501 });
+  await expect(api.savePlacement([], [])).rejects.toMatchObject({ status: 501 });
 });

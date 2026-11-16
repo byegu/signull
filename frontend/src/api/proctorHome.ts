@@ -1,5 +1,5 @@
 import { api, USE_MOCK } from '.';
-import { db, emptyBaseline, save } from './mock/db';
+import { db, save } from './mock/db';
 import { roomCloud, type HqExamDetail } from './hq';
 import { fromRoom04, roomSensors, serviceRequest, type Room04 } from './service';
 import { getToken } from './token';
@@ -7,7 +7,7 @@ import { ApiError, type ExamPeriod, type ExamRoom, type ProctorHome, type RoomCl
 
 /**
  * 감독관 홈(B-01)·사이드바가 읽는 자료. 서버의 시험·교시·배정 고사실·배치를 홈 화면 모양으로 준다.
- * 구역 지정·센서 연결·기준선(03~05)은 아직 서버와 연동되지 않아 로그인 때 함께 연 목업 세션의 진행 상태를 그대로 쓴다.
+ * 구역 지정·센서 연결(03~04)은 아직 서버와 연동되지 않아 로그인 때 함께 연 목업 세션의 진행 상태를 그대로 쓴다.
  */
 
 interface Me { role: string; name: string; examId?: string | null; examName?: string | null; roomIds: string[] }
@@ -21,7 +21,6 @@ const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: KST }).format(n
 const PREPARATION_TODO: SetupStep[] = [
   { key: 'placement', state: 'todo', summary: '평면도에 센서 위치 지정' },
   { key: 'sensors', state: 'todo', summary: '센서 연결' },
-  { key: 'baseline', state: 'todo', summary: '당일 빈 교실 측정 → 매 교시 시작 전 입실 후 확인' },
 ];
 
 /** 서버 배치는 좌석 행 번호가 없어 앞뒤 위치(y)가 0.6 m 넘게 벌어지면 다른 행으로 센다 */
@@ -39,9 +38,9 @@ async function firstRoom(): Promise<{ me: Me; roomId: string }> {
 const KEPT_ZONES = new Set(['collection', 'proctor']);
 
 /**
- * ponytail: 센서·구역·기준선 화면은 목업 DB의 고사실을 본다. 서버에 등록한 고사실·배치를 목업에 옮겨 둬야 이어서 진행할 수 있다.
+ * ponytail: 센서·구역 화면은 목업 DB의 고사실을 본다. 서버에 등록한 고사실·배치를 목업에 옮겨 둬야 이어서 진행할 수 있다.
  * - 같은 고사실에서 배치만 바뀌면 목업에서 지정한 센서·수거함·감독관 위치를 새 배치에 이어 붙인다
- * - 고사실이 바뀌거나 서버 배치가 없으면 구역 지정·기준선 진행을 처음부터 다시 하게 비운다
+ * - 고사실이 바뀌거나 서버 배치가 없으면 구역 지정을 처음부터 다시 하게 비운다
  * 공통 adapter(109)가 오면 뺀다
  */
 function mirrorToMock(room: ExamRoom, layout: RoomLayout | null, confirmed: boolean) {
@@ -59,8 +58,6 @@ function mirrorToMock(room: ExamRoom, layout: RoomLayout | null, confirmed: bool
     };
   } else {
     d.placementSaved = false;
-    d.baseline = emptyBaseline();
-    d.afterEntryRuns = 0;
   }
   d.room = layout ? room : null;
   d.layout = layout;
@@ -68,7 +65,7 @@ function mirrorToMock(room: ExamRoom, layout: RoomLayout | null, confirmed: bool
   save();
 }
 
-/** 서버 계정 감독관의 홈 자료. 서버에 없는 03~05 진행은 목업 세션에서, 없으면 해야 할 일로 둔다 */
+/** 서버 계정 감독관의 홈 자료. 서버에 없는 03~04 진행은 목업 세션에서, 없으면 해야 할 일로 둔다 */
 export async function loadServerProctorHome(): Promise<ProctorHome> {
   const { me, roomId } = await firstRoom();
   const [room, exam, sensors] = await Promise.all([
@@ -103,7 +100,7 @@ export async function loadServerProctorHome(): Promise<ProctorHome> {
   };
 }
 
-/** 03~05 목업 화면에 들어가기 전에 서버 배치를 목업에 맞춘다. 홈을 거치지 않고 바로 들어와도 최신 배치에서 지정하게 한다 */
+/** 03~04 목업 화면에 들어가기 전에 서버 배치를 목업에 맞춘다. 홈을 거치지 않고 바로 들어와도 최신 배치에서 지정하게 한다 */
 export const syncServerRoomToMock = async () => { await loadServerProctorHome(); return true; };
 
 /** 감독관 홈 자료. 로그인은 서버 계정뿐이라 서버에서 읽는다 */

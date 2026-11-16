@@ -253,8 +253,6 @@ a { color: inherit; }
 @media (prefers-reduced-motion: reduce) { .floor .hit-wave { animation: none; opacity: .35; } .floor .hit-wave-late { display: none; } }
 .floor .hit-dot { fill: var(--red); }
 .floor .hit-no { font-size: 0.16px; fill: #fff; font-weight: 700; }
-/* 기준선 측정에서 목록과 이어진 감지 번호 둘레 (FloorPlan focusHitNo) */
-.floor .hit-focus { fill: none; stroke: var(--red); stroke-width: 0.05; }
 
 /* ---------- 편집기 ---------- */
 .tools { display: flex; flex-direction: column; gap: 4px; }

@@ -1,18 +1,14 @@
 import type { Api } from '../client';
 import {
   ApiError,
-  type BaselineEvent,
   type DetectionTestEvent,
-  type EnvSignal,
-  type NewSignal,
   type ProctorHome,
-  type RoomLayout,
   type SensorNode,
   type SetupStep,
 } from '../types';
 import { scanLayout } from '../../lib/grid';
 import { MIN_USED_SENSORS, usedSensors } from '../../lib/sensorUse';
-import { db, emptyBaseline, loadCloud, save, saveCloud } from './db';
+import { db, loadCloud, save, saveCloud } from './db';
 import { getToken } from '../token';
 
 /** 네트워크처럼 보이게 약간 늦게 응답 */
@@ -71,11 +67,6 @@ function computeSteps(): SetupStep[] {
     // B-07a 로 뺀 센서는 끊겨 있어도 이 단계를 막지 않는다
     // 연결 경고는 03 센서·구역 지정을 마친 뒤에 띄운다. 그 전에는 쓸 센서가 정해지지 않았다
     sensorsStep(sensors, online, offline, d.layoutConfirmed && d.placementSaved),
-    {
-      key: 'baseline',
-      state: d.baseline.completed ? 'done' : 'todo',
-      summary: d.baseline.completed ? '빈 교실 측정 · 입실 후 확인 완료' : '당일 08:00 빈 교실 측정 → 매 교시 시작 전 입실 후 확인',
-    },
   ];
 }
 
@@ -99,25 +90,6 @@ function tick() {
   save();
   listeners.forEach((l) => l(structuredClone(usedSensors(d.sensors, d.layout))));
 }
-
-// ---------- 기준선 측정 시뮬레이터 ----------
-const ENV_SIGNALS: EnvSignal[] = [
-  ...Array.from({ length: 6 }, (_, i) => ({ shortIdentifier: `ap-school-${i + 1}`, signalType: 'wifi' as const, category: '학교 공유기', rssiAvg: -60 - i * 3 })),
-  ...Array.from({ length: 9 }, (_, i) => ({ shortIdentifier: `ap-near-${i + 1}`, signalType: 'wifi' as const, category: '옆 교실·복도 Wi-Fi', rssiAvg: -72 - i * 2 })),
-  ...Array.from({ length: 6 }, (_, i) => ({ shortIdentifier: `ble-env-${i + 1}`, signalType: 'ble' as const, category: 'BLE 비콘·기타', rssiAvg: -78 - i * 2 })),
-];
-
-function suspiciousSignals(layout: RoomLayout): NewSignal[] {
-  // 실제로는 위치 추정 모델이 채운다(2차). 지금은 앞쪽·뒤쪽 좌석 하나씩 고른다
-  const front = layout.seats.find((s) => s.rowNo === 1 && s.colNo === 2) ?? layout.seats[0];
-  const back = layout.seats[layout.seats.length - 2] ?? layout.seats[layout.seats.length - 1];
-  return [
-    { shortIdentifier: 'ble-3f9a', signalType: 'ble', label: 'BLE 기기', rssi: -58, pattern: '계속 감지', firstSeenAt: '', areaHint: '교실 앞쪽', nearSeatLabel: front?.label ?? null },
-    { shortIdentifier: 'wifi-hidden-77c1', signalType: 'wifi', label: 'Wi-Fi 기기 (SSID 숨김)', rssi: -66, pattern: '접속 시도', firstSeenAt: '', areaHint: '교실 뒤쪽', nearSeatLabel: back?.label ?? null },
-  ];
-}
-
-const fmtTime = (d: Date) => d.toTimeString().slice(0, 5);
 
 export const mockApi: Api = {
   async login(name, code) {
@@ -300,90 +272,6 @@ export const mockApi: Api = {
     d.placementSaved = true;
     save();
     return delay(d.layout);
-  },
-
-  async getBaseline() {
-    currentUser();
-    return delay(db().baseline);
-  },
-
-  startBaseline(type, onEvent) {
-    const d = db();
-    const { layout } = requireRoom();
-    const b = d.baseline;
-    const total = b.durationSec;
-    let elapsed = 0;
-    let pending: NewSignal[] = [];
-    if (type === 'empty') {
-      Object.assign(b, emptyBaseline());
-      b.empty.status = 'measuring';
-      d.afterEntryRuns = 0;
-      d.allowed = [];
-    } else {
-      if (b.empty.status !== 'done') throw new ApiError(409, '빈 교실 측정을 먼저 해 주세요');
-      b.afterEntry.status = 'measuring';
-      b.newSignals = [];
-      b.completed = false;
-      // 첫 측정에서는 수상한 기기 2개가 잡히고, 수거 후 다시 재면 사라진다
-      pending = d.afterEntryRuns === 0 ? suspiciousSignals(layout).filter((s) => !d.allowed.includes(s.shortIdentifier)) : [];
-      d.afterEntryRuns += 1;
-    }
-    save();
-    const emit = (e: BaselineEvent) => onEvent(structuredClone(e));
-    const timer = setInterval(() => {
-      elapsed += 1;
-      emit({ type: 'progress', elapsedSec: elapsed, durationSec: total });
-      if (type === 'after_entry') {
-        // 측정 중간쯤에 하나씩 등장
-        const at = [Math.round(total * 0.35), Math.round(total * 0.65)];
-        pending.forEach((sig, i) => {
-          if (elapsed === at[i]) {
-            const s = { ...sig, firstSeenAt: new Date().toISOString() };
-            b.newSignals.push(s);
-            emit({ type: 'signal', signal: s });
-          }
-        });
-      }
-      if (elapsed >= total) {
-        clearInterval(timer);
-        const when = fmtTime(new Date());
-        if (type === 'empty') {
-          b.empty = { status: 'done', measuredAt: when, envCount: ENV_SIGNALS.length };
-          b.envSignals = ENV_SIGNALS;
-        } else {
-          b.afterEntry = { status: 'done', measuredAt: when };
-        }
-        save();
-        emit({ type: 'done', state: b });
-      }
-    }, 1000);
-    return () => {
-      clearInterval(timer);
-      if (elapsed < total) {
-        if (type === 'empty') b.empty.status = 'idle';
-        else b.afterEntry.status = 'idle';
-        save();
-      }
-    };
-  },
-
-  async allowDevice(shortIdentifier, reason) {
-    currentUser();
-    if (!reason.trim()) throw new ApiError(400, '예외 사유를 입력해 주세요');
-    const d = db();
-    d.allowed.push(shortIdentifier);
-    d.baseline.newSignals = d.baseline.newSignals.filter((s) => s.shortIdentifier !== shortIdentifier);
-    save();
-    return delay(d.baseline);
-  },
-
-  async completeBaseline() {
-    currentUser();
-    const b = db().baseline;
-    if (b.afterEntry.status !== 'done' || b.newSignals.length > 0) throw new ApiError(409, '새로 감지된 신호가 0이 되어야 완료할 수 있어요');
-    b.completed = true;
-    save();
-    await delay(null);
   },
 
   startDetectionTest(onEvent) {

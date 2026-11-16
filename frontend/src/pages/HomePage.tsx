@@ -20,7 +20,6 @@ const STEP_META: Record<SetupStepKey, { no: string; title: string; path: string;
   layout: { no: '02', title: '배치 확인', path: '/setup/layout', doneLink: '배치 편집', todoLink: '배치 확인' },
   placement: { no: '03', title: '센서 · 구역 지정', path: '/setup/placement', doneLink: '보기', todoLink: '지정하기' },
   sensors: { no: '04', title: '센서 연결', path: '/setup/sensors', doneLink: '보기', todoLink: '센서 연결' },
-  baseline: { no: '05', title: '기준선 측정', path: '/setup/baseline', doneLink: '결과 보기', todoLink: '시험 당일 진행' },
 };
 
 function daysUntil(date: string) {
@@ -153,8 +152,6 @@ export function HomePage() {
           <b>
             <span className="home-step-number">{meta.no}</span> {meta.title}
             {warn && <span className="badge badge-red">확인 필요</span>}
-            {/* 링크가 "시험 당일 진행"이면 같은 말을 배지로 겹쳐 두지 않는다 */}
-            {s.key === 'baseline' && s.state !== 'done' && (locked || isPrimary) && <span className="badge badge-gray">시험 당일</span>}
             {summary && <span className="home-step-inline">{summary}</span>}
           </b>
         </div>

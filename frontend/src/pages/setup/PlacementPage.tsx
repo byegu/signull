@@ -218,7 +218,7 @@ export function PlacementPage() {
   return (
     <Page crumbs={['감독관', TITLE]} className="placement-page">
       <header className="setup-heading placement-heading">
-        {/* 고사실 등록과 같은 단계 표시. 시험 준비 03 센서·구역 지정 → 04 센서 연결 → 05 기준선 측정 */}
+        {/* 고사실 등록과 같은 단계 표시. 시험 준비 03 센서·구역 지정 → 04 센서 연결 */}
         <SetupSteps current="placement" />
         <h1>{TITLE}</h1>
         <p>평면도에서 센서를 실제 설치 위치에 맞추고, 설치하지 않은 센서는 빼 주세요.</p>

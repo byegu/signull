@@ -30,23 +30,6 @@ describe('숨기는 구역 (S15P31B104-200)', () => {
   });
 });
 
-describe('기준선 기기 목록과 평면도 연결 (focusHitNo)', () => {
-  const hits = [{ no: 1, xM: 1, yM: 1 }, { no: 2, xM: 3, yM: 4 }];
-  const render = (focusHitNo: number | null) =>
-    renderToStaticMarkup(<FloorPlan widthM={6} depthM={8} seats={[]} hits={hits} focusHitNo={focusHitNo} compact />);
-
-  it('고른 번호의 자리에만 둘레를 그린다', () => {
-    const html = render(2);
-    expect(html.match(/class="hit-focus"/g)).toHaveLength(1);
-    expect(html).toMatch(/class="hit-focus" cx="3" cy="4"/);
-  });
-
-  it('고른 번호가 없으면 둘레를 그리지 않는다', () => {
-    expect(render(null)).not.toContain('hit-focus');
-    expect(render(9)).not.toContain('hit-focus');
-  });
-});
-
 describe('센서 연결 상태 표시 (S15P31B104-206)', () => {
   const sensors = [1, 2, 3, 4].map((id) => ({ sensorNodeId: id, anchorNo: id, posXM: id, posYM: 1, heightM: 1 })) as unknown as RoomLayout['sensors'];
   const node = (id: number, status: 'online' | 'offline' | 'connecting' | 'delayed', excluded = false) =>

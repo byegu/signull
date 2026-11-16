@@ -1,9 +1,6 @@
 import type {
   AccessCodeInfo,
   DetectionTestEvent,
-  BaselineEvent,
-  BaselineState,
-  BaselineType,
   LoginHistory,
   ProctorHome,
   RoomCloud,
@@ -54,11 +51,6 @@ export interface Api {
   subscribeSensors(onChange: (nodes: SensorNode[]) => void): Unsubscribe;
   savePlacement(sensors: SensorPlacement[], zones: Zone[]): Promise<RoomLayout>;
 
-  getBaseline(): Promise<BaselineState>;
-  /** 측정을 시작하고 진행 이벤트를 받는다. 반환 함수로 중단 */
-  startBaseline(type: BaselineType, onEvent: (e: BaselineEvent) => void): Unsubscribe;
-  allowDevice(shortIdentifier: string, reason: string): Promise<BaselineState>;
-  completeBaseline(): Promise<void>;
   /** 테스트 기기를 둔 좌석을 위치 추정이 맞히는지 본다. 반환 함수로 중단 */
   startDetectionTest(onEvent: (e: DetectionTestEvent) => void): Unsubscribe;
 }

@@ -19,7 +19,7 @@ function DetectTestHead({ running, failed }: { running?: boolean; failed?: boole
   if (failed) description = '시험 결과를 확인하고 다시 시험해 주세요.';
   return (
     <header className="setup-heading detection-heading">
-      {/* 고사실 등록과 같은 단계 표시. 시험 준비 03 센서·구역 지정 → 04 센서 연결 (05 기준선은 숨김) */}
+      {/* 고사실 등록과 같은 단계 표시. 시험 준비 03 센서·구역 지정 → 04 센서 연결 */}
       <SetupSteps current="sensors" after="준비 완료 후 확인" />
       <h1>탐지 시험</h1>
       <p>{description}</p>
@@ -28,7 +28,7 @@ function DetectTestHead({ running, failed }: { running?: boolean; failed?: boole
   );
 }
 
-/** B-09b 탐지 시험: 기준선 측정 뒤, 테스트 기기를 두고 위치가 맞게 뜨는지 본다 */
+/** B-09b 탐지 시험: 시험 준비를 마친 뒤, 테스트 기기를 두고 위치가 맞게 뜨는지 본다 */
 export function DetectTestPage() {
   const navigate = useNavigate();
   const home = useAsync(() => api.getHome());

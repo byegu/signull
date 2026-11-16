@@ -38,9 +38,5 @@ export const serverApi: Api = {
   subscribeSensors: notYetLive,
   savePlacement: notYet,
 
-  getBaseline: notYet,
-  startBaseline: notYetLive,
-  allowDevice: notYet,
-  completeBaseline: notYet,
   startDetectionTest: notYetLive,
 };

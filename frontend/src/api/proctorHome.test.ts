@@ -33,7 +33,7 @@ it('서버 감독관 홈은 배정 고사실·시험·교시를 목업 홈과 �
   expect(home.proctorName).toBe('test01');
   expect(home.room).toMatchObject({ examRoomId: '3', name: 'A실', widthM: 7.4, depthM: 9 });
   expect(home.periods.map((p) => [p.periodNo, p.subject, p.startAt, p.endAt])).toEqual([[1, '국어', '08:40', '10:00'], [2, '수학', '10:30', '12:10']]);
-  expect(home.steps.map((s) => [s.key, s.state])).toEqual([['room', 'done'], ['layout', 'done'], ['placement', 'todo'], ['sensors', 'todo'], ['baseline', 'todo']]);
+  expect(home.steps.map((s) => [s.key, s.state])).toEqual([['room', 'done'], ['layout', 'done'], ['placement', 'todo'], ['sensors', 'todo']]);
 });
 
 it('배치가 아직 없으면 고사실 등록 전으로 둔다', async () => {
@@ -58,13 +58,9 @@ it('좌석 행 번호가 없어도 앞뒤 위치로 행을 센다', () => {
 it('목업 세션이 있으면 서버 배치를 목업에 옮기고, 같은 고사실의 새 배치에는 목업에서 지정한 구역을 이어 붙인다', async () => {
   stub({ roomId: '3', name: 'A실', layoutVersion: 2, confirmed: true, layout: seatsLayout }, true);
   resetMockDb();
-  const d = db();
-  d.baseline.completed = true;
   await loadServerProctorHome();
   expect(String(db().room?.examRoomId)).toBe('3');
   expect(db().layout?.seats).toHaveLength(3);
-  // 고사실이 바뀌어 기준선은 처음부터
-  expect(db().baseline.completed).toBe(false);
   const zone = { zoneId: 'z1', zoneType: 'collection' as const, label: '수거함', xM: 0, yM: 0, wM: 1, hM: 1 };
   db().layout!.zones.push(zone);
   db().placementSaved = true;
