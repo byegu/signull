@@ -40,7 +40,6 @@ button.link:not(p *),
   align-items: center;
   min-height: 32px;
   min-width: 44px;
-  justify-content: center;
 }
 
 /* 문장 안 글자 버튼: 줄 높이는 그대로 두고 위아래 누를 자리만 넓힌다 */
