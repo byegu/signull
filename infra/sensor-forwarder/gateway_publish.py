@@ -310,7 +310,8 @@ class GatewayPublisher:
         self.client, self._conn_gen = c, gen
         self._backoff = self.reconnect_s[0]
         self._set(connected=True, error=None)
-        self.log("MQTT 연결됨")
+        self.log(f"[관측] MQTT 연결됨 {self.gateway_id} {self.cfg['host']}:{self.cfg.get('port') or 8883} "
+                 f"gw_boot_id={self.gw_boot_id} 이어 보낼 seq={self.seq} 줄={self.next_line}")
         return True
 
     def _drop(self, why: str) -> None:
@@ -374,7 +375,11 @@ class GatewayPublisher:
     # --- 화면용 ---
     def _set(self, **kw) -> None:
         with self.lock:
+            before = (self.stats["connected"], self.stats["error"])
             self.stats.update(kw)
+            after = (self.stats["connected"], self.stats["error"])
+        if after != before and not after[0] and after[1]:   # 끊김·연결 실패는 이유가 바뀔 때만 남긴다(재시도마다 X)
+            self.log(f"[경고] MQTT {self.gateway_id} 끊김/연결 실패: {after[1]} · seq={self.seq} 줄={self.next_line}")
 
     def snapshot(self) -> dict:
         with self.lock:

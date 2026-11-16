@@ -27,6 +27,8 @@ Python 표준 라이브러리만 쓴다.
 from __future__ import annotations
 
 import json
+import logging
+import logging.handlers
 import os
 import re
 import secrets
@@ -81,6 +83,7 @@ DEFAULTS = {
     "name_patterns": ["x01"],  # 센서에 NAMEPAT 으로 보내는 안경 이름 패턴(위 NAME_PATTERN 형식만)
     "record_dir": "",    # 관측 원본 JSONL 폴더. 비면 설정 파일 옆 records
     "device_key": "",    # 자동 발급용 노트북 식별값(16자리 소문자 hex, 비밀값 아님). 비면 처음 켤 때 만든다
+    "summary_s": 60.0,   # 운영 로그 파일에 센서별 수신·서버 보고·관측 전송 요약을 남기는 주기
 }
 SETUP_COMMANDS = setup_commands(DEFAULTS["name_patterns"])  # 기본 설정의 명령(시험·문서용)
 MQTT_ENVS = ("local", "dev", "prod")
@@ -91,6 +94,35 @@ DEVICE_KEY = re.compile(r"[0-9a-f]{16}")
 def config_path() -> Path:
     base = os.environ.get("APPDATA") or str(Path.home() / ".config")
     return Path(base) / "Signull" / "sensor-agent.json"
+
+
+def log_dir() -> Path:
+    """운영 로그 폴더(%APPDATA%\\Signull\\logs). 설정 파일과 같은 사용자 폴더."""
+    return config_path().parent / "logs"
+
+
+def file_logger(folder: Path | None = None, max_bytes: int = 5 * 1024 * 1024, backups: int = 10):
+    """운영 로그 파일에 한 줄씩 남기는 log 함수를 돌려준다(sensor-agent.log, 5 MiB × 10개 회전).
+
+    남기는 것: 시작·종료, 로그인·고사실, 센서 상태 전이·재부팅, 서버 보고 상태 전이, 관측 전송 연결 전이, 주기 요약.
+    남기지 않는 것: 접속 코드·토큰·브로커 비밀번호, BLE 관측 내용(관측 원본은 records 의 JSONL 에만).
+    """
+    folder = folder or log_dir()
+    folder.mkdir(parents=True, exist_ok=True)
+    lg = logging.getLogger("signull.sensor")
+    path = folder / "sensor-agent.log"
+    if not any(getattr(h, "baseFilename", None) == str(path) for h in lg.handlers):
+        h = logging.handlers.RotatingFileHandler(path, maxBytes=max_bytes, backupCount=backups, encoding="utf-8")
+        h.setFormatter(logging.Formatter("%(asctime)s.%(msecs)03d %(levelname)s %(message)s", "%Y-%m-%d %H:%M:%S"))
+        lg.addHandler(h)
+    lg.setLevel(logging.INFO)
+    lg.propagate = False
+
+    def log(msg) -> None:
+        text = str(msg)
+        lg.log(logging.WARNING if text.startswith(("[경고]", "[오류]")) else logging.INFO, text)
+    log.path = path
+    return log
 
 
 OLD_NODES = ({"OBS-B01": "S1", "OBS-B02": "S2", "OBS-B03": "S3", "OBS-B04": "S4"},       # 2026-11-12 이전 기본값
@@ -433,11 +465,11 @@ class CredentialKeeper:
         if self.state != "on":
             self._set(state, why)
         else:   # 이미 받은 자격 증명으로 계속 보낸다(만료되면 브로커가 거부)
-            self.agent.log(f"관측 전송 자격 증명 갱신 실패({why}), {self.retry_s:.0f}초 뒤 다시")
+            self.agent.log(f"[경고] 관측 전송 자격 증명 갱신 실패({why}), {self.retry_s:.0f}초 뒤 다시")
 
     def _set(self, state: str, reason: str | None) -> None:
         if state != self.state:
-            self.agent.log({"on": "관측 전송 자격 증명 받음", "preparing": "관측 전송: 서버 준비 중",
+            self.agent.log("[관측] " + {"on": "관측 전송 자격 증명 받음", "preparing": "관측 전송: 서버 준비 중",
                             "forbidden": FORBIDDEN_LINE, "wait": "관측 전송: 로그인 확인 중"}[state]
                            + (f" ({reason})" if reason else ""))
         self.state, self.reason = state, reason
@@ -473,6 +505,12 @@ class Agent:
         self.gateway_lock = threading.Lock()   # 발행기 교체(자격 증명 스레드)와 종료가 겹치지 않게
         self.device_key = ""
         self.keeper: CredentialKeeper | None = None if mqtt_manual(cfg) else CredentialKeeper(self)
+        # 운영 로그용(화면과 무관). 누적값만 올리고 요약은 직전 값과의 차이로 계산해 스레드 간 초기화 경쟁을 피한다
+        self.rx_total: dict[str, int] = {}
+        self.report_ok = self.report_fail = 0
+        self._seen: dict = {"states": {}, "server": None, "mqtt": None, "room": None}
+        self._summary_prev: dict = {"rx": {}, "ok": 0, "fail": 0, "published": 0, "mono": time.monotonic()}
+        self._next_summary = time.monotonic() + float(cfg.get("summary_s") or 60.0)
 
     # --- 수신 ---
     def open_socket(self) -> None:
@@ -509,7 +547,7 @@ class Agent:
                 except OSError:
                     return
                 time.sleep(0.1)
-            self.log(f"{self.label(oid)} 센서 시작 명령 보냄")
+            self.log(f"[센서] {self.label(oid)}({oid}) 설정·START 명령 보냄")
         finally:
             with self.setup_lock:
                 self.setup_busy.discard(oid)
@@ -540,7 +578,11 @@ class Agent:
             oid, boot, _ = h
             if oid not in self.tracker.nodes:  # 설정하지 않은 ID(보조 센서·흉내)는 상태도 명령도 다루지 않는다
                 continue
+            self.rx_total[oid] = self.rx_total.get(oid, 0) + 1
+            prev = self.tracker.boards.get(oid)
             if self.tracker.on_datagram(oid, boot, addr, time.monotonic()):
+                what = "처음 수신" if prev is None else f"재부팅(boot {prev.boot_id}→{boot})"
+                self.log(f"[센서] {self.label(oid)}({oid}) {what} · {addr[0]}:{addr[1]}")
                 self.request_setup(oid, addr)
             gw = self.gateway
             if gw is not None:
@@ -556,14 +598,17 @@ class Agent:
         err = mqtt_config_error(m)
         if err:
             self.mqtt_error = err
-            self.log(f"관측 전송을 켜지 않았어요: {err}")
+            self.log(f"[경고] 관측 전송을 켜지 않았어요: {err}")
             return
         m["username"] = mqtt_username(m)
         try:
             self.gateway = self.new_publisher(m)
             self.gateway.start()
+            self.log(f"[관측] 관측 전송 시작(수동): {m['gateway_id']} gw_boot_id={self.gateway.gw_boot_id} "
+                     f"env={m['env']} 브로커={m['host']}:{m.get('port')} 기록={self.gateway.recorder.path}")
         except Exception as e:  # noqa: BLE001 — 설치본에 파일이 빠졌거나 기록 폴더를 못 만든 경우
             self.gateway, self.mqtt_error = None, f"관측 전송을 시작하지 못했어요 ({e.__class__.__name__})"
+            self.log(f"[오류] {self.mqtt_error}")
 
     def new_publisher(self, m: dict, on_auth_refused=None):
         import gateway_publish   # J-7: MQTT 를 켤 때만 불러온다
@@ -588,9 +633,11 @@ class Agent:
                 new.start()
             except Exception as e:  # noqa: BLE001
                 self.mqtt_error = f"관측 전송을 시작하지 못했어요 ({e.__class__.__name__})"
+                self.log(f"[오류] {self.mqtt_error}")
                 return
             self.gateway, self.mqtt_error = new, None
-            self.log(f"관측 전송 시작: {cred['gateway_id']}")
+            self.log(f"[관측] 관측 전송 시작: {cred['gateway_id']} gw_boot_id={new.gw_boot_id} "
+                     f"env={cred['env']} 기록={new.recorder.path}")
         if old is not None:
             old.stop(timeout=3)
 
@@ -653,7 +700,9 @@ class Agent:
                     self.client.login(self.cfg["name"], self.cfg["code"])
                 except AuthError as e:
                     self.auth_error = str(e)
+                    self.log(f"[경고] 로그인 실패: {e}")
                     return False
+                self.log("[서버] 감독관 로그인 성공(토큰 받음)")
             if self.cfg.get("room_id") and self.room_name:
                 return True
             rooms = self.client.rooms()
@@ -687,7 +736,7 @@ class Agent:
         self.synced_room = room
         if self.tracker.set_nodes(nodes):
             self.cfg["nodes"] = dict(nodes)
-            self.log(f"센서 목록 갱신: {', '.join(nodes.values()) or '없음'}")
+            self.log(f"[서버] 센서 목록 갱신: {', '.join(nodes.values()) or '없음'}")
             try:
                 save_config(self.cfg, self.config_file)
             except OSError:
@@ -708,9 +757,11 @@ class Agent:
                 return
             res = self.client.call("PUT", f"/rooms/{self.cfg['room_id']}/sensor-heartbeats", body)
             self.rejected = 0
+            self.report_ok += 1
             self.server = {"ok": True, "message": "서버 연결됨", "unknown": res.get("unknown", [])}
         except Exception as e:  # noqa: BLE001 — 화면에 원인만 보여 주고 계속 시도한다
             code = getattr(e, "code", None)
+            self.report_fail += 1
             if code == 401:      # 접근 토큰 만료(개발 서버 15분) — 다음 보고 때 저장된 이름·코드로 다시 로그인
                 self.client.token = None
                 self.rejected += 1
@@ -729,15 +780,101 @@ class Agent:
 
     def report_loop(self) -> None:
         self.report_once()
+        self.watch()
         next_keepalive = time.monotonic() + float(self.cfg["keepalive_s"])
         while not self.stop_event.wait(float(self.cfg["report_s"])):
             if time.monotonic() >= next_keepalive:
                 self.keepalive()
                 next_keepalive = time.monotonic() + float(self.cfg["keepalive_s"])
             self.report_once()
+            self.watch()
+
+    # --- 운영 로그 ---
+    def watch(self) -> None:
+        """보고 주기마다 바뀐 것만 로그에 남기고 summary_s 마다 요약을 남긴다. 로그 실패가 보고를 막지 않게 한다."""
+        try:
+            self._log_changes()
+            if time.monotonic() >= self._next_summary:
+                self._next_summary = time.monotonic() + float(self.cfg.get("summary_s") or 60.0)
+                self.log_summary()
+        except Exception as e:  # noqa: BLE001
+            try:
+                self.log(f"[오류] 운영 로그 기록 실패 ({e.__class__.__name__})")
+            except Exception:  # noqa: BLE001
+                pass
+
+    def _log_changes(self) -> None:
+        seen = self._seen
+        room = (self.cfg.get("room_id") or "", self.room_name)
+        if room != seen["room"]:
+            seen["room"] = room
+            if room[1]:
+                self.log(f"[서버] 고사실: {room[1]} (roomId={room[0]})")
+        s = self.server
+        srv = (s["ok"], s["message"], tuple(s["unknown"]))
+        if srv != seen["server"]:
+            seen["server"] = srv
+            extra = f" · 이 고사실에 없는 센서: {', '.join(s['unknown'])}" if s["unknown"] else ""
+            self.log(("[서버] " if s["ok"] else "[경고] 서버: ") + s["message"] + extra)
+        ok, line = self.mqtt_line()
+        if line != seen["mqtt"]:
+            seen["mqtt"] = line
+            if line:
+                self.log(("[관측] " if ok is not False else "[경고] ") + line)
+        now = time.monotonic()
+        for uid in list(self.tracker.nodes):
+            st, age, _ = self.tracker.status(uid, now)
+            old = seen["states"].get(uid)
+            if st != old:
+                seen["states"][uid] = st
+                if old is None and st == "OFFLINE":
+                    continue   # 시작 직후 신호 없음은 요약에서 보인다
+                tag = "[센서]" if st == "ONLINE" else "[경고] 센서"
+                when = "신호 없음" if age is None else f"마지막 수신 {age:.1f}초 전"
+                self.log(f"{tag} {self.label(uid)}({uid}) {old or '시작'}→{st} · {when}")
+
+    def log_summary(self, final: bool = False) -> None:
+        """센서별 수신 데이터그램 수·초당, 서버 보고 성공·실패, 관측 전송 seq·밀린 줄을 한 묶음으로 남긴다."""
+        now = time.monotonic()
+        prev = self._summary_prev
+        dt = max(1e-6, now - prev["mono"])
+        parts = []
+        for uid in list(self.tracker.nodes):
+            st, age, _ = self.tracker.status(uid, now)
+            total = self.rx_total.get(uid, 0)
+            n = total - prev["rx"].get(uid, 0)
+            prev["rx"][uid] = total
+            b = self.tracker.boards.get(uid)
+            parts.append(f"{self.label(uid)}({uid}) {st} rx={n}({n / dt:.1f}/s) 누적={total}"
+                         + (f" boot={b.boot_id}" if b else "") + ("" if age is None else f" age={age:.1f}s"))
+        ok, fail = self.report_ok - prev["ok"], self.report_fail - prev["fail"]
+        prev.update(ok=self.report_ok, fail=self.report_fail, mono=now)
+        room = f"{self.room_name}(roomId={self.cfg.get('room_id')})" if self.room_name else "미선택"
+        head = "[요약·종료]" if final else "[요약]"
+        self.log(f"{head} {dt:.0f}초 · 고사실 {room} · 서버 보고 성공 {ok} 실패 {fail} · 현재: {self.server['message']}")
+        self.log(f"{head} 센서 " + (" | ".join(parts) or "없음"))
+        st = self.mqtt_status()
+        if st is not None and "gateway_id" in st:
+            pub = st["published"] - prev["published"]
+            prev["published"] = st["published"]
+            self.log(f"{head} 관측 전송 {st['gateway_id']} {'연결' if st['connected'] else '끊김'}"
+                     f" · seq={st['seq']} 묶음 +{pub} · 기록 {st['recorded_lines']}줄 보냄 {st['sent_lines']}줄"
+                     f" 밀림 {st['backlog_lines']}줄 · 재전송 {st['resent']} 차단 {st['blocked']} 버림 {st['dropped']}"
+                     f" 해석오류 {st['decode_errors']} · 파일 {st['record_file']}"
+                     + (f" · 오류 {st['error']}" if st.get("error") else ""))
+        elif st is not None:
+            self.log(f"{head} 관측 전송 꺼짐: {st.get('error')}")
+        else:
+            self.log(f"{head} 관측 전송: {self.mqtt_line()[1] or '사용 안 함'}")
 
     def start(self) -> None:
         self.open_socket()
+        m = self.cfg.get("mqtt") or {}
+        self.log(f"[시작] 서버={self.cfg['service']} UDP={self.cfg['listen_port']} "
+                 f"관측 전송={'수동 ' + str(m.get('host')) if mqtt_manual(self.cfg) else '자동 발급'} "
+                 f"센서={','.join(f'{v}({k})' for k, v in self.tracker.nodes.items()) or '없음'} "
+                 f"NAMEPAT={','.join(self.cfg.get('name_patterns') or []) or '-'} "
+                 f"판정 {self.cfg['stale_s']}s/{self.cfg['offline_s']}s 기록={record_dir(self.cfg)}")
         self.start_gateway()
         if self.keeper is not None:
             self.device_key = ensure_device_key(self.cfg, self.config_file)
@@ -761,6 +898,10 @@ class Agent:
             except OSError:
                 pass
         self.report_once(all_offline=True)
+        try:
+            self.log_summary(final=True)
+        except Exception:  # noqa: BLE001
+            pass
         with self.gateway_lock:          # 자격 증명 스레드가 발행기를 바꾸는 중이면 끝난 뒤
             gw = self.gateway
         if gw is not None:               # 남은 줄을 기록·발행하고 status offline 을 알린 뒤 끊는다
@@ -770,6 +911,7 @@ class Agent:
                 pass
         if self.sock:
             self.sock.close()
+        self.log("[종료] 센서 STOP·서버 OFFLINE 보고·관측 전송 정리 끝")
 
     # --- 화면용 ---
     def label(self, oid: str) -> str:

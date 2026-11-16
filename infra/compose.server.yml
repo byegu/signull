@@ -142,6 +142,8 @@ services:
       GLASSPIPE_MAX_SOURCES_PER_ROOM:
       GLASSPIPE_MAX_OBS_PER_SOURCE:
       GLASSPIPE_MAX_TOTAL_OBS:
+      # 상태·게이트웨이별 요약 로그 주기(초, 기본 60). 실험실 실측 때 .env 에 15 등으로 줄여 진행을 빨리 본다.
+      GLASSPIPE_STATUS_LOG_S:
       # 비밀 파일 변형(컨테이너 경로, 예: /config/mqtt_password). 설정되면 위 값 대신 파일을 읽습니다.
       GLASSPIPE_MQTT_PASSWORD_FILE:
       GLASSPIPE_API_TOKEN_FILE:

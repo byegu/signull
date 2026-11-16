@@ -7,7 +7,10 @@ import com.signull.service.common.ApiProblem;
 import java.time.*;
 import java.time.format.DateTimeParseException;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -20,12 +23,17 @@ import org.springframework.transaction.annotation.Transactional;
  * <p>전용 키 경로({@link InternalSensorController})는 모든 등록 노드를, 감독관 경로({@link RoomSensorHeartbeatController})는
  * 접근 가능한 한 고사실의 노드만 갱신합니다.
  * <p>노드 UID는 기기 원문 주소가 아닌 장치 ID(예: {@code OBS-B01})만 받습니다. 등록되지 않은 UID는 새로 만들지 않고 응답에만 알립니다.
+ * <p>운영 로그: 노트북은 1초마다 보고하므로 매 보고가 아니라 노드 상태가 바뀔 때와 미등록 UID가 처음 보일 때만 남깁니다.
+ * 비교 기준은 이 프로세스 메모리의 마지막 기록값이라 서버 재시작 직후 첫 보고는 모두 전이로 남습니다(로그 전용, 저장 상태와 무관).
  */
 @Service
 class SensorHeartbeatService {
     static final int MAX_NODES=100;
     private static final Pattern UID=Pattern.compile("[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}");
     private static final Set<String> STATUSES=Set.of("ONLINE","DELAYED","OFFLINE");
+    private static final Logger log=LoggerFactory.getLogger(SensorHeartbeatService.class);
+    private static final int MAX_LOGGED=10_000;
+    private final Map<String,String> loggedStatus=new ConcurrentHashMap<>();
     private final JdbcClient jdbc;private final Clock clock;private final ControlProperties properties;private final ObjectMapper json;
     SensorHeartbeatService(JdbcClient jdbc,Clock clock,ControlProperties properties,ObjectMapper json){this.jdbc=jdbc;this.clock=clock;this.properties=properties;this.json=json;}
 
@@ -78,9 +86,24 @@ class SensorHeartbeatService {
             int n=update.param("status",node.status()).param("observed",node.lastReceived()==null?null:node.lastReceived().atOffset(ZoneOffset.UTC))
                 .param("alive",alive).param("now",at).param("uid",e.getKey()).update();
             (n>0?updated:unknown).add(e.getKey());
+            logTransition(room,e.getKey(),n>0?node.status():"UNKNOWN",node.lastReceived());
         }
         ObjectNode out=json.createObjectNode();out.set("updated",updated);out.set("unknown",unknown);out.put("receivedAt",now.toString());
         return out;
+    }
+
+    private void logTransition(Room room,String uid,String status,Instant lastReceived){
+        String key=(room==null?"*":room.roomId())+"|"+uid;
+        if(loggedStatus.size()>MAX_LOGGED&&!loggedStatus.containsKey(key))loggedStatus.clear();
+        String old=loggedStatus.put(key,status);
+        if(status.equals(old))return;
+        String scope=room==null?"internal":"roomId="+room.roomId();
+        if(status.equals("UNKNOWN"))
+            log.warn("Sensor heartbeat unknown node {} nodeUid={} (not registered in this room)",scope,uid);
+        else if(status.equals("ONLINE"))
+            log.info("Sensor heartbeat {} nodeUid={} {}->{} lastReceivedAt={}",scope,uid,old==null?"-":old,status,lastReceived);
+        else
+            log.warn("Sensor heartbeat {} nodeUid={} {}->{} lastReceivedAt={}",scope,uid,old==null?"-":old,status,lastReceived);
     }
 
     private static Instant instant(JsonNode v,Instant now,Duration skew,boolean nullable){
