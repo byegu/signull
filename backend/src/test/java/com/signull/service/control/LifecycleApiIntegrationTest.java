@@ -77,6 +77,9 @@ class LifecycleApiIntegrationTest {
         var stop=call(HttpMethod.POST,"/api/v1/periods/1/stop",Map.of("commandId",UUID.randomUUID().toString(),"reason","교시 종료"),hq);code(stop,202,null);state(1,"STOPPING");
         var stopped=stop.getBody().path("data");assertThat(stopped.path("effectiveAt").asText()).isEqualTo(clock.instant().toString());
         stopped.path("sessions").forEach(s->ack(s,"APPLIED"));state(1,"ENDED");
+        // 종료 확인이 커밋되면 세션마다 종료 보고서가 자동으로 하나 생긴다
+        assertThat(db.queryForList("SELECT r.status FROM exam_report r JOIN exam_room_session s ON s.session_id=r.session_id WHERE s.period_id=1",String.class))
+                .hasSize(stopped.path("sessions").size()).containsOnly("COMPLETED");
         assertThat(db.queryForObject("SELECT config_snapshot->>'configHash' FROM exam_room_session WHERE session_id=1",String.class)).isEqualTo(one.path("configHash").asText());
         assertThat(db.queryForObject("SELECT control_json->>'preserve' FROM exam_room_session WHERE session_id=1",String.class)).isEqualTo("true");
     }
@@ -109,6 +112,7 @@ class LifecycleApiIntegrationTest {
         prepare(1);prepare(2);var start=start();var stop=call(HttpMethod.POST,"/api/v1/periods/1/stop",Map.of("commandId",UUID.randomUUID().toString()),hq);code(stop,202,null);var receipt=stop.getBody().path("data");
         start.path("sessions").forEach(c->ack(c,"APPLIED"));state(1,"STOPPING");
         receipt.path("sessions").forEach(c->{ack(c,"APPLIED");ack(c,"APPLIED");});state(1,"ENDED");
+        assertThat(db.queryForObject("SELECT count(*) FROM exam_report r JOIN exam_room_session s ON s.session_id=r.session_id WHERE s.period_id=1",Integer.class)).isEqualTo(receipt.path("sessions").size());
         assertThat(db.queryForObject("SELECT count(DISTINCT ended_at) FROM exam_room_session WHERE period_id=1",Integer.class)).isEqualTo(1);
         code(call(HttpMethod.POST,"/api/v1/periods/1/stop",Map.of("commandId",receipt.path("commandId").asText()),hq),202,null);
         code(call(HttpMethod.POST,"/api/v1/periods/1/start",Map.of("commandId",receipt.path("commandId").asText()),hq),409,"COMMAND_PAYLOAD_CONFLICT");

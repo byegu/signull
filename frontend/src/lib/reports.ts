@@ -1,6 +1,6 @@
 import type { ReportIncident, ReportRow } from '../api/report';
 
-export type ReportSort = 'latest' | 'incidents';
+export type ReportSort = 'latest' | 'incidents' | 'pending';
 
 export interface ReportFilter {
   examName: string | null;
@@ -13,16 +13,31 @@ export function filterReports(rows: ReportRow[], f: ReportFilter): ReportRow[] {
   const latest = (a: ReportRow, b: ReportRow) => b.examDate.localeCompare(a.examDate) || b.periodNo - a.periodNo || b.roomName.localeCompare(a.roomName);
   return rows
     .filter((r) => (f.examName === null || r.examName === f.examName) && (f.periodNo === null || r.periodNo === f.periodNo))
-    .sort(f.sort === 'incidents' ? (a, b) => b.incidentCount - a.incidentCount || latest(a, b) : latest);
+    .sort(f.sort === 'incidents' ? (a, b) => b.incidentCount - a.incidentCount || latest(a, b)
+      : f.sort === 'pending' ? (a, b) => (b.pendingCount ?? 0) - (a.pendingCount ?? 0) || latest(a, b)
+        : latest);
 }
 
-/** 리포트 상단 지표: 사건 · 기기 발견 · 오탐 · 미처리 */
-export function incidentTotals(incidents: ReportIncident[]) {
+/** D-02 목록 위 요약: 리포트·사건·미처리·센서 이상 합계 */
+export function reportRowTotals(rows: ReportRow[]) {
   return {
-    total: incidents.length,
-    found: incidents.filter((i) => i.result === 'found').length,
-    falsePositive: incidents.filter((i) => i.result === 'false_positive').length,
-    pending: incidents.filter((i) => i.result === 'pending').length,
+    reports: rows.length,
+    incidents: rows.reduce((s, r) => s + r.incidentCount, 0),
+    pending: rows.reduce((s, r) => s + (r.pendingCount ?? 0), 0),
+    sensorFaults: rows.reduce((s, r) => s + (r.sensorFaultCount ?? 0), 0),
+    pendingRooms: rows.filter((r) => (r.pendingCount ?? 0) > 0).length,
+  };
+}
+
+/** 리포트 상단 지표: 사건 · 기기 발견 · 기기 없음 · 미처리. 센서 이상은 사건과 따로 센다(서버 집계와 같은 기준) */
+export function incidentTotals(incidents: ReportIncident[]) {
+  const events = incidents.filter((i) => i.kind !== 'sensor');
+  return {
+    total: events.length,
+    found: events.filter((i) => i.result === 'found').length,
+    falsePositive: events.filter((i) => i.result === 'false_positive').length,
+    pending: events.filter((i) => i.result === 'pending').length,
+    sensor: incidents.length - events.length,
   };
 }
 
@@ -49,4 +64,12 @@ export function durationText(startAt: string, endAt: string): string {
   if (m <= 0) return '';
   const h = Math.floor(m / 60);
   return h ? `${h}시간${m % 60 ? ` ${m % 60}분` : ''}` : `${m}분`;
+}
+
+/** 교시 선택지. 리포트에 있는 교시 이름을 쓰고, 리포트가 없으면 기본 교시를 쓴다 */
+export function periodOptions(rows: ReportRow[], fallback: Record<number, string>): Record<number, string> {
+  if (rows.length === 0) return fallback;
+  const out: Record<number, string> = {};
+  for (const r of [...rows].sort((a, b) => a.periodNo - b.periodNo)) out[r.periodNo] ??= `${r.periodNo}교시 ${r.subject}`.trim();
+  return out;
 }

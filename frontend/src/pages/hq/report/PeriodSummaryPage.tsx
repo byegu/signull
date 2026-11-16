@@ -1,6 +1,5 @@
 import { Link, useParams } from 'react-router-dom';
-import { reportApi } from '../../../api/report';
-import { USE_MOCK } from '../../../api';
+import { reportApi, reportsFromServer } from '../../../api/report';
 import { Page } from '../../../components/Shell';
 import { EmptyState, ErrorState } from '../../../components/ui';
 import { durationText, shortExamName, subjectParticle } from '../../../lib/reports';
@@ -58,8 +57,8 @@ function PeriodSummaryView({ periodNo }: { periodNo: number }) {
         <h1>{summary.periodNo}교시 {summary.subject}{subjectParticle(summary.subject)} 끝났습니다</h1>
         <dl className="hq-summary-totals" aria-label="교시 사건 요약">
           <div><dt>사건</dt><dd>{sum('incidents')}건</dd></div>
-          <div><dt>확인됨</dt><dd>{sum('found')}건</dd></div>
-          <div><dt>오탐</dt><dd>{sum('falsePositive')}건</dd></div>
+          <div><dt>기기 발견</dt><dd>{sum('found')}건</dd></div>
+          <div><dt>기기 없음</dt><dd>{sum('falsePositive')}건</dd></div>
         </dl>
         <p className="hq-summary-period">{shortExamName(summary.examName)} · {summary.startAt} – {summary.endAt} · {durationText(summary.startAt, summary.endAt)} · 고사실 {summary.rooms.length}곳</p>
       </header>
@@ -69,7 +68,7 @@ function PeriodSummaryView({ periodNo }: { periodNo: number }) {
           <h2 className={pending ? 'has-pending' : ''}>{pending ? `미처리 ${pending}건` : '남은 미처리 사건이 없어요'}</h2>
           {pending ? (
             <ul className="hq-summary-pending-rooms">
-              {pendingRooms.map((room) => <li key={room.reportId}>{room.roomName} · 미처리 {room.pending}건 확인 필요</li>)}
+              {pendingRooms.map((room) => <li key={room.reportId}>{room.roomName} · {room.pending}건 확인 필요</li>)}
             </ul>
           ) : <p className="hq-summary-description">{sum('incidents') ? '고사실별 처리 결과를 리포트에서 확인해 주세요.' : '이 교시에 기록된 사건이 없어요.'}</p>}
           {/* 미처리 건이 있으면 처리가 먼저다. 리포트는 보조 동작으로 둔다. */}
@@ -89,13 +88,13 @@ function PeriodSummaryView({ periodNo }: { periodNo: number }) {
             <ul>
               {summary.rooms.map((room) => (
                 <li key={room.reportId}>
-                  <Link to={`/hq/reports/${room.reportId}`}>
+                  <Link to={`/hq/reports/${room.reportId}`} state={{ listSearch: `period=${summary.periodNo}` }}>
                     <span className="hq-summary-room-line">
                       <b>{room.roomName}</b>
                       <span>사건 {room.incidents}건</span>
-                      <span className={room.pending ? 'has-pending' : 'is-complete'}>{room.pending ? `미처리 ${room.pending}건` : '처리 완료'}</span>
+                      <span className={room.pending ? 'has-pending' : 'is-complete'}>{room.pending ? `미처리 ${room.pending}건` : room.incidents ? '처리 완료' : '이상 없음'}</span>
                     </span>
-                    <span className="hq-summary-room-detail">확인됨 {room.found}건 · 오탐 {room.falsePositive}건</span>
+                    {room.incidents > 0 && <span className="hq-summary-room-detail">기기 발견 {room.found}건 · 기기 없음 {room.falsePositive}건</span>}
                     {room.kinds && <span className="hq-summary-room-detail">유형: {room.kinds}</span>}
                   </Link>
                 </li>
@@ -107,7 +106,7 @@ function PeriodSummaryView({ periodNo }: { periodNo: number }) {
 
       <footer className="hq-summary-note">
         <p>후보 좌석과 처리 결과만 기록하며, 응시자를 단정하지 않아요.</p>
-        {USE_MOCK && <p>예시 데이터 · 실제 서버의 시험 종료·리포트 생성 결과와 연동되지 않은 화면이에요.</p>}
+        {!reportsFromServer() && <p>예시 데이터 · 실제 서버의 시험 종료·리포트 생성 결과와 연동되지 않은 화면이에요.</p>}
       </footer>
     </Page>
   );
