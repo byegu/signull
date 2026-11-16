@@ -79,7 +79,7 @@ class GatewayLog:
             g = self._gw[gateway] = {"state": None, "boot": None, "seq": None, "data_kind": None, "record_file": None,
                                      "last_ms": None, "seen_ms": None, "total_batches": 0, "total_obs": 0, "missing_total": 0,
                                      "batches": 0, "items": 0, "obs": 0, "missing": 0, "rejected": Counter(),
-                                     "receivers": Counter()}
+                                     "receivers": Counter(), "lags": []}
         return g
 
     def status(self, gateway: str, state: str, t_server_ms: int) -> None:
@@ -108,12 +108,20 @@ class GatewayLog:
             _event(logging.WARNING, "gateway_seq_gap", gateway_id=b.gateway_id, gw_boot_id=b.gw_boot_id, seq=b.seq,
                    missing=missing)
 
-    def accepted(self, gateway: str, receiver: str) -> None:
+    MAX_LAGS = 5000
+
+    def accepted(self, gateway: str, receiver: str, lag_ms: int | None = None) -> None:
         with self._lock:
             g = self._get(gateway)
             g["obs"] += 1
             g["total_obs"] += 1
             g["receivers"][receiver] += 1
+            if lag_ms is not None:
+                lags = g["lags"]
+                if len(lags) < self.MAX_LAGS:
+                    lags.append(lag_ms)
+                else:   # 구간 안에서 고르게 남도록 덮어쓴다(근사)
+                    lags[g["obs"] % self.MAX_LAGS] = lag_ms
 
     def rejected(self, gateway: str, reason: str) -> None:
         with self._lock:
@@ -133,9 +141,18 @@ class GatewayLog:
                             "batches": g["batches"], "items": g["items"], "obs_accepted": g["obs"],
                             "missing_batches": g["missing"], "rejected": dict(g["rejected"]),
                             "receivers": dict(g["receivers"]), "total_batches": g["total_batches"],
-                            "total_obs": g["total_obs"], "total_missing": g["missing_total"]})
-                g.update(batches=0, items=0, obs=0, missing=0, rejected=Counter(), receivers=Counter())
+                            "total_obs": g["total_obs"], "total_missing": g["missing_total"],
+                            "ingest_lag_ms": _pct(g["lags"])})
+                g.update(batches=0, items=0, obs=0, missing=0, rejected=Counter(), receivers=Counter(), lags=[])
         return out
+
+
+def _pct(values: list) -> dict:
+    """수집 지연(t_server − t_host, ms) 분포. 노트북·서버 시계 차이가 그대로 들어간다(시계 보정 전 값)."""
+    if not values:
+        return {"p50": None, "p95": None, "max": None, "n": 0}
+    s = sorted(values)
+    return {"p50": s[len(s) // 2], "p95": s[min(len(s) - 1, int(len(s) * 0.95))], "max": s[-1], "n": len(s)}
 
 
 def _event(level: int, event: str, **fields) -> None:
@@ -263,7 +280,7 @@ class Ingestor:
         if evicted:
             self.counters.inc(RejectReason.SOURCE_LIMIT, evicted)
         self.counters.inc("obs_accepted")
-        self.gateways.accepted(b.gateway_id, o.receiver_id)
+        self.gateways.accepted(b.gateway_id, o.receiver_id, t_server_ms - r["t_host_ms"])
         last = self.counters.last_obs_ms
         self.counters.last_obs_ms = t_obs if last is None else max(last, t_obs)
         return 1

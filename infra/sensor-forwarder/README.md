@@ -61,6 +61,9 @@ powershell -ExecutionPolicy Bypass -File infra\sensor-forwarder\install.ps1
 | `[요약]` | 구간 길이·서버 보고 성공/실패 수, 센서별 `rx`(데이터그램 수·초당)·누적·boot·마지막 수신, 관측 전송 seq·묶음 수·기록/보낸/밀린 줄·재전송·차단·버림·해석 오류 |
 | `[경고]` `[오류]` | WARNING 으로 남는다. 처리되지 않은 예외(스레드 포함)도 남는다 |
 
+실측 당일 점검표와 자동 판정: [`docs/lab-run-checklist.md`](../../docs/lab-run-checklist.md), `lab_check.py`(PASS/WARN/FAIL).
+측정 계획과 AI 진행 파이프라인: [`docs/lab-run-plan.md`](../../docs/lab-run-plan.md), `lab_run.py`(단계 진행·구간 기록·하루 보고서), Claude Code `/lab-run`.
+
 **서버 쪽과 맞춰 보기** — 노트북 로그의 `gateway_id`·`gw_boot_id`·`seq` 가 서버 로그 키와 같다. 서버(`/srv/signull/<env>`)에서:
 ```bash
 # 분석기: 게이트웨이 새 세션·online/offline·seq 빈칸은 바로, 게이트웨이별 구간 요약은 GLASSPIPE_STATUS_LOG_S(기본 60 s)마다

@@ -704,7 +704,9 @@ class Engine:
             elif te.kind in (TrackEventKind.CREATED, TrackEventKind.ALERT_ACTIVE):
                 if te.kind is TrackEventKind.CREATED:
                     self._created_here.add(te.track.track_id)
-                jlog(logging.INFO, "alert", kind=te.kind.value, track_id=te.track.track_id, room_session_id=rsid)
+                jlog(logging.INFO, "alert", kind=te.kind.value, track_id=te.track.track_id, room_session_id=rsid,
+                     max_raw_score=te.track.max_raw_score, window_end_ms=job.end_ms,
+                     lag_ms=self._wall_ms() - job.end_ms)
         self._live_tracks = len([t for t in self.tracker.live_tracks() if not t.expired])  # 전체 고사실 합
         if not tracks:
             return
@@ -748,6 +750,15 @@ class Engine:
         ev, _ = build_event(room, tr, loc, self._det_info, dk, revision=rev)
         with _stage("sink"):
             self.sink.submit(ev)
+        top = max(loc.seat_posterior, key=lambda sp: sp.p) if loc.seat_posterior else None
+        seat = loc.seat or (top.seat if top else None)
+        # 실측 성능 확인용(판정 아님): 위치 상태·1순위 자리·확률·결정 지연. 토큰(src_key)은 남기지 않는다
+        jlog(logging.INFO, "event_sent", track_id=tr.track_id, room_session_id=tr.room_session_id, revision=rev,
+             alert_state=tr.alert_state.value, max_raw_score=tr.max_raw_score, loc_state=loc.state.value,
+             seat_fp=seat.fp_seat_id if seat else None, seat_layout=seat.layout_seat_id if seat else None,
+             seat_label=seat.seat_label if seat else None, top_p=round(top.p, 3) if top else None,
+             n_sensors_recent=loc.n_sensors_recent, hold_reason=loc.hold_reason.value if loc.hold_reason else None,
+             decision_lag_ms=self._wall_ms() - loc.t_decision_ms)
         self._last_body[tr.track_id] = sig
         self._last_sent[tr.track_id] = (fp, now)
         self._last_event_wall_ms = self._wall_ms()
@@ -831,6 +842,7 @@ class Engine:
                 "parse_errors": ing.get("parse_errors"), "detect_queue": len(self._jobs),
                 "detect_dropped": self._jobs.dropped, "live_tracks": self._live_tracks,
                 "events_built": self.counters["events_built"], "sink_pending": _sink_stats(self.sink).get("pending"),
+                "inference_ms": _pct(self._infer_ms), "queue_wait_ms": _pct(self._queue_wait_ms),
                 "components": {k: v["ok"] for k, v in self.components_status().items()}}
 
     def status(self) -> dict:
