@@ -80,7 +80,7 @@ export function ReportLimitations({ items }: { items?: string[] }) {
   if (!items?.length) return null;
   return (
     <section className="hq-report-limitations" aria-label="리포트 해석 주의">
-      <h2>해석 주의</h2>
+      <h2>해석할 때 주의할 점</h2>
       <ul>{items.map((text) => <li key={text}>{text}</li>)}</ul>
     </section>
   );
