@@ -20,7 +20,8 @@ public class EventQueryService {
     private final AuthStore auth;
     private final JdbcClient jdbc;
     private final ObjectMapper json;
-    EventQueryService(AccessPolicy access,AuthStore auth,JdbcClient jdbc,ObjectMapper json) {this.access=access;this.auth=auth;this.jdbc=jdbc;this.json=json;}
+    private final java.time.Clock clock;
+    EventQueryService(AccessPolicy access,AuthStore auth,JdbcClient jdbc,ObjectMapper json,java.time.Clock clock) {this.access=access;this.auth=auth;this.jdbc=jdbc;this.json=json;this.clock=clock;}
     @Transactional(readOnly=true)
     CursorPage<Summary> list(SignullPrincipal subject,long sessionId,String severity,String status,String cursor,Integer limit) {
         var principal=current(subject);access.requireSession(principal,sessionId,EVENT_READ);
@@ -31,7 +32,7 @@ public class EventQueryService {
         if(status!=null && !Set.of("OPEN","REVIEWING","RELAYED","CLOSED").contains(status)) throw ApiProblem.invalid();
         return fetchList(principal,sessionId,new Query(severity,status,cursor,size));
     }
-    /** 고사실의 현재 세션(진행 중, 없으면 가장 최근) 사건입니다. 시험·교시를 고르지 않은 화면이 고사실 하나를 바로 읽을 때 씁니다.
+    /** 고사실의 현재 세션({@code EventStore.LISTED_SESSION_ORDER}: 진행 중 → 지금 교시 → 6시간 안에 끝난 교시 → 가장 최근) 사건입니다. 시험·교시를 고르지 않은 화면이 고사실 하나를 바로 읽을 때 씁니다.
      * 지난 시험·테스트 세션의 끝나지 않은 사건은 여기 나오지 않습니다. 지난 세션은 세션 목록(EVENT-01)으로 읽습니다. */
     @Transactional(readOnly=true)
     CursorPage<Summary> listRoom(SignullPrincipal subject,long roomId,String cursor,Integer limit) {
@@ -55,7 +56,7 @@ public class EventQueryService {
                 WHERE %s AND d.detection_event_id>:after
                 AND (CAST(:severity AS text) IS NULL OR d.severity=:severity) AND (CAST(:status AS text) IS NULL OR d.status=:status)
                 ORDER BY d.detection_event_id LIMIT :limit
-                """.formatted(scope)).param("scope",id).param("after",page.afterId()).param("severity",severity).param("status",status)
+                """.formatted(scope)).param("scope",id).param("now",java.sql.Timestamp.from(clock.instant())).param("after",page.afterId()).param("severity",severity).param("status",status)
                 .param("limit",page.limit()+1)
                 .query((r,n)->new Summary(r.getString("detection_event_id"),r.getString("session_id"),r.getString("exam_room_id"),r.getString("version"),r.getInt("revision"),
                         r.getString("severity"),r.getString("status"),r.getString("field_result"),r.getString("data_kind"),
