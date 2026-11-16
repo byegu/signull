@@ -66,3 +66,13 @@ it('감독관 현장 결과가 오면 결과·메모·응답자를 보여 주고
   const again = action(`${RELAY_NOTE}(재전달): C3`, '2026-11-19T00:14:00Z');
   expect(toServerIncident(event, [relay, ack, again], undefined).ackedAt).toBeUndefined();
 });
+
+it('감독관 기기 시계가 본부보다 늦어도 서버 기록 순서로 전달 뒤 확인을 알아본다', () => {
+  const relay = action(`${RELAY_NOTE}: C3`, '2026-11-19T00:11:00Z');
+  // 감독관 기기 시계가 30초 늦어 actedAt 이 전달보다 앞서지만, 서버에는 전달 뒤에 기록됐다
+  const ack: HqEventAction = { ...relay, actionId: '2', actionType: 'PROCTOR_ACK', note: null, actedAt: '2026-11-19T00:10:30Z', recordedAt: '2026-11-19T00:11:05Z' };
+  expect(toServerIncident(event, [relay, ack], undefined).ackedAt).toBe('09:10:30');
+  // 반대로 전달 전에 기록된 확인은 시계가 앞서 있어도 이번 전달의 응답이 아니다
+  const early: HqEventAction = { ...ack, actionId: '0', actedAt: '2026-11-19T00:12:00Z' };
+  expect(toServerIncident(event, [early, relay], undefined).ackedAt).toBeUndefined();
+});

@@ -90,15 +90,6 @@ export function isOpen(incident: HqIncident) {
   return incident.status !== 'closed';
 }
 
-/**
- * 결과를 기록할 수 있는지. 시험 중에는 전달 후 대기·판단 보류·결과 수정 중일 때만.
- * 교시가 끝나면 전달할 수 없으므로 남은 사건은 전달 없이 바로 기록한다 (리포트는 처리 대기 0건이어야 확정된다).
- */
-export function canRecord(incident: HqIncident, ended = false) {
-  if (ended) return isOpen(incident);
-  return incident.status === 'waiting' || incident.status === 'deferred' || incident.status === 'revising';
-}
-
 /** 후보 좌석 막대 옆의 가능성 표시 */
 export function candidateLevel(pct: number) {
   return pct >= 50 ? '높음' : pct >= 30 ? '중간' : '낮음';

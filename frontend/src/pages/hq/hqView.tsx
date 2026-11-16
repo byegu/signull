@@ -35,6 +35,8 @@ export interface HqView {
   incidents: HqIncident[];
   /** 지금 교시(종료할 교시)의 세션. 종료 확인 창의 미처리 수를 이 교시 사건으로만 센다 */
   periodSessionIds: string[];
+  /** 지금 교시의 예정 시작 시각(ms). 시작 전 교시는 종료할 수 없다(서버 PERIOD_NOT_STARTED) */
+  periodStartsAt: number | null;
   ended: boolean;
   summaryLink: string;
   room(roomId: string): HqRoom;
@@ -135,7 +137,8 @@ export function toServerIncident(event: HqEvent, actions: HqEventAction[], room:
   const field = actions.filter((a) => a.actionType === 'FIELD_RESULT').at(-1);
   const fieldResult = (field?.result ?? event.fieldResult) as FieldResult | null;
   // 마지막 전달 뒤 감독관이 "확인했어요"를 누르면 응답한 것으로 보고 재전달을 묻지 않는다
-  const acked = actions.filter((a) => a.actionType === 'PROCTOR_ACK' && (!delivered || a.actedAt >= delivered.actedAt)).at(-1);
+  // 서버가 기록 순서(actionId 오름차순)로 주므로 배열 위치로 전달 뒤인지 본다(기기 시계 actedAt 은 어긋날 수 있다)
+  const acked = actions.slice(delivered ? actions.lastIndexOf(delivered) : 0).filter((a) => a.actionType === 'PROCTOR_ACK').at(-1);
   const closed = event.status === 'CLOSED' || Boolean(fieldResult);
   const steps: IncidentStep[] = actions.map((a) => ({ at: hhmmss(a.actedAt), title: ACTION[a.actionType] ?? a.actionType, detail: [a.result && (FIELD_RESULTS[a.result as FieldResult] ?? a.result), a.note].filter(Boolean).join(' · ') }));
   const place = seatLabel ? `${seatLabel}번 좌석 주변` : '위치 추정 전';
@@ -198,6 +201,7 @@ function ServerHqView({ organizationId, userKey, children }: { organizationId: s
       activeTime: period ? `${hhmm(period.scheduledStart)} – ${hhmm(period.scheduledEnd)}` : '',
       rooms, incidents,
       periodSessionIds: period?.sessions.map((s) => s.sessionId) ?? [],
+      periodStartsAt: period ? Date.parse(period.scheduledStart) : null,
       ended: period?.status === 'ENDED',
       summaryLink: period ? summaryLink(period.periodNo) : '/hq/reports',
       room: (roomId) => rooms.find((room) => room.roomId === roomId) ?? fallbackRoom,

@@ -22,7 +22,8 @@ export async function loadRelays(roomIds: string[], signal: AbortSignal): Promis
     const actions = await eventActions(event.eventId, signal);
     const relay = actions.filter(isRelay).at(-1);
     if (!relay) return null;
-    const after = actions.filter((a) => a.actedAt >= relay.actedAt);
+    // 서버는 조치를 기록 순서(actionId 오름차순)로 준다. 기기마다 다른 actedAt 시계로 순서를 정하지 않는다
+    const after = actions.slice(actions.lastIndexOf(relay));
     const field = after.filter((a) => a.actionType === 'FIELD_RESULT').at(-1);
     const ack = after.filter((a) => a.actionType === 'PROCTOR_ACK').at(-1);
     return {

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { FloorPlan, type FloorHit } from '../../components/FloorPlan';
 import { seatHits } from '../../components/RoomEvents';
@@ -66,6 +66,10 @@ export function HqHeader({ title, room, dashboard = false, live = false }: { tit
   // 종료할 교시의 미처리만 센다. 앞 교시에 남은 사건은 그 교시 보고서에 이미 들어가 있다
   const pending = view.incidents.filter((incident) => isOpen(incident) && (!incident.sessionId || view.periodSessionIds.includes(incident.sessionId)));
   const { activeLabel, activeTime } = view;
+  // 앞 교시를 끝낸 직후 다음 교시가 잡혀도 예정 시작 전이면 끝낼 수 없다(서버도 PERIOD_NOT_STARTED로 막는다)
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 15_000); return () => window.clearInterval(timer); }, []);
+  const notStarted = view.periodStartsAt !== null && now < view.periodStartsAt;
 
   const schedule = (
     <div className="hq-period">
@@ -121,7 +125,7 @@ export function HqHeader({ title, room, dashboard = false, live = false }: { tit
               {schedule}
             </details>
           )}
-          <button className="btn btn-sm" disabled={view.ended || !activeLabel} onClick={() => setOpen(true)}>시험 종료</button>
+          <button className="btn btn-sm" disabled={view.ended || !activeLabel || notStarted} title={notStarted ? '교시 예정 시작 전에는 종료할 수 없어요' : undefined} onClick={() => setOpen(true)}>시험 종료</button>
         </div>
       </header>
       {!dashboard && !live && schedule}
