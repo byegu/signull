@@ -9,6 +9,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.signull.service.access.*;
 import com.signull.service.auth.*;
 import com.signull.service.common.*;
+import com.signull.service.report.ReportService;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.*;
@@ -18,6 +19,8 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
  * 기관 본부·기존 본부, 복도 담당자, 배정 고사실 감독관의 확인과 선택 메모를 변경 불가능한 이력으로 저장합니다.
@@ -39,8 +42,11 @@ public class EventActionService {
     private final AuthStore auth;
     private final ObjectMapper json;
     private final Clock clock;
-    EventActionService(JdbcClient jdbc,AccessPolicy access,AuthStore auth,ObjectMapper json,Clock clock) {
-        this.jdbc=jdbc;this.access=access;this.auth=auth;this.json=json;this.clock=clock;
+    private final EventStore store;
+    private final EventStreamHub hub;
+    private final ReportService reports;
+    EventActionService(JdbcClient jdbc,AccessPolicy access,AuthStore auth,ObjectMapper json,Clock clock,EventStore store,EventStreamHub hub,ReportService reports) {
+        this.jdbc=jdbc;this.access=access;this.auth=auth;this.json=json;this.clock=clock;this.store=store;this.hub=hub;this.reports=reports;
     }
 
     /** 같은 사건의 요청을 직렬화하며 기록자·내용이 같은 재시도에만 원 영수증을 반환합니다. */
@@ -91,7 +97,26 @@ public class EventActionService {
         jdbc.sql("UPDATE detection_event SET version=version+1,field_result=COALESCE(:result,field_result),updated_at=:at WHERE detection_event_id=:id")
                 .param("result",request.result(),java.sql.Types.VARCHAR)
                 .param("at",java.sql.Timestamp.from(clock.instant())).param("id",eventId).update();
+        // 교시가 끝난 뒤 들어온 현장 결과는 종료 보고서 새 개정판에 반영합니다(미처리 사건 처리, S15P31B104-217).
+        if(request.type().equals(FIELD_RESULT)) {
+            var session=jdbc.sql("SELECT s.session_id,s.state FROM detection_event d JOIN exam_room_session s ON s.session_id=d.session_id WHERE d.detection_event_id=:id")
+                    .param("id",eventId).query((r,n)->Map.entry(r.getLong(1),r.getString(2))).single();
+            if("ENDED".equals(session.getValue())) reports.generateForEndedSession(session.getKey());
+        }
+        publishAfterCommit(eventId,receipt,request,principal);
         return receipt;
+    }
+
+    /** 본부 전달·감독관 응답을 화면이 바로 알도록 커밋 뒤 ACTION_RECORDED를 보냅니다. 보내기 실패는 저장 결과를 바꾸지 않습니다. */
+    private void publishAfterCommit(long eventId,Receipt receipt,Validated request,SignullPrincipal principal) {
+        var action=json.createObjectNode().put("actionId",receipt.actionId()).put("actionType",request.type())
+                .put("result",request.result()).put("note",request.note()).put("actedAt",request.actedAt().toString());
+        action.putObject("actor").put("role",principal.role().name()).put("name",principal.displayName());
+        var message=store.actionMessage(eventId,action);
+        if(!TransactionSynchronizationManager.isSynchronizationActive()) {hub.publish(message);return;}
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override public void afterCommit() {hub.publish(message);}
+        });
     }
 
     /** 현재 권한을 재검사하여 이력을 조회합니다. 알 수 없는 과거 수행자는 보완하지 않고 null로 반환합니다. */

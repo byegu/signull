@@ -92,6 +92,47 @@ public class EventStore {
         return message;
     }
 
+    /**
+     * 조치가 기록된 사건의 현재 모습과 그 조치를 담은 ACTION_RECORDED 메시지를 만듭니다(S15P31B104-217).
+     * 본부의 현장 전달·감독관의 현장 응답을 화면이 바로 알 수 있게 합니다. 보내기는 호출한 쪽이 커밋 뒤에 합니다.
+     * @param eventId 사건
+     * @param action actionId·actionType·result·note·actedAt·actor
+     * @return messageId·type·occurredAt·event·action을 담은 메시지
+     */
+    public ObjectNode actionMessage(long eventId, ObjectNode action) {
+        var event = jdbc.sql("""
+                SELECT d.detection_event_id, d.version, d.revision, d.severity, d.status, d.field_result, d.analysis_json::text AS analysis,
+                       d.first_observed_at, d.last_observed_at, s.session_id, s.data_kind, ep.period_id, ep.exam_id, r.exam_room_id, r.name AS room_name
+                FROM detection_event d JOIN exam_room_session s ON s.session_id=d.session_id
+                JOIN exam_period ep ON ep.period_id=s.period_id JOIN exam_room r ON r.exam_room_id=s.exam_room_id
+                WHERE d.detection_event_id=:id
+                """).param("id", eventId).query((r, n) -> {
+                    JsonNode analysis = readAnalysis(r.getString("analysis"));
+                    var node = json.createObjectNode()
+                            .put("eventId", Long.toString(r.getLong("detection_event_id"))).put("eventVersion", Long.toString(r.getLong("version")))
+                            .put("revision", r.getInt("revision")).put("examId", Long.toString(r.getLong("exam_id")))
+                            .put("periodId", Long.toString(r.getLong("period_id"))).put("sessionId", Long.toString(r.getLong("session_id")))
+                            .put("roomId", Long.toString(r.getLong("exam_room_id"))).put("roomName", r.getString("room_name"))
+                            .put("severity", r.getString("severity")).put("status", r.getString("status")).put("fieldResult", r.getString("field_result"))
+                            .put("dataKind", r.getString("data_kind"))
+                            .put("firstObservedAt", r.getTimestamp("first_observed_at").toInstant().toString())
+                            .put("lastObservedAt", r.getTimestamp("last_observed_at").toInstant().toString());
+                    node.set("seatCandidates", analysis.path("seatCandidates").isMissingNode() ? null : analysis.get("seatCandidates"));
+                    node.set("message", analysis.path("message").isMissingNode() ? null : analysis.get("message"));
+                    return node;
+                }).single();
+        var message = json.createObjectNode().put("messageId", UUID.randomUUID().toString()).put("type", "ACTION_RECORDED")
+                .put("occurredAt", clock.instant().toString());
+        message.set("event", event);
+        message.set("action", action);
+        return message;
+    }
+
+    private JsonNode readAnalysis(String text) {
+        try { return text == null ? json.createObjectNode() : json.readTree(text); }
+        catch (java.io.IOException error) { return json.createObjectNode(); }
+    }
+
     private Instant observed(ObjectNode input) {
         String at = text(input, "lastObservedAt");
         try { return at == null ? clock.instant() : Instant.parse(at); }
