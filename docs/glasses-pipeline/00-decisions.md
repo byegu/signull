@@ -4,6 +4,16 @@
 - 근거: [01-pipeline-design.md](01-pipeline-design.md)(P1), [02-deploy-design.md](02-deploy-design.md)(P2)
 - 이 문서의 값은 **구현용 잠정 기본값**입니다. 팀 확정이 아니며 모두 설정으로 바꿀 수 있게 구현합니다.
 
+## 사용자 결정 (2026-11-16)
+
+| 항목 | 결정 |
+|---|---|
+| Jira | 통합·배포 작업도 S15P31B104-213에서 추적(브랜치·커밋·MR !160과 일치) |
+| 분석기 API 토큰 | 기존 `CONTROL_SERVICE_TOKEN` 재사용이 기본. `GLASSES_ANALYZER_API_TOKEN`을 두면 그 값이 우선 |
+| 관측 보관 길이 | 기본 120초. `GLASSPIPE_BUFFER_SECONDS`로 변경. 맵 lookback보다 짧으면 경고만 |
+| 운영 탐지 모델 | 현재 `lab-v0` 그대로 구현. 모델 결정·수정은 별도 세션에서 진행 |
+| 자리 확정 임계 0.85 | 그대로 두고 이후 테스트에서 확인 |
+
 ## 공통 계약 버전
 
 - `gp-1` = 01 문서 §4~§6 + 아래 조정. 계약 코드는 `ai/glasses-pipeline/glasspipe/contract/` (단일 소유: I1). 변경은 메인을 거쳐 `gp-1.x`로 올립니다.

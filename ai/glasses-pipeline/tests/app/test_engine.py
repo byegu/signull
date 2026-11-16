@@ -404,3 +404,26 @@ def test_detector_without_alert_params_is_named(tmp_path):
     assert isinstance(tr, _Unready) and tr.not_ready_reason == "detector_missing_alert_params"
     eng, *_ = make_engine(tmp_path, tracker=tr)
     assert "tracker:detector_missing_alert_params" in eng.readiness()[1]["reasons"]
+
+
+def test_buffer_shorter_than_fpmap_lookback_warns_only(tmp_path, caplog):
+    from types import SimpleNamespace
+
+    class MapLocator(FakeLocator):
+        fpmap = SimpleNamespace(hmm=SimpleNamespace(lookback_s=120.0))
+        fpmap_id = "fp-1"
+
+    eng, src, *_ = make_engine(tmp_path, locator=MapLocator, buffer_seconds=60.0)
+    feed_range(src, T0, T0 + 2000)
+    with caplog.at_level("WARNING", logger="glasspipe.app"):
+        eng.tick()
+    assert any("buffer_shorter_than_fpmap_lookback" in r.getMessage() for r in caplog.records)
+    st = eng.status()
+    assert st["buffer_shorter_than_fpmap_lookback"] is True
+    assert st["rooms"]["buffer_shorter_than_fpmap_lookback"] == {"101/27": True}
+    assert eng.readiness()[0]                          # ready 영향 없음
+
+    eng2, src2, *_ = make_engine(tmp_path / "b", locator=MapLocator)  # 기본 120 s = lookback → 경고 없음
+    feed_range(src2, T0, T0 + 2000)
+    eng2.tick()
+    assert eng2.status()["buffer_shorter_than_fpmap_lookback"] is False

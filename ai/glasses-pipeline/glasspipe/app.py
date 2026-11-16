@@ -346,6 +346,7 @@ class _RoomState:
     locator: Locator | None = None
     ticks: int = 0
     skipped_ticks: int = 0
+    buffer_short: bool = False   # 관측 보관(buffer_seconds) < 맵 HMM lookback
 
 
 class _DropOldest:
@@ -536,6 +537,7 @@ class Engine:
                 st = self._rooms.get(rsid)
                 if st is None:
                     st = self._rooms[rsid] = _RoomState(room)
+                    self._load_locator(st)
                 self._schedule(st, hop, keep)
         if now - self._last_status_log >= self.cfg.status_log_interval_s:
             self._last_status_log = now
@@ -566,6 +568,24 @@ class Engine:
             self.source.mark_processed(rsid, e)
             st.last_end_ms = e
             st.ticks += 1
+
+    def _load_locator(self, st: _RoomState, raise_errors: bool = False) -> None:
+        """고사실 시작 시 맵을 로드하고 보관 길이를 맵 lookback 과 비교한다(짧으면 경고만, 동작·ready 영향 없음)."""
+        try:
+            st.locator = self.comp.locator(self.cfg, st.room)
+        except Exception as e:  # noqa: BLE001
+            if raise_errors:
+                raise
+            jlog(logging.WARNING, "locator_load_error", room_session_id=st.room.room_session_id,
+                 reason=e.__class__.__name__)
+            return
+        hmm = getattr(getattr(st.locator, "fpmap", None), "hmm", None)
+        lb = getattr(hmm, "lookback_s", None)
+        if st.locator.ready and isinstance(lb, (int, float)) and self.cfg.buffer_seconds * 1000 < lb * 1000:
+            st.buffer_short = True
+            jlog(logging.WARNING, "buffer_shorter_than_fpmap_lookback", room_session_id=st.room.room_session_id,
+                 buffer_seconds=self.cfg.buffer_seconds, fpmap_lookback_s=lb,
+                 fpmap_id=getattr(st.locator, "fpmap_id", None))
 
     def _drop_room(self, rsid: str) -> None:
         """문맥에서 빠진 고사실(세션 종료). 트랙 만료는 트랙 관리자가 지원하면 맡긴다."""
@@ -643,7 +663,7 @@ class Engine:
             return
         if st is not None and st.locator is None:
             with _stage("locate_load"):
-                st.locator = self.comp.locator(self.cfg, room)
+                self._load_locator(st, raise_errors=True)
         locator = st.locator if st is not None else None
         lookback = int(self.cfg.buffer_seconds * 1000)
         for tr in tracks:
@@ -790,7 +810,10 @@ class Engine:
             "fpmap_id_default": self.cfg.fpmap_id,
             "rooms": {"count": len(rooms), "active": [r.room_session_id for r in rooms],
                       "fpmap": {r.room_session_id: r.fpmap_id or self.cfg.fpmap_id for r in rooms},
-                      "locators": locs},
+                      "locators": locs,
+                      "buffer_shorter_than_fpmap_lookback": {rsid: st.buffer_short for rsid, st in self._rooms.items()
+                                                             if st.locator is not None}},
+            "buffer_shorter_than_fpmap_lookback": any(st.buffer_short for st in self._rooms.values()),
             "context": ctx,
             "ingest": ing,
             "last_obs_ms": last_obs,
