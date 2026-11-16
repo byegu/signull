@@ -163,6 +163,32 @@ class ServerLogTest(unittest.TestCase):
         self.assertTrue({"S2", "S3", "S4", "S11"} <= ids(rep, "FAIL"), rep.items)
         self.assertTrue({"S5", "S6", "S12"} <= ids(rep, "WARN"), rep.items)
 
+    def test_context_and_api_auth(self):
+        """LR-02 분석 대상 고사실 0 → S13 FAIL, LR-04 분석기 401 → S14 FAIL."""
+        logs = [self.analyzer({"event": "context_changed", "source": "api", "rooms": 0, "room_session_ids": []}),
+                self.analyzer({"event": "sink_auth_failed", "reason": "http_401"})]
+        rep = lab_check.Report()
+        lab_check.server(rep, args(path=self.write(logs), gateway=self.GW, boot="B1", seq=1, nodes="OBS-B01"))
+        self.assertTrue({"S13", "S14"} <= ids(rep, "FAIL"), rep.items)
+        ok = [self.analyzer({"event": "context_changed", "source": "api", "rooms": 1, "room_session_ids": ["7"]})]
+        rep = lab_check.Report()
+        lab_check.server(rep, args(path=self.write(ok), gateway=self.GW, boot="B1", seq=1, nodes="OBS-B01"))
+        self.assertIn("S13", ids(rep, "PASS"))
+        self.assertIn("S14", ids(rep, "PASS"))
+
+
+class ClockTest(unittest.TestCase):
+    def test_clock_skew_levels(self):
+        date = "Tue, 17 Nov 2026 01:00:00 GMT"
+        base = 1794877200.0   # 위 시각(UTC)
+        for delta, want in ((0.5, "PASS"), (-3, "WARN"), (6, "FAIL"), (-130, "FAIL")):
+            rep = lab_check.Report()
+            lab_check.clock(rep, date, base + delta)
+            self.assertEqual(rep.items[0]["status"], want, (delta, rep.items))
+        rep = lab_check.Report()
+        lab_check.clock(rep, None, base)
+        self.assertEqual(rep.items[0]["status"], "SKIP")
+
 
 class ResultTest(unittest.TestCase):
     """측정 뒤 구간표로 결과 체크리스트를 만든다: 유효·무효를 데이터 근거로 가른다."""
