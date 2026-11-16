@@ -107,7 +107,7 @@ export function HqHeader({ title, room, dashboard = false, live = false }: { tit
           {dashboard ? (
             <span className="hq-dashboard-crumb">시험장 본부 / 대시보드</span>
           ) : <><span className="hq-muted">{room ? '대시보드 / ' : ''}</span><b>{room ?? title}</b></>}
-          <span className="hq-pill">{!dashboard && '● '}{view.ended ? '종료됨' : activeLabel ? '진행 중' : '교시 없음'}</span>
+          <span className="hq-pill">{!dashboard && '● '}{view.ended ? '종료됨' : !activeLabel ? '교시 없음' : notStarted ? '시작 전' : '진행 중'}</span>
         </div>
         <div className="hq-top-actions">
           {view.exams.length > 1 && (
