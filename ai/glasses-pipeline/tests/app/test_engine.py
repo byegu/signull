@@ -427,3 +427,60 @@ def test_buffer_shorter_than_fpmap_lookback_warns_only(tmp_path, caplog):
     feed_range(src2, T0, T0 + 2000)
     eng2.tick()
     assert eng2.status()["buffer_shorter_than_fpmap_lookback"] is False
+
+
+def test_engine_reacts_to_room_add_remove_and_session_swap(tmp_path):
+    from dataclasses import replace as dc_replace
+
+    loaded = []
+
+    class CountingLocator(FakeLocator):
+        def __init__(self, room):
+            super().__init__(room)
+            loaded.append(room)
+
+    eng, src, det, trk, sink = make_engine(tmp_path, locator=CountingLocator, rooms=())
+    eng.start()
+    try:
+        feed_range(src, T0, T0 + 3000)
+        eng.tick()
+        assert eng.status()["rooms"]["count"] == 0 and not sink.events     # 문맥 없음 → 처리 없음
+        eng.context._rooms = [ROOM]                                          # 고사실 추가 → 등록
+        eng.tick()
+        assert wait_for(lambda: sink.events) and "101/27" in eng._rooms
+
+        eng.context._rooms = [dc_replace(ROOM, sensor_uids=("OBS-B01",))]  # 같은 세션 구성 변경 → 맵만 재대조
+        eng.tick()
+        assert wait_for(lambda: eng.counters["rooms_reconfigured"] == 1)
+        assert trk.ended == [] and len(loaded) == 2
+
+        new = dc_replace(ROOM, session_id="102")                             # 같은 고사실 세션 교체
+        eng.context._rooms = [new]
+        eng.tick()
+        assert wait_for(lambda: trk.ended == ["101/27"])
+        assert "101/27" in src.dropped_rooms and "102/27" in eng._rooms
+        assert wait_for(lambda: eng.counters["track_expired"] == 1)
+
+        eng.context._rooms = []                                              # 목록에서 빠짐 → 세션 종료
+        eng.tick()
+        assert wait_for(lambda: trk.ended == ["101/27", "102/27"]) and not eng._rooms
+        assert eng.counters["rooms_ended"] == 2
+    finally:
+        eng.shutdown()
+
+
+def test_live_tracks_and_room_counters_after_session_end(tmp_path):
+    """D-06: 세션 종료로 트랙이 만료되면 /status live_tracks 가 0 으로, rooms_started/ended 노출."""
+    eng, src, det, trk, sink = make_engine(tmp_path)
+    feed_range(src, T0, T0 + 3000)
+    eng.start()
+    try:
+        eng.tick()
+        assert wait_for(lambda: eng.status()["processing"]["live_tracks"] == 1)
+        eng.context._rooms = []
+        eng.tick()
+        assert wait_for(lambda: eng.status()["processing"]["live_tracks"] == 0)
+        p = eng.status()["processing"]
+        assert p["rooms_started"] == 1 and p["rooms_ended"] == 1
+    finally:
+        eng.shutdown()

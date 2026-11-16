@@ -96,7 +96,7 @@ class Rig:
     def __init__(self, tmp: Path, api_url: str | None, rooms: list[dict], *, detector=None, fpmaps=None,
                  bundle_root: Path | None = None, bundle_id: str | None = None, sha: str | None = None,
                  cfg_over: dict | None = None, ingest_over: dict | None = None, state_dir: Path | None = None,
-                 env: str = "dev", topic_env: str = "local"):
+                 env: str = "dev", topic_env: str = "local", context_api: bool = False):
         from glasspipe.app import Engine, default_components
         from glasspipe.config import GlasspipeConfig
         from glasspipe.ingest import MqttObservationSource
@@ -106,12 +106,14 @@ class Rig:
         (root / "detect").mkdir(parents=True, exist_ok=True)
         for fid, doc in (fpmaps or {}).items():
             (root / "fpmap" / f"{fid}.json").write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
-        ctx = write_context(tmp, rooms)
+        ctx = None if context_api else write_context(tmp, rooms)
         kw = dict(env=env, mqtt_topic=f"signull/{topic_env}/v1/gw/+/up", api_base_url=api_url,
                   api_token="test-token", bundle_root=root, context_file=ctx,
                   state_dir=state_dir or (tmp / "state"), detect_bundle_id=bundle_id, detect_bundle_sha256=sha,
                   sink_update_interval_s=0.0, sink_backoff_initial_s=0.05, sink_backoff_max_s=0.2,
                   context_reload_s=3600.0)
+        if context_api:  # 계약 ar-1: 문맥 파일 없이 api 의 active-rooms 폴링
+            kw.update(context_source="api", context_poll_s=0.2)
         kw.update(cfg_over or {})
         self.cfg = GlasspipeConfig(**kw)
         self.client = LoopbackClient()

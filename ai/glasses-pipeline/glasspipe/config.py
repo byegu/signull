@@ -8,6 +8,8 @@
 - GLASSPIPE_DETECT_BUNDLE_ID() GLASSPIPE_DETECT_BUNDLE_SHA256() GLASSPIPE_FPMAP_ID() GLASSPIPE_BUNDLE_ROOT(/bundles)
 - GLASSPIPE_CONTEXT_FILE() GLASSPIPE_STATE_DIR(/var/lib/glasspipe) GLASSPIPE_HTTP_PORT(8090)
 - GLASSPIPE_ALLOW_DEV_DETECTOR(false, prod 금지) GLASSPIPE_BUFFER_SECONDS(120) GLASSPIPE_QUEUE_MAX(수집부 기본) GLASSPIPE_LOG_LEVEL(INFO)
+- 세션 문맥(ar-1): GLASSPIPE_CONTEXT_SOURCE(api|file, 비면 문맥 파일 있으면 file → API 주소 있으면 api → file)
+  GLASSPIPE_CONTEXT_POLL_S(5) GLASSPIPE_FPMAP_MAP_FILE(선택, {roomId: fpmapId} JSON. 없으면 GLASSPIPE_FPMAP_ID 전역)
 - 추가(보고함, 수집부 전달용 선택값): GLASSPIPE_MQTT_CLIENT_ID GLASSPIPE_MQTT_TLS_CA GLASSPIPE_MQTT_KEEPALIVE_S
   GLASSPIPE_MQTT_CLEAN_START GLASSPIPE_MQTT_SESSION_EXPIRY_S GLASSPIPE_LATENESS_S
   GLASSPIPE_MAX_LAG_S(기록 재생 REPLAY 는 0 — 아니면 stale_backlog 로 버려짐) GLASSPIPE_MAX_SOURCES_PER_ROOM
@@ -53,6 +55,9 @@ class GlasspipeConfig:
     fpmap_id: str | None = None
     bundle_root: Path = Path("/bundles")
     context_file: Path | None = None
+    context_source: str = ""             # api|file. 비면: 문맥 파일이 있으면 file, 아니면 API 주소가 있으면 api, 둘 다 없으면 file(빈 목록)
+    context_poll_s: float = 5.0
+    fpmap_map_file: Path | None = None   # {roomId: fpmapId} JSON(선택)
     state_dir: Path | None = Path("/var/lib/glasspipe")
     http_port: int = 8090
     allow_dev_detector: bool = False
@@ -91,6 +96,9 @@ class GlasspipeConfig:
     status_log_interval_s: float = 60.0
 
     def __post_init__(self):
+        if not self.context_source:
+            src = "file" if self.context_file else ("api" if self.api_base_url else "file")
+            object.__setattr__(self, "context_source", src)
         if not self.mqtt_topic:
             object.__setattr__(self, "mqtt_topic", f"signull/{self.env}/v1/gw/+/up")
         self.validate()
@@ -116,6 +124,12 @@ class GlasspipeConfig:
             raise ConfigError("GLASSPIPE_BUFFER_SECONDS > 0")
         if self.queue_max is not None and self.queue_max < 1:
             raise ConfigError("GLASSPIPE_QUEUE_MAX ≥ 1")
+        if self.context_source not in ("api", "file"):
+            raise ConfigError("GLASSPIPE_CONTEXT_SOURCE 는 api|file")
+        if self.context_source == "api" and not self.api_base_url:
+            raise ConfigError("GLASSPIPE_CONTEXT_SOURCE=api 는 GLASSPIPE_API_BASE_URL 필요")
+        if not self.context_poll_s > 0:
+            raise ConfigError("GLASSPIPE_CONTEXT_POLL_S > 0")
         if self.log_level not in _LOG_LEVELS:
             raise ConfigError("GLASSPIPE_LOG_LEVEL 은 DEBUG|INFO|WARNING|ERROR|CRITICAL")
         if self.env == "prod":
@@ -246,6 +260,9 @@ class GlasspipeConfig:
             fpmap_id=get("GLASSPIPE_FPMAP_ID"),
             bundle_root=path("GLASSPIPE_BUNDLE_ROOT", "/bundles"),
             context_file=path("GLASSPIPE_CONTEXT_FILE", None),
+            context_source=(get("GLASSPIPE_CONTEXT_SOURCE") or "").lower(),
+            context_poll_s=num("GLASSPIPE_CONTEXT_POLL_S", 5.0, float),
+            fpmap_map_file=path("GLASSPIPE_FPMAP_MAP_FILE", None),
             state_dir=path("GLASSPIPE_STATE_DIR", "/var/lib/glasspipe"),
             http_port=num("GLASSPIPE_HTTP_PORT", 8090, int),
             allow_dev_detector=flag("GLASSPIPE_ALLOW_DEV_DETECTOR", False),

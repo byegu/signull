@@ -13,6 +13,12 @@
 | 관측 보관 길이 | 기본 120초. `GLASSPIPE_BUFFER_SECONDS`로 변경. 맵 lookback보다 짧으면 경고만 |
 | 운영 탐지 모델 | 현재 `lab-v0` 그대로 구현. 모델 결정·수정은 별도 세션에서 진행 |
 | 자리 확정 임계 0.85 | 그대로 두고 이후 테스트에서 확인 |
+| 세션 문맥 획득 | **안 B 채택**([03-context-linkage.md](03-context-linkage.md) §4): 읽기 전용 `GET /internal/v1/analysis/active-rooms`(ANALYSIS_SERVICE) + 분석기 5 s 폴링. 정적 파일은 개발·재생용으로 유지. START/STOP 명령 수신(안 A)은 하지 않음 |
+
+### active-rooms 계약 `ar-1`
+
+- 대상: `exam_room_session.state IN (STARTING, RUNNING, STOPPING)`. 응답 `{"data":{"version","generatedAt","rooms":[{"sessionId","roomId","state","dataKind","layoutVersion","sensors":[{"nodeUid","enabled"}],"startedAt"}]},"meta":{}}`. ID는 문자열, layoutVersion은 정수 또는 null, sensors는 `config_snapshot.sensors` 우선·없으면 `sensor_node WHERE exam_room_id`. `version` = 정렬된 rooms 내용의 sha256.
+- 분석기: observer_id(=nodeUid, enabled=true)로 고사실을 정함. 목록에서 빠진 고사실은 세션 종료로 보고 트랙 정리. 조회 실패 시 직전 목록 유지 + 카운트, 연속 실패가 길면 status 경고(ready 영향 없음). fpmap 은 API가 모르므로 `GLASSPIPE_FPMAP_ID`(전역) 또는 고사실별 매핑 파일로 지정하고, Locator 검증이 맞지 않으면 UNAVAILABLE.
 
 ## 공통 계약 버전
 

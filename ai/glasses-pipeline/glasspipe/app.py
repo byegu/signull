@@ -197,8 +197,13 @@ def _default_sink(cfg: GlasspipeConfig) -> EventSink:
 
 
 def _default_context(cfg: GlasspipeConfig) -> ContextProvider:
-    from .context import provider_from_config
+    from .context import ServiceContextProvider, load_fpmap_map, provider_from_config
 
+    if cfg.context_source == "api":
+        fmap = load_fpmap_map(cfg.fpmap_map_file) if cfg.fpmap_map_file else {}
+        return ServiceContextProvider(cfg.api_base_url, cfg.api_token, poll_s=cfg.context_poll_s,
+                                      timeout_s=min(cfg.sink_timeout_s, 5.0), fpmap_by_room=fmap,
+                                      default_fpmap=cfg.fpmap_id)
     return provider_from_config(cfg.context_file)
 
 
@@ -498,6 +503,9 @@ class Engine:
         except Exception as e:  # noqa: BLE001
             jlog(logging.WARNING, "sink_close_error", reason=e.__class__.__name__)
         self.revisions.close()
+        cclose = getattr(self.context, "close", None)
+        if callable(cclose):
+            cclose()
         close = getattr(self.tracker, "close", None)
         if callable(close):
             try:
@@ -527,8 +535,12 @@ class Engine:
                 reload()
         active = {r.room_session_id: r for r in self.context.rooms()}
         for rsid in list(self._rooms):
-            if rsid not in active or active[rsid] != self._rooms[rsid].room:
+            if rsid not in active:            # 목록에서 빠짐(세션 종료). 세션 교체는 rsid 가 달라 여기로 온다
                 self._drop_room(rsid)
+            elif active[rsid] != self._rooms[rsid].room:   # 같은 세션의 구성 변경(센서·배치) → 맵만 다시 대조
+                st = self._rooms[rsid]
+                self._control.append(("reconfigure", rsid, 0, st))
+                st.room = active[rsid]
         if not self.detector.ready:
             self.counters["ticks_detector_not_ready"] += 1
         else:
@@ -537,6 +549,7 @@ class Engine:
                 st = self._rooms.get(rsid)
                 if st is None:
                     st = self._rooms[rsid] = _RoomState(room)
+                    self.counters["rooms_started"] += 1
                     self._load_locator(st)
                 self._schedule(st, hop, keep)
         if now - self._last_status_log >= self.cfg.status_log_interval_s:
@@ -593,14 +606,30 @@ class Engine:
         t_ms = (st.last_end_ms if st is not None and st.last_end_ms is not None else self._wall_ms())
         self._control.append(("end_session", rsid, t_ms, st))
         jlog(logging.INFO, "room_dropped", room_session_id=rsid)
+        drop = getattr(self.source, "drop_room", None)
+        if callable(drop):  # 버퍼 정리는 tracker 종료 뒤에 해도 되므로 바로(추론 스레드는 남은 작업만 처리)
+            try:
+                drop(rsid)
+            except Exception as e:  # noqa: BLE001
+                jlog(logging.WARNING, "source_drop_room_error", reason=e.__class__.__name__)
 
     def _run_control(self) -> None:
         while self._control:
             op, rsid, t_ms, st = self._control.popleft()
+            if op == "reconfigure":
+                old = st.locator
+                if old is not None:
+                    for tr in self.tracker.live_tracks(rsid):
+                        old.forget(tr.track_id)
+                self._load_locator(st)
+                self.counters["rooms_reconfigured"] += 1
+                continue
             try:
                 for te in self.tracker.end_session(rsid, t_ms) or []:
                     self.counters["track_expired"] += 1
                     self._forget_track(st, te.track)
+                self.counters["rooms_ended"] += 1
+                self._live_tracks = len([t for t in self.tracker.live_tracks() if not t.expired])
             except Exception as e:  # noqa: BLE001
                 jlog(logging.WARNING, "tracker_end_session_error", reason=e.__class__.__name__)
 
@@ -658,7 +687,7 @@ class Engine:
                 if te.kind is TrackEventKind.CREATED:
                     self._created_here.add(te.track.track_id)
                 jlog(logging.INFO, "alert", kind=te.kind.value, track_id=te.track.track_id, room_session_id=rsid)
-        self._live_tracks = len(tracks)
+        self._live_tracks = len([t for t in self.tracker.live_tracks() if not t.expired])  # 전체 고사실 합
         if not tracks:
             return
         if st is not None and st.locator is None:
@@ -827,6 +856,8 @@ class Engine:
                 "inference_ms": _pct(self._infer_ms), "queue_wait_ms": _pct(self._queue_wait_ms),
                 "inference_errors": self.counters["inference_errors"], "last_inference_error": self._last_infer_error,
                 "detections": self.counters["detections"], "live_tracks": self._live_tracks,
+                "rooms_started": self.counters["rooms_started"], "rooms_ended": self.counters["rooms_ended"],
+                "rooms_reconfigured": self.counters["rooms_reconfigured"],
                 "events_built": self.counters["events_built"], "events_unchanged": self.counters["events_unchanged"],
                 "seat_unmapped": self.counters["seat_unmapped"],
                 "track_events": {k[6:]: v for k, v in self.counters.items() if k.startswith("track_")},
