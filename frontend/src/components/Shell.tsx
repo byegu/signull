@@ -12,6 +12,7 @@ import { SERVICE_API, hasServiceToken } from '../api/service';
 import { proctorHome } from '../api/proctorHome';
 import { useVideoWorkflow } from '../app/videoWorkflow';
 import { AlertSoundToggle, ProctorAlertListener } from '../app/proctorAlerts';
+import { ProctorRelayBell } from './ProctorRelayBell';
 
 function HomeIcon() {
   return (
@@ -238,6 +239,9 @@ export function LogoutDialog({ open, onClose }: { open: boolean; onClose: () => 
 const WEEK = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
 
 export function Page({ crumbs, children, className = '' }: { crumbs: string[]; children: ReactNode; className?: string }) {
+  const { user } = useAuth();
+  // 서버 계정 감독관에게만 본부 전달 알림 종을 둔다
+  const bell = user?.role === 'proctor' && SERVICE_API && hasServiceToken() && user.subjectId ? <ProctorRelayBell operatorId={user.subjectId} roomIds={user.roomIds ?? []} /> : null;
   const now = new Date();
   const date = `${WEEK[now.getDay()]} · ${now.getFullYear()}.${String(now.getMonth() + 1).padStart(2, '0')}.${String(now.getDate()).padStart(2, '0')}`;
   const last = crumbs[crumbs.length - 1];
@@ -247,7 +251,10 @@ export function Page({ crumbs, children, className = '' }: { crumbs: string[]; c
         <div className="crumbs">
           {crumbs.slice(0, -1).join(' / ')} /<b>{last}</b>
         </div>
-        <span className="topbar-date">{date}</span>
+        <div className="topbar-right">
+          <span className="topbar-date">{date}</span>
+          {bell}
+        </div>
       </header>
       <main className={`page ${className}`}>{children}</main>
     </>

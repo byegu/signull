@@ -24,7 +24,7 @@ import org.testcontainers.junit.jupiter.*;
 @SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT,properties={
     "auth.jwt.secret-base64=dGVzdC1vbmx5LWtleS1tdXN0LW5vdC1iZS11c2VkLWluLXByb2R1Y3Rpb24=",
     "auth.jwt.access-token-ttl=PT5M","control.service-token=test-only-analysis-service-key-32-bytes-minimum",
-    "control.dispatch-enabled=false"})
+    "control.dispatch-enabled=false","control.apply-without-analysis=false"})
 @Import(LifecycleApiIntegrationTest.TimeConfig.class)
 class LifecycleApiIntegrationTest {
     static final String SERVICE="test-only-analysis-service-key-32-bytes-minimum";
@@ -42,7 +42,7 @@ class LifecycleApiIntegrationTest {
         var server=com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress(java.net.InetAddress.getLoopbackAddress(),0),0);
         server.createContext("/internal/v1/sessions/",x->{bodies.add(new String(x.getRequestBody().readAllBytes(),java.nio.charset.StandardCharsets.UTF_8));keys.add(x.getRequestHeaders().getFirst("Authorization"));x.sendResponseHeaders(202,-1);x.close();});server.start();
         try(var client=java.net.http.HttpClient.newHttpClient()) {
-            var props=new ControlProperties(4,Duration.ofSeconds(30),Duration.ofMinutes(5),Duration.ofSeconds(10),Duration.ofSeconds(30),Duration.ofSeconds(5),Duration.ofSeconds(2),Duration.ofSeconds(5),Duration.ofSeconds(10),Duration.ofSeconds(30),3,false,"http://localhost:"+server.getAddress().getPort(),SERVICE,SERVICE);
+            var props=new ControlProperties(4,Duration.ofSeconds(30),Duration.ofMinutes(5),Duration.ofSeconds(10),Duration.ofSeconds(30),Duration.ofSeconds(5),Duration.ofSeconds(2),Duration.ofSeconds(5),Duration.ofSeconds(10),Duration.ofSeconds(30),3,false,"http://localhost:"+server.getAddress().getPort(),SERVICE,SERVICE,true);
             var worker=new CommandDispatcher(jdbc,transactions,props,clock,client);
             assertThat(worker.dispatchOnce()).isTrue();assertThat(worker.dispatchOnce()).isTrue();assertThat(worker.dispatchOnce()).isFalse();
             state(1,"STARTING");assertThat(keys).containsOnly("Bearer "+SERVICE);assertThat(bodies).hasSize(2);
@@ -168,7 +168,7 @@ class LifecycleApiIntegrationTest {
     @Test void staleLeaseIsRecoveredAndAckTimeoutFailureCanBeExplicitlyRequeued() throws Exception {
         prepare(1);prepare(2);var start=start();
         db.update("UPDATE session_control_command SET state='WAITING_ACK',attempts=3,round_attempts=3,lease_id=CAST(? AS uuid),lease_until=?,next_attempt_at=?",UUID.randomUUID().toString(),clock.instant().atOffset(ZoneOffset.UTC),clock.instant().atOffset(ZoneOffset.UTC));
-        var props=new ControlProperties(4,Duration.ofSeconds(30),Duration.ofMinutes(5),Duration.ofSeconds(10),Duration.ofSeconds(30),Duration.ofSeconds(5),Duration.ofSeconds(2),Duration.ofSeconds(5),Duration.ofSeconds(10),Duration.ofSeconds(30),3,false,"http://localhost:1",SERVICE,SERVICE);
+        var props=new ControlProperties(4,Duration.ofSeconds(30),Duration.ofMinutes(5),Duration.ofSeconds(10),Duration.ofSeconds(30),Duration.ofSeconds(5),Duration.ofSeconds(2),Duration.ofSeconds(5),Duration.ofSeconds(10),Duration.ofSeconds(30),3,false,"http://localhost:1",SERVICE,SERVICE,true);
         try(var client=java.net.http.HttpClient.newHttpClient()){
             var worker=new CommandDispatcher(jdbc,transactions,props,clock,client);assertThat(worker.dispatchOnce()).isTrue();assertThat(worker.dispatchOnce()).isTrue();assertThat(worker.dispatchOnce()).isFalse();
         }
@@ -232,7 +232,7 @@ class LifecycleApiIntegrationTest {
             assertThat(db.queryForObject("SELECT attempts FROM session_control_command WHERE command_id=CAST(? AS uuid)",Integer.class,child.path("commandId").asText())).isEqualTo(2);assertThat(worker.dispatchOnce()).isFalse();
         }finally{server.stop(0);}
     }
-    ControlProperties workerPolicy(com.sun.net.httpserver.HttpServer server){return new ControlProperties(4,Duration.ofSeconds(30),Duration.ofMinutes(5),Duration.ofSeconds(10),Duration.ofSeconds(30),Duration.ofSeconds(5),Duration.ofSeconds(2),Duration.ofSeconds(5),Duration.ofSeconds(10),Duration.ofSeconds(30),3,false,"http://localhost:"+server.getAddress().getPort(),SERVICE,SERVICE);}
+    ControlProperties workerPolicy(com.sun.net.httpserver.HttpServer server){return new ControlProperties(4,Duration.ofSeconds(30),Duration.ofMinutes(5),Duration.ofSeconds(10),Duration.ofSeconds(30),Duration.ofSeconds(5),Duration.ofSeconds(2),Duration.ofSeconds(5),Duration.ofSeconds(10),Duration.ofSeconds(30),3,false,"http://localhost:"+server.getAddress().getPort(),SERVICE,SERVICE,true);}
     @Test void concurrentGlobalReportIdReuseAcrossSessionsIsConflictRatherThanServerError() throws Exception {
         prepare(1);prepare(2);
         db.execute("INSERT INTO exam(exam_id,organization_id,name,exam_date,status) VALUES(3,1,'병렬 시험',CURRENT_DATE,'READY')");

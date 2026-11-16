@@ -974,6 +974,8 @@ SENSOR_BRIDGE_MQTT_PASSWORD=...       # 브로커 비밀번호 파일의 sensor-
 CONTROL_SERVICE_TOKEN=...             # 32자 이상. 아래를 읽어 주세요
 ```
 
+**교시 종료 방식(S15P31B104-217).** `CONTROL_ANALYSIS_BASE_URL` 이 비어 있으면 api 는 교시 종료를 분석 서버 확인 없이 바로 적용하고(기본 `CONTROL_APPLY_WITHOUT_ANALYSIS=true`), 기동 로그에 WARN 을 남깁니다. 지금 dev·prod 모두 분석 서버가 없어 이 상태가 맞습니다. 분석 서버를 붙이는 날에는 `.env` 에 `CONTROL_ANALYSIS_BASE_URL`·`CONTROL_OUTBOUND_TOKEN` 을 넣고 api 를 다시 띄운 뒤, 기동 로그에 그 WARN 이 없는지 확인합니다. 종료는 되돌릴 수 없으므로 주소를 빠뜨리지 않게 이 확인을 배포 점검에 넣습니다([교시 제어](period-control-api.md)).
+
 **`CONTROL_SERVICE_TOKEN` 은 새로 만드는 값입니다.** 2026-11-13 확인 결과 dev·prod `.env`,
 서버 `compose.yaml`, 떠 있는 api 컨테이너 어디에도 없었습니다 (`.env.example:18` 의 빈 줄과
 헷갈리기 쉽습니다). `application.yml` 의 기본값이 빈 문자열이라 **없어도 api 는 뜨지만**

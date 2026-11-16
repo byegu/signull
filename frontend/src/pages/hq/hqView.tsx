@@ -1,8 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { ExamPeriod, RoomCloud, RoomLayout } from '../../api';
 import {
-  acknowledgeEvent, eventActions, loadHqOverview, roomCloud, roomEvents, roomView, sessionEvents, stopPeriod,
-  FIELD_RESULTS, type FieldResult, type HqEvent, type HqEventAction, type HqOverview, type HqPeriod,
+  acknowledgeEvent, eventActions, isRelay, loadHqOverview, roomCloud, roomEvents, roomView, sessionEvents, stopPeriod,
+  FIELD_RESULTS, RELAY_NOTE, type FieldResult, type HqEvent, type HqEventAction, type HqOverview, type HqPeriod,
 } from '../../api/hq';
 import { fromRoom04, hasServiceToken, sensorPlacements } from '../../api/service';
 import { useAuth } from '../../app/authContext';
@@ -33,16 +33,17 @@ export interface HqView {
   activeTime: string;
   rooms: HqRoom[];
   incidents: HqIncident[];
+  /** 지금 교시(종료할 교시)의 세션. 종료 확인 창의 미처리 수를 이 교시 사건으로만 센다 */
+  periodSessionIds: string[];
+  /** 지금 교시의 예정 시작 시각(ms). 시작 전 교시는 종료할 수 없다(서버 PERIOD_NOT_STARTED) */
+  periodStartsAt: number | null;
   ended: boolean;
-  /** 결과 기록을 서버에 남길 수 있는지. 현장 결과 정책 미정(409)이라 지금은 false */
-  canSaveResults: boolean;
   summaryLink: string;
   room(roomId: string): HqRoom;
   loadPlan(roomId: string): Promise<PlanRoom>;
   deliver(incidentId: string): Promise<void>;
   redeliver(incidentId: string): Promise<void>;
-  record(incidentId: string, result: IncidentResult, memo: string): Promise<void>;
-  revise(incidentId: string): Promise<void>;
+  /** 교시 종료. 본부는 결과를 직접 기록하지 않고, 감독관이 보낸 현장 결과가 사건과 보고서에 들어간다 */
   endPeriod(): Promise<void>;
 }
 
@@ -70,8 +71,10 @@ const hhmmss = (iso: string) => new Intl.DateTimeFormat('en-GB', { timeZone: KST
 /** "1교시 국어" → "국어". 교시 이름이 "1교시"뿐이면 빈 문자열 */
 const subjectOf = (name: string) => name.replace(/^\s*\d+\s*교시\s*/, '').trim();
 const periodLabel = (p: Pick<HqPeriod, 'periodNo' | 'name'>) => (subjectOf(p.name) ? `${p.periodNo}교시 ${subjectOf(p.name)}` : `${p.periodNo}교시`);
-/** 본부가 현장 전달을 기록한 확인 메모의 머리말. 같은 사건의 다음 확인부터는 재전달로 센다 */
-export const RELAY_NOTE = '현장 전달';
+export { RELAY_NOTE };
+/** 서버 현장 결과 → 화면 결과 */
+const RESULT: Record<FieldResult, IncidentResult> = { DEVICE_FOUND: 'found', NO_DEVICE: 'false_positive', INCONCLUSIVE: 'hold' };
+const FIELD_ROLES: Record<string, string> = { PROCTOR: '감독관', HALLWAY: '복도 감독관', HQ: '본부', ORG: '본부' };
 
 interface ServerHqData {
   overview: HqOverview;
@@ -100,11 +103,11 @@ async function loadServerHq(wanted: string | null, signal: AbortSignal): Promise
   const overview = await loadHqOverview((exams) => pickExam(exams, wanted), '', signal);
   const examId = overview.exam?.examId ?? null;
   const period = activePeriod(overview.exam?.periods ?? []);
-  // 진행 중인 교시면 그 교시 세션의 사건, 아니면 고사실마다 서버가 고른 현재 세션의 사건.
-  // 서버는 진행 중 세션이 없으면 가장 최근 세션에 사건을 저장하므로, 시험 전에는 화면의 교시 대신 서버 규칙으로 읽는다
-  const live = period && LIVE_PERIOD.has(period.status) ? period : null;
-  const events = (await Promise.all(live
-    ? live.sessions.map((session) => sessionEvents(session.sessionId, signal))
+  // 시험의 모든 교시 세션 사건을 읽는다. 교시가 끝난 뒤에도 남은(미처리) 사건을 보고, 지금 교시 사건과 함께 처리한다.
+  // 세션이 아직 없는 시험은 고사실마다 서버가 고른 현재 세션으로 읽는다
+  const sessions = (overview.exam?.periods ?? []).flatMap((p) => p.sessions);
+  const events = (await Promise.all(sessions.length
+    ? sessions.map((session) => sessionEvents(session.sessionId, signal))
     : overview.rooms.map((room) => roomEvents(room.roomId, signal)))).flat();
   const actions = Object.fromEntries(await Promise.all(events.map(async (event) => [event.eventId, await eventActions(event.eventId, signal)] as const)));
   return { overview, examId, period, events, actions };
@@ -120,19 +123,28 @@ export function toServerRooms(overview: HqOverview): HqRoom[] {
   }));
 }
 
-/** 서버 사건 → 화면 사건. 확인 기록이 있으면 현장 전달 대기, 서버가 CLOSED면 종결로 본다. 신호 상세는 아직 없어 null */
+/**
+ * 서버 사건 → 화면 사건. 본부 전달이 있으면 현장 확인 대기, 감독관 현장 결과(FIELD_RESULT)가 오거나 서버가 CLOSED면 종결로 본다.
+ * 결과는 본부가 기록하지 않고 감독관이 보낸 마지막 현장 결과를 그대로 쓴다. 신호 상세는 아직 없어 null
+ */
 export function toServerIncident(event: HqEvent, actions: HqEventAction[], room: HqRoom | undefined): HqIncident {
   const candidates = (event.seatCandidates ?? []).flatMap((c) => c.seatLabel
     ? [{ seatLabel: c.seatLabel, pct: Math.round(Math.max(0, Math.min(100, typeof c.score === 'number' ? (c.score <= 1 ? c.score * 100 : c.score) : 0))) }]
     : []);
   const seatLabel = candidates[0]?.seatLabel ?? '';
   // 본부 확인 중 현장 전달 메모로 남긴 것만 전달로 센다
-  const delivered = actions.filter((a) => a.actionType === 'HQ_ACK' && a.note?.startsWith(RELAY_NOTE)).at(-1);
-  const closed = event.status === 'CLOSED';
+  const delivered = actions.filter(isRelay).at(-1);
+  const field = actions.filter((a) => a.actionType === 'FIELD_RESULT').at(-1);
+  const fieldResult = (field?.result ?? event.fieldResult) as FieldResult | null;
+  // 마지막 전달 뒤 감독관이 "확인했어요"를 누르면 응답한 것으로 보고 재전달을 묻지 않는다
+  // 서버가 기록 순서(actionId 오름차순)로 주므로 배열 위치로 전달 뒤인지 본다(기기 시계 actedAt 은 어긋날 수 있다)
+  const acked = actions.slice(delivered ? actions.lastIndexOf(delivered) : 0).filter((a) => a.actionType === 'PROCTOR_ACK').at(-1);
+  const closed = event.status === 'CLOSED' || Boolean(fieldResult);
   const steps: IncidentStep[] = actions.map((a) => ({ at: hhmmss(a.actedAt), title: ACTION[a.actionType] ?? a.actionType, detail: [a.result && (FIELD_RESULTS[a.result as FieldResult] ?? a.result), a.note].filter(Boolean).join(' · ') }));
   const place = seatLabel ? `${seatLabel}번 좌석 주변` : '위치 추정 전';
   return {
     incidentId: event.eventId,
+    sessionId: event.sessionId,
     roomId: event.roomId,
     kind: SEVERITY[event.severity] ?? 'suspect',
     title: event.message ?? (seatLabel ? `${seatLabel}번 좌석 주변에서 미등록 무선 신호` : '미등록 무선 신호'),
@@ -144,7 +156,11 @@ export function toServerIncident(event: HqEvent, actions: HqEventAction[], room:
     message: `${room?.label ?? '고사실'} ${place} 미등록 무선 기기 의심. 감독관과 함께 확인 바랍니다.`,
     deliveredAt: delivered ? hhmmss(delivered.actedAt) : undefined,
     deliveredAtMs: delivered ? Date.parse(delivered.actedAt) : undefined,
-    closedAt: closed ? hhmmss(event.lastObservedAt) : undefined,
+    closedAt: closed ? hhmmss(field?.actedAt ?? event.lastObservedAt) : undefined,
+    result: fieldResult ? RESULT[fieldResult] : undefined,
+    memo: field?.note ?? undefined,
+    respondedBy: field ? [FIELD_ROLES[field.actor?.role ?? ''], field.actor?.name].filter(Boolean).join(' ') || undefined : undefined,
+    ackedAt: acked ? hhmmss(acked.actedAt) : undefined,
     steps,
   };
 }
@@ -184,8 +200,9 @@ function ServerHqView({ organizationId, userKey, children }: { organizationId: s
       activeLabel: period ? periodLabel(period) : '',
       activeTime: period ? `${hhmm(period.scheduledStart)} – ${hhmm(period.scheduledEnd)}` : '',
       rooms, incidents,
+      periodSessionIds: period?.sessions.map((s) => s.sessionId) ?? [],
+      periodStartsAt: period ? Date.parse(period.scheduledStart) : null,
       ended: period?.status === 'ENDED',
-      canSaveResults: false,
       summaryLink: period ? summaryLink(period.periodNo) : '/hq/reports',
       room: (roomId) => rooms.find((room) => room.roomId === roomId) ?? fallbackRoom,
       loadPlan: async (roomId) => {
@@ -197,8 +214,6 @@ function ServerHqView({ organizationId, userKey, children }: { organizationId: s
       },
       deliver: (id) => act(() => acknowledgeEvent(id, organizationId, deliveryNote(id, false))),
       redeliver: (id) => act(() => acknowledgeEvent(id, organizationId, deliveryNote(id, true))),
-      record: async () => { throw new Error('현장 결과 기록은 서버 정책이 정해지기 전이라 저장할 수 없어요.'); },
-      revise: async () => { throw new Error('결과 정정은 서버 정책이 정해지기 전이라 저장할 수 없어요.'); },
       endPeriod: () => act(async () => { if (!period) throw new Error('종료할 교시가 없어요'); await stopPeriod(period.periodId); }),
     };
   }, [data, query.error, refresh, act, organizationId]);

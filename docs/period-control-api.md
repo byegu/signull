@@ -39,6 +39,17 @@ STOP은 state=STOPPING, generation 증가, effectiveAt을 추가합니다. 같�
 
 GET command data는 `{receipt:{위 최초 영수증},sessions:[{sessionId,commandId,generation,state,attempts,errorCode?}]}`입니다. state는 QUEUED/WAITING_ACK/APPLIED/FAILED/SUPERSEDED 중 하나이며 세션 state와 다릅니다. 내부 payload/actor/인증키는 반환하지 않습니다. 알림 연동 없이 조회로 확인 가능합니다.
 
+## 분석 서버가 없는 환경 (S15P31B104-217)
+
+`control.analysis-base-url`이 비어 있고 `control.apply-without-analysis`(기본 `true`, 환경변수 `CONTROL_APPLY_WITHOUT_ANALYSIS`)가 켜져 있으면 STOP을 접수와 동시에 적용합니다. 지금 개발·운영 서버가 이 상태입니다.
+
+- 시작 명령을 적용할 분석 서버가 없으므로 `PREPARING`·`READY`·`STARTING`·`RUNNING`·`STOPPING` 교시를 모두 종료할 수 있고, 새 제어 계약으로 시작하지 않은 세션도 이관 없이 끝냅니다.
+- 다만 **시작하지 않은(`PREPARING`·`READY`) 교시가 예정 시작 전이면 409 `SESSION_STATE_CONFLICT`(`PERIOD_NOT_STARTED`)** 로 거부합니다. 시작 명령을 받은 교시(`STARTING` 이후)는 예정 시각과 상관없이 끝낼 수 있습니다. 앞 교시를 끝낸 직후 다음 교시를 잘못 눌러 탐지 전에 잠그지 않게 합니다. 본부 화면도 예정 시작 전에는 시험 종료 버튼을 막습니다.
+- 이 모드로 뜨면 기동 로그에 WARN을 남깁니다. 운영에서 `CONTROL_ANALYSIS_BASE_URL`이 빠진 실수를 알아채기 위해서입니다.
+- 끝나지 않은 세션을 `ENDED`로 바꾸고 `ended_at`을 접수 시각으로 둡니다(이미 `STOPPING`이던 세션은 처음 종료 시각 유지). 시작 시각이 없는 세션은 교시 예정 시작 시각(종료보다 늦으면 종료 시각)을 `started_at`으로 남겨 보고서 시간 범위가 비지 않게 합니다. 실제 장비 시작 시각이 아니며, 이렇게 끝난 세션은 `control_json.lifecycle.appliedBy`와 세션 명령 `result_json.appliedBy`가 `SERVICE_WITHOUT_ANALYSIS`라 구분할 수 있습니다. 세션 명령은 `APPLIED`로 저장하고 `result_json.appliedBy=SERVICE_WITHOUT_ANALYSIS`를 남겨 전송·재시도 대상에서 뺍니다.
+- 응답 영수증의 `state`와 세션 `state`는 `ENDED`입니다. 교시·시험 상태를 다시 계산하고, 고사실마다 [종료 보고서](report-api.md)를 만듭니다.
+- 분석 서버 주소를 설정하면 아래 기존 흐름(분석 결과 ACK 뒤 ENDED)으로 돌아갑니다. 그때도 STOP이 `APPLIED`되면 종료 보고서를 자동으로 만듭니다.
+
 ## 상태 전이
 
 - READY → STARTING: START 영속 접수.
@@ -47,7 +58,7 @@ GET command data는 `{receipt:{위 최초 영수증},sessions:[{sessionId,comman
 - STOPPING → ENDED: APPLIED STOP. 모든 방이 적용돼야 교시 ENDED.
 - FAILED 명령은 세션을 RUNNING/ENDED로 바꾸지 않습니다. 이전 generation의 ACK는 무시합니다.
 
-START는 신선한 동일 구성/기준선 증거와 전 방 READY를 요구합니다. 같은 방의 다른 활성 교시가 있으면409입니다. 종료는 서버 접수 시각을 논리적 cutoff로 고정하며 실제 장비의 물리적 정지 시각과 구별합니다. 사건/리포트를 자동 변경하지 않습니다.
+START는 신선한 동일 구성/기준선 증거와 전 방 READY를 요구합니다. 같은 방의 다른 활성 교시가 있으면409입니다. 종료는 서버 접수 시각을 논리적 cutoff로 고정하며 실제 장비의 물리적 정지 시각과 구별합니다. 사건은 자동 변경하지 않고, 세션이 `ENDED`가 되면 종료 보고서를 자동으로 만듭니다.
 
 ## 오류
 
@@ -55,7 +66,7 @@ START는 신선한 동일 구성/기준선 증거와 전 방 READY를 요구합�
 - 401 AUTH_REQUIRED, 403 ACCESS_DENIED: 현재 권한 재검사를 포함합니다.
 - 409 PREPARATION_INCOMPLETE: details에 periodId, operation, policyResolved=true, sessions[{sessionId,blockers}]를 반환합니다. JSON valid=true나 임의 READY만으로 우회할 수 없습니다.
 - 409 COMMAND_PAYLOAD_CONFLICT: 같은 UUID의 다른 요청/상충 결과.
-- 409 SESSION_STATE_CONFLICT: NO_SESSIONS, EXAM_ENDED, START_NOT_ALLOWED, STOP_NOT_ALLOWED, STOP_ALREADY_REQUESTED, CONTEXT_CHANGED, ROOM_IN_USE, COMMAND_NOT_FOUND, COMMAND_SUPERSEDED, COMMAND_RESULT_FINAL, VERSION_EXHAUSTED 등.
+- 409 SESSION_STATE_CONFLICT: NO_SESSIONS, EXAM_ENDED, PERIOD_NOT_STARTED(분석 서버 없는 환경), START_NOT_ALLOWED, STOP_NOT_ALLOWED, STOP_ALREADY_REQUESTED, CONTEXT_CHANGED, ROOM_IN_USE, COMMAND_NOT_FOUND, COMMAND_SUPERSEDED, COMMAND_RESULT_FINAL, VERSION_EXHAUSTED 등.
 - 409 POLICY_UNRESOLVED + policy=LEGACY_CONTROL_MIGRATION: 새 계약으로 시작되지 않은 레거시 세션의 종료 이관이 필요합니다.
 
 retry는 현재 generation의 전송/ACK 타임아웃 FAILED만 재큐잉합니다. 분석이 확정한 FAILED는 결과를 뒤집지 않습니다. 이미 진행/적용 중인 명령은 중복 전송하지 않고 현재 상태를 반환합니다. STOPPING에 새 UUID STOP을 추가하지 말고 최초 UUID 조회/재시도를 사용합니다.

@@ -114,6 +114,36 @@ export class ServerEventParser implements SignalParser {
   }
 }
 
+/** 사건에 조치가 기록됐다는 서버 메시지(ACTION_RECORDED). 본부 전달·감독관 확인·현장 결과를 화면이 바로 알게 한다 */
+export interface ActionNotice {
+  eventId: string;
+  roomId: string;
+  roomName: string | null;
+  examId: string | null;
+  actionType: string;
+  result: string | null;
+  note: string | null;
+  actedAt: string | null;
+  actorRole: string | null;
+  actorName: string | null;
+}
+
+const str = (value: unknown) => (typeof value === 'string' && value ? value : null);
+
+/** ACTION_RECORDED 메시지를 읽는다. 다른 메시지거나 형식이 틀리면 null. 형식은 docs/event-stream-sse.md */
+export function parseActionNotice(raw: unknown): ActionNotice | null {
+  if (!raw || typeof raw !== 'object' || (raw as { type?: unknown }).type !== 'ACTION_RECORDED') return null;
+  const { event, action } = raw as { event?: Record<string, unknown>; action?: Record<string, unknown> };
+  if (!event || typeof event !== 'object' || !action || typeof action !== 'object') return null;
+  const eventId = str(event.eventId), roomId = str(event.roomId), actionType = str(action.actionType);
+  if (!eventId || !roomId || !actionType) return null;
+  const actor = action.actor && typeof action.actor === 'object' ? action.actor as Record<string, unknown> : {};
+  return {
+    eventId, roomId, actionType, roomName: str(event.roomName), examId: str(event.examId),
+    result: str(action.result), note: str(action.note), actedAt: str(action.actedAt), actorRole: str(actor.role), actorName: str(actor.name),
+  };
+}
+
 /** text/event-stream 조각을 이어 붙인 문자열에서 완성된 이벤트의 data 만 꺼낸다. 덜 온 끝부분은 rest 로 돌려준다 */
 export function readSseFrames(buffer: string): { data: string[]; rest: string } {
   const frames = buffer.replace(/\r\n/g, '\n').split('\n\n');
@@ -213,6 +243,7 @@ export class InMemorySignalSource implements SignalSource {
 export class ProctorAlertCenter {
   private readonly latest = new Map<string, SignalAlert>();
   private readonly listeners = new Set<SignalAlertListener>();
+  private readonly actionListeners = new Set<(notice: ActionNotice) => void>();
   private disconnect: (() => void) | null = null;
 
   /** roomIds 가 null 이면 모든 고사실 (목업 감독관은 배정 정보가 없다) */
@@ -236,8 +267,20 @@ export class ProctorAlertCenter {
     return () => void this.listeners.delete(listener);
   }
 
-  /** 원본 한 건을 처리한다. 알림으로 넘겼으면 그 알림, 걸렀으면 null */
+  /** 조치 기록(ACTION_RECORDED)을 받는다. 신호 알림과 따로 다룬다 */
+  onAction(listener: (notice: ActionNotice) => void) {
+    this.actionListeners.add(listener);
+    return () => void this.actionListeners.delete(listener);
+  }
+
+  /** 원본 한 건을 처리한다. 알림으로 넘겼으면 그 알림, 걸렀으면 null. 조치 기록은 onAction 구독자에게만 넘기고 null */
   receive(raw: unknown): SignalAlert | null {
+    const notice = parseActionNotice(raw);
+    if (notice) {
+      // 조치 기록은 같은 사건의 새 신호가 아니다. 신호 알림으로 다시 띄우지 않는다
+      if (!this.roomIds || this.roomIds.includes(notice.roomId)) this.actionListeners.forEach((listener) => listener(notice));
+      return null;
+    }
     const alert = this.parser.parse(raw);
     if (!alert) {
       // 형식이 안 맞으면 알림이 안 뜨는 것으로만 보이므로 원인을 콘솔에 남긴다
