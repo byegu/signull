@@ -1,0 +1,42 @@
+# 안경 탐지 파이프라인 통합 — 조정 결정 기록 (메인)
+
+- 작성일: 2026-11-16, 관련 이슈: S15P31B104-213
+- 근거: [01-pipeline-design.md](01-pipeline-design.md)(P1), [02-deploy-design.md](02-deploy-design.md)(P2)
+- 이 문서의 값은 **구현용 잠정 기본값**입니다. 팀 확정이 아니며 모두 설정으로 바꿀 수 있게 구현합니다.
+
+## 공통 계약 버전
+
+- `gp-1` = 01 문서 §4~§6 + 아래 조정. 계약 코드는 `ai/glasses-pipeline/glasspipe/contract/` (단일 소유: I1). 변경은 메인을 거쳐 `gp-1.x`로 올립니다.
+
+## P1·P2 충돌 조정
+
+| 항목 | P1 | P2 | 결정 |
+|---|---|---|---|
+| 코드 위치 | 신규 `ai/glasses-pipeline/`(glasspipe), bledetect는 라이브러리 | `ai/ble-detect/` 안에 serve 추가 | **P1 채택**. `ai/ble-detect/`는 수정하지 않음(비교 실험 코드 보존) |
+| Dockerfile·이미지 | `infra/glasses-analyzer/` | ai/ble-detect 안 | `infra/glasses-analyzer/Dockerfile` (I5). python:3.10-slim + libgomp1, torch 제외, 서버 로컬 빌드 |
+| Compose 서비스 | glasses-analyzer | profile `ble-detect` | 서비스명 `glasses-analyzer`, profile `glasses`, deploy.sh 조건부 기동(기본 꺼짐), 호스트 포트 없음 |
+| 모델 공급 | `bundles/detect/<id>/` | `/srv/signull/<env>/ble-detect/models/<id>/` 읽기 전용 마운트 | 호스트 `/srv/signull/<env>/glasses/bundles/{detect,fpmap}/`, `.env`에 번들 ID·manifest sha256 고정. 이미지에 넣지 않음. 번들은 Git에 커밋하지 않음 |
+| 상태 엔드포인트 | app.py health | /healthz /readyz /status | P2의 세 가지. readiness = 모델 검증 통과 + MQTT 연결 + sink 준비. 관측 없음은 not-ready 아님 |
+
+## 미정 항목의 잠정 처리 (임의 확정 금지)
+
+- 세션 문맥(START/STOP 명령 수신부)은 AGENTS.md상 미정 → `ContextProvider` 인터페이스만 두고, 구현체는 **정적 설정 파일**(observer→room→session 매핑, 명시적으로 설정해야만 동작) 하나. 명령 수신부는 구현하지 않음.
+- 관측 보관 길이: 기준 문서 "1분 정도" vs HMM lookback 120 s → 설정값, 기본 120 s(평가된 구현과 일치). 팀 확인 필요.
+- 운영 탐지 모델: 현재 `runs/lgbm/LATEST_default`를 `lab-v0` 번들로 내보내되 manifest에 `data_status=lab_experiment` 표기. 정확도 미확정.
+- 시험장 맵 없음 → 연구실 맵 `grid4_20261113_room2`는 dev 검증용. 세션 구성과 맞지 않으면 위치 `UNAVAILABLE`, `seatCandidates: null`.
+- 개발용 대체 탐지기(dummy)는 `GLASSPIPE_ALLOW_DEV_DETECTOR=true` 일 때만, `GLASSPIPE_ENV=prod`에서는 거부.
+- 사건 콜백: 기존 명세 `PUT /internal/v1/sessions/{sessionId}/events/{sourceEventId}`를 백엔드에 최소 구현(revision 단조 증가, 낮은/같은 revision 무시, 감독관 status 보존). 미정 세부(같은 revision 다른 payload, 세션 종료 경계)는 보수적으로 거부/무시하고 문서에 남김.
+- severity: 경보 ACTIVE=`SUSPICIOUS`(잠정). lateness 3 s, TTL 15분, 사건 갱신 최대 10 s 1회, backlog 버림 120 s — 잠정.
+- 주소 변경 연결: v1에서 하지 않음(새 트랙).
+
+## 세션별 소유 경로 (동시 수정 금지)
+
+| 세션 | 소유 |
+|---|---|
+| I1 | `ai/glasses-pipeline/glasspipe/contract/`, `glasspipe/ingest/`, `tests/contract/`, `tests/ingest/` (+ 초기 패키지 골격·pyproject 최초 작성 후 I5에 이관) |
+| I2 | `glasspipe/detect/`, `glasspipe/track/`, `tools/export_bundle.py`, `tests/detect/`, `tests/track/` |
+| I3 | `glasspipe/locate/`, `tools/build_fpmap.py`, `tests/locate/` |
+| I4 | `glasspipe/context/`, `glasspipe/sink/`, `glasspipe/app.py`, `glasspipe/config.py`, `glasspipe/__main__.py`, `tests/sink/`, `tests/context/`, `tests/app/` |
+| I4-BE | `backend/src/main/java/com/signull/service/event/internal/`, 해당 테스트, 필요 시 다음 번호 Flyway, `docs/event-api-contract.md`·`docs/event-stream-sse.md`의 콜백 절 |
+| I5 | `infra/glasses-analyzer/`, `infra/compose.server.yml`·`compose.local.yml` 해당 블록, `infra/deploy.sh` 조건부 기동, `infra/mosquitto/acl.server`·README 분석 계정, `.gitlab-ci.yml` 테스트 잡, `docs/infra-setup.md` 절, `ai/glasses-pipeline/pyproject.toml`·`requirements*.txt` |
+| V1 | `ai/glasses-pipeline/tests/integration/`, `tests/fixtures/`, `docs/glasses-pipeline/05-verification.md` |

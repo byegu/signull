@@ -1,0 +1,10 @@
+# 생성물: 모델 번들·맵(Git 에 넣지 않음, 00-decisions)
+bundles/
+# 분석기 상태 저장소(SQLite, GLASSPIPE_STATE_DIR 로컬 기본값)
+state/
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+__pycache__/
+*.pyc
+.pytest_cache/
