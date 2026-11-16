@@ -38,6 +38,7 @@ import { Page } from './components/Shell';
 import { AppError } from './components/AppError';
 import { HqViewProvider } from './pages/hq/hqView';
 import { ErrorState } from './components/ui';
+import { PreparationGate } from './components/PreparationGate';
 
 /**
  * 서버 계정 감독관도 목업 계정과 같은 화면을 쓴다. 서버와 아직 연동되지 않은 세팅 화면(03~05)은 목업 세션으로 동작하므로,
@@ -101,17 +102,20 @@ const router = createBrowserRouter(createRoutesFromElements(
         <Route index element={<ProctorRoute home><HomePage /></ProctorRoute>} />
         {/* 실시간 탐지: 배정 고사실만 (api/proctorHome proctorLiveRoom) */}
         <Route path="live" element={<ProctorLivePage />} />
-        <Route path="setup" element={<ProctorRoute home><SetupEntry /></ProctorRoute>} />
-        {/* 고사실 스캔은 휴대폰 영상 등록이 기본. LiDAR 스캔 파일은 따로, 사진 등록은 버튼만 내렸다 */}
-        <Route path="setup/room" element={<VideoImportPage />} />
-        <Route path="setup/room/lidar" element={<ProctorRoute><ScanImportPage /></ProctorRoute>} />
-        <Route path="setup/room/photo" element={<ProctorRoute><PhotoImportPage /></ProctorRoute>} />
-        <Route path="setup/room/video" element={<Navigate to="/setup/room" replace />} />
-        <Route path="setup/scan" element={<Navigate to="/setup/room" replace />} />
-        <Route path="setup/layout" element={<LayoutEditPage />} />
-        <Route path="setup/sensors" element={<ProctorRoute><SensorConnectPage /></ProctorRoute>} />
-        <Route path="setup/placement" element={<ProctorRoute><PlacementPage /></ProctorRoute>} />
-        <Route path="setup/detect-test" element={<ProctorRoute><DetectTestPage /></ProctorRoute>} />
+        {/* 같은 시험의 교시가 진행 중이면 서버가 준비 저장을 막으므로, 들어가기 전에 진행 중인 교시를 알린다 */}
+        <Route element={<PreparationGate />}>
+          <Route path="setup" element={<ProctorRoute home><SetupEntry /></ProctorRoute>} />
+          {/* 고사실 스캔은 휴대폰 영상 등록이 기본. LiDAR 스캔 파일은 따로, 사진 등록은 버튼만 내렸다 */}
+          <Route path="setup/room" element={<VideoImportPage />} />
+          <Route path="setup/room/lidar" element={<ProctorRoute><ScanImportPage /></ProctorRoute>} />
+          <Route path="setup/room/photo" element={<ProctorRoute><PhotoImportPage /></ProctorRoute>} />
+          <Route path="setup/room/video" element={<Navigate to="/setup/room" replace />} />
+          <Route path="setup/scan" element={<Navigate to="/setup/room" replace />} />
+          <Route path="setup/layout" element={<LayoutEditPage />} />
+          <Route path="setup/sensors" element={<ProctorRoute><SensorConnectPage /></ProctorRoute>} />
+          <Route path="setup/placement" element={<ProctorRoute><PlacementPage /></ProctorRoute>} />
+          <Route path="setup/detect-test" element={<ProctorRoute><DetectTestPage /></ProctorRoute>} />
+        </Route>
       </Route>
 
       {/* 시험장 본부 · 시험 진행과 리포트 */}

@@ -10,6 +10,7 @@ import { PREPARATION_STEPS, REGISTRATION_STEPS, preparationCard, registrationCar
 import { usedSensors } from '../lib/sensorUse';
 import { useAsync } from '../lib/useAsync';
 import { ErrorState } from '../components/ui';
+import { ResetExamStartButton } from '../components/PreparationGate';
 
 // Three.js 는 3D 를 처음 열 때만 불러온다
 const Room3D = lazy(() => import('../components/Room3D').then((m) => ({ default: m.Room3D })));
@@ -95,7 +96,7 @@ function weekday(date: string) {
 
 export function HomePage() {
   // 서버 계정은 서버의 배정 고사실·시험을, 목업 계정은 목업을 같은 화면으로 보여 준다
-  const { data: home, error } = useAsync(proctorHome);
+  const { data: home, error, reload } = useAsync(proctorHome);
   // 영상으로 등록한 교실은 실제 교실 점군을 3D 배경으로 쓴다
   const { data: cloud } = useAsync(proctorCloud);
   const [expanded, setExpanded] = useState(false);
@@ -270,12 +271,17 @@ export function HomePage() {
                 {periods.map((p) => (
                   <tr key={p.periodId} className={p.periodNo === 0 ? 'base' : undefined}>
                     <th scope="row">{p.periodNo === 0 ? '시험 전' : `${p.periodNo}교시`}</th>
-                    <td>{p.subject}</td>
+                    <td>
+                      {p.subject}
+                      {p.inProgress && <> <span className="badge badge-red">진행 중</span></>}
+                    </td>
                     <td>{p.endAt ? `${p.startAt} – ${p.endAt}` : p.startAt}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
+            {/* 진행 중인 교시가 있으면 같은 시험의 준비 저장이 막힌다. 개발 서버에서 다시 준비해 볼 수 있게 되돌리기 버튼을 둔다 */}
+            {periods.some((p) => p.inProgress) && <ResetExamStartButton examId={String(exam.examId)} onDone={() => void reload()} />}
           </section>
         </div>
       </div>
