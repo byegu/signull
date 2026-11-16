@@ -61,6 +61,11 @@ class FakeSource:
             lst = self._obs.get(rs)
             return max(o.t_host_ms for o in lst) if lst else None
 
+    def drop_room(self, rs):
+        with self._lock:
+            self._obs.pop(rs, None)
+        self.dropped_rooms = getattr(self, "dropped_rooms", []) + [rs]
+
     def mark_processed(self, rs, end_ms):
         self.processed[rs] = end_ms
 

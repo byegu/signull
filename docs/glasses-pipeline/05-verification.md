@@ -109,6 +109,37 @@ REPLAY, backlog 판정 끔(`max_lag_s=0`), 실제 수집·`lab-v0` 번들·트�
 - p95 가 첫 측정보다 높게 나온 것은 같은 노트북에서 다른 시험과 함께 돈 영향으로 보이며, EC2 값은 여전히 미측정입니다.
 - Docker 가 필요한 항목(백엔드 통합 시험, compose config, 이미지 빌드·기동)은 이번에도 skip(Docker 없음)입니다.
 
+### 2.6 세션 문맥 안 B(계약 ar-1, active-rooms 폴링) 재검증 (2026-11-16)
+
+코드 대조(백엔드 `ActiveRoomsService`/`ActiveRoomsController` ↔ `glasspipe/context/service.py` `parse_active_rooms`):
+- 응답 envelope `{"data":{"version","generatedAt","rooms":[…]},"meta":{…}}`, room 키 7개(`sessionId` `roomId` `state` `dataKind` `layoutVersion` `sensors` `startedAt`), ID 문자열, `layoutVersion` 정수 또는 null(Jackson 기본 설정이라 null 키 유지), `sensors[].enabled` 불리언 — 파서와 **일치, 불일치 없음**.
+- enabled 규칙: 스냅샷 `enabled` 불리언 → `placement.enabled` → 둘 다 없으면 true. 스냅샷에 센서 배열이 없으면 `sensor_node.placement_json.enabled == true`만 true. 파서는 `enabled is True`만 라우팅 — 일치. 백엔드 규칙 사본은 `fixtures/fake_service.py` `active_rooms_doc()`이고, 가짜 api가 `GET /internal/v1/analysis/active-rooms`를 이 함수로 응답합니다.
+- 파서는 `state`·`startedAt`·`gateway_ids`를 쓰지 않습니다(observer_id 단독 라우팅). 같은 nodeUid가 두 활성 고사실에 나오면 그 수신기는 라우팅하지 않습니다(`ambiguous_sensors`, 시험 통과).
+- 백엔드 `ActiveRoomsIntegrationTest`는 Docker가 없어 **미실행(skip)**.
+
+블랙박스 시험 `tests/integration/test_context_api.py`(11개: 통과 10, xfail 1):
+
+| 시나리오 | 결과 |
+|---|---|
+| 응답 구조·enabled·null·ID 규칙(백엔드 모양 → 파서) | 통과 |
+| 활성 고사실 센서만 처리. enabled=false 센서·목록에 없는 고사실 센서는 `unknown_receiver` | 통과 |
+| 세션 종료(목록에서 빠짐) → 트랙 만료(`track_events.expired`), 이후 사건 0건 | 통과. 종료 처리는 추론 스레드가 다음 루프(최대 약 0.5 s)에 함 |
+| 같은 고사실 sessionId 101→103 교체 → 새 세션으로 새 트랙 사건, 옛 세션 전송 없음 | 통과 |
+| 조회 503·401·형식 오류 → 직전 목록 유지, 라우팅 계속, status `last_error`·`consecutive_failures`, 401은 `auth_error`/`context_auth_error_401`, ready 무영향 | 통과(3) |
+| 프로세스 모드(`GLASSPIPE_CONTEXT_FILE` 없이 API URL만) → status context version 일치, 라우팅·unknown_receiver, 토큰 교체 시 auth_error·목록 유지, 토큰 미노출 | 통과 |
+| `/status processing.live_tracks`가 세션 종료 뒤 0이 되는가 | xfail(strict, D-06) → I4 수정 뒤 **통과**(`rooms_ended ≥ 1` 단언 추가) |
+
+전체 실행:
+
+| 명령 | 결과 |
+|---|---|
+| `GP_IT_PYTHON=<paho venv> … -m pytest tests` | 수집 272 · **통과 270 · 실패 0 · skip 1 · xfail 1**. skip은 I3 원본 비교(`GLASSPIPE_AIGLASS_ROOT` 미설정), xfail은 D-06 |
+| paho 없는 ble-detect venv | 통과 260 · skip 11 · xfail 1 |
+
+skip이 9→10으로 는 이유: 지난 라운드에 V1이 프로세스 재생 시험(`test_process_e2e.py::test_process_replay_real_recording_with_max_lag_off`)을 추가했기 때문입니다. paho가 없는 인터프리터에서는 프로세스 시험이 8→9개 skip되고, 여기에 I3 원본 비교 1개가 더해져 10입니다. 이번에 추가한 프로세스 문맥 시험까지 넣으면 paho 없이 11입니다. 제품 쪽 원인이 아니며, `GP_IT_PYTHON`을 쓰면 skip은 1입니다.
+
+D-06 수정 뒤 재실행: `GP_IT_PYTHON=<paho venv> … -m pytest tests` → 수집 273 · **통과 272 · 실패 0 · skip 1**(I3 원본 비교, `GLASSPIPE_AIGLASS_ROOT` 미설정) · xfail 0.
+
 ## 3. 결함·관찰 목록
 
 심각도: 높음(배포 차단) / 중간(기능 결함, 우회 가능) / 낮음(문서·운영 불편) / 정보.
@@ -120,6 +151,7 @@ REPLAY, backlog 판정 끔(`max_lag_s=0`), 실제 수집·`lab-v0` 번들·트�
 | D-03 | I4 (app) / I1 (계약) | 낮음 · **해결(재검증)** — 계약 gp-1.1 `Detector.alert_params`, 없으면 readyz `tracker:detector_missing_alert_params`(`test_d03_*` 통과) | app 기본 트랙 관리자 생성이 탐지기의 `alert_params`(계약 `Detector` Protocol 에 없음)를 요구. 계약만 따르는 탐지기를 넣으면 `tracker_init_failed` → not ready. `hop_ms`·`keep_ms` 도 Protocol 밖(없으면 기본값). 계약 gp-1.x 에 넣거나 app 이 기본값을 쓰도록 정리 필요 |
 | D-04 | I1 (ingest config) | 정보 · **해결** — `IngestConfig.from_env` 삭제 | `IngestConfig.from_env` 는 `SIGNULL_ENV`·`MQTT_*`·`GLASSPIPE_BUFFER_S` 등 compose 와 다른 이름을 읽지만 app 경로에서는 쓰이지 않음(`ingest_config()` 사용). 혼동 방지를 위해 정리 권장 |
 | D-05 | I4 (app/sink) | 정보 · **해결(재검증)** — 실제 전송 때만 revision 증가(F1 에 '보낸 revision 연속' 단언 추가, 통과) | 같은 상태여도 `lastObservedAt` 이 바뀌면 틱마다 revision 을 하나씩 씀(재생 200 s 동안 트랙 1개 revision 100 이상). INT 범위상 문제는 없고 sink 가 전송을 10 s 1회로 줄이지만, 서버 저장 revision 이 건너뛰는 것이 정상임을 문서화 권장 |
+| D-06 | I4 (app) | 낮음 · **해결(재검증)** — live_tracks 재계산, /status processing 에 rooms_started·rooms_ended·rooms_reconfigured 추가. 시험이 xfail 표시 없이 통과(rooms_ended ≥1 단언 포함). 원래 내용: | 고사실이 목록에서 빠져 트랙이 만료돼도 `/status processing.live_tracks`가 마지막 작업 값(1)으로 남습니다(`_live_tracks`는 `process_job`에서만 갱신). 사건 전송·트랙 정리는 정상이고 상태 표시만 틀립니다. `rooms_ended` 계수도 /status에 나오지 않습니다. 재현: `test_context_api.py::test_status_live_tracks_zero_after_session_end`(strict xfail) |
 
 재현 명령(공통): `cd ai/glasses-pipeline && ../ble-detect/.venv/bin/python -m pytest tests/integration -rs`
 - D-01: `GP_IT_REPORT=/tmp/x.json … -m pytest tests/integration/test_replay_e2e.py -s`(원본·번들 필요). 기대: 맵 그대로도 자리 산출 / 실제: UNAVAILABLE 105건, 옮긴 맵에서만 CONFIRMED.

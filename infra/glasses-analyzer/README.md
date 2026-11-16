@@ -78,7 +78,7 @@ cd /srv/signull/dev && docker compose kill -s HUP mosquitto   # ACL(acl.server)�
   bundles/
     detect/<bundle_id>/      bundle_manifest.json, model.txt, detector.json, featurizer.json, alert.json
     fpmap/<fpmap_id>.json    (선택) 고사실 자리 맵
-  config/                    (선택) 정적 세션 문맥 파일. GLASSPIPE_CONTEXT_FILE=/config/<파일>
+  config/                    (선택) 맵 매핑 fpmap-map.json, 개발·재생용 정적 문맥 파일
   src/                       deploy.sh 가 채웁니다. 손대지 않습니다
 ```
 
@@ -109,7 +109,10 @@ GLASSES_ANALYZER_MQTT_PASSWORD=<1)의 hex 값>
 # GLASSES_ANALYZER_API_TOKEN=<api 가 받는 내부 키>
 # 선택. 안 쓰면 줄을 아예 두지 않습니다(빈 값으로 두면 빈 문자열이 넘어갑니다)
 # GLASSPIPE_FPMAP_ID=lab-grid4-20261113
-# GLASSPIPE_CONTEXT_FILE=/config/context.json
+# GLASSPIPE_FPMAP_MAP_FILE=/config/fpmap-map.json   # {"<roomId>": "<fpmapId>"} — 없으면 GLASSPIPE_FPMAP_ID 를 모든 고사실에
+# GLASSPIPE_CONTEXT_POLL_S=5
+# GLASSPIPE_CONTEXT_FILE=/config/context.json     # 개발·재생용. 두면 문맥이 file 로 바뀝니다
+# GLASSPIPE_CONTEXT_SOURCE=api|file               # 비우면 CONTEXT_FILE 있으면 file, 없으면 api
 # GLASSPIPE_QUEUE_MAX=...
 # GLASSPIPE_BUFFER_SECONDS=120   GLASSPIPE_LOG_LEVEL=INFO   GLASSPIPE_ALLOW_DEV_DETECTOR=false
 # GLASSPIPE_BUFFER_SECONDS: 기본 120초. 줄이면 HMM 자리 추정 lookback(맵 L=120 s)보다 짧아질 수 있음
@@ -120,6 +123,10 @@ GLASSES_ANALYZER_MQTT_PASSWORD=<1)의 hex 값>
 # 비밀 파일 변형: GLASSPIPE_MQTT_PASSWORD_FILE·GLASSPIPE_API_TOKEN_FILE=/config/<파일> (설정 시 위 비밀 대신 사용)
 ```
 
+- **세션 문맥**: 서버에서는 `GLASSPIPE_CONTEXT_FILE`을 비워 두면 분석기가 api `GET /internal/v1/analysis/active-rooms`를
+  같은 API 토큰으로 `GLASSPIPE_CONTEXT_POLL_S`(기본 5)초마다 폴링해 진행 중 고사실·세션을 받습니다.
+  정적 문맥 파일은 개발·재생용입니다. `CONTEXT_SOURCE=api`에 API 주소가 없거나 맵 매핑 파일 형식이 틀리면 exit 2입니다.
+  API 주소는 compose에 고정이고, deploy.sh가 맵 매핑 파일(설정된 경우 `/config/` 아래, 문자열 객체 JSON)을 미리 확인합니다.
 - 빈 값은 분석기가 "설정 안 함"으로 봅니다. 기본값은 `ai/glasses-pipeline/glasspipe/config.py`가 정합니다.
 - prod에서는 API 주소·토큰·MQTT 비밀번호·번들 ID·sha256 중 하나라도 없으면 분석기가 **exit 2로 시작을 거부**합니다.
   deploy.sh는 이 값(비밀은 `_FILE` 변형 포함)이 갖춰졌을 때만 켭니다. 번들 디렉터리가 없으면 분석기는 뜨되 `/readyz`가 503입니다.

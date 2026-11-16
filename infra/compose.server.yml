@@ -125,6 +125,12 @@ services:
       # 다른 비밀값(DB·JWT 등)이 분석기 환경에 들어가지 않게 하려는 것입니다.
       GLASSPIPE_FPMAP_ID:
       GLASSPIPE_CONTEXT_FILE:
+      # 세션 문맥: 비우면 CONTEXT_FILE 이 있으면 file, 없으면(API 주소가 있으므로) api —
+      # GET /internal/v1/analysis/active-rooms 를 같은 API 토큰으로 폴링. 정적 문맥 파일은 개발·재생용.
+      GLASSPIPE_CONTEXT_SOURCE:
+      GLASSPIPE_CONTEXT_POLL_S:
+      # {roomId: fpmapId} JSON, /config 아래(예: /config/fpmap-map.json). 형식 오류면 분석기가 exit 2.
+      GLASSPIPE_FPMAP_MAP_FILE:
       GLASSPIPE_QUEUE_MAX:
       GLASSPIPE_MQTT_CLIENT_ID:
       GLASSPIPE_MQTT_TLS_CA:
@@ -142,7 +148,7 @@ services:
     volumes:
       # 호스트 /srv/signull/<env>/glasses/bundles/{detect,fpmap}/ . 읽기 전용.
       - ./glasses/bundles:/bundles:ro
-      # 정적 세션 문맥 파일(GLASSPIPE_CONTEXT_FILE=/config/<파일>)을 둘 곳. 읽기 전용.
+      # 맵 매핑 파일·(개발·재생용) 정적 문맥 파일을 둘 곳(/config/<파일>). 읽기 전용.
       - ./glasses/config:/config:ro
       - glasses-state:/var/lib/glasspipe
     read_only: true
