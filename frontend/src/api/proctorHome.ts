@@ -1,13 +1,14 @@
-import { api, USE_MOCK } from '.';
+import { USE_MOCK } from '.';
 import { db, save } from './mock/db';
 import { roomCloud, type HqExamDetail } from './hq';
 import { fromRoom04, roomSensors, serviceRequest, type Room04 } from './service';
 import { getToken } from './token';
-import { ApiError, type ExamPeriod, type ExamRoom, type ProctorHome, type RoomCloud, type RoomLayout, type Seat, type SetupStep } from './types';
+import { ApiError, type ExamPeriod, type ExamRoom, type ProctorHome, type RoomCloud, type RoomLayout, type Seat, type SensorNode, type SensorPlacement, type SetupStep } from './types';
+import { MIN_USED_SENSORS, usedSensors } from '../lib/sensorUse';
 
 /**
  * 감독관 홈(B-01)·사이드바가 읽는 자료. 서버의 시험·교시·배정 고사실·배치를 홈 화면 모양으로 준다.
- * 구역 지정·센서 연결(03~04)은 아직 서버와 연동되지 않아 로그인 때 함께 연 목업 세션의 진행 상태를 그대로 쓴다.
+ * 센서·구역 지정·센서 연결(03~04) 진행도 서버 고사실 센서로 판정한다 (preparationSteps).
  */
 
 interface Me { role: string; name: string; examId?: string | null; examName?: string | null; roomIds: string[] }
@@ -22,6 +23,25 @@ const PREPARATION_TODO: SetupStep[] = [
   { key: 'placement', state: 'todo', summary: '평면도에 센서 위치 지정' },
   { key: 'sensors', state: 'todo', summary: '센서 연결' },
 ];
+
+/**
+ * 03·04 진행을 서버 고사실 센서로 판정한다. 어느 브라우저·기기로 들어와도 같은 결과다.
+ * - 03 센서·구역 지정: 쓸 센서(사용 중이고 위치가 있는 센서)가 MIN_USED_SENSORS 개 이상 저장돼 있으면 완료
+ * - 04 센서 연결: 03 을 마친 뒤 쓸 센서가 모두 온라인이면 완료, 하나라도 끊겨 있으면 배치 확인 뒤에는 경고
+ */
+export function preparationSteps(nodes: SensorNode[], placements: SensorPlacement[], layoutConfirmed: boolean): SetupStep[] {
+  const placed = placements.length >= MIN_USED_SENSORS;
+  if (!placed) return PREPARATION_TODO;
+  const used = usedSensors(nodes, { sensors: placements });
+  const online = used.filter((s) => s.status === 'online').length;
+  const missing = used.filter((s) => s.status !== 'online').map((s) => s.name);
+  return [
+    { key: 'placement', state: 'done', summary: `센서 ${placements.length}개` },
+    missing.length === 0
+      ? { key: 'sensors', state: 'done', summary: `${online} / ${used.length} 온라인` }
+      : { key: 'sensors', state: layoutConfirmed ? 'warn' : 'todo', summary: `${missing.join('·')} 미연결 · ${online} / ${used.length} 온라인` },
+  ];
+}
 
 /** 서버 배치는 좌석 행 번호가 없어 앞뒤 위치(y)가 0.6 m 넘게 벌어지면 다른 행으로 센다 */
 export function rowCount(seats: Pick<Seat, 'posYM'>[]) {
@@ -65,7 +85,7 @@ function mirrorToMock(room: ExamRoom, layout: RoomLayout | null, confirmed: bool
   save();
 }
 
-/** 서버 계정 감독관의 홈 자료. 서버에 없는 03~04 진행은 목업 세션에서, 없으면 해야 할 일로 둔다 */
+/** 서버 계정 감독관의 홈 자료. 단계 진행은 모두 서버 값으로 판정한다 */
 export async function loadServerProctorHome(): Promise<ProctorHome> {
   const { me, roomId } = await firstRoom();
   const [room, exam, sensors] = await Promise.all([
@@ -77,15 +97,13 @@ export async function loadServerProctorHome(): Promise<ProctorHome> {
   const layout = registered ? fromRoom04(room.layout, room.layoutVersion, sensors.placements) : null;
   const roomInfo: ExamRoom = { examRoomId: roomId, name: room.name, building: '', widthM: room.layout.width, depthM: room.layout.depth };
   mirrorToMock(roomInfo, layout, room.confirmed);
-  // 목업이 꺼져 있으면 api.getHome 이 다시 이 함수라, 예전 목업 토큰이 남아 있어도 부르지 않는다
-  const mock = USE_MOCK && getToken() ? await api.getHome().catch(() => null) : null;
   const rows = layout ? rowCount(layout.seats) : 0;
   const periods: ExamPeriod[] = (exam?.periods ?? []).slice().sort((a, b) => a.periodNo - b.periodNo)
     .map((p) => ({ periodId: Number(p.periodId), periodNo: p.periodNo, subject: subjectOf(p.name), startAt: hhmm(p.scheduledStart), endAt: hhmm(p.scheduledEnd) }));
   const steps: SetupStep[] = [
     { key: 'room', state: registered ? 'done' : 'todo', summary: registered ? `${room.name} · 영상 등록 ${room.layout.width.toFixed(1)} × ${room.layout.depth.toFixed(1)} m` : '교실 영상 등록하기' },
     { key: 'layout', state: registered && room.confirmed ? 'done' : 'todo', summary: registered && room.confirmed && layout ? `${layout.seats.length}석 · ${rows}행` : '좌석 위치·번호 확인' },
-    ...PREPARATION_TODO.map((todo) => mock?.steps.find((s) => s.key === todo.key) ?? todo),
+    ...preparationSteps(sensors.nodes, sensors.placements, registered && room.confirmed),
   ];
   return {
     exam: { examId: me.examId ?? '', name: me.examName ?? exam?.name ?? '배정된 시험', examDate: exam?.examDate ?? today() },
