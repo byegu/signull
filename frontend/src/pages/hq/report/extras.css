@@ -56,3 +56,25 @@
   .hq-report-list-page .hq-report-list-table th { width: auto; }
   .hq-report-list-page .hq-report-open a { margin: -12px 0; }
 }
+
+/* S15P31B104-219 D-02 배치 (Figma): 제목 줄 오른쪽에 시험·정렬, 그 아래 교시 칩 */
+.hq-report-list-page .hq-report-list-heading { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 16px 24px; margin-bottom: 0; }
+.hq-report-list-page .hq-report-list-heading h1 { margin-bottom: 6px; }
+.hq-report-list-page .hq-report-list-filters { align-items: center; gap: 12px; }
+.hq-report-list-page .hq-report-list-filters label { padding: 0 6px 0 14px; border: 1px solid var(--line); border-radius: 999px; background: #fff; }
+.hq-report-list-page .hq-report-list-filters select { border: 0; padding: 8px 4px; background: transparent; font-weight: 500; }
+.hq-report-sort { display: inline-flex; gap: 4px; }
+.hq-report-sort button { padding: 8px 14px; border: 1px solid transparent; border-radius: 999px; background: transparent; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }
+.hq-report-sort button.on { border-color: var(--ink); background: #fff; color: var(--ink); font-weight: 600; }
+.hq-report-sort button:disabled, .hq-report-period-chips button:disabled { cursor: default; opacity: .6; }
+.hq-report-period-chips { margin-top: -4px; }
+.hq-report-list-page .hq-report-list-context { margin-top: 0; }
+.hq-report-list-page .hq-report-open a { text-decoration: underline; text-underline-offset: 3px; }
+@media (max-width: 760px) {
+  .hq-report-list-page .hq-report-list-filters { display: flex; flex-direction: column; align-items: stretch; width: 100%; }
+  .hq-report-list-page .hq-report-list-filters select { width: auto; flex: 1; }
+  .hq-report-sort { flex-wrap: wrap; }
+  .hq-report-sort button, .hq-report-period-chips button { min-height: 44px; }
+  .hq-report-period-chips { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; }
+  .hq-report-period-chips button { flex: none; }
+}

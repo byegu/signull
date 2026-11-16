@@ -8,6 +8,7 @@ import { useAsync } from '../../../lib/useAsync';
 import './list.css';
 import { PendingCell, ReportListStats } from './reportExtras';
 
+const SORTS: [ReportSort, string][] = [['latest', '최신순'], ['pending', '미처리 많은 순'], ['incidents', '사건 많은 순']];
 const PERIOD_LABEL: Record<number, string> = { 1: '1교시 국어', 2: '2교시 수학', 3: '3교시 영어', 4: '4교시 한국사·탐구', 5: '5교시 제2외국어' };
 
 function IncidentCount({ row }: { row: ReportRow }) {
@@ -60,13 +61,12 @@ export function ReportListPage() {
 
   return (
     <Page crumbs={['본부', '리포트 목록']} className="hq-report-list-page">
+      {/* Figma D-02: 제목 옆에 시험 선택·정렬, 아래에 교시 칩 */}
       <header className="hq-report-list-heading">
-        <h1>리포트</h1>
-        <p>{examName ? shortExamName(examName) : oneExam ? shortExamName(exams[0]) : '전체 시험'} <span>·</span> {periodNo === null ? '전체 교시' : validPeriod ? `${periodNo}교시` : '교시 선택을 확인해 주세요'}</p>
-      </header>
-      {!loading && !error && rows.length > 0 && <ReportListStats rows={rows} onShowPending={sort === 'pending' ? undefined : () => set('sort', 'pending')} />}
-
-      <section className="card hq-report-list-main" aria-label="리포트 목록" aria-busy={loading}>
+        <div>
+          <h1>리포트</h1>
+          <p>{examName ? shortExamName(examName) : oneExam ? shortExamName(exams[0]) : '전체 시험'} <span>·</span> {periodNo === null ? '전체 교시' : validPeriod ? `${periodNo}교시` : '교시 선택을 확인해 주세요'}</p>
+        </div>
         <div className="hq-report-list-filters">
           <label>
             시험
@@ -76,23 +76,23 @@ export function ReportListPage() {
               {exams.map((name) => <option key={name} value={name}>{shortExamName(name)}</option>)}
             </select>
           </label>
-          <label>
-            교시
-            <select value={periodNo === null ? '' : String(periodNo)} disabled={!data} onChange={(e) => set('period', e.target.value || null)}>
-              <option value="">전체 교시</option>
-              {periodNo !== null && !Object.hasOwn(periodLabels, periodNo) && <option value={String(periodNo)}>선택한 교시 ({params.get('period')})</option>}
-              {Object.entries(periodLabels).map(([no, label]) => <option key={no} value={no}>{label}</option>)}
-            </select>
-          </label>
-          <label>
-            정렬
-            <select value={sort} disabled={!data} onChange={(e) => set('sort', e.target.value === 'latest' ? null : e.target.value)}>
-              <option value="latest">최신순</option>
-              <option value="incidents">사건 많은 순</option>
-              <option value="pending">미처리 많은 순</option>
-            </select>
-          </label>
+          <div className="hq-report-sort" role="group" aria-label="정렬">
+            {SORTS.map(([value, label]) => (
+              <button key={value} type="button" className={sort === value ? 'on' : ''} aria-pressed={sort === value} disabled={!data} onClick={() => set('sort', value === 'latest' ? null : value)}>{label}</button>
+            ))}
+          </div>
         </div>
+      </header>
+      <div className="chips hq-report-period-chips" role="group" aria-label="교시">
+        <button type="button" className={periodNo === null ? 'on' : ''} aria-pressed={periodNo === null} disabled={!data} onClick={() => set('period', null)}>전체</button>
+        {periodNo !== null && !Object.hasOwn(periodLabels, periodNo) && <button type="button" className="on" aria-pressed="true" disabled={!data}>선택한 교시 ({params.get('period')})</button>}
+        {Object.entries(periodLabels).map(([no, label]) => (
+          <button key={no} type="button" className={String(periodNo) === no ? 'on' : ''} aria-pressed={String(periodNo) === no} disabled={!data} onClick={() => set('period', no)}>{label}</button>
+        ))}
+      </div>
+      {!loading && !error && rows.length > 0 && <ReportListStats rows={rows} onShowPending={sort === 'pending' ? undefined : () => set('sort', 'pending')} />}
+
+      <section className="card hq-report-list-main" aria-label="리포트 목록" aria-busy={loading}>
         <div className="hq-report-list-context">
           {/* 안내 영역은 항상 두고 글자만 바꿔야 화면 낭독기가 바뀐 개수를 읽는다. */}
           <span role="status">{statusText}</span>
@@ -130,7 +130,7 @@ export function ReportListPage() {
                   <td data-label="고사실">{row.roomName}</td>
                   <td data-label="사건"><IncidentCount row={row} /></td>
                   <td data-label="처리"><PendingCell row={row} /></td>
-                  <td className="hq-report-open"><Link to={`/hq/reports/${row.reportId}`} state={{ listSearch: params.toString() }} aria-label={`${row.roomName} ${row.periodNo}교시 리포트 열기`}>열기</Link></td>
+                  <td className="hq-report-open"><Link to={`/hq/reports/${row.reportId}`} state={{ listSearch: params.toString() }} aria-label={`${row.roomName} ${row.periodNo}교시 리포트 열기`}>열기 <span aria-hidden="true">→</span></Link></td>
                 </tr>
               ))}
             </tbody>
