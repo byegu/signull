@@ -13,7 +13,7 @@ import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from agent import (HEADER, SETUP_COMMANDS, Agent, Tracker, load_config, mqtt_config_error, mqtt_manual, mqtt_username,
+from agent import (HEADER, SETUP_COMMANDS, Agent, setup_commands, Tracker, load_config, mqtt_config_error, mqtt_manual, mqtt_username,
                    parse_header, parse_instant, refresh_delay, save_config)
 
 NODES = {"OBS-B01": "S1", "OBS-B02": "S2"}
@@ -318,6 +318,22 @@ class RoomSensorSyncTest(unittest.TestCase):
             time.sleep(0.05)
         s.sendto(datagram("OBS-B03"), ("127.0.0.1", port))   # 설정 파일에 없던 센서도 서버 목록에 있으면 시작시킨다
         self.assertEqual([s.recvfrom(100)[0].decode().strip() for _ in SETUP_COMMANDS], list(SETUP_COMMANDS))
+
+
+
+class SetupCommandsTest(unittest.TestCase):
+    """센서 설정 명령: 기본은 X01 안경 이름 패턴을 걸고, 비면 NAMEPAT 을 비워 이전 값을 지운다."""
+
+    def test_default_sets_glasses_name_pattern(self):
+        self.assertEqual(SETUP_COMMANDS, ("STOP", "FILTER ALL", "DETAIL OFF", "NAMEPAT x01", "START"))
+        self.assertEqual(load_config(Path("/nonexistent/agent.json"))["name_patterns"], ["x01"])
+
+    def test_patterns_are_normalized_and_bad_ones_dropped(self):
+        self.assertEqual(setup_commands([" X01 ", "a,b", "heycyan", "", "x" * 24])[3], "NAMEPAT x01,heycyan")
+        self.assertEqual(setup_commands(["p1", "p2", "p3", "p4", "p5"])[3], "NAMEPAT p1,p2,p3,p4")
+
+    def test_empty_patterns_clear_previous(self):
+        self.assertEqual(setup_commands([])[3], "NAMEPAT")
 
 
 class AgentEndToEndTest(unittest.TestCase):

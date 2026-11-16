@@ -45,7 +45,18 @@ from forward import iso
 
 MAGIC = b"AG"
 HEADER = struct.Struct("<2sBBIIHHB")  # magic, ver, flags, boot_id, seq, n_lines, raw_len, oid_len (실험실 net_udp.py 와 같음)
-SETUP_COMMANDS = ("STOP", "FILTER ALL", "DETAIL OFF", "START")  # 실험실 live.setup_commands 중 node_ble 에 필요한 것
+# 알려진 안경 이름 패턴. 펌웨어가 Local Name 에 이 문자열(소문자, 부분 일치)이 든 광고에 "P<번호>" 만 붙이고 이름 원문은 지운다.
+# x01 = X01 Ultra (실험실 EXP-010 귀속 71/71, EXP-018~021 의 live.watch.name_patterns 와 같음). 펌웨어는 최대 4개·23자.
+NAME_PATTERN = re.compile(r"[0-9a-z_-]{1,23}")
+
+
+def setup_commands(name_patterns: list[str] | tuple[str, ...] = ()) -> tuple[str, ...]:
+    """실험실 live.setup_commands 중 node_ble 에 필요한 것. NAMEPAT 은 STOP 으로 지워지지 않아 비었을 때도 보내 이전 값을 지운다."""
+    pats = [str(p).strip().lower() for p in name_patterns][:4]
+    pats = [p for p in pats if NAME_PATTERN.fullmatch(p)]
+    return ("STOP", "FILTER ALL", "DETAIL OFF", ("NAMEPAT " + ",".join(pats)) if pats else "NAMEPAT", "START")
+
+
 DEFAULTS = {
     "service": "https://k15b104.p.ssafy.io:8443",
     "name": "",          # 감독관 이름 (웹 로그인과 같음)
@@ -67,9 +78,11 @@ DEFAULTS = {
     # 수동일 때 password 는 이 설정 파일에만 두고 화면·로그에 내지 않는다. username 은 비우면 gateway_id 를 쓴다.
     # 브로커 ACL 이 `signull/+/v1/gw/%u/...`(사용자명=게이트웨이 ID)만 허용하기 때문
     "mqtt": {"host": "", "port": 8883, "tls": True, "env": "dev", "gateway_id": "", "username": "", "password": ""},
+    "name_patterns": ["x01"],  # 센서에 NAMEPAT 으로 보내는 안경 이름 패턴(위 NAME_PATTERN 형식만)
     "record_dir": "",    # 관측 원본 JSONL 폴더. 비면 설정 파일 옆 records
     "device_key": "",    # 자동 발급용 노트북 식별값(16자리 소문자 hex, 비밀값 아님). 비면 처음 켤 때 만든다
 }
+SETUP_COMMANDS = setup_commands(DEFAULTS["name_patterns"])  # 기본 설정의 명령(시험·문서용)
 MQTT_ENVS = ("local", "dev", "prod")
 GATEWAY_ID = re.compile(r"[A-Za-z0-9_-]{1,32}")
 DEVICE_KEY = re.compile(r"[0-9a-f]{16}")
@@ -490,7 +503,7 @@ class Agent:
 
     def send_setup(self, oid: str, addr: tuple) -> None:
         try:
-            for c in SETUP_COMMANDS:
+            for c in setup_commands(self.cfg.get("name_patterns") or ()):
                 try:
                     self.sock.sendto((c + "\n").encode(), addr)
                 except OSError:
