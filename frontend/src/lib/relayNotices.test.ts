@@ -32,7 +32,7 @@ it('감독관은 본부 전달만, 본부는 현장 감독관의 확인·결과�
   expect(actionToast(result, 'hq_admin')).toEqual({ title: '현장 응답 · 기기 발견', description: '101호 · 감독관 test01 · AI 글래스', level: 'high', sound: true });
   expect(actionToast(result, 'proctor')).toBeNull();
   const ack = parseActionNotice(message({ actionType: 'PROCTOR_ACK', actor: { role: 'PROCTOR', name: 'test01' } }))!;
-  expect(actionToast(ack, 'hq_admin')).toEqual({ title: '감독관 확인', description: '101호 · 감독관 test01이(가) 확인하고 현장을 보고 있어요', level: 'ok', sound: true });
+  expect(actionToast(ack, 'hq_admin')).toEqual({ title: '감독관 확인', description: '101호 · 감독관 test01이(가) 확인을 완료했어요', level: 'ok', sound: true });
   expect(actionToast(ack, 'proctor')).toBeNull();
   const memoOnly = parseActionNotice(message({ actionType: 'HQ_ACK', note: '메모', actor: { role: 'ORG', name: '기관' } }))!;
   expect(actionToast(memoOnly, 'proctor')).toBeNull();

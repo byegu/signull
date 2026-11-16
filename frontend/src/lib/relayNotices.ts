@@ -24,6 +24,6 @@ export function actionToast(notice: ActionNotice, role: User['role']): { title: 
     return { title: `현장 응답 · ${result}`, description: `${room}${who}${notice.note ? ` · ${notice.note}` : ''}`, level: notice.result === 'DEVICE_FOUND' ? 'high' : 'info', sound: true };
   }
   // 본부 전달을 받은 감독관이 "확인했어요"를 누르면 초록색으로 알리고 한 번 울린다 (S15P31B104-220)
-  if (notice.actionType === 'PROCTOR_ACK') return { title: '감독관 확인', description: `${room}${who}이(가) 확인하고 현장을 보고 있어요`, level: 'ok', sound: true };
+  if (notice.actionType === 'PROCTOR_ACK') return { title: '감독관 확인', description: `${room}${who}이(가) 확인을 완료했어요`, level: 'ok', sound: true };
   return null;
 }
