@@ -50,11 +50,11 @@ class ActiveRoomsIntegrationTest {
                 (5,1,28,'OBS-B03','B3','{}','{}','UNKNOWN'),(6,1,31,'OBS-E01','E1','{"enabled":true}','{}','ONLINE')""");
         jdbc.execute("""
                 INSERT INTO exam_room_session(session_id,period_id,exam_room_id,state,data_kind,config_snapshot,started_at) VALUES
-                (11,1,27,'RUNNING','LIVE','{"layoutVersion":3,"sensors":[{"nodeId":"2","nodeUid":"OBS-A02","placement":{"enabled":true}},{"nodeId":"1","nodeUid":"OBS-A01","placement":{"enabled":true}}]}','2026-11-20T01:00:00Z'),
+                (11,1,27,'RUNNING','LIVE','{"layoutVersion":3,"sensors":[{"nodeId":"2","nodeUid":"OBS-A02","placement":{"enabled":true}},{"nodeId":"1","nodeUid":"OBS-A01","placement":{"enabled":true}}]}','2026-11-01T01:00:00Z'),
                 (12,1,28,'STARTING','SYNTHETIC','{}',NULL),
-                (13,1,29,'ENDED','LIVE','{"sensors":[]}','2026-11-20T00:00:00Z'),
+                (13,1,29,'ENDED','LIVE','{"sensors":[]}','2026-11-01T00:00:00Z'),
                 (14,1,30,'READY','LIVE','{"sensors":[]}',NULL),
-                (20,2,40,'STOPPING','REPLAY','{"layoutVersion":1,"sensors":[]}','2026-11-20T01:00:00Z')""");
+                (20,2,40,'STOPPING','REPLAY','{"layoutVersion":1,"sensors":[]}','2026-11-01T01:00:00Z')""");
         jdbc.execute("INSERT INTO exam_room_session(session_id,period_id,exam_room_id,state,data_kind) VALUES (15,1,31,'PREPARING','LIVE')");
     }
 
@@ -73,7 +73,7 @@ class ActiveRoomsIntegrationTest {
         assertThat(running.path("state").asText()).isEqualTo("RUNNING");
         assertThat(running.path("dataKind").asText()).isEqualTo("LIVE");
         assertThat(running.path("layoutVersion").asInt()).isEqualTo(3);
-        assertThat(running.path("startedAt").asText()).isEqualTo("2026-11-20T01:00:00Z");
+        assertThat(running.path("startedAt").asText()).isEqualTo("2026-11-01T01:00:00Z");
         assertThat(running.path("sensors").toString()).as("스냅샷 우선, nodeUid 정렬").isEqualTo("[{\"nodeUid\":\"OBS-A01\",\"enabled\":true},{\"nodeUid\":\"OBS-A02\",\"enabled\":true}]");
 
         var starting=data.path("rooms").get(1);
