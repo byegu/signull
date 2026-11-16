@@ -20,7 +20,7 @@
 | 이미지 | 서버 로컬 빌드 `signull-glasses-analyzer:<env>` (`python:3.10.21-slim-bookworm` + `libgomp1`, 비루트 uid 10090). 레지스트리 없음 |
 | 진입점 | `python -m glasspipe` |
 | 상태 HTTP | 컨테이너 내부 `8090`: `/healthz`(liveness, Docker healthcheck), `/readyz`(모델 검증·MQTT·전송 준비), `/status`(계수). **호스트 포트 없음** |
-| 브로커 계정 | `glasses-analyzer` (ACL: `signull/+/v1/gw/+/up` 읽기만) |
+| 브로커 계정 | `glasses-analyzer` (ACL: `signull/+/v1/gw/+/up`·`.../status` 읽기만) |
 | 마운트 | `./glasses/bundles:/bundles:ro`, `./glasses/config:/config:ro`, 볼륨 `glasses-state:/var/lib/glasspipe`(SQLite 송신함), `tmpfs /tmp`, 루트 FS 읽기 전용 |
 | 자원 | `cpus 1.0`, `mem_limit 1g`, `pids_limit 128`, 로그 json-file 10 MB × 5 |
 | CI | `glasses-pipeline-test` (`.gitlab-ci.yml`) — 분석기·bledetect·이 폴더가 바뀐 MR·develop·master |
@@ -46,7 +46,7 @@ docker build -f infra/glasses-analyzer/Dockerfile -t signull-glasses-analyzer:lo
 브로커가 켜지는 배포(`docs/infra-setup.md` 11절)에서만 봅니다.
 
 1. `.env`에 `GLASSPIPE_DETECT_BUNDLE_ID`가 없으면 "띄우지 않습니다" 한 줄만 찍고 건너뜁니다(기본 꺼짐).
-2. 있으면 `SIGNULL_ENV`·`GLASSPIPE_DETECT_BUNDLE_SHA256`·`GLASSES_ANALYZER_MQTT_PASSWORD`, API 토큰(`CONTROL_SERVICE_TOKEN`·`GLASSES_ANALYZER_API_TOKEN`·`GLASSPIPE_API_TOKEN_FILE` 중 하나)이
+2. 있으면 `SIGNULL_ENV`·`GLASSPIPE_DETECT_BUNDLE_SHA256`·`GLASSES_ANALYZER_MQTT_PASSWORD`, API 토큰(`CONTROL_SERVICE_TOKEN` 또는 `GLASSPIPE_API_TOKEN_FILE`)이
    비었는지(값은 출력하지 않음), 번들 ID가 `[A-Za-z0-9._-]`인지,
    `/srv/signull/<env>/glasses/bundles/detect/<ID>/bundle_manifest.json`이 있고 sha256이 `.env` 값과 같은지,
    소스가 있는지 봅니다. 하나라도 어긋나면 **경고만** 찍고 분석기 없이 배포를 계속합니다.
@@ -105,8 +105,7 @@ sha256sum "$d/lab-v0/bundle_manifest.json"     # 이 값을 .env 의 GLASSPIPE_D
 GLASSPIPE_DETECT_BUNDLE_ID=lab-v0
 GLASSPIPE_DETECT_BUNDLE_SHA256=<위 sha256sum 값>
 GLASSES_ANALYZER_MQTT_PASSWORD=<1)의 hex 값>
-# API 토큰: 기본은 기존 CONTROL_SERVICE_TOKEN 재사용(따로 넣을 것 없음). 전용 키를 두면 아래 값이 우선
-# GLASSES_ANALYZER_API_TOKEN=<api 가 받는 내부 키>
+# API 토큰: 기존 CONTROL_SERVICE_TOKEN 을 그대로 넘깁니다(따로 넣을 것 없음). api 가 받는 키는 이것 하나뿐입니다.
 # 선택. 안 쓰면 줄을 아예 두지 않습니다(빈 값으로 두면 빈 문자열이 넘어갑니다)
 # GLASSPIPE_FPMAP_ID=lab-grid4-20261113
 # GLASSPIPE_FPMAP_MAP_FILE=/config/fpmap-map.json   # {"<roomId>": "<fpmapId>"} — 없으면 GLASSPIPE_FPMAP_ID 를 모든 고사실에
@@ -150,7 +149,9 @@ docker compose logs --tail=100 -f glasses-analyzer
 - `/readyz`가 503이면 본문의 이유 코드를 봅니다(번들 sha 불일치·모델 검증 실패·브로커 끊김·전송 실패).
   **관측이 없는 것은 not-ready가 아닙니다**(시험이 없을 때가 정상). 마지막 관측 시각은 `/status`에서 봅니다.
 - 브로커 인증 실패가 반복되면 `.env`의 `GLASSES_ANALYZER_MQTT_PASSWORD`와 `mosquitto_passwd`에 넣은 값이 다른 것입니다.
-- 사건 전송 401이면 api가 기대하는 내부 키(`CONTROL_SERVICE_TOKEN`)와 분석기 토큰(`GLASSES_ANALYZER_API_TOKEN`이 있으면 그 값)이 다른 것입니다.
+- 사건 전송·문맥 폴링 401(`sink_auth_failed`·`context_poll_failed http_401`)이면 분석기가 보낸 토큰이 api의 `CONTROL_SERVICE_TOKEN`과
+  다른 것입니다. `GLASSPIPE_API_TOKEN_FILE`을 쓰면 그 파일 내용이 같아야 합니다. 401 사건은 재시도 없이 버려지고
+  다음 전송이 성공할 때까지 `/readyz`가 503(`sink_auth_failed_401`)입니다.
 
 ## 롤백·중지
 
@@ -168,8 +169,9 @@ docker compose logs --tail=50 glasses-analyzer
 
 ## 남은 결정·확인
 
-- api 내부 키: 기존 `CONTROL_SERVICE_TOKEN` 재사용으로 결정됐습니다. 전용 키 `GLASSES_ANALYZER_API_TOKEN`을 두면 그 값이 우선합니다
-  (api 쪽도 그 키를 받도록 바뀌어야 의미가 있습니다).
+- api 내부 키: 기존 `CONTROL_SERVICE_TOKEN` 재사용으로 결정됐습니다. compose는 이 값만 분석기에 넘깁니다.
+  예전 문서의 전용 키 `GLASSES_ANALYZER_API_TOKEN`은 api가 받지 않아 401이 나므로 없앴습니다(LR-04).
+  분석기 전용 키를 api가 받게 할지는 별도 결정입니다.
 - prod: 브로커가 꺼져 있어(`MQTT_ENABLED` 없음) 분석기도 뜨지 않습니다. prod 운영 여부는 팀 결정.
 - readiness 실패를 배포 실패로 볼지, 자원 상한(1 CPU·1 GiB)·보관 120 s — EC2 실측 뒤 조정.
 - 서버 로컬 이미지 빌드는 기존 "전용 이미지 없음" 관례와 다릅니다(00-decisions에서 채택, 팀 확인 필요).

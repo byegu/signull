@@ -116,10 +116,10 @@ services:
       GLASSPIPE_BUFFER_SECONDS: ${GLASSPIPE_BUFFER_SECONDS:-120}
       GLASSPIPE_LOG_LEVEL: ${GLASSPIPE_LOG_LEVEL:-INFO}
       OMP_NUM_THREADS: "1"
-      # 비밀값은 .env 에서만 옵니다. api 토큰은 기본으로 CONTROL_SERVICE_TOKEN 을 재사용하고,
-      # 전용 키를 두면 GLASSES_ANALYZER_API_TOKEN 이 우선합니다.
+      # 비밀값은 .env 에서만 옵니다. api 토큰은 api 가 비교하는 CONTROL_SERVICE_TOKEN 하나만 넘깁니다.
+      # 다른 값(예전 GLASSES_ANALYZER_API_TOKEN)을 넘기면 api 가 401 을 주고 분석기는 사건을 버립니다.
       GLASSPIPE_MQTT_PASSWORD: ${GLASSES_ANALYZER_MQTT_PASSWORD:-}
-      GLASSPIPE_API_TOKEN: ${GLASSES_ANALYZER_API_TOKEN:-${CONTROL_SERVICE_TOKEN:-}}
+      GLASSPIPE_API_TOKEN: ${CONTROL_SERVICE_TOKEN:-}
       # 선택값은 값 없이 이름만 둡니다. .env 에 있으면 그 값이 들어가고, 없으면 변수 자체가 없어
       # 분석기 기본값을 씁니다(빈 문자열을 넘기지 않음). api 처럼 env_file: .env 를 통째로 읽지 않는 것은
       # 다른 비밀값(DB·JWT 등)이 분석기 환경에 들어가지 않게 하려는 것입니다.

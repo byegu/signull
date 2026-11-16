@@ -32,7 +32,7 @@
 | 게이트웨이(수동 발급) | gatewayId (`[A-Za-z0-9_-]{1,32}`, 자동 발급 형식 제외) | `signull/+/v1/gw/<자기 이름>/up`, `.../status` 발행만 |
 | 게이트웨이(자동 발급) | `^pr[0-9]{1,19}-[0-9a-f]{8}$` (`pr<감독관 ID>-<노트북 키 앞 8자리>`) | 위와 같음(같은 `%u` 규칙) |
 | 중계기 | `sensor-bridge` (고정) | `signull/+/v1/gw/+/up`, `.../status` 구독만 |
-| 안경 탐지 분석기 | `glasses-analyzer` (고정, S15P31B104-213) | `signull/+/v1/gw/+/up` 구독만. `status`·발행 없음 |
+| 안경 탐지 분석기 | `glasses-analyzer` (고정, S15P31B104-213) | `signull/+/v1/gw/+/up`, `.../status` 구독만. 발행 없음 |
 | dynsec 관리자 | `signull-api` (고정) | 플러그인 `admin` 역할(`dynsec init` 기본값: `$CONTROL/dynamic-security/#` 관리, `#` 구독 가능, 일반 토픽 발행 불가). api 컨테이너만 씀 |
 
 - ACL 파일에는 사용자 이름을 적지 않고 `%u` 패턴만 씁니다. 그래서 게이트웨이를 늘려도
@@ -44,6 +44,10 @@
   저장 경로를 막지 않습니다. 계정 발급은 아래 "비밀값"의 수동 발급 절차와 같고, 비밀번호는 `.env`의
   `GLASSES_ANALYZER_MQTT_PASSWORD`와 같은 값입니다(`openssl rand -hex 24` 권장). 절차는
   [`infra/glasses-analyzer/README.md`](../glasses-analyzer/README.md).
+- `acl.server`를 고친 뒤 서버 반영: MR이 `develop`에 머지되어 배포되면 `deploy.sh`가 파일을 복사하고 브로커에
+  HUP을 보내 ACL을 다시 읽힙니다(`mosquitto.server.conf`가 그대로일 때, 연결 유지). 손으로 할 때는
+  `/srv/signull/<env>/mosquitto/acl`을 고친 뒤 `docker compose kill -s HUP mosquitto`. 이미 붙어 있던
+  구독자는 거부됐던 구독을 다시 하지 않을 수 있으므로 `docker compose restart glasses-analyzer`로 다시 구독시킵니다.
 - 수동 발급 gatewayId는 자동 발급 형식(`pr`+숫자+`-`+16진수 8자리)을 쓰지 않습니다. 서비스 API가
   같은 이름을 만들면 플러그인 계정이 먼저 인증되어 수동 계정 비밀번호가 안 먹습니다.
 - 토픽의 `{env}` 자리는 `+`입니다. 이 브로커는 개발 서버에만 뜨므로, 게이트웨이가

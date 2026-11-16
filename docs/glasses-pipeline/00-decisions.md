@@ -9,7 +9,7 @@
 | 항목 | 결정 |
 |---|---|
 | Jira | 통합·배포 작업도 S15P31B104-213에서 추적(브랜치·커밋·MR !160과 일치) |
-| 분석기 API 토큰 | 기존 `CONTROL_SERVICE_TOKEN` 재사용이 기본. `GLASSES_ANALYZER_API_TOKEN`을 두면 그 값이 우선 |
+| 분석기 API 토큰 | 기존 `CONTROL_SERVICE_TOKEN` 재사용. api가 이 키만 비교하므로 compose도 이 값만 넘김(전용 키 `GLASSES_ANALYZER_API_TOKEN`은 401 원인이라 제거, LR-04). 전용 키를 api가 받게 할지는 별도 결정 |
 | 관측 보관 길이 | 기본 120초. `GLASSPIPE_BUFFER_SECONDS`로 변경. 맵 lookback보다 짧으면 경고만 |
 | 운영 탐지 모델 | 현재 `lab-v0` 그대로 구현. 모델 결정·수정은 별도 세션에서 진행 |
 | 자리 확정 임계 0.85 | 그대로 두고 이후 테스트에서 확인 |
