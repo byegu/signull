@@ -25,7 +25,7 @@ export const STATUS_LABEL: Record<IncidentStatus, string> = {
   waiting: '현장 확인 대기',
   deferred: '판단 보류',
   revising: '결과 수정 중',
-  closed: '사건 종결',
+  closed: '현장 결과 받음',
 };
 
 export interface HqRoom {
@@ -72,8 +72,13 @@ export interface HqIncident {
   message: string;
   deliveredAt?: string;
   deliveredAtMs?: number;
+  /** 감독관이 보낸 마지막 현장 결과. 본부는 직접 기록하지 않는다 */
   result?: IncidentResult;
   memo?: string;
+  /** 현장 결과를 보낸 사람(예: 감독관 홍길동) */
+  respondedBy?: string;
+  /** 마지막 전달 뒤 감독관이 확인한 시각(HH:mm:ss). 있으면 재전달을 묻지 않는다 */
+  ackedAt?: string;
   closedAt?: string;
   steps: IncidentStep[];
 }

@@ -79,7 +79,7 @@ export function eventSeatIds(events: RoomEvent[] | null, seats: Seat[]): Set<str
 }
 
 /** 현장 결과 입력. 결과 하나는 꼭 고르고, 메모(예: AI 글래스 발견)는 선택이다. 저장하면 리포트에 들어간다 */
-function FieldResultForm({ eventId, onSave, onCancel }: { eventId: string; onSave(result: FieldResult, note: string | null): Promise<void>; onCancel(): void }) {
+export function FieldResultForm({ eventId, onSave, onCancel, submitLabel = '결과 저장' }: { eventId: string; onSave(result: FieldResult, note: string | null): Promise<void>; onCancel(): void; submitLabel?: string }) {
   const [result, setResult] = useState<FieldResult | null>(null);
   const [note, setNote] = useState('');
   const [saving, setSaving] = useState(false);
@@ -100,7 +100,7 @@ function FieldResultForm({ eventId, onSave, onCancel }: { eventId: string; onSav
       <textarea rows={2} maxLength={4000} value={note} onChange={(ev) => setNote(ev.target.value)} placeholder="예: AI 글래스 발견. 응시자 가방 안에 있었음" />
     </label>
     <div className="field-result-buttons">
-      <button type="submit" className="btn btn-sm btn-primary" disabled={!result || saving}>{saving ? '저장 중…' : '결과 저장'}</button>
+      <button type="submit" className="btn btn-sm btn-primary" disabled={!result || saving}>{saving ? '저장 중…' : submitLabel}</button>
       <button type="button" className="btn btn-sm" disabled={saving} onClick={onCancel}>취소</button>
     </div>
   </form>;

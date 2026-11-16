@@ -53,3 +53,16 @@ it('고사실에는 배정 감독관과 등록 센서 수를 붙인다', () => {
   };
   expect(toServerRooms(overview)).toEqual([{ roomId: '3', label: '101호', extension: null, proctorName: 'test01', sensorCount: 1 }]);
 });
+
+it('감독관 현장 결과가 오면 결과·메모·응답자를 보여 주고 종결로 본다. 전달 뒤 감독관 확인이 있으면 재전달을 묻지 않는다', () => {
+  const relay = action(`${RELAY_NOTE}: C3`, '2026-11-19T00:11:00Z');
+  const ack: HqEventAction = { ...relay, actionId: '2', actionType: 'PROCTOR_ACK', note: null, actedAt: '2026-11-19T00:12:00Z', recordedAt: '2026-11-19T00:12:00Z' };
+  const acked = toServerIncident(event, [relay, ack], undefined);
+  expect(acked).toMatchObject({ status: 'waiting', ackedAt: '09:12:00' });
+  const field: HqEventAction = { ...relay, actionId: '3', actionType: 'FIELD_RESULT', result: 'NO_DEVICE', note: '옆 교실 공유기', actedAt: '2026-11-19T00:13:00Z', recordedAt: '2026-11-19T00:13:00Z', actor: { name: 'test01', role: 'PROCTOR' } };
+  const done = toServerIncident({ ...event, fieldResult: 'NO_DEVICE' }, [relay, ack, field], undefined);
+  expect(done).toMatchObject({ status: 'closed', result: 'false_positive', memo: '옆 교실 공유기', respondedBy: '감독관 test01', closedAt: '09:13:00' });
+  // 이전 전달에 대한 확인은 새 전달의 응답으로 치지 않는다
+  const again = action(`${RELAY_NOTE}(재전달): C3`, '2026-11-19T00:14:00Z');
+  expect(toServerIncident(event, [relay, ack, again], undefined).ackedAt).toBeUndefined();
+});
