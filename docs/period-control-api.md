@@ -39,6 +39,15 @@ STOP은 state=STOPPING, generation 증가, effectiveAt을 추가합니다. 같�
 
 GET command data는 `{receipt:{위 최초 영수증},sessions:[{sessionId,commandId,generation,state,attempts,errorCode?}]}`입니다. state는 QUEUED/WAITING_ACK/APPLIED/FAILED/SUPERSEDED 중 하나이며 세션 state와 다릅니다. 내부 payload/actor/인증키는 반환하지 않습니다. 알림 연동 없이 조회로 확인 가능합니다.
 
+## 분석 서버가 없는 환경 (S15P31B104-217)
+
+`control.analysis-base-url`이 비어 있고 `control.apply-without-analysis`(기본 `true`, 환경변수 `CONTROL_APPLY_WITHOUT_ANALYSIS`)가 켜져 있으면 STOP을 접수와 동시에 적용합니다. 지금 개발·운영 서버가 이 상태입니다.
+
+- 시작 명령을 적용할 분석 서버가 없으므로 `PREPARING`·`READY`·`STARTING`·`RUNNING`·`STOPPING` 교시를 모두 종료할 수 있고, 새 제어 계약으로 시작하지 않은 세션도 이관 없이 끝냅니다.
+- 끝나지 않은 세션을 `ENDED`로 바꾸고 `ended_at`을 접수 시각으로 둡니다(이미 `STOPPING`이던 세션은 처음 종료 시각 유지). 세션 명령은 `APPLIED`로 저장하고 `result_json.appliedBy=SERVICE_WITHOUT_ANALYSIS`를 남겨 전송·재시도 대상에서 뺍니다.
+- 응답 영수증의 `state`와 세션 `state`는 `ENDED`입니다. 교시·시험 상태를 다시 계산하고, 고사실마다 [종료 보고서](report-api.md)를 만듭니다.
+- 분석 서버 주소를 설정하면 아래 기존 흐름(분석 결과 ACK 뒤 ENDED)으로 돌아갑니다. 그때도 STOP이 `APPLIED`되면 종료 보고서를 자동으로 만듭니다.
+
 ## 상태 전이
 
 - READY → STARTING: START 영속 접수.
@@ -47,7 +56,7 @@ GET command data는 `{receipt:{위 최초 영수증},sessions:[{sessionId,comman
 - STOPPING → ENDED: APPLIED STOP. 모든 방이 적용돼야 교시 ENDED.
 - FAILED 명령은 세션을 RUNNING/ENDED로 바꾸지 않습니다. 이전 generation의 ACK는 무시합니다.
 
-START는 신선한 동일 구성/기준선 증거와 전 방 READY를 요구합니다. 같은 방의 다른 활성 교시가 있으면409입니다. 종료는 서버 접수 시각을 논리적 cutoff로 고정하며 실제 장비의 물리적 정지 시각과 구별합니다. 사건/리포트를 자동 변경하지 않습니다.
+START는 신선한 동일 구성/기준선 증거와 전 방 READY를 요구합니다. 같은 방의 다른 활성 교시가 있으면409입니다. 종료는 서버 접수 시각을 논리적 cutoff로 고정하며 실제 장비의 물리적 정지 시각과 구별합니다. 사건은 자동 변경하지 않고, 세션이 `ENDED`가 되면 종료 보고서를 자동으로 만듭니다.
 
 ## 오류
 

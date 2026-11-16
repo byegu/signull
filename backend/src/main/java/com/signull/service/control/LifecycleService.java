@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.signull.service.access.AccessPolicy;
 import com.signull.service.auth.*;
 import com.signull.service.common.ApiProblem;
+import com.signull.service.report.ReportService;
 import java.nio.charset.StandardCharsets;
 import java.time.*;
 import java.util.*;
@@ -18,8 +19,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class LifecycleService {
     private final JdbcClient jdbc;private final ControlJson json;private final LifecycleStore store;private final PreparationEvidenceService preparation;
-    private final AccessPolicy access;private final AuthStore auth;private final Clock clock;private final ControlProperties policy;
-    LifecycleService(JdbcClient jdbc,ControlJson json,LifecycleStore store,PreparationEvidenceService preparation,AccessPolicy access,AuthStore auth,Clock clock,ControlProperties policy){this.jdbc=jdbc;this.json=json;this.store=store;this.preparation=preparation;this.access=access;this.auth=auth;this.clock=clock;this.policy=policy;}
+    private final AccessPolicy access;private final AuthStore auth;private final Clock clock;private final ControlProperties policy;private final ReportService reports;
+    LifecycleService(JdbcClient jdbc,ControlJson json,LifecycleStore store,PreparationEvidenceService preparation,AccessPolicy access,AuthStore auth,Clock clock,ControlProperties policy,ReportService reports){this.jdbc=jdbc;this.json=json;this.store=store;this.preparation=preparation;this.access=access;this.auth=auth;this.clock=clock;this.policy=policy;this.reports=reports;}
 
     /** 현재 본부 권한을 재검사하고 동일 요청의 최초 영수증을 재사용합니다.
      * @param subject 인증 주체
@@ -43,6 +44,8 @@ public class LifecycleService {
         }
         if(locked.sessions().isEmpty())throw ControlJson.conflict("NO_SESSIONS");if(locked.examState().equals("ENDED"))throw ControlJson.conflict("EXAM_ENDED");
         boolean start=operation.equals("START");
+        // 분석 서버가 설정되지 않은 환경(개발 서버 등)에서는 종료를 접수와 동시에 적용합니다(S15P31B104-217).
+        boolean local=!start&&policy.appliesStopLocally();
         if(start){
             if(!Set.of("PREPARING","READY").contains(locked.periodState()))throw ControlJson.conflict("START_NOT_ALLOWED");
             if(locked.sessions().stream().anyMatch(s->!Set.of("PREPARING","READY").contains(s.state())||s.started()!=null||s.ended()!=null))throw ControlJson.conflict("SESSION_STATE_MISMATCH");
@@ -53,6 +56,9 @@ public class LifecycleService {
             }
             if(!failures.isEmpty())throw new ApiProblem(HttpStatus.CONFLICT,"PREPARATION_INCOMPLETE","모든 고사실의 현재 준비 증거가 필요합니다.",Map.of("sessions",failures,"policyResolved",true,"periodId",Long.toString(period),"operation",operation));
             for(var room:locked.rooms().keySet())if(jdbc.sql("SELECT EXISTS(SELECT 1 FROM exam_room_session WHERE exam_room_id=:room AND period_id<>:period AND state IN ('STARTING','RUNNING','STOPPING'))").param("room",room).param("period",period).query(Boolean.class).single())throw ControlJson.conflict("ROOM_IN_USE");
+        }else if(local){
+            // 시작 명령을 적용할 분석 서버가 없으므로 준비 중·준비 완료 교시도 종료합니다. 이미 끝난 세션은 그대로 둡니다.
+            if(!Set.of("PREPARING","READY","STARTING","RUNNING","STOPPING").contains(locked.periodState()))throw ControlJson.conflict("STOP_NOT_ALLOWED");
         }else{
             if(!Set.of("STARTING","RUNNING","STOPPING").contains(locked.periodState()))throw ControlJson.conflict("STOP_NOT_ALLOWED");
             if(locked.periodState().equals("STOPPING"))throw ControlJson.conflict("STOP_ALREADY_REQUESTED");
@@ -61,14 +67,16 @@ public class LifecycleService {
         }
         if(locked.sessions().stream().anyMatch(s->s.version()==Integer.MAX_VALUE))throw ControlJson.conflict("VERSION_EXHAUSTED");
         long last=jdbc.sql("SELECT COALESCE(MAX(generation),0) FROM period_control_request WHERE period_id=:id").param("id",period).query(Long.class).single();if(last==Long.MAX_VALUE)throw ControlJson.conflict("GENERATION_EXHAUSTED");long generation=last+1;
-        Instant now=clock.instant();var receipt=json.object().put("periodId",Long.toString(period)).put("commandId",command).put("state",start?"STARTING":"STOPPING").put("acceptedAt",now.toString()).put("generation",generation);
+        Instant now=clock.instant();var receipt=json.object().put("periodId",Long.toString(period)).put("commandId",command).put("state",start?"STARTING":local?"ENDED":"STOPPING").put("acceptedAt",now.toString()).put("generation",generation);
         if(!start)receipt.put("effectiveAt",now.toString());var children=receipt.putArray("sessions");receipt.putArray("failures");
         var payloads=new LinkedHashMap<String,ObjectNode>();
-        for(var s:locked.sessions()){
-            String child=UUID.nameUUIDFromBytes((period+":"+command+":"+s.id()+":"+operation).getBytes(StandardCharsets.UTF_8)).toString(),hash=s.snapshot().path("configHash").asText();
-            children.addObject().put("sessionId",Long.toString(s.id())).put("commandId",child).put("generation",generation).put("configHash",hash).put("state",start?"STARTING":"STOPPING");
+        var targets=locked.sessions().stream().filter(s->!local||!s.state().equals("ENDED")).toList();
+        for(var s:targets){
+            JsonNode snapshot=s.snapshot()==null?json.object():s.snapshot();
+            String child=UUID.nameUUIDFromBytes((period+":"+command+":"+s.id()+":"+operation).getBytes(StandardCharsets.UTF_8)).toString(),hash=snapshot.path("configHash").asText();
+            children.addObject().put("sessionId",Long.toString(s.id())).put("commandId",child).put("generation",generation).put("configHash",hash).put("state",start?"STARTING":local?"ENDED":"STOPPING");
             var payload=json.object().put("schemaVersion",1).put("sessionId",Long.toString(s.id())).put("commandId",child).put("generation",generation).put("type",operation).put("configHash",hash).put("dataKind",s.dataKind());
-            payload.set("configSnapshot",s.snapshot());payload.set("baseline",s.snapshot().path("baselineEvidence"));payload.set("allowedSignals",s.snapshot().path("allowedSignals"));if(!start)payload.put("effectiveAt",now.toString());payloads.put(child,payload);
+            payload.set("configSnapshot",snapshot);payload.set("baseline",snapshot.path("baselineEvidence"));payload.set("allowedSignals",snapshot.path("allowedSignals"));if(!start)payload.put("effectiveAt",now.toString());payloads.put(child,payload);
         }
         var actor=json.object().put("type",principal.type().name()).put("id",Long.toString(principal.subjectId())).put("role",principal.role().name());
         long record=jdbc.sql("""
@@ -87,14 +95,25 @@ public class LifecycleService {
         }
         for(var entry:payloads.entrySet()){
             var payload=entry.getValue();long session=Long.parseLong(payload.path("sessionId").asText());var s=locked.session(session);
+            // 로컬 적용은 분석 결과 대신 서비스가 적용했다는 결과를 함께 남겨 재전송·재시도 대상에서 뺍니다.
+            var applied=local?json.object().put("state","APPLIED").put("generation",generation).put("configHash",payload.path("configHash").asText()).put("acknowledgedAt",now.toString()).put("appliedBy","SERVICE_WITHOUT_ANALYSIS"):null;
             jdbc.sql("""
-                INSERT INTO session_control_command(command_id,request_record_id,session_id,generation,config_hash,operation,state,payload_json,next_attempt_at,created_at)
-                VALUES(CAST(:id AS uuid),:request,:session,:generation,:hash,:op,'QUEUED',CAST(:payload AS jsonb),:now,:now)
-                """).param("id",entry.getKey()).param("request",record).param("session",session).param("generation",generation).param("hash",payload.path("configHash").asText()).param("op",operation).param("payload",payload.toString()).param("now",now.atOffset(ZoneOffset.UTC)).update();
-            var control=(ObjectNode)s.control().deepCopy();var life=json.lifecycle(control);life.put("activeCommandId",entry.getKey()).put("generation",generation).put("analysisState",start?"STARTING":"STOPPING");control.set("lifecycle",life);
-            jdbc.sql("UPDATE exam_room_session SET state=:state,control_json=CAST(:control AS jsonb),ended_at=:ended,version=version+1 WHERE session_id=:id")
-                .param("state",start?"STARTING":"STOPPING").param("control",control.toString()).param("ended",start?null:now.atOffset(ZoneOffset.UTC)).param("id",session).update();
-        }store.aggregate(period,locked.examId());return receipt;
+                INSERT INTO session_control_command(command_id,request_record_id,session_id,generation,config_hash,operation,state,payload_json,next_attempt_at,created_at,result_hash,result_json)
+                VALUES(CAST(:id AS uuid),:request,:session,:generation,:hash,:op,:state,CAST(:payload AS jsonb),:now,:now,:resultHash,CAST(:result AS jsonb))
+                """).param("id",entry.getKey()).param("request",record).param("session",session).param("generation",generation).param("hash",payload.path("configHash").asText()).param("op",operation)
+                .param("state",local?"APPLIED":"QUEUED").param("payload",payload.toString()).param("now",now.atOffset(ZoneOffset.UTC))
+                .param("resultHash",applied==null?null:json.hash(applied),java.sql.Types.VARCHAR).param("result",applied==null?null:applied.toString(),java.sql.Types.VARCHAR).update();
+            var control=(ObjectNode)s.control().deepCopy();var life=json.lifecycle(control);life.put("activeCommandId",entry.getKey()).put("generation",generation).put("analysisState",start?"STARTING":local?"ENDED":"STOPPING");
+            if(local)life.put("appliedBy","SERVICE_WITHOUT_ANALYSIS");control.set("lifecycle",life);
+            // 앞서 접수만 된 종료(STOPPING)를 이어서 끝낼 때는 처음 종료 시각을 유지합니다.
+            Instant ended=start?null:s.ended()!=null&&local?s.ended():now;
+            // 준비(READY) 전에 끝나는 세션은 설정 스냅샷이 없다. PREPARING 밖의 상태는 스냅샷이 필요하므로(ck_exam_room_session_2) 준비 없이 끝났다는 표시만 남긴다
+            jdbc.sql("UPDATE exam_room_session SET state=:state,control_json=CAST(:control AS jsonb),ended_at=:ended,config_snapshot=COALESCE(config_snapshot,CAST(:fallback AS jsonb)),version=version+1 WHERE session_id=:id")
+                .param("state",start?"STARTING":local?"ENDED":"STOPPING").param("control",control.toString()).param("ended",ended==null?null:ended.atOffset(ZoneOffset.UTC))
+                .param("fallback",json.object().put("endedWithoutPreparation",true).toString()).param("id",session).update();
+        }store.aggregate(period,locked.examId());
+        if(local)for(var s:targets)reports.generateForEndedSession(s.id());
+        return receipt;
     }
 
     @Transactional
@@ -117,7 +136,10 @@ public class LifecycleService {
         String next=state.equals("FAILED")?s.state():row.operation().equals("START")?"RUNNING":"ENDED";
         var control=(ObjectNode)s.control().deepCopy();life.put("analysisState",state.equals("FAILED")?"FAILED":next);control.set("lifecycle",life);
         jdbc.sql("UPDATE exam_room_session SET state=:state,control_json=CAST(:control AS jsonb),started_at=CASE WHEN :start THEN :now ELSE started_at END,version=version+1 WHERE session_id=:id")
-            .param("state",next).param("control",control.toString()).param("start",state.equals("APPLIED")&&row.operation().equals("START")).param("now",clock.instant().atOffset(ZoneOffset.UTC)).param("id",id).update();store.aggregate(locked.periodId(),locked.examId());return resultView(command,state,next,false);
+            .param("state",next).param("control",control.toString()).param("start",state.equals("APPLIED")&&row.operation().equals("START")).param("now",clock.instant().atOffset(ZoneOffset.UTC)).param("id",id).update();store.aggregate(locked.periodId(),locked.examId());
+        // 교시가 끝난 세션은 바로 종료 보고서를 만듭니다(S15P31B104-217). 같은 원천이면 기존 개정판을 그대로 둡니다.
+        if(next.equals("ENDED"))reports.generateForEndedSession(id);
+        return resultView(command,state,next,false);
     }
 
     /** 본부가 저장된 명령 상태를 조회하며 내부 payload·자격은 반환하지 않습니다.

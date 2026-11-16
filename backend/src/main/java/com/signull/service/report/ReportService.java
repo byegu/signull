@@ -64,6 +64,20 @@ public class ReportService {
     Generated generate(SignullPrincipal subject,long sessionId) {
         auth.scope(access.requireCapability(subject,REPORT_CREATE));
         access.requireSession(subject,sessionId,REPORT_CREATE);
+        return create(sessionId);
+    }
+
+    /**
+     * 교시 종료가 적용됐거나 끝난 세션의 원천 기록이 바뀌었을 때 서버가 스스로 보고서를 만듭니다(S15P31B104-217).
+     * 권한은 종료·조치를 접수한 쪽에서 이미 검사했습니다. 원천이 같으면 기존 개정판을 그대로 둡니다.
+     * @param sessionId 종료(ENDED)된 세션
+     */
+    @Transactional
+    public void generateForEndedSession(long sessionId) {
+        create(sessionId);
+    }
+
+    private Generated create(long sessionId) {
         var session=jdbc.sql("""
                 SELECT state,data_kind,config_snapshot::text AS snapshot,started_at,ended_at
                 FROM exam_room_session WHERE session_id=:id FOR UPDATE
