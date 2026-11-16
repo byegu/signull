@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { USE_MOCK } from '../../../api';
-import { reportApi, type ReportDetail, type ReportIncident } from '../../../api/report';
+import { reportApi, reportsFromServer, type ReportDetail, type ReportIncident } from '../../../api/report';
 import { FloorPlan, layoutPlanProps, type FloorHit } from '../../../components/FloorPlan';
 import { Page } from '../../../components/Shell';
 import { EmptyState, ErrorState } from '../../../components/ui';
@@ -55,14 +54,15 @@ function ReportDetailView({ reportId }: { reportId: string }) {
       </header>
       <div className="hq-report-detail-meta">
         <span className={`badge ${report.status === 'final' ? 'badge-green' : 'badge-orange'}`}>{report.status === 'final' ? '확정' : '처리 중'}</span>
+        {report.laterRecords && <span className="badge badge-orange">이후 추가 기록 있음</span>}
         <span>{shortExamName(report.examName)} · {dateText(report.examDate)} · {report.startAt} – {report.endAt}</span>
-        <span>작성 시험장 본부 {report.authorName}</span>
+        <span>{report.authorName ? `작성 시험장 본부 ${report.authorName}` : '교시 종료 때 자동으로 만든 리포트'}</span>
       </div>
       <dl className="hq-report-detail-totals">
         <div><dt>기기 발견</dt><dd>{totals.found}건</dd></div>
         <div><dt>오탐</dt><dd>{totals.falsePositive}건</dd></div>
         <div><dt>미처리</dt><dd>{totals.pending}건</dd></div>
-        <div><dt>센서 가동률</dt><dd>{uptime}%</dd></div>
+        <div><dt>센서 가동률</dt><dd>{report.sensorUptime.length ? `${uptime}%` : '—'}</dd></div>
       </dl>
       {/* 화면에서는 한 사건만 펼치므로, PDF에는 선택하지 않은 사건도 남도록 전체 목록을 따로 싣는다. */}
       <section className="hq-report-print-incidents">
@@ -122,7 +122,7 @@ function ReportDetailView({ reportId }: { reportId: string }) {
           </div>
         </div>
       </section>
-      {USE_MOCK && <p className="hq-report-detail-note no-print">개발용 예시 리포트예요. 실제 시험 기록과 연동되지 않았어요.</p>}
+      {!reportsFromServer() && <p className="hq-report-detail-note no-print">개발용 예시 리포트예요. 실제 시험 기록과 연동되지 않았어요.</p>}
     </Page>
   );
 }
@@ -204,7 +204,7 @@ function IncidentDetail({ report, incident }: { report: ReportDetail; incident: 
       <div className="hq-report-detail-body">
         <figure>
           <FloorPlan widthM={room.widthM} depthM={room.depthM} {...layoutPlanProps(layout)} seats={layout.seats} sensors={layout.sensors} alertSeatIds={candidateIds} hits={hits} compact />
-          <figcaption>사건 발생 당시 배치 · 후보 좌석은 위치 추정 정보예요.</figcaption>
+          <figcaption>{report.layoutNote ?? '사건 발생 당시 배치'} · 후보 좌석은 위치 추정 정보예요.</figcaption>
         </figure>
         <section>
           <h3>후보 좌석</h3>

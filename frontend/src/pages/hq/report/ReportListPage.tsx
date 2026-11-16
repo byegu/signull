@@ -1,7 +1,6 @@
 import { useRef } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { USE_MOCK } from '../../../api';
-import { reportApi, type ReportRow } from '../../../api/report';
+import { reportApi, reportsFromServer, type ReportRow } from '../../../api/report';
 import { Page } from '../../../components/Shell';
 import { EmptyState, ErrorState } from '../../../components/ui';
 import { filterReports, shortExamName, type ReportSort } from '../../../lib/reports';
@@ -127,7 +126,7 @@ export function ReportListPage() {
         )}
       </section>
 
-      {USE_MOCK && <p className="hq-report-list-note">개발용 예시 리포트예요. 실제 시험 기록과 연동되지 않았어요.</p>}
+      {!reportsFromServer() && <p className="hq-report-list-note">개발용 예시 리포트예요. 실제 시험 기록과 연동되지 않았어요.</p>}
     </Page>
   );
 }

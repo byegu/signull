@@ -16,7 +16,8 @@ final class ReportModels {
                String examId,String examName,LocalDate examDate,String periodId,int periodNo,String periodName,
                String roomId,String roomName,JsonNode summary) { }
 
-    /** REPORT-02 응답. laterRecordsExist는 생성 뒤 사건·조치·센서 장애 기록이 바뀌었는지 나타냅니다. */
+    /** REPORT-02 응답. laterRecordsExist는 생성 뒤 사건·조치·센서 장애 기록이 바뀌었는지 나타냅니다. 시험·교시·고사실은 화면 제목용입니다. */
     record Detail(String reportId,String sessionId,int revisionNo,String status,Instant generatedAt,Instant closedAt,
+                  String examId,String examName,LocalDate examDate,String periodId,int periodNo,String periodName,String roomId,String roomName,
                   boolean laterRecordsExist,JsonNode summary,JsonNode conditions,JsonNode events,JsonNode actions,JsonNode sensorFaults) { }
 }
