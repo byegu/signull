@@ -99,6 +99,16 @@ fi
 # 이미지는 api 를 멈추기 전에 여기서 빌드합니다. 빌드가 실패해도 API 배포는 계속합니다.
 # 설명은 docs/infra-setup.md 의 "안경 탐지 분석기"와 infra/glasses-analyzer/README.md.
 glasses=
+# 맵 매핑 파일(선택). 형식이 틀리면 분석기가 exit 2 로 재시작을 반복하므로 미리 봅니다. 없으면 통과.
+gp_map_check() {
+  gp_map=$(env_value GLASSPIPE_FPMAP_MAP_FILE)
+  [ -z "$gp_map" ] && return 0
+  case "$gp_map" in /config/*) ;; *) return 1 ;; esac
+  python3 -c 'import json,sys
+d=json.load(open(sys.argv[1],encoding="utf-8"))
+sys.exit(0 if isinstance(d,dict) and all(isinstance(k,str) and k and isinstance(v,str) and v for k,v in d.items()) else 1)' \
+    "$dir/glasses/config/${gp_map#/config/}" >/dev/null 2>&1
+}
 if [ -n "$mqtt" ]; then
   gp_bundle=$(env_value GLASSPIPE_DETECT_BUNDLE_ID)
   gp_manifest="$dir/glasses/bundles/detect/$gp_bundle/bundle_manifest.json"
@@ -120,6 +130,10 @@ if [ -n "$mqtt" ]; then
     echo "경고: .env 에 안경 분석기 값이 비어 있어 분석기 없이 배포합니다:$gp_missing"
   elif printf '%s' "$gp_bundle" | grep -q '[^A-Za-z0-9._-]' || [ "${gp_bundle#.}" != "$gp_bundle" ]; then
     echo "경고: GLASSPIPE_DETECT_BUNDLE_ID 는 영문·숫자·._- 만 씁니다. 분석기 없이 배포합니다."
+  elif ! case "$(env_value GLASSPIPE_CONTEXT_SOURCE | tr 'A-Z' 'a-z')" in ''|api|file) true ;; *) false ;; esac; then
+    echo "경고: GLASSPIPE_CONTEXT_SOURCE 는 비우거나 api|file 이어야 합니다. 분석기 없이 배포합니다."
+  elif ! gp_map_check; then
+    echo "경고: GLASSPIPE_FPMAP_MAP_FILE 이 /config/ 아래 {roomId: fpmapId} JSON 파일이 아니어서 분석기 없이 배포합니다."
   elif [ ! -f "$gp_manifest" ]; then
     echo "경고: 번들 manifest($gp_manifest)가 없어 분석기 없이 배포합니다."
   elif [ "$(sha256sum "$gp_manifest" | cut -d' ' -f1)" != "$(env_value GLASSPIPE_DETECT_BUNDLE_SHA256 | tr 'A-F' 'a-f')" ]; then

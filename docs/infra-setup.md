@@ -1005,6 +1005,9 @@ api 내부 사건 콜백으로 보내는 서비스입니다(S15P31B104-213). sen
 3. `/srv/signull/dev/.env`에 `GLASSPIPE_DETECT_BUNDLE_ID`, `GLASSPIPE_DETECT_BUNDLE_SHA256`,
    `GLASSES_ANALYZER_MQTT_PASSWORD` 추가. API 토큰은 기존 `CONTROL_SERVICE_TOKEN`(12절)을 그대로 쓰고, 전용 키를 두려면
    `GLASSES_ANALYZER_API_TOKEN`(우선). 비밀은 `GLASSPIPE_*_FILE` 변형도 가능.
+   세션 문맥은 `GLASSPIPE_CONTEXT_FILE`을 비워 두면 api `GET /internal/v1/analysis/active-rooms`(같은 API 토큰) 폴링으로
+   동작합니다(`GLASSPIPE_CONTEXT_POLL_S` 기본 5초). 정적 문맥 파일은 개발·재생용입니다. 고사실별 맵은
+   `GLASSPIPE_FPMAP_MAP_FILE=/config/<파일>`({roomId: fpmapId} JSON, 형식 오류면 deploy.sh가 분석기를 켜지 않음).
    `GLASSPIPE_BUFFER_SECONDS`는 기본 120초. 줄이면 HMM 자리 추정 lookback(맵 L=120 s)보다 짧아질 수 있습니다.
    선택값(MQTT 세부 `GLASSPIPE_MQTT_CLIENT_ID`·`_TLS_CA`·`_KEEPALIVE_S`·`_CLEAN_START`·`_SESSION_EXPIRY_S`,
    `GLASSPIPE_LATENESS_S`·`GLASSPIPE_MAX_LAG_S`(재생은 0)·`GLASSPIPE_MAX_SOURCES_PER_ROOM`·`_MAX_OBS_PER_SOURCE`·`_MAX_TOTAL_OBS` 등)은
