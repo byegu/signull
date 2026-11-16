@@ -9,7 +9,7 @@ import { FloorPlan, layoutPlanProps } from '../../components/FloorPlan';
 import { Page } from '../../components/Shell';
 import { SetupHead } from '../../components/Stepper';
 import { SetupSteps } from '../../components/SetupSteps';
-import { Modal } from '../../components/ui';
+import { Modal, ErrorState } from '../../components/ui';
 import { useUnsavedChangesGuard } from '../../components/UnsavedChangesGuard';
 import { areSeatsChanged } from '../../lib/layoutChanges';
 import { renumberSeats, round2, seatConflicts } from '../../lib/grid';
@@ -224,7 +224,7 @@ function LayoutEditor({ selectedRoomId }: { selectedRoomId?: string }) {
   };
   leaveSave.current = saveBeforeLeave;
 
-  if (home.error) return <Page crumbs={['감독관', '고사실']}><p className="error-text">{home.error}</p></Page>;
+  if (home.error) return <Page crumbs={['감독관', '고사실']}><ErrorState message={home.error} onRetry={home.reload} /></Page>;
   if (home.data && !home.data.layout)
     return (
       <Page crumbs={['감독관', '고사실']}>

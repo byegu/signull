@@ -43,3 +43,6 @@
   .hq-dashboard-shell.hq-live-shell .side-nav a { padding: 9px 12px; font-size: 14px; }
 }
 .hq-dashboard-shell.hq-live-shell .side-nav a.active { background: #ffede3; }
+
+/* 위쪽 바 시험 선택: 누를 자리 32px 이상 (S15P31B104-215) */
+.hq-exam-select select { min-height: 32px; }

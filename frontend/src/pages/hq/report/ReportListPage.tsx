@@ -52,7 +52,7 @@ export function ReportListPage() {
   const statusText = loading ? '리포트를 불러오는 중…' : error ? '' : `리포트 ${rows.length}개`;
 
   return (
-    <Page crumbs={['시험장 본부', '리포트 목록']} className="hq-report-list-page">
+    <Page crumbs={['본부', '리포트 목록']} className="hq-report-list-page">
       <header className="hq-report-list-heading">
         <h1>리포트</h1>
         <p>{examName ? shortExamName(examName) : '전체 시험'} <span>·</span> {periodNo === null ? '전체 교시' : validPeriod ? `${periodNo}교시` : '교시 선택을 확인해 주세요'}</p>

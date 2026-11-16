@@ -5,6 +5,7 @@ import type { VideoLayoutResult } from '../../../api/layout';
 import { SERVICE_API, getServerVideoRoomId, hasServiceToken, isServerProctor, loadProctorWorkspace, saveSensorPlacements, saveServerRoom } from '../../../api/service';
 import { useToast } from '../../../app/toastContext';
 import { useAuth } from '../../../app/authContext';
+import { useConfirm } from '../../../components/ConfirmDialog';
 import { FloorPlan } from '../../../components/FloorPlan';
 import { Page } from '../../../components/Shell';
 import { Modal } from '../../../components/ui';
@@ -50,6 +51,7 @@ function VideoImport({ selectedRoomId }: { selectedRoomId?: string }) {
   const { user } = useAuth();
   const managed = isServerProctor(user);
   const home = useAsync(() => managed ? loadProctorWorkspace(selectedRoomId) : api.getHome());
+  const { confirm, dialog } = useConfirm();
   const { workflow, state } = useVideoWorkflow();
   const { clip, frames, extracting, thumbs, room, desk, grid, name, job, analyzing, error, result, analyzedInputs } = state;
   const setRoom = (value: typeof room | ((v: typeof room) => typeof room)) => workflow.set('room', value);
@@ -78,14 +80,17 @@ function VideoImport({ selectedRoomId }: { selectedRoomId?: string }) {
     const scope = (managed || SERVICE_API) && hasServiceToken()
       ? getServerVideoRoomId(undefined, managed ? selectedRoomId : undefined).then((id) => 'server:' + id)
       : Promise.resolve('mock:' + homeData.exam?.examId + ':' + (homeData.room?.examRoomId ?? 'new'));
-    void scope.then((id) => {
+    void scope.then(async (id) => {
       if (!active) return;
       const previous = workflow.getSnapshot();
       if (managed && previous.roomScope && previous.roomScope !== id && (previous.clip || previous.result)
-        && !window.confirm('고사실을 바꾸면 현재 영상 작업과 결과가 초기화됩니다. 계속할까요?')) {
+        && !(await confirm({ title: '고사실을 바꿀까요?', message: '고사실을 바꾸면 현재 영상 작업과 결과가 초기화됩니다.', confirmLabel: '고사실 바꾸기', danger: true }))) {
+        if (!active) return;
         setScopeError('고사실 변경을 취소했어요. 메뉴의 진행 중인 영상으로 돌아가거나 다시 확인해 주세요.');
         return;
       }
+      // 확인 창을 기다리는 사이 화면이 바뀌었으면 묶지 않는다
+      if (!active) return;
       workflow.bindRoom(id);
       if (!workflow.getSnapshot().name) workflow.set('name', homeData.room?.name || '교육장 A');
       setScopeReady(true);
@@ -95,7 +100,7 @@ function VideoImport({ selectedRoomId }: { selectedRoomId?: string }) {
       }
     });
     return () => { active = false; };
-  }, [home.data, workflow]);
+  }, [home.data, workflow, confirm]);
 
   const roomW = num(room.w);
   const roomD = num(room.d);
@@ -222,15 +227,22 @@ function VideoImport({ selectedRoomId }: { selectedRoomId?: string }) {
   };
 
   // 칸 하나에 대한 오류는 그 칸 아래에 띄우고, 여기에는 지금 할 일만 적는다
-  // 영상을 올리기 전 할 일은 영상 칸 소개 문장이 말하므로 여기서 반복하지 않는다
+  // 영상을 올리기 전에는 꺼진 분석 버튼 옆에 이유만 짧게 적는다 (S15P31B104-215)
   const status = !clip
-    ? ''
+    ? '영상을 올리면 배치 분석을 할 수 있어요'
     : extracting
       ? '영상에서 장면을 고르는 중이에요'
       : !frames
         ? '다른 영상을 올려 주세요'
         : analyzing
           ? '배치를 분석하는 중이에요'
+          // 분석 버튼이 꺼져 있으면 왜 꺼졌는지 먼저 알려 준다 (S15P31B104-215)
+          : !result && !scopeReady
+            ? '고사실 정보를 확인하는 중이에요'
+          : !result && (!roomOk || roomRangeError)
+            ? '교실 크기를 확인해 주세요 · 가로·세로를 둘 다 적거나 둘 다 비워 두세요'
+          : !result && tplError
+            ? '좌석 배치(행·열)를 확인해 주세요'
           : !result
             ? '영상이 준비됐어요 · 배치 분석을 눌러 주세요'
             : stale
@@ -281,6 +293,7 @@ function VideoImport({ selectedRoomId }: { selectedRoomId?: string }) {
 
   return (
     <Page crumbs={['감독관', '영상으로 등록']} className={`video-import-page ${result ? 'has-result' : ''}`}>
+      {dialog}
       <header className="setup-heading video-heading">
         {/* 지금 묶음(고사실 등록)의 단계만 제목 위에. 시험 준비 03~05 는 홈처럼 다음 묶음으로 둔다 */}
         <SetupSteps current="room" />

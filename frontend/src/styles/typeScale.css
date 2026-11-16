@@ -92,4 +92,12 @@ html body .hq-report-list-note,
 html body .hq-report-list-table td[data-label]::before,
 html body .hq-summary-room-detail,
 html body .hq-summary-note,
-html body .hq-server-badge { font-size: 12px; }
+html body .hq-server-badge,
+/* S15P31B104-215: 빠져 있던 작은 글자 */
+html body .hq-side-room small,
+html body .baseline-step-no,
+html body .hq-period-pill small,
+html body .hq-candidate small { font-size: 12px; }
+
+/* 공용 확인 창 제목은 로그아웃 창과 같은 22px (S15P31B104-215) */
+html body .confirm-dialog h2 { font-size: 22px; line-height: 28px; }
