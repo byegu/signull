@@ -1,4 +1,4 @@
-import { allPages, type HqSensor } from '../hq';
+import { FIELD_RESULTS, allPages, type FieldResult, type HqSensor } from '../hq';
 import { fromRoom04, serviceRequest, type Room04 } from '../service';
 import type { SensorPlacement } from '../types';
 import { ApiError } from '../types';
@@ -115,11 +115,12 @@ export function toIncidents(d: Pick<ServerReportDetail, 'events' | 'actions' | '
       result: e.fieldResult === null ? 'pending' : RESULT[e.fieldResult] ?? 'hold',
       candidates: [],
       signal: null,
-      steps: actions.map((a) => ({
+      // 처리 흐름이 감지부터 보이도록 첫 관측 시각을 맨 앞에 둔다
+      steps: [...(e.firstObservedAt ? [{ at: clock(e.firstObservedAt), title: '감지', detail: '' }] : []), ...actions.map((a) => ({
         at: clock(a.actedAt),
         title: ACTION[a.actionType] ?? a.actionType,
-        detail: [a.recorderRole ? ROLE[a.recorderRole] ?? a.recorderRole : null, a.resultValue].filter(Boolean).join(' · '),
-      })),
+        detail: [a.recorderRole ? ROLE[a.recorderRole] ?? a.recorderRole : null, a.resultValue ? FIELD_RESULTS[a.resultValue as FieldResult] ?? a.resultValue : null].filter(Boolean).join(' · '),
+      }))],
       memo: noted ? { at: clock(noted.actedAt), text: noted.note ?? '' } : null,
     };
   });
@@ -129,7 +130,7 @@ export function toIncidents(d: Pick<ServerReportDetail, 'events' | 'actions' | '
     detectedAt: clock(f.startedAt),
     title: `${KIND_TITLE.sensor} · ${FAULT[f.faultType] ?? f.faultType}`,
     // 센서 장애는 사건 처리 대상이 아니라 미처리로 세지 않는다. 복구 여부만 나눈다
-    result: f.recoveredAt ? 'no_issue' : 'hold',
+    result: f.recoveredAt ? 'no_issue' : 'unrecovered',
     candidates: [],
     signal: null,
     steps: [{ at: clock(f.startedAt), title: '장애 시작', detail: `센서 ${f.nodeId}` }, ...(f.recoveredAt ? [{ at: clock(f.recoveredAt), title: '복구', detail: `센서 ${f.nodeId}` }] : [])],
@@ -158,7 +159,7 @@ export function toReportDetail(d: ServerReportDetail, room: RoomDetail, placemen
     endAt: clock(c.endedAt ?? d.closedAt, false),
     room: { examRoomId: d.roomId, name: d.roomName, building: '', widthM: room.layout.width, depthM: room.layout.depth },
     layout: fromRoom04(room.layout, room.layoutVersion, placements),
-    layoutNote: changed ? `보고서 작성 뒤 배치가 바뀌었어요(v${c.layoutVersion} → v${room.layoutVersion}) · 현재 고사실 배치` : '현재 고사실 배치',
+    layoutNote: changed ? `리포트를 만든 뒤 배치가 바뀌었어요(v${c.layoutVersion} → v${room.layoutVersion}) · 현재 고사실 배치` : '현재 고사실 배치',
     proctorName: '',
     authorName: '',
     incidents: toIncidents(d),
@@ -216,8 +217,7 @@ export const serviceReportApi: ReportApi = {
       s.bySeverity.HIGH && `높음 ${s.bySeverity.HIGH}`,
       s.bySeverity.SUSPICIOUS && `의심 ${s.bySeverity.SUSPICIOUS}`,
       s.bySeverity.INFO && `참고 ${s.bySeverity.INFO}`,
-      s.sensorFaultCount && `센서 ${s.sensorFaultCount}`,
-    ].filter(Boolean).join(', ');
+    ].filter(Boolean).join(', ') + (s.sensorFaultCount ? ` · 센서 이상 ${s.sensorFaultCount}` : '');
     const summary: PeriodSummary = {
       examName: latest.examName,
       periodNo,

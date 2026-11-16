@@ -29,13 +29,15 @@ export function reportRowTotals(rows: ReportRow[]) {
   };
 }
 
-/** 리포트 상단 지표: 사건 · 기기 발견 · 오탐 · 미처리 */
+/** 리포트 상단 지표: 사건 · 기기 발견 · 기기 없음 · 미처리. 센서 이상은 사건과 따로 센다(서버 집계와 같은 기준) */
 export function incidentTotals(incidents: ReportIncident[]) {
+  const events = incidents.filter((i) => i.kind !== 'sensor');
   return {
-    total: incidents.length,
-    found: incidents.filter((i) => i.result === 'found').length,
-    falsePositive: incidents.filter((i) => i.result === 'false_positive').length,
-    pending: incidents.filter((i) => i.result === 'pending').length,
+    total: events.length,
+    found: events.filter((i) => i.result === 'found').length,
+    falsePositive: events.filter((i) => i.result === 'false_positive').length,
+    pending: events.filter((i) => i.result === 'pending').length,
+    sensor: incidents.length - events.length,
   };
 }
 
@@ -62,4 +64,12 @@ export function durationText(startAt: string, endAt: string): string {
   if (m <= 0) return '';
   const h = Math.floor(m / 60);
   return h ? `${h}시간${m % 60 ? ` ${m % 60}분` : ''}` : `${m}분`;
+}
+
+/** 교시 선택지. 리포트에 있는 교시 이름을 쓰고, 리포트가 없으면 기본 교시를 쓴다 */
+export function periodOptions(rows: ReportRow[], fallback: Record<number, string>): Record<number, string> {
+  if (rows.length === 0) return fallback;
+  const out: Record<number, string> = {};
+  for (const r of [...rows].sort((a, b) => a.periodNo - b.periodNo)) out[r.periodNo] ??= `${r.periodNo}교시 ${r.subject}`.trim();
+  return out;
 }

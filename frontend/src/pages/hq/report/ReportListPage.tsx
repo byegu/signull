@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { reportApi, reportsFromServer, type ReportRow } from '../../../api/report';
 import { Page } from '../../../components/Shell';
 import { EmptyState, ErrorState } from '../../../components/ui';
-import { filterReports, shortExamName, type ReportSort } from '../../../lib/reports';
+import { filterReports, periodOptions, shortExamName, type ReportSort } from '../../../lib/reports';
 import { useAsync } from '../../../lib/useAsync';
 import './list.css';
 import { PendingCell, ReportListStats } from './reportExtras';
@@ -34,6 +34,10 @@ export function ReportListPage() {
     }, { replace: true });
 
   const exams = [...new Set((data ?? []).map((r) => r.examName))];
+  // 시험이 하나뿐이면 행마다 시험 이름을 되풀이하지 않는다(제목 아래 시험 이름으로 충분)
+  const oneExam = exams.length === 1;
+  // 서버 리포트가 있으면 실제 교시 이름을, 없으면 수능 기본 교시를 보여 준다
+  const periodLabels = periodOptions(data ?? [], PERIOD_LABEL);
   const rows = data ? filterReports(data, { examName, periodNo, sort }) : [];
   const validPeriod = periodNo !== null && Number.isInteger(periodNo) && periodNo > 0;
   // 리포트가 하나라도 있는 교시만 종료 요약으로 보낸다. 없는 교시는 요약 화면에서 오류만 보게 된다.
@@ -56,9 +60,9 @@ export function ReportListPage() {
     <Page crumbs={['시험장 본부', '리포트 목록']} className="hq-report-list-page">
       <header className="hq-report-list-heading">
         <h1>리포트</h1>
-        <p>{examName ? shortExamName(examName) : '전체 시험'} <span>·</span> {periodNo === null ? '전체 교시' : validPeriod ? `${periodNo}교시` : '교시 선택을 확인해 주세요'}</p>
+        <p>{examName ? shortExamName(examName) : oneExam ? shortExamName(exams[0]) : '전체 시험'} <span>·</span> {periodNo === null ? '전체 교시' : validPeriod ? `${periodNo}교시` : '교시 선택을 확인해 주세요'}</p>
       </header>
-      {!loading && !error && rows.length > 0 && <ReportListStats rows={rows} />}
+      {!loading && !error && rows.length > 0 && <ReportListStats rows={rows} onShowPending={sort === 'pending' ? undefined : () => set('sort', 'pending')} />}
 
       <section className="card hq-report-list-main" aria-label="리포트 목록" aria-busy={loading}>
         <div className="hq-report-list-filters">
@@ -74,8 +78,8 @@ export function ReportListPage() {
             교시
             <select value={periodNo === null ? '' : String(periodNo)} disabled={!data} onChange={(e) => set('period', e.target.value || null)}>
               <option value="">전체 교시</option>
-              {periodNo !== null && !Object.hasOwn(PERIOD_LABEL, periodNo) && <option value={String(periodNo)}>선택한 교시 ({params.get('period')})</option>}
-              {Object.entries(PERIOD_LABEL).map(([no, label]) => <option key={no} value={no}>{label}</option>)}
+              {periodNo !== null && !Object.hasOwn(periodLabels, periodNo) && <option value={String(periodNo)}>선택한 교시 ({params.get('period')})</option>}
+              {Object.entries(periodLabels).map(([no, label]) => <option key={no} value={no}>{label}</option>)}
             </select>
           </label>
           <label>
@@ -109,7 +113,7 @@ export function ReportListPage() {
             <thead>
               <tr>
                 <th scope="col">날짜</th>
-                <th scope="col">시험 · 교시</th>
+                <th scope="col">{oneExam ? '교시' : '시험 · 교시'}</th>
                 <th scope="col">고사실</th>
                 <th scope="col">사건</th>
                 <th scope="col">처리</th>
@@ -120,11 +124,11 @@ export function ReportListPage() {
               {rows.map((row) => (
                 <tr key={row.reportId}>
                   <td data-label="날짜" className="hq-report-date"><time dateTime={row.examDate}>{row.examDate.replaceAll('-', '.')}</time></td>
-                  <td data-label="시험 · 교시">{shortExamName(row.examName)} · {row.periodNo}교시 {row.subject}</td>
+                  <td data-label={oneExam ? '교시' : '시험 · 교시'}>{oneExam ? '' : `${shortExamName(row.examName)} · `}{row.periodNo}교시 {row.subject}</td>
                   <td data-label="고사실">{row.roomName}</td>
                   <td data-label="사건"><IncidentCount row={row} /></td>
                   <td data-label="처리"><PendingCell row={row} /></td>
-                  <td className="hq-report-open"><Link to={`/hq/reports/${row.reportId}`} aria-label={`${row.roomName} ${row.periodNo}교시 리포트 열기`}>열기</Link></td>
+                  <td className="hq-report-open"><Link to={`/hq/reports/${row.reportId}`} state={{ listSearch: params.toString() }} aria-label={`${row.roomName} ${row.periodNo}교시 리포트 열기`}>열기</Link></td>
                 </tr>
               ))}
             </tbody>

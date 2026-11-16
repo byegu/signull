@@ -25,9 +25,9 @@ it('사건·조치·센서 장애를 한국 시각 사건 목록으로 옮기고
   expect(incidents.map((i) => [i.no, i.kind, i.detectedAt, i.result])).toEqual([
     [1, 'high', '09:10:00', 'pending'],
     [2, 'info', '09:20:00', 'false_positive'],
-    [3, 'sensor', '09:40:00', 'hold'],
+    [3, 'sensor', '09:40:00', 'unrecovered'],
   ]);
-  expect(incidents[0].steps).toEqual([{ at: '09:13:00', title: '시험장 본부 확인', detail: '시험장 본부' }]);
+  expect(incidents[0].steps).toEqual([{ at: '09:10:00', title: '감지', detail: '' }, { at: '09:13:00', title: '시험장 본부 확인', detail: '시험장 본부' }]);
   expect(incidents[0].memo).toEqual({ at: '09:13:00', text: '확인함' });
   expect(incidents.every((i) => i.candidates.length === 0 && i.signal === null)).toBe(true);
 });
@@ -58,6 +58,6 @@ it('교시 요약은 그 교시의 고사실 보고서를 모으고 없으면 40
   vi.stubGlobal('sessionStorage', { getItem: () => 'token', setItem: vi.fn(), removeItem: vi.fn() });
   vi.stubGlobal('fetch', async (url: string) => new Response(JSON.stringify({ data: url.includes('/reports?') ? { items: [row, { ...row, reportId: '502', roomName: '102호', periodNo: 2, periodId: '8' }], nextCursor: null } : detail })));
   const summaryView = await serviceReportApi.getPeriodSummary(1);
-  expect(summaryView.rooms).toEqual([{ reportId: '501', roomName: '101호', incidents: 2, kinds: '높음 1, 참고 1, 센서 1', found: 0, falsePositive: 1, pending: 1 }]);
+  expect(summaryView.rooms).toEqual([{ reportId: '501', roomName: '101호', incidents: 2, kinds: '높음 1, 참고 1 · 센서 이상 1', found: 0, falsePositive: 1, pending: 1 }]);
   await expect(serviceReportApi.getPeriodSummary(3)).rejects.toMatchObject({ status: 404 });
 });

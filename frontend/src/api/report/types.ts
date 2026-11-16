@@ -9,7 +9,8 @@ import type { ExamRoom, RoomLayout } from '../types';
 export type IncidentKind = 'info' | 'suspect' | 'high' | 'sensor';
 
 /** 처리 결과 */
-export type IncidentResult = 'found' | 'false_positive' | 'pending' | 'hold' | 'no_issue';
+/** unrecovered: 교시가 끝날 때까지 복구되지 않은 센서 이상 */
+export type IncidentResult = 'found' | 'false_positive' | 'pending' | 'hold' | 'no_issue' | 'unrecovered';
 
 export interface ReportRow {
   reportId: string;

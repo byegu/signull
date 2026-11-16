@@ -1,19 +1,19 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { regenerateReport, type ReportDetail, type ReportRow } from '../../../api/report';
 import { reportRowTotals } from '../../../lib/reports';
 import './extras.css';
 
 /** D-02 목록 위 요약. 지금 보이는(필터한) 리포트 기준으로 센다 */
-export function ReportListStats({ rows }: { rows: ReportRow[] }) {
+export function ReportListStats({ rows, onShowPending }: { rows: ReportRow[]; onShowPending?: () => void }) {
   const t = reportRowTotals(rows);
   return (
     <dl className="hq-report-stats" aria-label="보이는 리포트 요약">
-      <div><dt>리포트</dt><dd>{t.reports}개</dd></div>
       <div><dt>사건</dt><dd>{t.incidents}건</dd></div>
       <div className={t.pending ? 'is-alert' : ''}>
         <dt>미처리</dt>
         <dd>{t.pending}건{t.pending > 0 && <small> · 고사실 {t.pendingRooms}곳</small>}</dd>
+        {t.pending > 0 && onShowPending && <button type="button" className="link" onClick={onShowPending}>미처리 먼저 보기</button>}
       </div>
       <div className={t.sensorFaults ? 'is-notice' : ''}><dt>센서 이상</dt><dd>{t.sensorFaults}건</dd></div>
     </dl>
@@ -35,6 +35,7 @@ export function PendingCell({ row }: { row: ReportRow }) {
  */
 export function RegenerateNotice({ report, onSame }: { report: ReportDetail; onSame(): void }) {
   const navigate = useNavigate();
+  const { state } = useLocation();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const regenerate = regenerateReport();
@@ -48,7 +49,7 @@ export function RegenerateNotice({ report, onSame }: { report: ReportDetail; onS
     try {
       const res = await regenerate(sessionId);
       if (res.reportId === report.reportId) onSame();
-      else navigate(`/hq/reports/${encodeURIComponent(res.reportId)}`, { replace: true });
+      else navigate(`/hq/reports/${encodeURIComponent(res.reportId)}`, { replace: true, state });
     } catch (e) {
       setError(e instanceof Error ? e.message : '리포트를 다시 만들지 못했어요');
       setBusy(false);
@@ -59,7 +60,7 @@ export function RegenerateNotice({ report, onSame }: { report: ReportDetail; onS
     <section className="hq-report-regenerate no-print" aria-labelledby="report-regenerate-title">
       <div>
         <h2 id="report-regenerate-title">리포트를 만든 뒤 기록이 더 생겼어요</h2>
-        <p>현장 결과·조치·센서 기록이 이 판에 빠져 있어요. 다시 만들면 새 판으로 바뀌고 지금 판은 그대로 남아요.</p>
+        <p>현장 결과·조치·센서 기록이 이 판에 빠져 있어요. 다시 만들면 최신 기록이 담긴 새 판이 생겨요.</p>
         {error && <p className="hq-report-regenerate-error" role="alert">{error}</p>}
       </div>
       {regenerate && (
