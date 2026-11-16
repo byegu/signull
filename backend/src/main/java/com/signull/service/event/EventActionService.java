@@ -9,11 +9,12 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.signull.service.access.*;
 import com.signull.service.auth.*;
 import com.signull.service.common.*;
-import com.signull.service.report.ReportService;
+import com.signull.service.control.SessionEndedEvent;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.*;
 import java.util.*;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.access.AccessDeniedException;
@@ -44,9 +45,9 @@ public class EventActionService {
     private final Clock clock;
     private final EventStore store;
     private final EventStreamHub hub;
-    private final ReportService reports;
-    EventActionService(JdbcClient jdbc,AccessPolicy access,AuthStore auth,ObjectMapper json,Clock clock,EventStore store,EventStreamHub hub,ReportService reports) {
-        this.jdbc=jdbc;this.access=access;this.auth=auth;this.json=json;this.clock=clock;this.store=store;this.hub=hub;this.reports=reports;
+    private final ApplicationEventPublisher events;
+    EventActionService(JdbcClient jdbc,AccessPolicy access,AuthStore auth,ObjectMapper json,Clock clock,EventStore store,EventStreamHub hub,ApplicationEventPublisher events) {
+        this.jdbc=jdbc;this.access=access;this.auth=auth;this.json=json;this.clock=clock;this.store=store;this.hub=hub;this.events=events;
     }
 
     /** 같은 사건의 요청을 직렬화하며 기록자·내용이 같은 재시도에만 원 영수증을 반환합니다. */
@@ -101,7 +102,8 @@ public class EventActionService {
         if(request.type().equals(FIELD_RESULT)) {
             var session=jdbc.sql("SELECT s.session_id,s.state FROM detection_event d JOIN exam_room_session s ON s.session_id=d.session_id WHERE d.detection_event_id=:id")
                     .param("id",eventId).query((r,n)->Map.entry(r.getLong(1),r.getString(2))).single();
-            if("ENDED".equals(session.getValue())) reports.generateForEndedSession(session.getKey());
+            // 종료 보고서 생성과 같은 경로(ReportService.onSessionEnded, 커밋 뒤). 원천이 바뀌었으면 새 개정판이 된다
+            if("ENDED".equals(session.getValue())) events.publishEvent(new SessionEndedEvent(session.getKey()));
         }
         publishAfterCommit(eventId,receipt,request,principal);
         return receipt;
