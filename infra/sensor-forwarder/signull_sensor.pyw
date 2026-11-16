@@ -5,6 +5,7 @@
 관측 전송(MQTT) 자격 증명은 로그인한 감독관 기준으로 서버가 자동 발급한다(S15P31B104-207). 창에는 상태 한 줄만 보인다.
 창을 켜 두는 동안 센서 상태를 서버로 보낸다. 창을 닫으면 센서에 STOP, 서버에 OFFLINE 을 알린다.
 """
+import os
 import re
 import sys
 import threading
@@ -13,7 +14,7 @@ from pathlib import Path
 from tkinter import messagebox
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from agent import Agent, load_config, save_config  # noqa: E402
+from agent import Agent, file_logger, load_config, save_config  # noqa: E402
 
 ICON = Path(__file__).resolve().parent / "signull.ico"
 CODE = re.compile(r"[0-9A-F]{8}|P[0-9A-F]{32}")
@@ -92,7 +93,20 @@ def ask_room(root: tk.Tk, rooms: list[tuple[str, str]]) -> str | None:
     return result["room"]
 
 
+def open_logger():
+    """운영 로그 파일. 폴더를 못 만들면 로그 없이 동작한다(센서 연결이 먼저)."""
+    try:
+        log = file_logger()
+    except OSError:
+        return None
+    sys.excepthook = lambda t, e, tb: log(f"[오류] 처리되지 않은 예외 {t.__name__}: {e}")
+    threading.excepthook = lambda a: log(f"[오류] {a.thread.name if a.thread else '?'} 스레드 예외 "
+                                         f"{a.exc_type.__name__}: {a.exc_value}")
+    return log
+
+
 def main() -> None:
+    log = open_logger()
     root = tk.Tk()
     root.title("Signull 센서 연결")
     root.resizable(False, False)
@@ -102,10 +116,12 @@ def main() -> None:
     if not has_login(cfg) and not ask_settings(root, cfg):
         root.destroy()
         return
-    agent = Agent(cfg, log=lambda m: None)
+    agent = Agent(cfg, log=log or (lambda m: None))
     try:
         agent.start()
     except OSError:
+        if log:
+            log(f"[오류] 센서 수신 포트 {cfg['listen_port']} 를 열 수 없음 — 다른 수신 프로그램 확인")
         messagebox.showerror("Signull 센서 연결",
                              f"센서 수신 포트 {cfg['listen_port']} 을(를) 열 수 없어요.\n"
                              "다른 센서 프로그램(win_relay·net-relay·make live)이 켜져 있으면 끄고 다시 열어 주세요.")
@@ -149,6 +165,16 @@ def main() -> None:
     buttons = tk.Frame(root)
     buttons.pack(fill="x", padx=16, pady=(0, 12))
     tk.Button(buttons, text="로그인 정보 다시 입력", command=relogin).pack(side="right")
+
+    def open_logs():
+        folder = log.path.parent if log else None
+        if folder and hasattr(os, "startfile"):
+            os.startfile(folder)   # noqa: S606 — Windows 탐색기로 사용자 폴더를 연다
+        elif folder:
+            messagebox.showinfo("운영 로그", str(folder), parent=root)
+
+    if log:
+        tk.Button(buttons, text="로그 폴더 열기", command=open_logs).pack(side="right", padx=(0, 8))
     picking = {"open": False}
 
     def pick_room():

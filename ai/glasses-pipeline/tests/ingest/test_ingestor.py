@@ -212,3 +212,42 @@ def test_status_topic_counted(cfg, ctx, s):
     ing = mk(cfg, ctx)
     ing.handle_message(s.topic(kind="status"), s.enc({"v": 1, "gateway_id": "GW1", "state": "online"}), s.T_HOST0)
     assert counts(ing)["status_online"] == 1 and ing.gateway_state["GW1"] == "online"
+
+
+def _events(caplog, name):
+    import json as _json
+    out = []
+    for r in caplog.records:
+        m = r.getMessage()
+        if m.startswith("{") and _json.loads(m).get("event") == name:
+            out.append((r.levelno, _json.loads(m)))
+    return out
+
+
+def test_gateway_log_session_gap_status_and_interval_report(cfg, ctx, s, caplog):
+    """실측 진행 확인: 게이트웨이 새 세션·seq 빈칸·online/offline 은 바로, 구간 요약은 report() 로."""
+    caplog.set_level(logging.INFO, logger="glasspipe.ingest")
+    ing = mk(cfg, ctx)
+    ing.handle_message(s.topic(), s.enc(s.up([s.obs_item(t_host=s.T_HOST0 + 10)], seq=0)), s.T_HOST0 + 500)
+    ing.handle_message(s.topic(), s.enc(s.up([s.obs_item(t_dev=11_000, t_host=s.T_HOST0 + 20)], seq=3, record_from=3)),
+                       s.T_HOST0 + 600)
+    ing.handle_message(s.topic(), s.enc(s.up([s.obs_item()], seq=3, record_from=3)), s.T_HOST0 + 700)          # 중복 묶음
+    ing.handle_message(s.topic(), s.enc(s.up([s.obs_item(rx="OBS-X9", t_dev=12_000)], seq=4, record_from=4)), s.T_HOST0 + 800)
+    sessions = _events(caplog, "gateway_session")
+    assert len(sessions) == 1 and sessions[0][1]["gateway_id"] == "GW1" and sessions[0][1]["seq"] == 0
+    gaps = _events(caplog, "gateway_seq_gap")
+    assert len(gaps) == 1 and gaps[0][0] == logging.WARNING and gaps[0][1]["missing"] == 2
+    st = s.topic(kind="status")
+    for state in ("online", "online", "offline"):
+        ing.handle_message(st, s.enc({"v": 1, "gateway_id": "GW1", "state": state}), s.T_HOST0 + 900)
+    assert [e[1]["state"] for e in _events(caplog, "gateway_status")] == ["online", "offline"]   # 바뀔 때만
+
+    row, = ing.gateways.report(s.T_HOST0 + 2_800)
+    assert row["gateway_id"] == "GW1" and row["last_seq"] == 4 and row["state"] == "offline"
+    assert row["batches"] == 3 and row["obs_accepted"] == 2 and row["missing_batches"] == 2
+    assert row["receivers"] == {"OBS-B01": 2}
+    assert row["rejected"] == {"duplicate_batch": 1, "unknown_receiver": 1}
+    assert row["last_batch_age_s"] == 2.0
+    again, = ing.gateways.report(s.T_HOST0 + 3_000)                                       # 구간 값은 비워진다
+    assert again["batches"] == 0 and again["rejected"] == {} and again["total_obs"] == 2
+    assert s.TOK_A not in str(caplog.text)                                                # 토큰은 로그에 없다

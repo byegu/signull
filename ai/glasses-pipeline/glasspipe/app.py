@@ -550,11 +550,29 @@ class Engine:
                 if st is None:
                     st = self._rooms[rsid] = _RoomState(room)
                     self.counters["rooms_started"] += 1
+                    jlog(logging.INFO, "room_started", room_session_id=rsid, sensor_uids=list(room.sensor_uids),
+                         gateway_ids=list(room.gateway_ids), fpmap_id=room.fpmap_id)
                     self._load_locator(st)
                 self._schedule(st, hop, keep)
         if now - self._last_status_log >= self.cfg.status_log_interval_s:
             self._last_status_log = now
             jlog(logging.INFO, "status", **self._status_brief())
+            self._log_gateways()
+
+    def _log_gateways(self) -> None:
+        """게이트웨이마다 한 줄: 직전 상태 로그 이후 묶음·줄·받은 관측·거부 사유·수신기별 관측(실측 진행 확인용)."""
+        gws = getattr(getattr(self.source, "ingestor", None), "gateways", None)
+        if gws is None:
+            return
+        try:
+            rows = gws.report(int(time.time() * 1000))
+        except Exception as e:  # noqa: BLE001 — 운영 로그 실패가 엔진을 멈추지 않게
+            jlog(logging.WARNING, "gateway_report_error", reason=e.__class__.__name__)
+            return
+        for row in rows:
+            quiet = not row["batches"] and row["state"] != "offline"
+            jlog(logging.WARNING if quiet or row["missing_batches"] else logging.INFO, "gateway_summary",
+                 interval_s=self.cfg.status_log_interval_s, **row)
 
     def _schedule(self, st: _RoomState, hop: int, keep: int) -> None:
         rsid = st.room.room_session_id

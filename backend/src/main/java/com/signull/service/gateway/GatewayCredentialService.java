@@ -81,6 +81,7 @@ class GatewayCredentialService {
             log.warn("Gateway credential issue failed gatewayId={} reason={}",gatewayId,e.getMessage());
             throw unavailable();
         } finally { operations.unlock(); }
+        log.info("Gateway credential issued gatewayId={} roomId={} expiresAt={}",gatewayId,roomId,expiresAt);
         return new GatewayCredential(properties.publicHost(),properties.publicPort(),properties.publicTls(),properties.env(),
                 gatewayId,gatewayId,password,expiresAt);
     }

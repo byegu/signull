@@ -47,6 +47,31 @@ powershell -ExecutionPolicy Bypass -File infra\sensor-forwarder\install.ps1
 | 포트를 열 수 없어요 | win_relay·net-relay·make live 끄기 (작업 관리자에서 python.exe 확인) |
 | 모두 신호 없음 | 핫스팟 켜짐·센서 전원·방화벽 허용(개인/공용) |
 
+## 운영 로그 — 실측 진행 확인 (S15P31B104-213)
+
+창 프로그램은 `%APPDATA%\Signull\logs\sensor-agent.log` 에 운영 로그를 남긴다(5 MiB × 10개 회전, UTF-8). 창의 **로그 폴더 열기** 로 연다.
+바뀐 것만 남기고(1초 보고마다 반복하지 않음) `summary_s`(기본 60 s)마다 요약을 남긴다. 접속 코드·토큰·브로커 비밀번호·BLE 관측 내용은 남기지 않는다(관측 원본은 `records` 의 JSONL).
+
+| 태그 | 남는 때 |
+|---|---|
+| `[시작]` `[종료]` | 서버 주소·UDP 포트·관측 전송 모드·센서 목록·NAMEPAT·판정값·기록 폴더 / STOP·OFFLINE 보고 끝 |
+| `[서버]` | 로그인 성공, 고사실(roomId), 서버 보고 상태 변화(연결됨 ↔ 실패 이유), 센서 목록 갱신 |
+| `[센서]` | 센서 처음 수신·재부팅(boot 변화)과 주소, 설정·START 전송, 상태 전이(`시작→ONLINE`, `ONLINE→DELAYED→OFFLINE` 은 WARNING) |
+| `[관측]` | 자격 증명 받음, 관측 전송 시작(`gateway_id`·`gw_boot_id`·기록 파일), MQTT 연결(이어 보낼 seq), 끊김·연결 실패 이유 |
+| `[요약]` | 구간 길이·서버 보고 성공/실패 수, 센서별 `rx`(데이터그램 수·초당)·누적·boot·마지막 수신, 관측 전송 seq·묶음 수·기록/보낸/밀린 줄·재전송·차단·버림·해석 오류 |
+| `[경고]` `[오류]` | WARNING 으로 남는다. 처리되지 않은 예외(스레드 포함)도 남는다 |
+
+**서버 쪽과 맞춰 보기** — 노트북 로그의 `gateway_id`·`gw_boot_id`·`seq` 가 서버 로그 키와 같다. 서버(`/srv/signull/<env>`)에서:
+```bash
+# 분석기: 게이트웨이 새 세션·online/offline·seq 빈칸은 바로, 게이트웨이별 구간 요약은 GLASSPIPE_STATUS_LOG_S(기본 60 s)마다
+docker compose logs -f --since 10m glasses-analyzer | grep -E 'gateway_(session|status|seq_gap|summary)|room_started|"event": "(status|alert)"'
+# API: 센서 heartbeat 상태 전이·미등록 센서, 노트북 MQTT 계정 발급
+docker compose logs -f --since 10m api | grep -E 'Sensor heartbeat|Gateway credential'
+```
+- `gateway_summary`: `batches`·`items`·`obs_accepted`(구간), `receivers`(수신기별 받은 관측), `rejected`(사유별: `unknown_receiver` 면 고사실·센서 등록 확인, `stale_backlog` 면 밀린 줄), `last_seq`·`last_batch_age_s`. 구간에 묶음이 없고 offline 이 아니면 WARNING.
+- 실측 중 요약을 자주 보려면 서버 `.env` 에 `GLASSPIPE_STATUS_LOG_S=15` 를 넣고 `docker compose up -d glasses-analyzer`.
+- API 의 heartbeat 전이 비교값은 프로세스 메모리라 API 재시작 직후 첫 보고는 모두 전이로 찍힌다.
+
 ## 관측 전송 (MQTT, S15P31B104-110·207)
 
 센서 관측(데이터그램 본문)을 108 계약 초안([`docs/sensor-mqtt-contract.md`](../../docs/sensor-mqtt-contract.md))의 게이트웨이 원본 묶음으로 MQTT 브로커에 보낸다.
