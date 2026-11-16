@@ -13,6 +13,7 @@ import java.sql.*;
 import java.time.*;
 import java.util.*;
 import org.springframework.http.HttpStatus;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
@@ -89,7 +90,10 @@ public class SensorService {
         if(source!=null) access.requireRoom(subject,source,PREPARATION_WRITE);
         access.requireRoom(subject,target,PREPARATION_WRITE);
     }
+    /** 시연 모드(signull.demo.open, 기본 꺼짐. 서버 .env 의 SIGNULL_DEMO_OPEN=true). 켜면 확정 구성·기준선·진행 중 세션이 있어도 센서 위치를 바꿀 수 있습니다. 운영에서는 켜지 않습니다(S15P31B104-221). */
+    @Value("${signull.demo.open:false}") boolean demoOpen;
     private void requireMutable(long room) {
+        if(demoOpen) return;
         boolean frozen=jdbc.sql("""
                 SELECT EXISTS(SELECT 1 FROM exam_room_session s JOIN exam_period ep ON ep.period_id=s.period_id JOIN exam e ON e.exam_id=ep.exam_id
                 WHERE s.exam_room_id=:room AND (s.state IN ('READY','STARTING','RUNNING','STOPPING') OR
