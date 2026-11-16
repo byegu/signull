@@ -79,7 +79,7 @@ const bleIncrease: ReportIncident = {
   signal: { type: 'BLE', vendor: '미확인', rssi: -78, durationSec: 12 },
   steps: [
     { at: '10:42:05', title: '탐지', detail: '시스템 · 등급 참고' },
-    { at: '10:43:10', title: '결과 기록', detail: '오탐 · 복도 신호' },
+    { at: '10:43:10', title: '결과 기록', detail: '기기 없음 · 복도 신호' },
   ],
   memo: null,
 };
@@ -98,10 +98,13 @@ const morningSuspect: ReportIncident = {
   steps: [
     { at: '09:12:40', title: '탐지', detail: '시스템 · 등급 의심' },
     { at: '09:13:05', title: '복도감독관 전달', detail: '무전 3채널 · 김감독' },
-    { at: '09:15:30', title: '결과 기록', detail: '오탐 · 기기 없음' },
+    { at: '09:15:30', title: '결과 기록', detail: '기기 없음 · 옆 교실 공유기' },
   ],
   memo: { at: '09:15:30', text: '11번 주변 확인 결과 기기 없음. 옆 교실 공유기로 추정.' },
 };
+
+/** 서버 보고서의 conditions.limitations 와 같은 문구 */
+const LIMITATIONS = ['무선 관측만으로 안경 모델·부정행위·정확한 좌석을 확정하지 않습니다.', '관측이 없다는 것은 기기가 없다는 뜻이 아닙니다.'];
 
 function report(id: string, periodNo: number, roomKey: 'A' | 'B', incidents: ReportIncident[], s4Pct = 100): ReportDetail {
   const room = ROOMS[roomKey];
@@ -127,11 +130,12 @@ function report(id: string, periodNo: number, roomKey: 'A' | 'B', incidents: Rep
       { name: 'S3', pct: 100 },
       { name: 'S4', pct: s4Pct },
     ],
+    limitations: LIMITATIONS,
   };
 }
 
 const REPORTS: ReportDetail[] = [
-  report('r-2-B', 2, 'B', [deviceFound, sensorWeak(2, '10:53:50', 'pending')], 97.4),
+  report('r-2-B', 2, 'B', [deviceFound, sensorWeak(2, '10:53:50', 'unrecovered')], 97.4),
   report('r-2-A', 2, 'A', [bleIncrease]),
   report('r-1-B', 1, 'B', [morningSuspect, sensorWeak(2, '09:40:10', 'no_issue')], 99.1),
   report('r-1-A', 1, 'A', []),
@@ -142,7 +146,11 @@ const KIND_LABEL: Record<IncidentKind, string> = { high: '높음', suspect: '의
 
 function toRow(r: ReportDetail): ReportRow {
   const top = r.incidents.reduce<IncidentKind | null>((acc, i) => (!acc || KIND_RANK[i.kind] > KIND_RANK[acc] ? i.kind : acc), null);
-  return { reportId: r.reportId, examName: r.examName, examDate: r.examDate, periodNo: r.periodNo, subject: r.subject, roomName: r.room.name, incidentCount: r.incidents.length, topKind: top };
+  return {
+    reportId: r.reportId, examName: r.examName, examDate: r.examDate, periodNo: r.periodNo, subject: r.subject, roomName: r.room.name, incidentCount: r.incidents.filter((i) => i.kind !== 'sensor').length, topKind: top,
+    pendingCount: r.incidents.filter((i) => i.kind !== 'sensor' && i.result === 'pending').length,
+    sensorFaultCount: r.incidents.filter((i) => i.kind === 'sensor').length,
+  };
 }
 
 export const mockReportApi: ReportApi = {
@@ -174,11 +182,11 @@ export const mockReportApi: ReportApi = {
         return {
           reportId: r.reportId,
           roomName: r.room.name,
-          incidents: r.incidents.length,
+          incidents: r.incidents.filter((i) => i.kind !== 'sensor').length,
           kinds: kinds.map(([k, n]) => (n > 1 ? `${k} ${n}` : k)).join(' · '),
           found: r.incidents.filter((i) => i.result === 'found').length,
           falsePositive: r.incidents.filter((i) => i.result === 'false_positive').length,
-          pending: r.incidents.filter((i) => i.result === 'pending').length,
+          pending: r.incidents.filter((i) => i.kind !== 'sensor' && i.result === 'pending').length,
         };
       }),
     };

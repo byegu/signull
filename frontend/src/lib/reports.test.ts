@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ReportIncident, ReportRow } from '../api/report';
-import { averageUptime, durationText, filterReports, incidentTotals, subjectParticle } from './reports';
+import { averageUptime, durationText, filterReports, incidentTotals, periodOptions, reportRowTotals, subjectParticle } from './reports';
 
 const row = (reportId: string, periodNo: number, roomName: string, incidentCount: number, examName = '2026 수능'): ReportRow => ({
   reportId,
@@ -32,7 +32,11 @@ describe('filterReports', () => {
 describe('incidentTotals', () => {
   it('처리 결과별로 센다', () => {
     const inc = (result: ReportIncident['result']) => ({ result }) as ReportIncident;
-    expect(incidentTotals([inc('found'), inc('false_positive'), inc('pending'), inc('no_issue')])).toEqual({ total: 4, found: 1, falsePositive: 1, pending: 1 });
+    expect(incidentTotals([inc('found'), inc('false_positive'), inc('pending'), inc('no_issue')])).toEqual({ total: 4, found: 1, falsePositive: 1, pending: 1, sensor: 0 });
+  });
+  it('센서 이상은 사건·미처리와 따로 센다', () => {
+    const inc = (result: ReportIncident['result'], kind: ReportIncident['kind'] = 'suspect') => ({ result, kind }) as ReportIncident;
+    expect(incidentTotals([inc('pending'), inc('unrecovered', 'sensor'), inc('no_issue', 'sensor')])).toEqual({ total: 1, found: 0, falsePositive: 0, pending: 1, sensor: 2 });
   });
 });
 
@@ -58,5 +62,26 @@ describe('subjectParticle', () => {
     expect(subjectParticle('한국사·탐구')).toBe('가');
     expect(subjectParticle('영어')).toBe('가');
     expect(subjectParticle('제2외국어')).toBe('가');
+  });
+});
+
+describe('미처리 정렬과 목록 요약', () => {
+  const withPending = [{ ...row('a', 1, '교육장 A', 2), pendingCount: 0 }, { ...row('b', 2, '교육장 B', 3), pendingCount: 2, sensorFaultCount: 1 }, { ...row('c', 2, '교육장 A', 1), pendingCount: 1 }];
+
+  it('미처리 많은 순, 같으면 최신순', () => {
+    expect(filterReports(withPending, { examName: null, periodNo: null, sort: 'pending' }).map((r) => r.reportId)).toEqual(['b', 'c', 'a']);
+  });
+
+  it('보이는 행의 사건·미처리·센서 이상과 미처리 고사실 수를 센다', () => {
+    expect(reportRowTotals(withPending)).toEqual({ reports: 3, incidents: 6, pending: 3, sensorFaults: 1, pendingRooms: 2 });
+    expect(reportRowTotals(rows)).toMatchObject({ pending: 0, sensorFaults: 0 });
+  });
+});
+
+describe('periodOptions', () => {
+  it('리포트의 교시 이름을 교시 순으로 쓰고, 리포트가 없으면 기본값', () => {
+    const fallback = { 1: '1교시 국어' };
+    expect(periodOptions([{ ...row('a', 2, 'A', 0), subject: '수학' }, { ...row('b', 1, 'A', 0), subject: '국어' }], fallback)).toEqual({ 1: '1교시 국어', 2: '2교시 수학' });
+    expect(periodOptions([], fallback)).toBe(fallback);
   });
 });

@@ -15,6 +15,7 @@ import com.signull.service.auth.SignullPrincipal;
 import com.signull.service.common.ApiProblem;
 import com.signull.service.common.CursorPage;
 import com.signull.service.common.ListQuery;
+import com.signull.service.control.SessionEndedEvent;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -28,10 +29,17 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.event.TransactionalEventListener;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * 고사실·교시 종료 보고서를 만들고 조회합니다(REPORT-01~03).
@@ -54,9 +62,13 @@ public class ReportService {
     private final JdbcClient jdbc;
     private final ObjectMapper json;
     private final Clock clock;
+    private final TransactionTemplate separate;
+    private static final Logger log=LoggerFactory.getLogger(ReportService.class);
 
-    ReportService(AccessPolicy access,AuthStore auth,JdbcClient jdbc,ObjectMapper json,Clock clock) {
+    ReportService(AccessPolicy access,AuthStore auth,JdbcClient jdbc,ObjectMapper json,Clock clock,PlatformTransactionManager transactions) {
         this.access=access;this.auth=auth;this.jdbc=jdbc;this.json=json;this.clock=clock;
+        this.separate=new TransactionTemplate(transactions);
+        this.separate.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
     /** 세션 종료 보고서를 만들거나 같은 원천 데이터의 기존 개정판을 돌려줍니다. 세션 행을 잠가 동시 생성을 한 번으로 줄입니다. */
@@ -68,13 +80,13 @@ public class ReportService {
     }
 
     /**
-     * 교시 종료가 적용됐거나 끝난 세션의 원천 기록이 바뀌었을 때 서버가 스스로 보고서를 만듭니다(S15P31B104-217).
-     * 권한은 종료·조치를 접수한 쪽에서 이미 검사했습니다. 원천이 같으면 기존 개정판을 그대로 둡니다.
-     * @param sessionId 종료(ENDED)된 세션
+     * 교시 종료 확인이 커밋되면 그 세션의 보고서를 자동으로 만듭니다. 별도 트랜잭션이라 실패해도 종료 기록은 되돌리지 않고,
+     * 본부가 REPORT-03으로 다시 만들 수 있습니다. 같은 원천이면 기존 개정판을 그대로 둡니다.
      */
-    @Transactional
-    public void generateForEndedSession(long sessionId) {
-        create(sessionId);
+    @TransactionalEventListener(phase=TransactionPhase.AFTER_COMMIT)
+    public void onSessionEnded(SessionEndedEvent event) {
+        try { separate.executeWithoutResult(status->create(event.sessionId())); }
+        catch(RuntimeException error) { log.warn("세션 {} 종료 보고서 자동 생성 실패: {}",event.sessionId(),error.getClass().getSimpleName()); }
     }
 
     private Generated create(long sessionId) {
@@ -154,7 +166,14 @@ public class ReportService {
         boolean later=!snapshot(sessionId,session).path("sourceFingerprint").asText()
                 .equals(stored.content().path("sourceFingerprint").asText());
         var c=stored.content();
+        var place=jdbc.sql("""
+                SELECT e.exam_id,e.name AS exam_name,e.exam_date,ep.period_id,ep.period_no,ep.name AS period_name,er.exam_room_id,er.name AS room_name
+                FROM exam_room_session s JOIN exam_period ep ON ep.period_id=s.period_id JOIN exam e ON e.exam_id=ep.exam_id
+                JOIN exam_room er ON er.exam_room_id=s.exam_room_id WHERE s.session_id=:id
+                """).param("id",sessionId).query((r,n)->new Place(r.getString("exam_id"),r.getString("exam_name"),r.getObject("exam_date",java.time.LocalDate.class),
+                        r.getString("period_id"),r.getInt("period_no"),r.getString("period_name"),r.getString("exam_room_id"),r.getString("room_name"))).single();
         return new Detail(Long.toString(reportId),Long.toString(sessionId),stored.revision(),stored.status(),stored.generatedAt(),stored.closedAt(),
+                place.examId(),place.examName(),place.examDate(),place.periodId(),place.periodNo(),place.periodName(),place.roomId(),place.roomName(),
                 later,c.path("summary"),c.path("conditions"),c.path("events"),c.path("actions"),c.path("sensorFaults"));
     }
 
@@ -283,5 +302,6 @@ public class ReportService {
 
     private record Session(String state,String dataKind,String snapshot,Instant startedAt,Instant endedAt) { }
     private record Latest(long id,int revision,String status,Instant generatedAt,String fingerprint) { }
+    private record Place(String examId,String examName,java.time.LocalDate examDate,String periodId,int periodNo,String periodName,String roomId,String roomName) { }
     private record Stored(int revision,String status,Instant generatedAt,Instant closedAt,JsonNode content) { }
 }

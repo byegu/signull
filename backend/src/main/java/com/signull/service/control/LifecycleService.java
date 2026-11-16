@@ -6,10 +6,10 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.signull.service.access.AccessPolicy;
 import com.signull.service.auth.*;
 import com.signull.service.common.ApiProblem;
-import com.signull.service.report.ReportService;
 import java.nio.charset.StandardCharsets;
 import java.time.*;
 import java.util.*;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
@@ -19,8 +19,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class LifecycleService {
     private final JdbcClient jdbc;private final ControlJson json;private final LifecycleStore store;private final PreparationEvidenceService preparation;
-    private final AccessPolicy access;private final AuthStore auth;private final Clock clock;private final ControlProperties policy;private final ReportService reports;
-    LifecycleService(JdbcClient jdbc,ControlJson json,LifecycleStore store,PreparationEvidenceService preparation,AccessPolicy access,AuthStore auth,Clock clock,ControlProperties policy,ReportService reports){this.jdbc=jdbc;this.json=json;this.store=store;this.preparation=preparation;this.access=access;this.auth=auth;this.clock=clock;this.policy=policy;this.reports=reports;}
+    private final AccessPolicy access;private final AuthStore auth;private final Clock clock;private final ControlProperties policy;private final ApplicationEventPublisher events;
+    LifecycleService(JdbcClient jdbc,ControlJson json,LifecycleStore store,PreparationEvidenceService preparation,AccessPolicy access,AuthStore auth,Clock clock,ControlProperties policy,ApplicationEventPublisher events){this.events=events;this.jdbc=jdbc;this.json=json;this.store=store;this.preparation=preparation;this.access=access;this.auth=auth;this.clock=clock;this.policy=policy;}
 
     /** 현재 본부 권한을 재검사하고 동일 요청의 최초 영수증을 재사용합니다.
      * @param subject 인증 주체
@@ -112,7 +112,8 @@ public class LifecycleService {
                 .param("state",start?"STARTING":local?"ENDED":"STOPPING").param("control",control.toString()).param("ended",ended==null?null:ended.atOffset(ZoneOffset.UTC))
                 .param("fallback",json.object().put("endedWithoutPreparation",true).toString()).param("id",session).update();
         }store.aggregate(period,locked.examId());
-        if(local)for(var s:targets)reports.generateForEndedSession(s.id());
+        // 종료가 커밋되면 세션마다 종료 보고서를 만든다(ReportService.onSessionEnded)
+        if(local)for(var s:targets)events.publishEvent(new SessionEndedEvent(s.id()));
         return receipt;
     }
 
@@ -137,8 +138,8 @@ public class LifecycleService {
         var control=(ObjectNode)s.control().deepCopy();life.put("analysisState",state.equals("FAILED")?"FAILED":next);control.set("lifecycle",life);
         jdbc.sql("UPDATE exam_room_session SET state=:state,control_json=CAST(:control AS jsonb),started_at=CASE WHEN :start THEN :now ELSE started_at END,version=version+1 WHERE session_id=:id")
             .param("state",next).param("control",control.toString()).param("start",state.equals("APPLIED")&&row.operation().equals("START")).param("now",clock.instant().atOffset(ZoneOffset.UTC)).param("id",id).update();store.aggregate(locked.periodId(),locked.examId());
-        // 교시가 끝난 세션은 바로 종료 보고서를 만듭니다(S15P31B104-217). 같은 원천이면 기존 개정판을 그대로 둡니다.
-        if(next.equals("ENDED"))reports.generateForEndedSession(id);
+        // 종료 확인이 커밋된 뒤 보고서를 만든다(REPORT-03 자동 생성). 실패해도 종료 기록은 그대로 둔다
+        if(next.equals("ENDED")&&!s.state().equals("ENDED"))events.publishEvent(new SessionEndedEvent(id));
         return resultView(command,state,next,false);
     }
 
