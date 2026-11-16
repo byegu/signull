@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.BufferedReader;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -13,6 +14,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
@@ -46,6 +48,13 @@ class AnalysisEventCallbackIntegrationTest {
     @Autowired JwtEncoder encoder;
     @Autowired ObjectMapper mapper;
     final HttpClient http=HttpClient.newHttpClient();
+    /** 테스트가 연 SSE 연결. 같은 컨텍스트의 허브에 구독자가 남지 않게 매 테스트 뒤 닫는다 */
+    final List<InputStream> streams=new ArrayList<>();
+
+    @AfterEach void closeStreams() {
+        for(var s:streams) { try { s.close(); } catch(Exception ignored) { } }
+        streams.clear();
+    }
 
     @BeforeEach void fixtures() {
         jdbc.execute("TRUNCATE organization RESTART IDENTITY CASCADE");
@@ -64,7 +73,8 @@ class AnalysisEventCallbackIntegrationTest {
         assertThat(data.path("outcome").asText()).isEqualTo("CREATED");
         assertThat(data.path("applied").asBoolean()).isTrue();
         assertThat(data.path("revision").asInt()).isEqualTo(7);
-        assertThat(data.path("delivered").asInt()).isEqualTo(1);
+        // 전달 수는 다른 테스트가 남긴 연결에 따라 달라질 수 있어 하한만 보고, 내 스트림 수신으로 확인한다
+        assertThat(data.path("delivered").asInt()).isGreaterThanOrEqualTo(1);
         String got=stream.poll(5,TimeUnit.SECONDS);
         assertThat(got).contains("\"type\":\"EVENT_CREATED\"").contains("\"roomId\":\"27\"").contains("\"status\":\"OPEN\"").contains("\"seatLabel\":\"12\"");
         String eventId=data.path("eventId").asText();
@@ -116,7 +126,9 @@ class AnalysisEventCallbackIntegrationTest {
         code(put("11","trk-3",body(1,"SUSPICIOUS"),null),401);
         code(put("11","trk-3",body(1,"SUSPICIOUS"),"wrong-key"),401);
         // 사용자 JWT로는 내부 콜백을 쓸 수 없다
-        code(put("11","trk-3",body(1,"SUSPICIOUS"),token()),401);
+        var userJwt=put("11","trk-3",body(1,"SUSPICIOUS"),token());
+        code(userJwt,401);
+        assertThat(userJwt.getBody().path("error").path("code").asText()).isEqualTo("AUTH_REQUIRED");
 
         invalid(body(1,"CRITICAL"),"severity");
         ObjectNode withStatus=body(1,"SUSPICIOUS");withStatus.put("status","CLOSED");invalid(withStatus,"status");
@@ -167,6 +179,7 @@ class AnalysisEventCallbackIntegrationTest {
     LinkedBlockingQueue<String> open(String bearer) throws Exception {
         var request=HttpRequest.newBuilder(URI.create(client.getRootUri()+"/api/v1/events/stream")).header("Accept","text/event-stream").header("Authorization","Bearer "+bearer).build();
         var response=http.send(request,HttpResponse.BodyHandlers.ofInputStream());
+        streams.add(response.body());
         assertThat(response.statusCode()).isEqualTo(200);
         var reader=new BufferedReader(new InputStreamReader(response.body(),StandardCharsets.UTF_8));
         assertThat(List.of(reader.readLine(),reader.readLine())).contains("retry:3000",":connected");
