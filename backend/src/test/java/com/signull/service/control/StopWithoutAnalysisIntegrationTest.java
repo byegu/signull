@@ -56,7 +56,7 @@ class StopWithoutAnalysisIntegrationTest {
         assertThat(receipt.path("state").asText()).isEqualTo("ENDED");
         assertThat(receipt.path("sessions")).extracting(s->s.path("state").asText()).containsOnly("ENDED");
         assertThat(db.queryForList("SELECT state FROM exam_room_session ORDER BY session_id",String.class)).containsExactly("ENDED","ENDED");
-        assertThat(db.queryForObject("SELECT count(*) FROM exam_room_session WHERE ended_at IS NULL",Integer.class)).isZero();
+        assertThat(db.queryForObject("SELECT count(*) FROM exam_room_session WHERE ended_at IS NULL OR started_at IS NULL OR started_at > ended_at",Integer.class)).isZero();
         assertThat(db.queryForObject("SELECT status FROM exam_period WHERE period_id=1",String.class)).isEqualTo("ENDED");
         assertThat(db.queryForObject("SELECT status FROM exam WHERE exam_id=1",String.class)).isEqualTo("ENDED");
         // 분석 서버로 보낼 명령이 남지 않는다

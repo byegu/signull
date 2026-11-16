@@ -103,7 +103,7 @@ data: {"messageId":"2f1c0a9e-...","type":"EVENT_CREATED",...}
 `POST /api/v1/dev/events/publish`는 받은 사건을 고사실 세션의 `detection_event`에 저장하고, 커밋 뒤 연결된 화면에 보냅니다(`EventStore`). `signull.dev-proctor.enabled=true`(개발 Compose, dev 서버 8443)에서만 열리는 **임시 API**입니다. 분석 서버가 쓸 정식 내부 콜백(`PUT /internal/v1/sessions/{sessionId}/events/{sourceEventId}`, [event-api-contract](event-api-contract.md))은 아직 구현 전입니다. 로그인한 주체와 같은 기관의 고사실에만 넣을 수 있고, 보는 화면이 없어도 저장됩니다.
 
 화면에서는 이렇게 보입니다.
-- 본부 실시간 탐지(`/hq/live`)와 감독관 실시간 탐지(`/live`, 배정 고사실만)가 고사실 사건 목록(`GET /api/v1/rooms/{roomId}/events`)을 읽습니다. 목록은 저장과 같은 규칙의 현재 세션(진행 중 세션, 없으면 가장 최근 세션) 사건만 줍니다.
+- 본부 실시간 탐지(`/hq/live`)와 감독관 실시간 탐지(`/live`, 배정 고사실만)가 고사실 사건 목록(`GET /api/v1/rooms/{roomId}/events`)을 읽습니다. 목록은 현재 세션(진행 중 세션 → 지금이 교시 예정 시간 안인 세션 → 6시간 안에 끝난 세션 → 가장 최근 세션) 사건만 줍니다. 교시가 끝난 뒤 다음 교시 전까지는 끝난 교시의 미처리 사건이 보입니다(S15P31B104-217).
 - 끝나지 않은 사건의 첫 좌석 후보에 빨간 신호를 그리고, 같은 좌석은 하나로 합쳐 사건 수를 씁니다.
 - 감독관은 배정 고사실을 시험 중에도 조회(ROOM_READ·EVENT_READ)할 수 있습니다. 준비 쓰기(배치 편집 등)는 시험 중에 계속 막힙니다(`AccessPolicy.PROCTOR_LIVE`).
 
@@ -148,7 +148,7 @@ Authorization: Bearer <accessToken>
 | `lastObservedAt` | string | 선택 | 감지 시각, ISO-8601 UTC(`...Z`). 없으면 서버 시각 |
 | `seatCandidates` | array | 선택 | `[{ "seatLabel": string, "score": number }]`, 점수 높은 순. 화면은 **첫 후보**를 신호 위치로 쓰고 후보 전부를 빨간 책상으로 칠합니다. `score`는 0~1(화면에 ×100 표시, 확률 아님). 배치에 없는 `seatLabel`은 평면도에 그리지 않고 목록에만 남습니다. 서버는 내용을 검사하지 않고 그대로 저장합니다 |
 | `message` | string \| null | 선택 | 알림·목록에 그대로 보여 줄 문구. null이면 화면이 좌석으로 문구를 만듭니다("A1번 좌석 주변을 확인해 주세요"). 서버는 그대로 저장합니다 |
-| `sessionId` | string | 선택 | 보통 넣지 않습니다. 없으면 그 고사실의 진행 중 세션, 없으면 가장 최근 세션 |
+| `sessionId` | string | 선택 | 보통 넣지 않습니다. 없으면 그 고사실의 진행 중 세션 → 끝나지 않았고 지금이 교시 예정 시간 안인 세션 → 가장 최근 세션 |
 | `status` | string | 선택 | 기본 `OPEN`. **장비·분석 쪽은 넣지 않습니다.** 같은 ID로 다시 보내면 이 값이 본부가 정한 상태를 덮어씁니다(종료한 사건이 다시 열림) |
 
 ### 응답과 오류

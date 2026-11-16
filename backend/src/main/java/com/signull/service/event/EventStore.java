@@ -26,8 +26,21 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 public class EventStore {
-    /** 고사실의 현재 세션 순서: 진행 중 세션, 없으면 가장 최근 세션. 저장과 고사실 사건 목록이 같은 규칙을 씁니다(별칭 s). */
-    static final String CURRENT_SESSION_ORDER = "ORDER BY s.state IN ('STARTING','RUNNING','STOPPING') DESC, s.session_id DESC";
+    /**
+     * 고사실의 현재 세션 순서: 진행 중 세션 → 끝나지 않았고 지금이 교시 예정 시간 안인 세션 → 가장 최근 세션.
+     * 분석 서버가 없어 교시가 시작 상태가 되지 않아도 지금 교시의 사건이 그 교시 세션(보고서)에 들어가게 합니다(S15P31B104-217).
+     * 저장과 고사실 사건 목록이 같은 규칙을 씁니다(별칭 s).
+     */
+    static final String CURRENT_SESSION_ORDER = "ORDER BY s.state IN ('STARTING','RUNNING','STOPPING') DESC, "
+            + "(s.state <> 'ENDED' AND EXISTS(SELECT 1 FROM exam_period cp WHERE cp.period_id=s.period_id AND now() >= cp.scheduled_start AND now() < cp.scheduled_end)) DESC, "
+            + "s.session_id DESC";
+    /**
+     * 고사실 사건 목록이 보여 줄 세션 순서. 저장 순서와 같되, 지금 교시가 없으면 가장 최근에 끝난 세션을 먼저 보여 줍니다.
+     * 교시가 끝난 뒤(6시간 안) 다음 교시 전까지 미처리 사건에 현장 결과를 남길 수 있게 합니다. 새 사건은 끝난 세션에 저장하지 않습니다.
+     */
+    static final String LISTED_SESSION_ORDER = "ORDER BY s.state IN ('STARTING','RUNNING','STOPPING') DESC, "
+            + "(s.state <> 'ENDED' AND EXISTS(SELECT 1 FROM exam_period cp WHERE cp.period_id=s.period_id AND now() >= cp.scheduled_start AND now() < cp.scheduled_end)) DESC, "
+            + "(s.ended_at > now() - interval '6 hours') DESC NULLS LAST, s.ended_at DESC NULLS LAST, s.session_id DESC";
     private static final Set<String> SEVERITY = Set.of("INFO", "SUSPICIOUS", "HIGH");
     private static final Set<String> STATUS = Set.of("OPEN", "REVIEWING", "RELAYED", "CLOSED");
     private final JdbcClient jdbc;

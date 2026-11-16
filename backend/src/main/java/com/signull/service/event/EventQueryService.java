@@ -36,7 +36,7 @@ public class EventQueryService {
     @Transactional(readOnly=true)
     CursorPage<Summary> listRoom(SignullPrincipal subject,long roomId,String cursor,Integer limit) {
         var principal=current(subject);access.requireRoom(principal,roomId,EVENT_READ);
-        return page("d.session_id=(SELECT s.session_id FROM exam_room_session s WHERE s.exam_room_id=:scope "+EventStore.CURRENT_SESSION_ORDER+" LIMIT 1)",roomId,ListQuery.parse(cursor,limit,"event"),null,null);
+        return page("d.session_id=(SELECT s.session_id FROM exam_room_session s WHERE s.exam_room_id=:scope "+EventStore.LISTED_SESSION_ORDER+" LIMIT 1)",roomId,ListQuery.parse(cursor,limit,"event"),null,null);
     }
     @Transactional(readOnly=true)
     Detail detail(SignullPrincipal subject,long eventId) {

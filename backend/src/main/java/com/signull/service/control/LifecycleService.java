@@ -108,9 +108,11 @@ public class LifecycleService {
             // 앞서 접수만 된 종료(STOPPING)를 이어서 끝낼 때는 처음 종료 시각을 유지합니다.
             Instant ended=start?null:s.ended()!=null&&local?s.ended():now;
             // 준비(READY) 전에 끝나는 세션은 설정 스냅샷이 없다. PREPARING 밖의 상태는 스냅샷이 필요하므로(ck_exam_room_session_2) 준비 없이 끝났다는 표시만 남긴다
-            jdbc.sql("UPDATE exam_room_session SET state=:state,control_json=CAST(:control AS jsonb),ended_at=:ended,config_snapshot=COALESCE(config_snapshot,CAST(:fallback AS jsonb)),version=version+1 WHERE session_id=:id")
+            // 분석 서버 없이 바로 끝내는 세션은 시작 명령을 적용할 곳이 없어 시작 시각이 비어 있다. 보고서 시간 범위를 위해 교시 예정 시작 시각(종료보다 늦으면 종료 시각)을 남긴다
+            jdbc.sql("UPDATE exam_room_session SET state=:state,control_json=CAST(:control AS jsonb),ended_at=:ended,config_snapshot=COALESCE(config_snapshot,CAST(:fallback AS jsonb)),"
+                +"started_at=CASE WHEN :local THEN COALESCE(started_at,LEAST((SELECT p.scheduled_start FROM exam_period p WHERE p.period_id=exam_room_session.period_id),:ended)) ELSE started_at END,version=version+1 WHERE session_id=:id")
                 .param("state",start?"STARTING":local?"ENDED":"STOPPING").param("control",control.toString()).param("ended",ended==null?null:ended.atOffset(ZoneOffset.UTC))
-                .param("fallback",json.object().put("endedWithoutPreparation",true).toString()).param("id",session).update();
+                .param("fallback",json.object().put("endedWithoutPreparation",true).toString()).param("local",local).param("id",session).update();
         }store.aggregate(period,locked.examId());
         // 종료가 커밋되면 세션마다 종료 보고서를 만든다(ReportService.onSessionEnded)
         if(local)for(var s:targets)events.publishEvent(new SessionEndedEvent(s.id()));
