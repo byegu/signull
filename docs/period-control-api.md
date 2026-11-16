@@ -44,9 +44,9 @@ GET command data는 `{receipt:{위 최초 영수증},sessions:[{sessionId,comman
 `control.analysis-base-url`이 비어 있고 `control.apply-without-analysis`(기본 `true`, 환경변수 `CONTROL_APPLY_WITHOUT_ANALYSIS`)가 켜져 있으면 STOP을 접수와 동시에 적용합니다. 지금 개발·운영 서버가 이 상태입니다.
 
 - 시작 명령을 적용할 분석 서버가 없으므로 `PREPARING`·`READY`·`STARTING`·`RUNNING`·`STOPPING` 교시를 모두 종료할 수 있고, 새 제어 계약으로 시작하지 않은 세션도 이관 없이 끝냅니다.
-- 다만 **교시 예정 시작 전이면 409 `SESSION_STATE_CONFLICT`(`PERIOD_NOT_STARTED`)** 로 거부합니다. 앞 교시를 끝낸 직후 다음 교시를 잘못 눌러 탐지 전에 잠그지 않게 합니다. 본부 화면도 예정 시작 전에는 시험 종료 버튼을 막습니다.
+- 다만 **시작하지 않은(`PREPARING`·`READY`) 교시가 예정 시작 전이면 409 `SESSION_STATE_CONFLICT`(`PERIOD_NOT_STARTED`)** 로 거부합니다. 시작 명령을 받은 교시(`STARTING` 이후)는 예정 시각과 상관없이 끝낼 수 있습니다. 앞 교시를 끝낸 직후 다음 교시를 잘못 눌러 탐지 전에 잠그지 않게 합니다. 본부 화면도 예정 시작 전에는 시험 종료 버튼을 막습니다.
 - 이 모드로 뜨면 기동 로그에 WARN을 남깁니다. 운영에서 `CONTROL_ANALYSIS_BASE_URL`이 빠진 실수를 알아채기 위해서입니다.
-- 끝나지 않은 세션을 `ENDED`로 바꾸고 `ended_at`을 접수 시각으로 둡니다(이미 `STOPPING`이던 세션은 처음 종료 시각 유지). 시작 시각이 없는 세션은 교시 예정 시작 시각(종료보다 늦으면 종료 시각)을 `started_at`으로 남겨 보고서 시간 범위가 비지 않게 합니다. 세션 명령은 `APPLIED`로 저장하고 `result_json.appliedBy=SERVICE_WITHOUT_ANALYSIS`를 남겨 전송·재시도 대상에서 뺍니다.
+- 끝나지 않은 세션을 `ENDED`로 바꾸고 `ended_at`을 접수 시각으로 둡니다(이미 `STOPPING`이던 세션은 처음 종료 시각 유지). 시작 시각이 없는 세션은 교시 예정 시작 시각(종료보다 늦으면 종료 시각)을 `started_at`으로 남겨 보고서 시간 범위가 비지 않게 합니다. 실제 장비 시작 시각이 아니며, 이렇게 끝난 세션은 `control_json.lifecycle.appliedBy`와 세션 명령 `result_json.appliedBy`가 `SERVICE_WITHOUT_ANALYSIS`라 구분할 수 있습니다. 세션 명령은 `APPLIED`로 저장하고 `result_json.appliedBy=SERVICE_WITHOUT_ANALYSIS`를 남겨 전송·재시도 대상에서 뺍니다.
 - 응답 영수증의 `state`와 세션 `state`는 `ENDED`입니다. 교시·시험 상태를 다시 계산하고, 고사실마다 [종료 보고서](report-api.md)를 만듭니다.
 - 분석 서버 주소를 설정하면 아래 기존 흐름(분석 결과 ACK 뒤 ENDED)으로 돌아갑니다. 그때도 STOP이 `APPLIED`되면 종료 보고서를 자동으로 만듭니다.
 

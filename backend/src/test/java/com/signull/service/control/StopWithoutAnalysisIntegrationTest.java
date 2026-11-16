@@ -93,6 +93,15 @@ class StopWithoutAnalysisIntegrationTest {
         assertThat(db.queryForObject("SELECT count(*) FROM period_control_request",Integer.class)).isZero();
     }
 
+    @Test void startedPeriodCanEndEvenBeforeScheduledStart() {
+        // 시작 명령을 받은 교시는 예정 시작 전이어도 끝낼 수 있다(STARTING 에 멈추지 않게)
+        db.execute("UPDATE exam_period SET scheduled_start=now()+interval '1 hour',scheduled_end=now()+interval '2 hours',status='STARTING' WHERE period_id=1");
+        db.execute("UPDATE exam_room_session SET state='STARTING',config_snapshot='{}'");
+        code(call(HttpMethod.POST,"/api/v1/periods/1/stop",Map.of("commandId",UUID.randomUUID().toString()),org),202);
+        assertThat(db.queryForList("SELECT state FROM exam_room_session ORDER BY session_id",String.class)).containsExactly("ENDED","ENDED");
+        assertThat(db.queryForObject("SELECT count(*) FROM exam_room_session WHERE started_at > ended_at",Integer.class)).isZero();
+    }
+
     @Test void runningAndStoppingSessionsEndLocallyKeepingTheFirstStopTime() {
         db.execute("UPDATE exam_room_session SET state='RUNNING',config_snapshot='{}',started_at=now()-interval '10 minutes' WHERE session_id=1");
         db.execute("UPDATE exam_room_session SET state='STOPPING',config_snapshot='{}',started_at=now()-interval '10 minutes',ended_at=now()-interval '1 minute' WHERE session_id=2");

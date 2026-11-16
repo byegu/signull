@@ -63,10 +63,11 @@ public class LifecycleService {
         }else if(local){
             // 시작 명령을 적용할 분석 서버가 없으므로 준비 중·준비 완료 교시도 종료합니다. 이미 끝난 세션은 그대로 둡니다.
             if(!Set.of("PREPARING","READY","STARTING","RUNNING","STOPPING").contains(locked.periodState()))throw ControlJson.conflict("STOP_NOT_ALLOWED");
-            // 다만 예정 시작 전 교시는 끝내지 않습니다. 앞 교시를 끝낸 직후 다음 교시를 잘못 눌러도 탐지 전에 잠기지 않게 합니다
+            // 다만 시작하지 않은(준비 중·준비 완료) 교시가 예정 시작 전이면 끝내지 않습니다. 앞 교시를 끝낸 직후 다음 교시를 잘못 눌러도
+            // 탐지 전에 잠기지 않게 합니다. 이미 시작 명령을 받은 교시는 예정 시각과 상관없이 끝낼 수 있어야 하므로 막지 않습니다
             Instant scheduledStart=jdbc.sql("SELECT scheduled_start FROM exam_period WHERE period_id=:id").param("id",period)
                 .query((r,n)->r.getObject(1,OffsetDateTime.class).toInstant()).single();
-            if(clock.instant().isBefore(scheduledStart))throw ControlJson.conflict("PERIOD_NOT_STARTED");
+            if(Set.of("PREPARING","READY").contains(locked.periodState())&&clock.instant().isBefore(scheduledStart))throw ControlJson.conflict("PERIOD_NOT_STARTED");
         }else{
             if(!Set.of("STARTING","RUNNING","STOPPING").contains(locked.periodState()))throw ControlJson.conflict("STOP_NOT_ALLOWED");
             if(locked.periodState().equals("STOPPING"))throw ControlJson.conflict("STOP_ALREADY_REQUESTED");
