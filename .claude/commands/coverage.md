@@ -35,6 +35,7 @@ npm run coverage
 ```
 
 - 전체 값: 출력 끝 `Coverage summary`의 Lines·Branches.
+- 3D 화면(`components/Room3D.tsx`)은 `vite.config.ts`의 `coverage.exclude`로 계산에서 빠져 있다. 보고할 때 "3D 제외"라고 적는다.
 
 **테스트가 실패하면 커버리지를 보고하지 않는다.** 실패한 테스트 이름과 원인을 먼저 보고한다.
 건너뛴 테스트(skipped)는 개수와 이유를 따로 적고, 통과로 세지 않는다.
