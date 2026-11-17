@@ -5,6 +5,7 @@
 관측 전송(MQTT) 자격 증명은 로그인한 감독관 기준으로 서버가 자동 발급한다(S15P31B104-207). 창에는 상태 한 줄만 보인다.
 창을 켜 두는 동안 센서 상태를 서버로 보낸다. 창을 닫으면 센서에 STOP, 서버에 OFFLINE 을 알린다.
 """
+import os
 import re
 import sys
 import threading
@@ -13,7 +14,7 @@ from pathlib import Path
 from tkinter import messagebox
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from agent import Agent, load_config, save_config  # noqa: E402
+from agent import Agent, file_logger, load_config, save_config  # noqa: E402
 
 ICON = Path(__file__).resolve().parent / "signull.ico"
 CODE = re.compile(r"[0-9A-F]{8}|P[0-9A-F]{32}")
@@ -92,7 +93,20 @@ def ask_room(root: tk.Tk, rooms: list[tuple[str, str]]) -> str | None:
     return result["room"]
 
 
+def open_logger():
+    """운영 로그 파일. 폴더를 못 만들면 로그 없이 동작한다(센서 연결이 먼저)."""
+    try:
+        log = file_logger()
+    except OSError:
+        return None
+    sys.excepthook = lambda t, e, tb: log(f"[오류] 처리되지 않은 예외 {t.__name__}: {e}")
+    threading.excepthook = lambda a: log(f"[오류] {a.thread.name if a.thread else '?'} 스레드 예외 "
+                                         f"{a.exc_type.__name__}: {a.exc_value}")
+    return log
+
+
 def main() -> None:
+    log = open_logger()
     root = tk.Tk()
     root.title("Signull 센서 연결")
     root.resizable(False, False)
@@ -102,10 +116,12 @@ def main() -> None:
     if not has_login(cfg) and not ask_settings(root, cfg):
         root.destroy()
         return
-    agent = Agent(cfg, log=lambda m: None)
+    agent = Agent(cfg, log=log or (lambda m: None))
     try:
         agent.start()
     except OSError:
+        if log:
+            log(f"[오류] 센서 수신 포트 {cfg['listen_port']} 를 열 수 없음 — 다른 수신 프로그램 확인")
         messagebox.showerror("Signull 센서 연결",
                              f"센서 수신 포트 {cfg['listen_port']} 을(를) 열 수 없어요.\n"
                              "다른 센서 프로그램(win_relay·net-relay·make live)이 켜져 있으면 끄고 다시 열어 주세요.")
@@ -118,14 +134,25 @@ def main() -> None:
     rows = {}
     box = tk.Frame(root)
     box.pack(fill="x", padx=16)
-    for i, uid in enumerate(cfg["nodes"]):
-        name = tk.Label(box, text=cfg["nodes"][uid], font=("Malgun Gothic", 14, "bold"), width=5, anchor="w")
-        state = tk.Label(box, font=("Malgun Gothic", 13), width=10, anchor="w")
-        age = tk.Label(box, font=("Malgun Gothic", 10), fg="#666", width=14, anchor="w")
-        name.grid(row=i, column=0, pady=3)
-        state.grid(row=i, column=1)
-        age.grid(row=i, column=2)
-        rows[cfg["nodes"][uid]] = (state, age)
+    shown = {"nodes": None}
+
+    def build_rows(nodes: dict):
+        """센서 줄을 다시 그린다. 웹에서 센서를 더하거나 빼면 프로그램이 서버 목록을 받아 nodes 가 바뀐다."""
+        for w in box.winfo_children():
+            w.destroy()
+        rows.clear()
+        if not nodes:
+            tk.Label(box, text="이 고사실에 사용하는 센서가 없어요 (웹 센서·구역 지정에서 정해요)",
+                     font=("Malgun Gothic", 10), fg="#666", anchor="w").grid(row=0, column=0, pady=3)
+        for i, uid in enumerate(nodes):
+            name = tk.Label(box, text=nodes[uid], font=("Malgun Gothic", 14, "bold"), width=5, anchor="w")
+            state = tk.Label(box, font=("Malgun Gothic", 13), width=10, anchor="w")
+            age = tk.Label(box, font=("Malgun Gothic", 10), fg="#666", width=14, anchor="w")
+            name.grid(row=i, column=0, pady=3)
+            state.grid(row=i, column=1)
+            age.grid(row=i, column=2)
+            rows[nodes[uid]] = (state, age)
+        shown["nodes"] = nodes
     mqtt_line = tk.Label(root, font=("Malgun Gothic", 9), anchor="w", justify="left", wraplength=520)
     mqtt_line.pack(fill="x", padx=16)
     hint = tk.Label(root, text="이 창을 켜 둔 채 웹 화면(시험 준비 → 03 센서 연결)에서 확인하세요.\n창을 닫으면 센서 연결이 끝나요.",
@@ -138,6 +165,16 @@ def main() -> None:
     buttons = tk.Frame(root)
     buttons.pack(fill="x", padx=16, pady=(0, 12))
     tk.Button(buttons, text="로그인 정보 다시 입력", command=relogin).pack(side="right")
+
+    def open_logs():
+        folder = log.path.parent if log else None
+        if folder and hasattr(os, "startfile"):
+            os.startfile(folder)   # noqa: S606 — Windows 탐색기로 사용자 폴더를 연다
+        elif folder:
+            messagebox.showinfo("운영 로그", str(folder), parent=root)
+
+    if log:
+        tk.Button(buttons, text="로그 폴더 열기", command=open_logs).pack(side="right", padx=(0, 8))
     picking = {"open": False}
 
     def pick_room():
@@ -158,7 +195,11 @@ def main() -> None:
         server.config(text=("● " if s["ok"] else "○ ") + text, fg="#1f8f4e" if s["ok"] else "#d23b3b" if s["ok"] is False else "#666")
         ok, line = agent.mqtt_line()   # 켜짐 + gatewayId / 서버 준비 중 / 권한 없음 / 꺼짐 + 이유 (비밀번호는 없음)
         mqtt_line.config(text=line, fg="#1f8f4e" if ok else "#d23b3b" if ok is False else "#666")
+        if agent.tracker.nodes != shown["nodes"]:
+            build_rows(agent.tracker.nodes)
         for label, st, age in agent.snapshot():
+            if label not in rows:   # 목록이 방금 바뀌어 다음 갱신에 다시 그린다
+                continue
             color, word = COLORS[st]
             state, age_label = rows[label]
             state.config(text=word, fg=color)

@@ -25,6 +25,7 @@ Accept: text/event-stream
 | ORG | 기관 전체 고사실 |
 
 - 승인 대기 감독관은 403, 토큰이 없으면 401입니다. FE는 4xx(408·429 제외)면 다시 연결하지 않습니다.
+- `ACTION_RECORDED`의 메모(`note`)·기록자 이름도 같은 범위로 갑니다. 이 범위는 조치 이력 조회(`GET /events/{eventId}/actions`, EVENT_READ)와 같아서, 이력을 볼 수 없는 사람에게 메모가 가지 않습니다.
 - 고사실 범위는 연결할 때 계산합니다. 서버가 30분마다 연결을 닫고 FE가 다시 연결하므로 배정 변경·권한 회수는 그때 반영됩니다.
 - 응답에 `X-Accel-Buffering: no`를 붙여 nginx 설정을 바꾸기 전에도 버퍼링 없이 전달됩니다.
 
@@ -86,21 +87,24 @@ data: {"messageId":"2f1c0a9e-...","type":"EVENT_CREATED",...}
 | `status` | `OPEN` / `REVIEWING` / `RELAYED` / `CLOSED` |
 | `seatCandidates` | `null`은 위치 미산출, `[]`은 후보 없음. `score`는 상대 점수이고 확률이 아닙니다 |
 | `message` | 감독관에게 그대로 보여 줄 문구(선택) |
-| `ACTION_RECORDED` | `"action": { "actionId": "701", "actionType": "HQ_ACK" }`를 더 붙입니다 |
+| `ACTION_RECORDED` | 사건 조치가 저장되면 커밋 뒤에 보냅니다(`EventActionService`). `event`에 `fieldResult`를 더하고 `"action": { "actionId", "actionType", "result", "note", "actedAt", "actor": { "role", "name" } }`를 붙입니다. 같은 요청의 재시도(멱등 응답)는 다시 보내지 않습니다 |
 
 ## FE 처리 (`frontend/src/lib/signalAlerts.ts`)
 
 - `SseSignalSource`가 읽고 `ServerEventParser`가 해석합니다. 서버 계정 감독관과 본부·기관 화면이 연결합니다. 본부·기관은 서버가 범위를 정하므로 화면에서 고사실을 다시 거르지 않습니다.
 - 메시지를 받을 때마다 `window`에 `signull:event-received`를 보내고, 기관 고사실 상세가 이를 듣고 사건 목록을 바로 다시 읽습니다.
 - 처음 받은 사건이거나 severity가 올라간 갱신만 토스트·알림음을 냅니다. 처음 받았는데 `CLOSED`면 띄우지 않습니다.
+- `ACTION_RECORDED`는 신호 알림으로 다시 띄우지 않고 조치 알림으로 따로 다룹니다(`lib/relayNotices.ts`).
+  - 감독관: 본부 현장 전달(`HQ_ACK` + `현장 전달` 메모)이 오면 토스트와 함께 화면 오른쪽 위 알림 종에 응답 대기 수가 붙습니다. 종을 누르면 전달 목록이 뜨고, 고르면 "확인했어요"(`PROCTOR_ACK`)나 현장 결과(`FIELD_RESULT`)를 본부에 보냅니다.
+  - 본부·기관: 현장 감독관의 `FIELD_RESULT`·`PROCTOR_ACK`가 오면 토스트를 띄우고, 누르면 그 사건의 실시간 탐지 화면으로 갑니다. 본부 화면은 결과를 직접 기록하지 않고 감독관이 보낸 마지막 결과를 보여 줍니다. 전달 뒤 감독관이 확인했거나 결과를 보냈으면 재전달을 묻지 않습니다.
 - 끊기면 3초 뒤 다시 연결하고, 계속 실패하면 1분까지 간격을 늘립니다.
 
 ## 개발 서버에서 직접 넣어 보기
 
-`POST /api/v1/dev/events/publish`는 받은 사건을 고사실 세션의 `detection_event`에 저장하고, 커밋 뒤 연결된 화면에 보냅니다(`EventStore`). `signull.dev-proctor.enabled=true`(개발 Compose, dev 서버 8443)에서만 열리는 **임시 API**입니다. 분석 서버가 쓸 정식 내부 콜백(`PUT /internal/v1/sessions/{sessionId}/events/{sourceEventId}`, [event-api-contract](event-api-contract.md))은 아직 구현 전입니다. 로그인한 주체와 같은 기관의 고사실에만 넣을 수 있고, 보는 화면이 없어도 저장됩니다.
+`POST /api/v1/dev/events/publish`는 받은 사건을 고사실 세션의 `detection_event`에 저장하고, 커밋 뒤 연결된 화면에 보냅니다(`EventStore`). `signull.dev-proctor.enabled=true`(개발 Compose, dev 서버 8443)에서만 열리는 **임시 API**입니다. 분석 서버가 쓸 정식 내부 콜백(`PUT /internal/v1/sessions/{sessionId}/events/{sourceEventId}`, [event-api-contract](event-api-contract.md#분석-콜백))은 백엔드에 구현되어 있으며(S15P31B104-213), 반영(CREATED·UPDATED)된 경우에만 커밋 뒤 같은 `EVENT_CREATED`/`EVENT_UPDATED` 메시지로 이 스트림에 보냅니다. 로그인한 주체와 같은 기관의 고사실에만 넣을 수 있고, 보는 화면이 없어도 저장됩니다.
 
 화면에서는 이렇게 보입니다.
-- 본부 실시간 탐지(`/hq/live`)와 감독관 실시간 탐지(`/live`, 배정 고사실만)가 고사실 사건 목록(`GET /api/v1/rooms/{roomId}/events`)을 읽습니다. 목록은 저장과 같은 규칙의 현재 세션(진행 중 세션, 없으면 가장 최근 세션) 사건만 줍니다.
+- 본부 실시간 탐지(`/hq/live`)와 감독관 실시간 탐지(`/live`, 배정 고사실만)가 고사실 사건 목록(`GET /api/v1/rooms/{roomId}/events`)을 읽습니다. 목록은 현재 세션(진행 중 세션 → 지금이 교시 예정 시간 안인 세션 → 6시간 안에 끝난 세션 → 가장 최근 세션) 사건만 줍니다. 교시가 끝난 뒤 다음 교시 전까지는 끝난 교시의 미처리 사건이 보입니다(S15P31B104-217).
 - 끝나지 않은 사건의 첫 좌석 후보에 빨간 신호를 그리고, 같은 좌석은 하나로 합쳐 사건 수를 씁니다.
 - 감독관은 배정 고사실을 시험 중에도 조회(ROOM_READ·EVENT_READ)할 수 있습니다. 준비 쓰기(배치 편집 등)는 시험 중에 계속 막힙니다(`AccessPolicy.PROCTOR_LIVE`).
 
@@ -145,7 +149,7 @@ Authorization: Bearer <accessToken>
 | `lastObservedAt` | string | 선택 | 감지 시각, ISO-8601 UTC(`...Z`). 없으면 서버 시각 |
 | `seatCandidates` | array | 선택 | `[{ "seatLabel": string, "score": number }]`, 점수 높은 순. 화면은 **첫 후보**를 신호 위치로 쓰고 후보 전부를 빨간 책상으로 칠합니다. `score`는 0~1(화면에 ×100 표시, 확률 아님). 배치에 없는 `seatLabel`은 평면도에 그리지 않고 목록에만 남습니다. 서버는 내용을 검사하지 않고 그대로 저장합니다 |
 | `message` | string \| null | 선택 | 알림·목록에 그대로 보여 줄 문구. null이면 화면이 좌석으로 문구를 만듭니다("A1번 좌석 주변을 확인해 주세요"). 서버는 그대로 저장합니다 |
-| `sessionId` | string | 선택 | 보통 넣지 않습니다. 없으면 그 고사실의 진행 중 세션, 없으면 가장 최근 세션 |
+| `sessionId` | string | 선택 | 보통 넣지 않습니다. 없으면 그 고사실의 진행 중 세션 → 끝나지 않았고 지금이 교시 예정 시간 안인 세션 → 끝나지 않은 세션 → 가장 최근 세션. 끝난 세션에 들어가면 그 세션 보고서를 다시 만듭니다 |
 | `status` | string | 선택 | 기본 `OPEN`. **장비·분석 쪽은 넣지 않습니다.** 같은 ID로 다시 보내면 이 값이 본부가 정한 상태를 덮어씁니다(종료한 사건이 다시 열림) |
 
 ### 응답과 오류

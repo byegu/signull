@@ -61,15 +61,11 @@ const firstSeat = (e: HqEvent, seats: Seat[]) => {
 };
 
 /**
- * 끝나지 않은 사건의 첫 좌석 후보에 신호 표시. 같은 좌석은 하나로 합쳐 건수를 쓴다.
- * 미확인 사건은 빨간 퍼짐 표시, 확인만 남은 좌석은 회색 정지 표시(quiet)
+ * 감독관이 확인하지 않은 사건의 첫 좌석 후보에 빨간 신호 표시. 같은 좌석은 하나로 합쳐 건수를 쓴다.
+ * 감독관이 확인했거나 현장 결과를 기록한 사건은 표시하지 않는다 (본부 planMarks 와 같은 규칙, S15P31B104-220)
  */
 export function eventHits(events: RoomEvent[] | null, seats: Seat[]): FloorHit[] {
-  const list = ordered(events ?? []).filter(open);
-  const alert = seatHits(list.filter(unconfirmed).map(e => firstSeat(e, seats)));
-  const taken = new Set(alert.map(h => `${h.xM}:${h.yM}`));
-  const quiet = seatHits(list.filter(e => !unconfirmed(e)).map(e => firstSeat(e, seats)), true).filter(h => !taken.has(`${h.xM}:${h.yM}`));
-  return [...alert, ...quiet];
+  return seatHits(ordered(events ?? []).filter(unconfirmed).map(e => firstSeat(e, seats)));
 }
 
 /** 미확인 사건의 후보 좌석 ID. 평면도·3D 가 빨간 책상으로 그린다 (본부 Plan 과 같은 규칙: 후보 전부). 확인한 사건의 좌석은 빨갛지 않다 */
@@ -79,7 +75,7 @@ export function eventSeatIds(events: RoomEvent[] | null, seats: Seat[]): Set<str
 }
 
 /** 현장 결과 입력. 결과 하나는 꼭 고르고, 메모(예: AI 글래스 발견)는 선택이다. 저장하면 리포트에 들어간다 */
-function FieldResultForm({ eventId, onSave, onCancel }: { eventId: string; onSave(result: FieldResult, note: string | null): Promise<void>; onCancel(): void }) {
+export function FieldResultForm({ eventId, onSave, onCancel, submitLabel = '결과 저장' }: { eventId: string; onSave(result: FieldResult, note: string | null): Promise<void>; onCancel(): void; submitLabel?: string }) {
   const [result, setResult] = useState<FieldResult | null>(null);
   const [note, setNote] = useState('');
   const [saving, setSaving] = useState(false);
@@ -100,7 +96,7 @@ function FieldResultForm({ eventId, onSave, onCancel }: { eventId: string; onSav
       <textarea rows={2} maxLength={4000} value={note} onChange={(ev) => setNote(ev.target.value)} placeholder="예: AI 글래스 발견. 응시자 가방 안에 있었음" />
     </label>
     <div className="field-result-buttons">
-      <button type="submit" className="btn btn-sm btn-primary" disabled={!result || saving}>{saving ? '저장 중…' : '결과 저장'}</button>
+      <button type="submit" className="btn btn-sm btn-primary" disabled={!result || saving}>{saving ? '저장 중…' : submitLabel}</button>
       <button type="button" className="btn btn-sm" disabled={saving} onClick={onCancel}>취소</button>
     </div>
   </form>;

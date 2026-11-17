@@ -1,0 +1,13 @@
+# glasses-analyzer 런타임 의존성 (Python 3.10). 버전은 ai/ble-detect/requirements.lock.txt 와 같게 고정.
+# MQTT 는 infra/sensor-bridge/requirements.txt 와 같은 paho-mqtt. torch·scikit-learn 등 학습 도구는 넣지 않는다.
+numpy==2.2.6
+pandas==2.3.3
+pyarrow==25.0.1
+lightgbm==4.7.0
+scipy==1.15.3
+pyyaml==6.0.3
+paho-mqtt==2.1.0
+python-dateutil==3.0.0
+pytz==2026.6
+tzdata==2026.6
+six==1.17.0

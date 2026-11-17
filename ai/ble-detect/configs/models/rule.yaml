@@ -1,0 +1,9 @@
+# 광고 지문 규칙 모델(이름 패턴 포함 → uses_label_source=True, 평가표 CIRCULAR). bledetect/models/rule/
+rule_files: [configs/rules/x01_ultra.yaml]   # ai/ble-detect 기준 경로. 학습 때 원문 사본이 runs/.../model/ 에 저장된다
+use_name_pattern: true        # name_pattern_id(정답 근거) 규칙을 싣는다
+no_match: ABSTAIN             # 맞은 규칙 없음 → ABSTAIN | OTHER
+below_threshold: ABSTAIN      # GLASSES 근거가 임계값 미만이고 반대 근거 없음 → ABSTAIN | OTHER
+threshold: 1.0                # 기본값. fit 이 VAL 로 threshold_candidates 중에서 고른다
+threshold_candidates: [0.5, 1.0, 1.5, 2.0]
+evidence: true                # 창마다 근거 JSON
+seed: 20261114                # 무작위 요소 없음(기록용)

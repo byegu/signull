@@ -6,7 +6,11 @@ export interface HqRoomDetail extends HqRoom { layout: Room04 }
 export function roomLayoutLabel(room: HqRoom) { return room.layoutVersion === 0 ? '배치 미등록' : room.confirmed ? '배치 확정' : '배치 저장 · 미확정'; }
 export interface HqExam { examId: string; name: string; examDate: string; status: string }
 export interface HqSession { sessionId: string; roomId: string; state: string; dataKind: string }
-export interface HqPeriod { periodId: string; periodNo: number; name: string; status: string; scheduledStart: string; scheduledEnd: string; sessions: HqSession[] }
+export interface HqPeriod {
+  periodId: string; periodNo: number; name: string; status: string; scheduledStart: string; scheduledEnd: string; sessions: HqSession[];
+  /** 교시나 그 교시의 어느 고사실이라도 시작·진행·종료 중. 일부 고사실만 시작되면 status 는 PREPARING 으로 남아 이 값으로 본다. 구버전 서버는 없음 */
+  inProgress?: boolean;
+}
 export interface HqExamDetail extends HqExam { periods: HqPeriod[] }
 export interface HqOperator { operatorId: string; name: string; role: string; roomIds: string[]; contact: string | null }
 export interface HqSensor {
@@ -68,7 +72,17 @@ export const roomEvents = (roomId: string, signal?: AbortSignal) => allPages<HqE
 export const roomCloud = (roomId: string, signal?: AbortSignal) => serviceRequest<RoomCloud | null>('GET', `/rooms/${id(roomId)}/cloud`, undefined, signal);
 
 /** 사건 조치 이력(ACTION). 서버는 actionId 오름차순으로 준다 */
-export interface HqEventAction { actionId: string; eventId: string; actionType: string; result: string | null; note: string | null; actedAt: string; recordedAt: string }
+export interface HqEventAction {
+  actionId: string; eventId: string; actionType: string; result: string | null; note: string | null; actedAt: string; recordedAt: string;
+  /** 기록한 사람의 당시 이름·역할. 알 수 없는 과거 형식이면 null */
+  actor?: { name: string | null; role: string | null } | null;
+}
+/** 본부가 현장 전달을 기록한 확인 메모의 머리말. 감독관 알림 목록은 이 메모가 붙은 본부 확인을 전달로 읽는다 */
+export const RELAY_NOTE = '현장 전달';
+/** 본부 확인 중 현장 전달인지 */
+export const isRelay = (a: Pick<HqEventAction, 'actionType' | 'note'>) => a.actionType === 'HQ_ACK' && Boolean(a.note?.startsWith(RELAY_NOTE));
+/** 전달 메모에서 머리말을 뗀 본문 */
+export const relayText = (note: string | null) => (note ?? '').replace(/^현장 전달(\(재전달\))?:\s*/, '');
 export const eventActions = (eventId: string, signal?: AbortSignal) => allPages<HqEventAction>(`/events/${id(eventId)}/actions`, signal);
 /**
  * 본부 확인(HQ_ACK) 기록. 서버가 전달(RELAY)은 아직 받지 않아(정책 미정 409) 현장 전달도 확인 메모로 남긴다.
@@ -91,7 +105,9 @@ export const recordFieldResult = (eventId: string, operatorId: string, result: F
   serviceRequest<{ actionId: string; recordedAt: string; eventStatus: string }>('POST', `/events/${id(eventId)}/actions`, {
     requestId: crypto.randomUUID(), actionType: 'FIELD_RESULT', actedAt: new Date().toISOString(), actor: { operatorId: id(operatorId) }, result, note,
   });
-/** 교시 종료 접수(202). 실제 종료는 분석 서버 확인 뒤 세션별로 반영된다. docs/period-control-api.md */
+/** 교시 종료. 분석 서버가 없는 환경은 바로 끝나고 고사실별 종료 보고서가 만들어진다(있으면 분석 서버 확인 뒤). docs/period-control-api.md */
+/** 교시 시작. 분석 서버가 없는 환경은 바로 진행 중이 되고 그 시점 배치·센서를 구성으로 고정한다(S15P31B104-222). docs/period-control-api.md */
+export const startPeriod = (periodId: string) => serviceRequest<unknown>('POST', `/periods/${id(periodId)}/start`, { commandId: crypto.randomUUID() });
 export const stopPeriod = (periodId: string) => serviceRequest<unknown>('POST', `/periods/${id(periodId)}/stop`, { commandId: crypto.randomUUID() });
 /** 세션(교시×고사실) 사건 목록. 고사실 목록(roomEvents)은 서버가 고른 "현재 세션"만 주므로, 교시를 고른 화면은 이걸 쓴다 */
 export const sessionEvents = (sessionId: string, signal?: AbortSignal) => allPages<HqEvent>(`/sessions/${id(sessionId)}/events`, signal);

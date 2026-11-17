@@ -85,6 +85,11 @@ class ReportApiIntegrationTest {
         var report=detail.getBody().path("data");
         assertThat(report.path("laterRecordsExist").asBoolean()).isFalse();
         assertThat(report.path("closedAt").asText()).isEqualTo("2026-11-10T01:00:00Z");
+        assertThat(report.path("examName").asText()).isEqualTo("내 시험");
+        assertThat(report.path("periodNo").asInt()).isEqualTo(1);
+        assertThat(report.path("periodName").asText()).isEqualTo("1교시 국어");
+        assertThat(report.path("roomId").asText()).isEqualTo("1");
+        assertThat(report.path("roomName").asText()).isEqualTo("101호");
         var summary=report.path("summary");
         assertThat(summary.path("incidentCount").asInt()).isEqualTo(2);
         assertThat(summary.path("bySeverity").path("HIGH").asInt()).isEqualTo(1);

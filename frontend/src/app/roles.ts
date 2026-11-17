@@ -55,10 +55,11 @@ const PROCTOR_SHELL = new Map<string, string>([
   ['/setup/room', 'proctor-home-shell video-import-shell'],
   // LiDAR 로 등록은 영상 등록의 다른 방법이라 같은 화면 틀을 쓴다 (S15P31B104-112)
   ['/setup/room/lidar', 'proctor-home-shell video-import-shell'],
+  // 사진으로 등록도 다른 등록 방법이라 같은 사이드바를 쓴다 (S15P31B104-215)
+  ['/setup/room/photo', 'proctor-home-shell photo-import-shell'],
   ['/setup/layout', 'proctor-home-shell layout-editor-shell'],
   ['/setup/sensors', 'proctor-home-shell sensor-connect-shell'],
   ['/setup/placement', 'proctor-home-shell placement-shell'],
-  ['/setup/baseline', 'proctor-home-shell baseline-shell'],
   ['/setup/detect-test', 'proctor-home-shell detection-shell'],
   // 사이드바 "고사실" 입구. 다음 화면으로 넘어가기 전 잠깐 보이는 동안에도 홈·준비 화면과 같은 사이드바를 쓴다
   ['/setup', 'proctor-home-shell'],
@@ -83,8 +84,9 @@ export function shellClassFor(role: Role, pathname: string) {
   return PROCTOR_SHELL.get(path);
 }
 
-/** 감독관 홈과 01~05 준비 화면. 같은 사이드바 폭·로고·메뉴 크기(proctor-flow-shell)를 쓴다. 탐지 시험·본부·계정은 제외 */
-const PROCTOR_FLOW_PATHS = ['/', '/setup/room', '/setup/layout', '/setup/sensors', '/setup/placement', '/setup/baseline'];
+/** 감독관 홈과 준비 화면. 같은 사이드바 폭·로고·메뉴 크기(proctor-flow-shell)를 쓴다. 본부·계정은 제외 */
+// 사진 등록·탐지 시험도 같은 사이드바를 쓴다 — 화면마다 로고·메뉴 크기가 바뀌지 않게 (S15P31B104-215)
+const PROCTOR_FLOW_PATHS = ['/', '/setup/room', '/setup/layout', '/setup/sensors', '/setup/placement', '/setup/room/photo', '/setup/detect-test'];
 const PROCTOR_FLOW_SHELLS = new Set(PROCTOR_FLOW_PATHS.map((path) => PROCTOR_SHELL.get(path)));
 
 /** 내 정보·종료 요약·리포트 목록/상세처럼 같은 간결한 화면 틀(design-shell--compact)을 쓰는 클래스 */
@@ -102,6 +104,8 @@ export function shellClassesFor(role: Role, pathname: string) {
   if (role === 'hq_admin' && shellClass.startsWith('hq-')) return shellClass === 'hq-dashboard-shell' ? `design-shell ${shellClass}` : `design-shell hq-dashboard-shell ${shellClass}`;
   // 본부 계정의 내 정보도 다른 본부 화면과 같은 사이드바(메뉴·고사실 목록)를 쓴다. compact 틀은 고사실 목록을 숨겨 사이드바가 달라진다 (S15P31B104-200)
   if (role === 'hq_admin' && shellClass === 'account-shell') return `design-shell hq-dashboard-shell ${shellClass}`;
+  // 감독관 계정의 내 정보도 홈·준비 화면과 같은 사이드바(proctor-home-shell·proctor-flow-shell)를 쓴다. compact 틀이면 로고·메뉴 크기가 달라진다
+  if (role === 'proctor' && shellClass === 'account-shell') return `design-shell proctor-home-shell proctor-flow-shell ${shellClass}`;
   if (COMPACT_SHELLS.has(shellClass)) return `design-shell design-shell--compact ${shellClass}`;
   return PROCTOR_FLOW_SHELLS.has(shellClass) ? `design-shell ${shellClass} proctor-flow-shell` : `design-shell ${shellClass}`;
 }

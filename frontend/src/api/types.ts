@@ -47,13 +47,15 @@ export interface Exam {
   examDate: string; // YYYY-MM-DD
 }
 
-/** exam_period — periodNo 0 은 기준선 측정 */
+/** exam_period — periodNo 는 1부터 */
 export interface ExamPeriod {
   periodId: number;
   periodNo: number;
   subject: string;
   startAt: string; // HH:mm
   endAt: string | null;
+  /** 서버 감독관: 이 교시가 진행 중(시작·진행·종료 중)이면 true */
+  inProgress?: boolean;
 }
 
 /** exam_room */
@@ -169,7 +171,7 @@ export interface SensorExclusion {
 
 export type StepState = 'done' | 'warn' | 'todo';
 
-export type SetupStepKey = 'room' | 'layout' | 'sensors' | 'placement' | 'baseline';
+export type SetupStepKey = 'room' | 'layout' | 'sensors' | 'placement';
 
 export interface SetupStep {
   key: SetupStepKey;
@@ -221,52 +223,10 @@ export interface RoomCloud {
   board: [number, number] | null;
 }
 
-export type SignalType = 'ble' | 'wifi';
-
-export type BaselineType = 'empty' | 'after_entry';
-
-/** baseline_signal — 1단계(빈 교실)에서 학습한 환경 신호 */
-export interface EnvSignal {
-  shortIdentifier: string;
-  signalType: SignalType;
-  category: string; // 학교 공유기, 옆 교실·복도 Wi-Fi, BLE 비콘·기타
-  rssiAvg: number;
-}
-
-/** 2단계에서 1단계에 없던 신호 */
-export interface NewSignal {
-  shortIdentifier: string;
-  signalType: SignalType;
-  label: string;
-  rssi: number;
-  pattern: string; // 계속 감지, 접속 시도 등
-  firstSeenAt: string;
-  areaHint: string; // 위치 추정(2차)에서 채운다. 지금은 대략적인 구역 문자열
-  nearSeatLabel: string | null;
-}
-
-export type BaselineStatus = 'idle' | 'measuring' | 'done';
-
-export interface BaselineState {
-  periodNo: number;
-  empty: { status: BaselineStatus; measuredAt: string | null; envCount: number };
-  afterEntry: { status: BaselineStatus; measuredAt: string | null };
-  durationSec: number;
-  envSignals: EnvSignal[];
-  newSignals: NewSignal[];
-  completed: boolean;
-}
-
 /** 탐지 시험 스트림 이벤트. 테스트 기기를 좌석에 두면 위치 추정 결과가 온다 */
 export type DetectionTestEvent =
   | { type: 'progress'; elapsedSec: number }
   | { type: 'detected'; seatLabel: string | null; likelihood: '높음' | '중간' | '낮음'; elapsedSec: number; sensorNames: string[] };
-
-/** 측정 진행 스트림 이벤트 */
-export type BaselineEvent =
-  | { type: 'progress'; elapsedSec: number; durationSec: number }
-  | { type: 'signal'; signal: NewSignal }
-  | { type: 'done'; state: BaselineState };
 
 export class ApiError extends Error {
   status: number;

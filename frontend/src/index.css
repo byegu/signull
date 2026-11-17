@@ -64,6 +64,17 @@ a { color: inherit; }
 .crumbs { font-size: 12px; color: var(--muted); }
 .crumbs b { font-size: 15px; color: var(--ink); font-weight: 600; margin-left: 8px; }
 .topbar-date { font-size: 12px; color: var(--muted); letter-spacing: .02em; }
+.topbar-right { display: flex; align-items: center; gap: 16px; margin-left: auto; }
+/* 감독관 본부 전달 알림 종 (S15P31B104-217) */
+.relay-bell { position: relative; display: inline-grid; place-items: center; width: 40px; height: 40px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface, #fff); color: inherit; cursor: pointer; }
+.relay-bell:hover { background: var(--line); }
+.relay-bell-count { position: absolute; top: -4px; right: -4px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--red); color: #fff; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; }
+.relay-modal .relay-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; max-height: 60vh; overflow: auto; }
+.relay-item { border: 1px solid var(--line); border-radius: 10px; }
+.relay-item.pending { border-color: var(--red); }
+.relay-item-head { display: flex; flex-direction: column; gap: 4px; width: 100%; padding: 12px 14px; border: 0; background: none; text-align: left; cursor: pointer; color: inherit; font: inherit; }
+.relay-item-head small { color: var(--muted); }
+.relay-item-body { display: flex; flex-direction: column; gap: 10px; padding: 0 14px 14px; }
 .page { padding: 32px 40px 40px; display: flex; flex-direction: column; gap: 20px; }
 
 /* ---------- 제목·스텝 ---------- */
@@ -242,8 +253,6 @@ a { color: inherit; }
 @media (prefers-reduced-motion: reduce) { .floor .hit-wave { animation: none; opacity: .35; } .floor .hit-wave-late { display: none; } }
 .floor .hit-dot { fill: var(--red); }
 .floor .hit-no { font-size: 0.16px; fill: #fff; font-weight: 700; }
-/* 기준선 측정에서 목록과 이어진 감지 번호 둘레 (FloorPlan focusHitNo) */
-.floor .hit-focus { fill: none; stroke: var(--red); stroke-width: 0.05; }
 
 /* ---------- 편집기 ---------- */
 .tools { display: flex; flex-direction: column; gap: 4px; }
@@ -268,40 +277,6 @@ a { color: inherit; }
 .node .kv { padding: 5px 0; border: 0; }
 .node .kv span:first-child { font-size: 11px; }
 .node-foot { border-top: 1px dashed var(--line-dash); margin-top: 8px; padding-top: 14px; }
-
-/* ---------- 기준선 ---------- */
-.stage-bar { display: flex; align-items: center; gap: 28px; padding: 20px 24px; }
-.stage { display: flex; gap: 14px; align-items: center; flex: 1; }
-.stage b { display: flex; gap: 8px; align-items: center; font-size: 16px; }
-.stage span { font-size: 12px; color: var(--muted); }
-.stage-no { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; flex-shrink: 0; }
-.stage-no.done { background: var(--green); color: #fff; }
-.stage-no.active { border: 2px solid var(--orange); color: var(--orange); }
-.stage-no.todo { border: 1.5px solid #9a9ea8; color: var(--muted); }
-.timer { text-align: right; min-width: 150px; }
-.timer b { font-size: 28px; font-variant-numeric: tabular-nums; }
-.timer span { color: var(--muted); }
-.timer .bar { height: 4px; border-radius: 2px; background: #e6e6e3; margin-top: 6px; overflow: hidden; }
-.timer .bar div { height: 100%; background: var(--orange); transition: width .3s linear; }
-.signal-card { border: 1.5px solid #f2a7a9; }
-.signal-card.clear { border-color: var(--line); }
-.signal-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 14px; }
-.signal-head b { font-size: 17px; display: flex; gap: 8px; align-items: center; }
-.signal-head b::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--red); }
-.signal-card.clear .signal-head b::before { background: var(--green); }
-.signal-head .count { color: var(--red); }
-.signal { display: grid; grid-template-columns: 36px 1fr auto auto; gap: 14px; align-items: center; background: #fdf3f3; border-radius: 10px; padding: 12px 14px; margin-bottom: 8px; }
-.signal-ic { width: 36px; height: 36px; border-radius: 8px; background: #f9dcdc; display: grid; place-items: center; color: var(--red); font-size: 15px; }
-.signal-name { font-weight: 600; }
-.signal-name small { display: block; font-weight: 400; color: var(--muted); font-size: 12px; }
-.signal-pos { text-align: right; font-size: 13px; }
-.signal-pos small { display: block; font-size: 11px; color: var(--muted); }
-.signal-actions { display: flex; gap: 6px; flex-direction: column; align-items: flex-end; }
-.signal-foot { background: #f1f1f2; border-radius: 10px; padding: 12px 14px; display: flex; justify-content: space-between; align-items: center; font-size: 13px; color: var(--muted); gap: 12px; }
-.env-bar { display: flex; align-items: center; gap: 16px; padding: 16px 24px; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
-.env-bar b { color: var(--ink); font-size: 15px; display: flex; gap: 8px; align-items: center; }
-.env-bar b::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--blue); }
-.env-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px 16px; padding: 0 24px 18px; font-size: 12px; color: var(--muted); }
 
 /* ---------- 공통 UI (components/ui.tsx, app/toast.tsx) ---------- */
 .level-info { background: var(--level-info-bg); color: var(--level-info-ink); }
@@ -333,6 +308,9 @@ a { color: inherit; }
 .toast.suspect small { color: var(--orange); }
 .toast.high { border-color: var(--red); }
 .toast.high small { color: var(--red); }
+/* 감독관 확인 등 좋은 소식 (S15P31B104-220) */
+.toast.ok { border-color: var(--green); background: var(--green-soft); }
+.toast.ok small { color: var(--green); }
 .toast span { font-size: 12px; color: var(--muted); }
 
 .center-msg { padding: 60px; text-align: center; color: var(--muted); }
@@ -705,7 +683,6 @@ svg.floor.floor { background: #fff; border-color: transparent; }
 .home-schedule-table th:last-child, .home-schedule-table td:last-child { width: 124px; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .home-schedule-table tbody th { font-weight: 600; }
 .home-schedule-table td:last-child { color: var(--muted); }
-.home-schedule-table .base > * { border-bottom-color: #cbd1d9; }
 .home-schedule-table tbody tr:last-child > * { border-bottom: 0; }
 .assigned-room h2 { font-size: 16px; margin: 0 0 24px; }
 .assigned-room > b { font-size: 20px; }

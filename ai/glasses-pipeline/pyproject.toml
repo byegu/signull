@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "glasspipe"
+version = "0.1.0"
+description = "BLE 관측 → 안경 탐지 → 자리 추정 → 서비스 사건 전송 상시 분석기 (계약 gp-1)"
+requires-python = ">=3.10,<3.11"
+# 런타임 의존성 고정은 requirements.txt 가 단일 기준이다(I5 소유).
+# bledetect(../ble-detect) 는 수정하지 않고 경로로 가져다 쓴다: PYTHONPATH=../ble-detect 또는 이미지에 함께 복사.
+dependencies = []
+
+[tool.setuptools.packages.find]
+include = ["glasspipe*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = [".", "../ble-detect"]
+addopts = "--import-mode=importlib -q"

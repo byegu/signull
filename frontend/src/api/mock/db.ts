@@ -1,4 +1,4 @@
-import type { BaselineState, Exam, ExamPeriod, ExamRoom, RoomCloud, RoomLayout, SensorNode, User } from '../types';
+import type { Exam, ExamPeriod, ExamRoom, RoomCloud, RoomLayout, SensorNode, User } from '../types';
 
 /** 목업 서버의 상태. localStorage 에 저장해서 새로고침해도 흐름이 이어진다 */
 export interface MockDb {
@@ -11,9 +11,6 @@ export interface MockDb {
   layoutConfirmed: boolean;
   placementSaved: boolean;
   sensors: SensorNode[];
-  baseline: BaselineState;
-  afterEntryRuns: number;
-  allowed: string[];
   lastLoginAt: string | null;
 }
 
@@ -26,18 +23,6 @@ export const DEMO_LOGINS = {
   proctor: { name: '홍길동', code: '7KQ2M9XD' },
   hq_admin: { name: '이본부', code: 'HQ2M4TH0' },
 } as const;
-
-export function emptyBaseline(): BaselineState {
-  return {
-    periodNo: 0,
-    empty: { status: 'idle', measuredAt: null, envCount: 0 },
-    afterEntry: { status: 'idle', measuredAt: null },
-    durationSec: 12,
-    envSignals: [],
-    newSignals: [],
-    completed: false,
-  };
-}
 
 function seedUsers(): MockDb['users'] {
   return [
@@ -68,7 +53,6 @@ function seed(): MockDb {
     sessions: {},
     exam: { examId: 1, name: '2026 대학수학능력시험', examDate: '2026-11-19' },
     periods: [
-      { periodId: 10, periodNo: 0, subject: '기준선', startAt: '08:00', endAt: null },
       { periodId: 11, periodNo: 1, subject: '국어', startAt: '08:40', endAt: '10:00' },
       { periodId: 12, periodNo: 2, subject: '수학', startAt: '10:30', endAt: '12:10' },
       { periodId: 13, periodNo: 3, subject: '영어', startAt: '13:10', endAt: '14:20' },
@@ -87,9 +71,6 @@ function seed(): MockDb {
       { sensorNodeId: 5, name: 'S5', positionHint: '좌측 가운데', macSuffix: 'C4:6D', status: 'online', lastRssi: -52, lastSeenAt: null },
       { sensorNodeId: 6, name: 'S6', positionHint: '우측 가운데', macSuffix: 'E2:19', status: 'online', lastRssi: -58, lastSeenAt: null },
     ],
-    baseline: emptyBaseline(),
-    afterEntryRuns: 0,
-    allowed: [],
     lastLoginAt: null,
   };
 }

@@ -3,7 +3,7 @@ import type { SetupStep, SetupStepKey, StepState } from '../api';
 import { afterLayoutSave, preparationCard, registrationCard, setupProgress } from './setupProgress';
 
 const steps = (states: Partial<Record<SetupStepKey, StepState>>): SetupStep[] =>
-  (['room', 'layout', 'placement', 'sensors', 'baseline'] as const).map((key) => ({ key, state: states[key] ?? 'todo', summary: '' }));
+  (['room', 'layout', 'placement', 'sensors'] as const).map((key) => ({ key, state: states[key] ?? 'todo', summary: '' }));
 
 describe('고사실 등록·시험 준비 진행', () => {
   it('영상만 등록하고 배치를 저장하지 않았으면 등록 미완료이고 02 배치가 다음 단계다', () => {
@@ -13,7 +13,7 @@ describe('고사실 등록·시험 준비 진행', () => {
     expect(p.nextRegistration?.key).toBe('layout');
   });
 
-  it('배치까지 저장하면 센서를 안 했어도 등록 완료이고, 시험 준비는 0 / 2 에 03 부터 이어진다 (05 기준선은 숨김)', () => {
+  it('배치까지 저장하면 센서를 안 했어도 등록 완료이고, 시험 준비는 0 / 2 에 03 부터 이어진다', () => {
     const p = setupProgress(steps({ room: 'done', layout: 'done' }));
     expect(p.registered).toBe(true);
     expect(p.nextRegistration).toBeNull();
@@ -29,18 +29,18 @@ describe('고사실 등록·시험 준비 진행', () => {
   });
 
   it('앞 단계가 끝난 만큼 다음 준비 단계로 넘어가고, 다 끝나면 이어갈 단계가 없다', () => {
-    // 03 센서·구역 지정 → 04 센서 연결 (S15P31B104-199). 05 기준선은 서버 연동 전이라 숨김 (S15P31B104-200)
+    // 03 센서·구역 지정 → 04 센서 연결 (S15P31B104-199)
     const mid = setupProgress(steps({ room: 'done', layout: 'done', placement: 'done' }));
     expect(mid.preparationStarted).toBe(true);
     expect(mid.nextPreparation?.key).toBe('sensors');
-    // 기준선을 안 했어도 03·04 를 마치면 준비가 끝난다
+    // 03·04 를 마치면 준비가 끝난다
     const all = setupProgress(steps({ room: 'done', layout: 'done', sensors: 'done', placement: 'done' }));
     expect(all.preparationDone).toBe(2);
     expect(all.nextPreparation).toBeNull();
   });
 
   it('다시 모델링해 배치 확인이 풀리면 준비 단계 상태와 상관없이 등록 미완료로 돌아간다', () => {
-    const p = setupProgress(steps({ room: 'done', sensors: 'done', baseline: 'done' }));
+    const p = setupProgress(steps({ room: 'done', sensors: 'done' }));
     expect(p.registered).toBe(false);
     expect(p.nextRegistration?.key).toBe('layout');
   });
@@ -104,7 +104,7 @@ describe('홈 시험 준비 카드 (분기 우선순위)', () => {
     expect(c.title).toBe('센서를 연결해 주세요');
   });
 
-  it('경고가 기준선만 남은 상태보다 먼저다', () => {
+  it('경고가 있으면 경고를 먼저 안내한다', () => {
     const c = preparationCard(steps({ ...REGISTERED, sensors: 'warn', placement: 'done' }), ['S2']);
     expect(c.tone).toBe('warn');
   });
@@ -115,22 +115,15 @@ describe('홈 시험 준비 카드 (분기 우선순위)', () => {
     expect(c.title).toBe('센서와 구역 위치를 지정해 주세요');
   });
 
-  it('03·04 를 마치면 기준선을 안 했어도 준비 완료로 안내하고, 기준선으로 보내지 않는다 (05 숨김)', () => {
-    const c = preparationCard(steps({ ...REGISTERED, sensors: 'done', placement: 'done' }));
-    expect(c.title).toBe('시험 전 준비를 마쳤어요');
-    expect(c.tone).toBe('done');
-    expect(c.primary?.path).not.toBe('/setup/baseline');
-  });
-
   it('준비를 모두 마치면 센서 연결 상태 보기만 주고 탐지 시험으로는 보내지 않는다', () => {
-    const c = preparationCard(steps({ ...REGISTERED, sensors: 'done', placement: 'done', baseline: 'done' }));
+    const c = preparationCard(steps({ ...REGISTERED, sensors: 'done', placement: 'done' }));
     expect(c.tone).toBe('done');
     expect(c.primary).toEqual({ label: '센서 연결 상태 보기', path: '/setup/sensors' });
     expect(c.secondary).toBeNull();
   });
 
   it('다시 모델링해 등록이 풀리면 준비 단계가 끝나 있어도 등록 후 진행 안내로 돌아간다', () => {
-    const c = preparationCard(steps({ room: 'done', sensors: 'done', placement: 'done', baseline: 'done' }));
+    const c = preparationCard(steps({ room: 'done', sensors: 'done', placement: 'done' }));
     expect(c.title).toBe('고사실 등록 후 진행해요');
     expect(c.primary).toBeNull();
   });
@@ -142,7 +135,7 @@ describe('배치 저장 뒤 안내', () => {
   });
 
   it('다시 읽은 상태에서 준비가 모두 끝났을 때만 준비 완료로 안내한다', () => {
-    expect(afterLayoutSave(steps({ ...REGISTERED, sensors: 'done', placement: 'done', baseline: 'done' }))).toEqual({ status: 'allDone' });
+    expect(afterLayoutSave(steps({ ...REGISTERED, sensors: 'done', placement: 'done' }))).toEqual({ status: 'allDone' });
   });
 
   it('저장 뒤 상태 조회에 실패하면 이전 값으로 짐작하지 않고 unknown 이다', () => {
@@ -151,6 +144,6 @@ describe('배치 저장 뒤 안내', () => {
 
   it('다시 읽은 상태에서 등록이 풀려 있으면(다른 곳에서 재모델링 등) 준비 단계로 안내하지 않고 unknown 이다', () => {
     expect(afterLayoutSave(steps({ room: 'done' }))).toEqual({ status: 'unknown' });
-    expect(afterLayoutSave(steps({ room: 'done', sensors: 'done', placement: 'done', baseline: 'done' }))).toEqual({ status: 'unknown' });
+    expect(afterLayoutSave(steps({ room: 'done', sensors: 'done', placement: 'done' }))).toEqual({ status: 'unknown' });
   });
 });

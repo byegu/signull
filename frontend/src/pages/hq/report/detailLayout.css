@@ -1,0 +1,108 @@
+/* S15P31B104-219 D-03 배치 (Figma). detail.css 위에 덧씌운다 — 왼쪽 선택한 사건, 오른쪽 사건 목록·시험 조건 */
+
+/* 머리: 왼쪽 제목, 오른쪽 버튼 + 요약 수치 */
+.hq-report-detail-page .hq-report-detail-heading { align-items: flex-end; gap: 16px 24px; }
+.hq-report-detail-titleblock { min-width: 0; flex: 1 1 420px; }
+.hq-report-detail-page .hq-report-detail-heading h1 { margin: 8px 0 6px; }
+.hq-report-detail-page .hq-report-detail-heading p { font-size: 13px; }
+.hq-report-detail-page .hq-report-detail-heading p span { margin: 0 6px; }
+.hq-report-detail-page .hq-report-detail-meta { gap: 8px; }
+.hq-report-detail-side { display: flex; flex-direction: column; align-items: flex-end; gap: 12px; min-width: 0; }
+.hq-report-detail-page .hq-report-detail-actions { gap: 8px; }
+.hq-report-detail-page .hq-report-detail-actions .btn { border-radius: 20px; }
+.hq-report-detail-page .hq-report-detail-actions .btn-primary { background: var(--ink); border-color: var(--ink); color: #fff; }
+.hq-report-detail-page .hq-report-detail-totals { display: flex; flex-wrap: wrap; gap: 0; margin: 0; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--ink); overflow: hidden; }
+.hq-report-detail-page .hq-report-detail-totals > div { display: flex; flex-direction: column-reverse; gap: 2px; padding: 10px 18px; min-width: 72px; }
+.hq-report-detail-page .hq-report-detail-totals > div + div { border-left: 1px solid var(--line); }
+.hq-report-detail-totals dd { font-size: 20px; font-weight: 600; line-height: 1.3; }
+.hq-report-detail-totals dt { color: var(--muted); font-size: 11px; white-space: nowrap; }
+.hq-report-detail-totals .is-alert dd { color: #c7472d; }
+.hq-report-detail-totals .is-notice dd { color: #9a5b10; }
+.hq-report-detail-totals .is-good dd { color: var(--green); }
+
+/* 본문 두 칸: 선택한 사건이 두 줄을 차지하고 오른쪽에 사건 목록·시험 조건이 쌓인다 */
+.hq-report-detail-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 340px); grid-template-rows: auto 1fr; grid-template-areas: "main picker" "main cond"; gap: 20px; align-items: start; }
+.hq-report-detail-mainarea { grid-area: main; }
+.hq-report-detail-layout > .hq-report-incident-picker { grid-area: picker; }
+.hq-report-detail-layout > .hq-report-conditions { grid-area: cond; }
+.hq-report-detail-layout:not(:has(> .hq-report-incident-picker)) { grid-template-areas: "main cond"; grid-template-rows: auto; }
+.hq-report-detail-layout.is-single { grid-template-columns: minmax(0, 1fr); grid-template-areas: "main"; }
+
+/* 선택한 사건 */
+.hq-report-incident { padding: 24px; display: flex; flex-direction: column; gap: 20px; }
+.hq-report-incident-top { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; color: var(--muted); font-size: 12px; }
+.hq-report-detail-page .hq-report-incident-title { gap: 10px; }
+.hq-report-detail-page .hq-report-incident-title h2 { flex: 1; min-width: 0; font-size: 18px; }
+.hq-report-detail-page .hq-report-detail-body { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 24px; }
+/* 세로로 긴 고사실도 카드가 너무 길어지지 않게 평면도 높이를 묶는다 (비율은 svg가 유지) */
+.hq-report-detail-page .hq-report-detail-body figure svg.floor { display: block; width: 100%; max-height: 260px; }
+.hq-report-incident-facts { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.hq-report-incident-facts section + section { padding-top: 16px; border-top: 1px solid var(--line); }
+.hq-report-incident-facts .hq-report-detail-note { margin: 8px 0 0; }
+.hq-report-detail-page .hq-report-detail-body.is-single-col { grid-template-columns: minmax(0, 1fr); }
+.hq-report-detail-page .hq-report-signal { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.hq-report-incident-steps h3, .hq-report-conditions h3 { margin: 0 0 14px; font-size: 13px; font-weight: 500; }
+
+/* 처리 기록: 점과 선으로 이은 가로 흐름 */
+.hq-report-detail-page .hq-report-timeline { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 0; margin: 0; }
+.hq-report-detail-page .hq-report-timeline li { position: relative; gap: 2px; padding: 20px 16px 0 0; }
+.hq-report-detail-page .hq-report-timeline li::before { content: ''; position: absolute; top: 4px; left: 0; width: 10px; height: 10px; border-radius: 50%; background: var(--ink); }
+.hq-report-detail-page .hq-report-timeline li::after { content: ''; position: absolute; top: 8px; left: 16px; right: 8px; height: 2px; background: var(--line); }
+.hq-report-detail-page .hq-report-timeline li:last-child::after { display: none; }
+.hq-report-detail-page .hq-report-timeline li:first-child::before { background: #e8742c; }
+.hq-report-detail-page .hq-report-timeline b { font-size: 13px; font-weight: 600; }
+
+/* 감독관 메모 */
+.hq-report-detail-page .hq-report-memo { margin-top: auto; padding: 14px 16px; border-radius: 8px; background: #fdf4d8; white-space: normal; }
+.hq-report-memo p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.hq-report-detail-page .hq-report-memo .hq-report-memo-title { margin-bottom: 4px; color: #9a5b10; font-size: 11px; }
+
+/* 오른쪽: 사건 목록 */
+.hq-report-detail-page .hq-report-incident-picker { padding: 20px; gap: 10px; }
+.hq-report-detail-page .hq-report-incident-picker h2 { margin: 0 0 2px; color: var(--muted); font-size: 12px; font-weight: 400; }
+.hq-report-detail-page .hq-report-incident-picker button { gap: 4px; padding: 12px 14px; }
+.hq-report-detail-page .hq-report-incident-picker button[aria-pressed=true] { border-width: 1.5px; }
+.hq-report-picker-head { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 11px; }
+.hq-report-incident-picker b { font-size: 13px; font-weight: 600; }
+.hq-report-picker-result { color: var(--muted); font-size: 11px; }
+.hq-report-picker-result.is-found { color: #c7472d; }
+.hq-report-picker-result.is-pending { color: #9a5b10; }
+
+/* 오른쪽: 시험 조건 + 센서 가동률 */
+.hq-report-detail-page .hq-report-conditions { padding: 20px; }
+.hq-report-detail-page .hq-report-conditions h2 { margin: 0 0 12px; color: var(--muted); font-size: 12px; font-weight: 400; }
+.hq-report-detail-page .hq-report-condition-values { gap: 8px; }
+.hq-report-detail-page .hq-report-condition-values > div { display: flex; justify-content: space-between; gap: 12px; }
+.hq-report-detail-page .hq-report-condition-values dd { text-align: right; }
+.hq-report-conditions h3 { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
+
+@media (max-width: 1100px) {
+  .hq-report-detail-side { align-items: flex-start; }
+  .hq-report-detail-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-template-areas: "picker" "main" "cond"; }
+  .hq-report-detail-layout:not(:has(> .hq-report-incident-picker)) { grid-template-areas: "main" "cond"; }
+}
+@media (max-width: 760px) {
+  .hq-report-detail-page .hq-report-detail-totals > div { padding: 8px 12px; min-width: 0; flex: 1 1 30%; }
+  .hq-report-detail-page .hq-report-detail-totals > div + div { border-left: 0; }
+  .hq-report-incident { padding: 20px; }
+  .hq-report-detail-page .hq-report-detail-body { grid-template-columns: minmax(0, 1fr); }
+  .hq-report-detail-page .hq-report-signal { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hq-report-detail-page .hq-report-timeline { grid-template-columns: minmax(0, 1fr); }
+  .hq-report-detail-page .hq-report-timeline li { padding: 0 0 14px 22px; }
+  .hq-report-detail-page .hq-report-timeline li::after { top: 16px; bottom: 0; left: 4px; right: auto; width: 2px; height: auto; }
+  .hq-report-detail-page .hq-report-incident-picker button, .hq-report-detail-actions .btn { min-height: 44px; }
+}
+@media print {
+  .hq-report-detail-layout { grid-template-columns: minmax(0, 1fr); grid-template-areas: "main" "cond"; }
+  .hq-report-detail-page .hq-report-detail-body { grid-template-columns: minmax(0, 1fr); }
+  .hq-report-incident, .hq-report-conditions { break-inside: avoid; }
+}
+
+/* 사건이 많을 때: 목록 높이를 묶고 안에서 스크롤 */
+.hq-report-picker-list { display: flex; flex-direction: column; gap: 8px; max-height: min(56vh, 520px); overflow-y: auto; overscroll-behavior: contain; margin: 0 -6px; padding: 2px 6px; }
+@media (max-width: 1100px) {
+  .hq-report-picker-list { max-height: 300px; }
+}
+@media print {
+  .hq-report-picker-list { max-height: none; overflow: visible; }
+}

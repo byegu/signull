@@ -1,0 +1,20 @@
+gp-1.1 계약 준비 완료 (I1; gp-1.1 = Detector.alert_params 추가, CONTRACT_VERSION, 사건 SCHEMA_VERSION gp-1 유지). import: from glasspipe.contract import ...   경로: ai/glasses-pipeline/glasspipe/contract/
+- types.py: SCHEMA_VERSION="gp-1", BUF_COLUMNS(=bledetect.stream.BUF_COLUMNS), Enum ClockSource{sync,envelope} DataKind PredClass{GLASSES-X01ULTRA,OTHER,ABSTAIN}
+  AlertState{NONE,ACTIVE,RELEASED} LocationState{CONFIRMED,HOLD,PRESUMED_CONNECTED,UNAVAILABLE} HoldReason Severity{INFO,SUSPICIOUS,HIGH} TrackEventKind
+- RoomContext(session_id, room_id, sensor_uids, gateway_ids=(), layout_version, fpmap_id, data_kind).room_session_id = "<session_id>/<room_id>"
+- Observation(frozen, obs_row 열 이름): receiver_id, src_key, t_host_ms(노트북 수신 UTC), t_obs_ms(정렬된 측정 UTC), t_server_ms(분석기 도착, 계산 금지),
+  clock_source, gateway_id, data_kind, boot_id, t_rx_dev_ms, rssi_dbm, pdu_type … , session_id, room_id; .buf_row(t0) / to_buf_frame(obs, t0) → 특징기 입력
+- DetectionResult(room_session_id, src_key, window_end_ms, n_obs, n_receivers, pred_class, raw_score, model_id, model_version, bundle_id,
+  score_type="uncalibrated_lgbm_prob", alert_state=NONE)   # 탐지기는 NONE, 트랙 단계가 k-of-n 적용
+- Track(track_id "trk-…", room_session_id, src_key, session_id, room_id, created_ms, first_obs_ms, last_obs_ms, alert_state, alert_started_ms,
+  max_raw_score, revision, expired).signal_key="ble:<track_id>";  TrackEvent(kind, track, t_ms)
+- LocationResult(track_id, t_decision_ms, state, last_obs_ms, seat: SeatRef|None, seat_posterior: tuple[SeatPosterior], hold_reason, n_sensors_recent,
+  n_events_window, clock_source, fpmap_id, threshold, posterior_type="hmm_seat_posterior_uncalibrated")  상태별 seat/hold_reason 규칙 검사
+- events.py: OutboundEvent(session_id, source_event_id, revision≥1, room_id, severity, signal_key, first/last_observed_ms, seat_candidates None|()|(SeatCandidate…),
+  detection: EventDetection, location: EventLocation, data_kind, message).to_json()/.to_dict()/.path()  (§4.8, null/[]/목록 규칙 검사)
+- errors.py: GlasspipeError, ContractViolation, InputRejected(RejectReason), NotReadyError(component, reason), BundleValidationError, FpmapValidationError,
+  ContextError, ConfigError, SinkError
+- interfaces.py(Protocol): ObservationSource(start, stop, ready, rooms, t0_ms, watermark_ms, mark_processed, window, source_obs, stats->IngestStats)
+  Detector(load(bundle_dir, expected_sha256), ready, not_ready_reason, bundle_id, alert_params(읽기 전용 bledetect.alert.AlertParams), describe, predict(room_session_id, obs, window_end_ms, t0_ms))
+  Locator(load(fpmap_path, RoomContext), ready, decide(track, obs, t_decision_ms)->LocationResult, forget)
+  ContextProvider(rooms()->[RoomContext], resolve(observer_id, gateway_id)->RoomContext|None)   EventSink(ready, submit(event) 비차단, stats, close)

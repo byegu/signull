@@ -13,7 +13,7 @@ import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from agent import (HEADER, SETUP_COMMANDS, Agent, Tracker, load_config, mqtt_config_error, mqtt_manual, mqtt_username,
+from agent import (HEADER, SETUP_COMMANDS, Agent, file_logger, setup_commands, Tracker, load_config, mqtt_config_error, mqtt_manual, mqtt_username,
                    parse_header, parse_instant, refresh_delay, save_config)
 
 NODES = {"OBS-B01": "S1", "OBS-B02": "S2"}
@@ -170,6 +170,9 @@ class FakeService:
         # MQTT 자격 증명 발급(207). cred(n번째 호출) → (상태, data). None 이면 404(서버에 아직 없음)
         self.cred = None
         self.cred_calls: list[dict] = []
+        # 고사실 센서 목록(GET /sensors?roomId=). None 이면 404 → 프로그램은 설정 파일 목록을 그대로 쓴다
+        self.sensors: list[dict] | None = None
+        self.sensor_queries: list[str] = []
         fake = self
 
         class H(BaseHTTPRequestHandler):
@@ -210,6 +213,15 @@ class FakeService:
                     return self.reply(401)
                 if self.path == "/api/v1/me":
                     return self.reply(200, {"roomIds": list(fake.rooms)})
+                if self.path.startswith("/api/v1/sensors?"):
+                    with fake.lock:
+                        fake.sensor_queries.append(self.path)
+                    if fake.sensors is None:
+                        return self.reply(404)
+                    if "cursor=p2" in self.path:   # 두 번째 쪽: 페이지 넘김 확인
+                        return self.reply(200, {"items": fake.sensors[2:], "nextCursor": None})
+                    more = len(fake.sensors) > 2
+                    return self.reply(200, {"items": fake.sensors[:2], "nextCursor": "p2" if more else None})
                 rid = self.path.rsplit("/", 1)[-1]
                 self.reply(200, {"roomId": rid, "name": fake.rooms[rid]})
 
@@ -236,6 +248,92 @@ class FakeService:
 def agent_for(fake: FakeService, config_file: Path | None = None, log=lambda m: None, **extra) -> Agent:
     cfg = {**load_config(Path("/nonexistent")), "service": fake.url, "name": "감독관", "code": "ABCD1234", "nodes": dict(NODES), **extra}
     return Agent(cfg, log=log, config_file=config_file)
+
+
+def sensor(uid, label, enabled=True):
+    return {"nodeId": "1", "nodeUid": uid, "label": label, "placement": {"x": 1, "y": 1, "enabled": enabled}}
+
+
+class RoomSensorSyncTest(unittest.TestCase):
+    """웹 센서·구역 지정에서 정한 "사용" 센서를 프로그램이 따른다."""
+
+    def setUp(self):
+        self.fake = FakeService()
+        self.addCleanup(self.fake.close)
+
+    def test_follows_used_sensors_across_pages_and_saves(self):
+        self.fake.sensors = [sensor("OBS-B01", "B1"), sensor("OBS-B02", "B2", enabled=False),
+                             sensor("OBS-B03", "B3"), {"nodeId": "9", "nodeUid": "OBS-B05", "label": "B5", "placement": None}]
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "sensor-agent.json"
+            agent = agent_for(self.fake, config_file=path)
+            agent.report_once()
+            self.assertEqual(agent.tracker.nodes, {"OBS-B01": "B1", "OBS-B03": "B3", "OBS-B05": "B5"})
+            self.assertTrue(any("roomId=1" in q and "cursor=p2" in q for q in self.fake.sensor_queries))
+            self.assertEqual([n["nodeUid"] for n in self.fake.reports[-1][1]["nodes"]], ["OBS-B01", "OBS-B03", "OBS-B05"])
+            self.assertEqual(load_config(path)["nodes"], {"OBS-B01": "B1", "OBS-B03": "B3", "OBS-B05": "B5"})
+
+    def test_rechecks_after_interval_and_on_room_change(self):
+        self.fake.sensors = [sensor("OBS-B01", "B1")]
+        agent = agent_for(self.fake, sensor_sync_s=3600)
+        agent.report_once()
+        self.fake.sensors = [sensor("OBS-B01", "B1"), sensor("OBS-B03", "B3")]   # 웹에서 3번 추가
+        agent.report_once()
+        self.assertEqual(list(agent.tracker.nodes), ["OBS-B01"])                 # 주기 전에는 그대로
+        agent.next_sync = 0.0
+        agent.report_once()
+        self.assertEqual(list(agent.tracker.nodes), ["OBS-B01", "OBS-B03"])
+        self.fake.rooms["2"] = "B실"
+        self.fake.sensors = [sensor("OBS-B04", "B4")]
+        agent.choose_room("2")
+        agent.report_once()                                                      # 고사실이 바뀌면 바로
+        self.assertEqual(list(agent.tracker.nodes), ["OBS-B04"])
+        self.assertEqual(self.fake.reports[-1][0], "/api/v1/rooms/2/sensor-heartbeats")
+
+    def test_keeps_list_when_server_list_unavailable(self):
+        agent = agent_for(self.fake)          # 서버 목록 404
+        agent.report_once()
+        self.assertEqual(agent.tracker.nodes, NODES)
+        self.assertEqual([n["nodeUid"] for n in self.fake.reports[-1][1]["nodes"]], list(NODES))
+
+    def test_no_used_sensor_skips_report(self):
+        self.fake.sensors = [sensor("OBS-B01", "B1", enabled=False)]
+        agent = agent_for(self.fake)
+        agent.report_once()
+        self.assertEqual(agent.tracker.nodes, {})
+        self.assertEqual(self.fake.reports, [])
+        self.assertTrue(agent.server["ok"])
+        self.assertIn("사용하는 센서가 없어요", agent.server["message"])
+
+    def test_newly_added_sensor_gets_setup(self):
+        probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); probe.bind(("127.0.0.1", 0)); port = probe.getsockname()[1]; probe.close()
+        self.fake.sensors = [sensor("OBS-B03", "B3")]
+        agent = agent_for(self.fake, listen_port=port, report_s=0.1)
+        agent.start()
+        self.addCleanup(agent.shutdown)
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.settimeout(2)
+        self.addCleanup(s.close)
+        deadline = time.monotonic() + 5
+        while "OBS-B03" not in agent.tracker.nodes and time.monotonic() < deadline:
+            time.sleep(0.05)
+        s.sendto(datagram("OBS-B03"), ("127.0.0.1", port))   # 설정 파일에 없던 센서도 서버 목록에 있으면 시작시킨다
+        self.assertEqual([s.recvfrom(100)[0].decode().strip() for _ in SETUP_COMMANDS], list(SETUP_COMMANDS))
+
+
+
+class SetupCommandsTest(unittest.TestCase):
+    """센서 설정 명령: 기본은 X01 안경 이름 패턴을 걸고, 비면 NAMEPAT 을 비워 이전 값을 지운다."""
+
+    def test_default_sets_glasses_name_pattern(self):
+        self.assertEqual(SETUP_COMMANDS, ("STOP", "FILTER ALL", "DETAIL OFF", "NAMEPAT x01", "START"))
+        self.assertEqual(load_config(Path("/nonexistent/agent.json"))["name_patterns"], ["x01"])
+
+    def test_patterns_are_normalized_and_bad_ones_dropped(self):
+        self.assertEqual(setup_commands([" X01 ", "a,b", "heycyan", "", "x" * 24])[3], "NAMEPAT x01,heycyan")
+        self.assertEqual(setup_commands(["p1", "p2", "p3", "p4", "p5"])[3], "NAMEPAT p1,p2,p3,p4")
+
+    def test_empty_patterns_clear_previous(self):
+        self.assertEqual(setup_commands([])[3], "NAMEPAT")
 
 
 class AgentEndToEndTest(unittest.TestCase):
@@ -585,6 +683,10 @@ class AgentAutoMqttTest(unittest.TestCase):
         self.assertEqual(self.broker.conns[-1].connect["password"], "pw-auto-secret-1")
         agent.shutdown()
         self.assertFalse(any("pw-auto-secret" in str(m) for m in self.logs))
+        joined = "\n".join(map(str, self.logs))   # 서버 로그와 맞춰 볼 게이트웨이·gw_boot_id·seq 가 운영 로그에 남는다
+        self.assertIn(f"[관측] 관측 전송 시작: pr1-0a1b2c3d gw_boot_id={agent.gateway.gw_boot_id}", joined)
+        self.assertIn("[관측] MQTT 연결됨 pr1-0a1b2c3d", joined)
+        self.assertRegex(joined, r"\[요약·종료\] 관측 전송 pr1-0a1b2c3d .*seq=\d+")
         for f in Path(self.tmp.name).rglob("*"):
             if f.is_file():
                 self.assertNotIn(b"pw-auto-secret", f.read_bytes(), f.name)
@@ -673,5 +775,139 @@ class AgentAutoMqttTest(unittest.TestCase):
                             for _, b in self.fake.reports))
 
 
+class RunLogTest(unittest.TestCase):
+    """실험실 실측 때 노트북 운영 로그로 진행을 확인한다: 바뀐 것만 남기고 주기 요약을 남긴다."""
+
+    def setUp(self):
+        self.fake = FakeService()
+        self.addCleanup(self.fake.close)
+        probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); probe.bind(("127.0.0.1", 0))
+        self.port = probe.getsockname()[1]; probe.close()
+        self.logs: list[str] = []
+        self.sensor = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.addCleanup(self.sensor.close)
+        self.agent = agent_for(self.fake, log=self.logs.append, listen_port=self.port, report_s=0.1, summary_s=3600,
+                               stale_s=0.3, offline_s=0.6, mqtt={"host": ""})
+        self.agent.keeper = None   # 관측 전송 없이 상태 로그만 본다
+
+    def wait(self, cond, timeout=5.0):
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            if cond():
+                return True
+            time.sleep(0.02)
+        return False
+
+    def has(self, text):
+        return any(text in m for m in self.logs)
+
+    def test_logs_transitions_once_and_summary_counts(self):
+        a = self.agent
+        a.start()
+        self.addCleanup(lambda: a.stop_event.is_set() or a.shutdown())
+        for i in range(5):
+            self.sensor.sendto(datagram("OBS-B01", boot=3, seq=i), ("127.0.0.1", self.port))
+        self.assertTrue(self.wait(lambda: self.has("[센서] S1(OBS-B01) 시작→ONLINE")))
+        self.assertTrue(self.has("[센서] S1(OBS-B01) 처음 수신"))
+        self.assertTrue(self.has("[서버] 감독관 로그인 성공"))
+        self.assertTrue(self.wait(lambda: self.has("[경고] 센서 S1(OBS-B01) DELAYED→OFFLINE")))
+        self.assertEqual(sum("→ONLINE" in m for m in self.logs), 1)            # 1초마다 반복하지 않는다
+        self.assertFalse(any("S2(OBS-B02) 시작→OFFLINE" in m for m in self.logs))   # 처음부터 신호 없음은 요약에만
+        self.sensor.sendto(datagram("OBS-B01", boot=4, seq=9), ("127.0.0.1", self.port))
+        self.assertTrue(self.wait(lambda: self.has("재부팅(boot 3→4)")))
+        a.log_summary()
+        summary = next(m for m in self.logs if m.startswith("[요약] 센서"))
+        self.assertIn("S1(OBS-B01)", summary)
+        self.assertIn("rx=6(", summary)
+        self.assertIn("S2(OBS-B02) OFFLINE rx=0", summary)
+        self.assertTrue(any(m.startswith("[요약]") and "서버 보고 성공" in m for m in self.logs))
+        a.shutdown()
+        self.assertTrue(self.has("[종료]"))
+        self.assertFalse(any("ABCD1234" in m for m in self.logs))            # 접속 코드는 남기지 않는다
+
+    def test_file_logger_writes_rotating_utf8_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            log = file_logger(Path(d), max_bytes=200, backups=2)
+            for i in range(20):
+                log(f"[센서] 줄 {i}")
+            log("[경고] 끊김")
+            files = sorted(p.name for p in Path(d).iterdir())
+            self.assertIn("sensor-agent.log", files)
+            self.assertLessEqual(len(files), 3)
+            text = (Path(d) / "sensor-agent.log").read_text(encoding="utf-8")
+            self.assertRegex(text, r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3} WARNING \[경고\] 끊김")
+            import logging
+            for h in list(logging.getLogger("signull.sensor").handlers):
+                logging.getLogger("signull.sensor").removeHandler(h)
+                h.close()
+
+
 if __name__ == "__main__":
     unittest.main()
+
+
+class RunLogTest(unittest.TestCase):
+    """실험실 실측 때 노트북 운영 로그로 진행을 확인한다: 바뀐 것만 남기고 주기 요약을 남긴다."""
+
+    def setUp(self):
+        self.fake = FakeService()
+        self.addCleanup(self.fake.close)
+        probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); probe.bind(("127.0.0.1", 0))
+        self.port = probe.getsockname()[1]; probe.close()
+        self.logs: list[str] = []
+        self.sensor = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.addCleanup(self.sensor.close)
+        self.agent = agent_for(self.fake, log=self.logs.append, listen_port=self.port, report_s=0.1, summary_s=3600,
+                               stale_s=0.3, offline_s=0.6, mqtt={"host": ""})
+        self.agent.keeper = None   # 관측 전송 없이 상태 로그만 본다
+
+    def wait(self, cond, timeout=5.0):
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            if cond():
+                return True
+            time.sleep(0.02)
+        return False
+
+    def has(self, text):
+        return any(text in m for m in self.logs)
+
+    def test_logs_transitions_once_and_summary_counts(self):
+        a = self.agent
+        a.start()
+        self.addCleanup(lambda: a.stop_event.is_set() or a.shutdown())
+        for i in range(5):
+            self.sensor.sendto(datagram("OBS-B01", boot=3, seq=i), ("127.0.0.1", self.port))
+        self.assertTrue(self.wait(lambda: self.has("[센서] S1(OBS-B01) 시작→ONLINE")))
+        self.assertTrue(self.has("[센서] S1(OBS-B01) 처음 수신"))
+        self.assertTrue(self.has("[서버] 감독관 로그인 성공"))
+        self.assertTrue(self.wait(lambda: self.has("[경고] 센서 S1(OBS-B01) DELAYED→OFFLINE")))
+        self.assertEqual(sum("→ONLINE" in m for m in self.logs), 1)            # 1초마다 반복하지 않는다
+        self.assertFalse(any("S2(OBS-B02) 시작→OFFLINE" in m for m in self.logs))   # 처음부터 신호 없음은 요약에만
+        self.sensor.sendto(datagram("OBS-B01", boot=4, seq=9), ("127.0.0.1", self.port))
+        self.assertTrue(self.wait(lambda: self.has("재부팅(boot 3→4)")))
+        a.log_summary()
+        summary = next(m for m in self.logs if m.startswith("[요약] 센서"))
+        self.assertIn("S1(OBS-B01)", summary)
+        self.assertIn("rx=6(", summary)
+        self.assertIn("S2(OBS-B02) OFFLINE rx=0", summary)
+        self.assertTrue(any(m.startswith("[요약]") and "서버 보고 성공" in m for m in self.logs))
+        a.shutdown()
+        self.assertTrue(self.has("[종료]"))
+        self.assertFalse(any("ABCD1234" in m for m in self.logs))            # 접속 코드는 남기지 않는다
+
+    def test_file_logger_writes_rotating_utf8_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            log = file_logger(Path(d), max_bytes=200, backups=2)
+            for i in range(20):
+                log(f"[센서] 줄 {i}")
+            log("[경고] 끊김")
+            files = sorted(p.name for p in Path(d).iterdir())
+            self.assertIn("sensor-agent.log", files)
+            self.assertLessEqual(len(files), 3)
+            text = (Path(d) / "sensor-agent.log").read_text(encoding="utf-8")
+            self.assertRegex(text, r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3} WARNING \[경고\] 끊김")
+            import logging
+            for h in list(logging.getLogger("signull.sensor").handlers):
+                logging.getLogger("signull.sensor").removeHandler(h)
+                h.close()

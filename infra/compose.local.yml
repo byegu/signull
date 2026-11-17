@@ -26,5 +26,51 @@ services:
       interval: 10s
       timeout: 3s
       retries: 5
+  # 안경 탐지 분석기 로컬 확인용(선택, S15P31B104-213). 기본으로 뜨지 않습니다.
+  #   docker compose -f infra/compose.local.yml --profile glasses up --build glasses-analyzer
+  # 로컬 브로커는 익명이고 api 는 호스트에서 bootRun 으로 띄운다고 봅니다. 번들은 레포 밖 경로를
+  # GLASSPIPE_LOCAL_BUNDLES 로 지정합니다(번들은 커밋하지 않음). 운영 블록은 compose.server.yml.
+  glasses-analyzer:
+    profiles: ["glasses"]
+    build:
+      context: ..
+      dockerfile: infra/glasses-analyzer/Dockerfile
+    image: signull-glasses-analyzer:local
+    environment:
+      GLASSPIPE_ENV: dev
+      GLASSPIPE_MQTT_HOST: mosquitto
+      GLASSPIPE_MQTT_PORT: "1883"
+      GLASSPIPE_MQTT_TOPIC: signull/local/v1/gw/+/up
+      GLASSPIPE_API_BASE_URL: ${GLASSPIPE_LOCAL_API_BASE_URL:-http://host.docker.internal:8080}
+      GLASSPIPE_API_TOKEN: ${GLASSPIPE_LOCAL_API_TOKEN:-}
+      GLASSPIPE_DETECT_BUNDLE_ID: ${GLASSPIPE_DETECT_BUNDLE_ID:-}
+      GLASSPIPE_DETECT_BUNDLE_SHA256: ${GLASSPIPE_DETECT_BUNDLE_SHA256:-}
+      GLASSPIPE_ALLOW_DEV_DETECTOR: ${GLASSPIPE_ALLOW_DEV_DETECTOR:-false}
+      GLASSPIPE_LOG_LEVEL: ${GLASSPIPE_LOG_LEVEL:-DEBUG}
+      GLASSPIPE_FPMAP_ID:
+      GLASSPIPE_CONTEXT_FILE:
+      GLASSPIPE_CONTEXT_SOURCE:
+      GLASSPIPE_CONTEXT_POLL_S:
+      GLASSPIPE_FPMAP_MAP_FILE:
+      GLASSPIPE_QUEUE_MAX:
+      GLASSPIPE_MQTT_CLIENT_ID:
+      GLASSPIPE_MQTT_TLS_CA:
+      GLASSPIPE_MQTT_KEEPALIVE_S:
+      GLASSPIPE_MQTT_CLEAN_START:
+      GLASSPIPE_MQTT_SESSION_EXPIRY_S:
+      GLASSPIPE_LATENESS_S:
+      GLASSPIPE_MAX_LAG_S:
+      GLASSPIPE_MAX_SOURCES_PER_ROOM:
+      GLASSPIPE_MAX_OBS_PER_SOURCE:
+      GLASSPIPE_MAX_TOTAL_OBS:
+      GLASSPIPE_STATUS_LOG_S:
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ${GLASSPIPE_LOCAL_BUNDLES:-/tmp/signull-glasses-bundles}:/bundles:ro
+      - glasses-state:/var/lib/glasspipe
+    depends_on:
+      - mosquitto
 volumes:
   postgres-data:
+  glasses-state:

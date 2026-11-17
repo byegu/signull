@@ -18,7 +18,7 @@ public enum Permission {
     /** 고사실 목록 조회. 실제 목록은 현재 범위로 필터링해야 합니다. */ ROOM_LIST(ORG,HQ,PROCTOR),
     /** 등록 수신 센서 조회. 기관 재고와 담당 고사실 범위를 추가 확인합니다. */ SENSOR_READ(ORG,HQ,PROCTOR),
     /** 배정 범위 내 고사실 상세 조회. */ ROOM_READ(ORG,HQ,HALLWAY,PROCTOR),
-    /** 배치·수신 노드·기준선 사전 준비. */ PREPARATION_WRITE(ORG,HQ,PROCTOR),
+    /** 배치·수신 노드 사전 준비. */ PREPARATION_WRITE(ORG,HQ,PROCTOR),
     /** 기관 본부의 교시 시작·종료. 기존 HQ 담당자도 호환합니다. */ PERIOD_CONTROL(ORG,HQ),
     /** 기관 본부·복도의 실시간 모니터링. */ DASHBOARD_READ(ORG,HQ,HALLWAY),
     /** 기관 본부·복도·배정 감독관의 의심 사건 조회. */ EVENT_READ(ORG,HQ,HALLWAY,PROCTOR),

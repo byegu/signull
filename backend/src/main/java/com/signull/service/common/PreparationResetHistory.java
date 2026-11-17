@@ -5,7 +5,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.Map;
 import org.springframework.http.HttpStatus;
 
-/** 재준비 이력을 보존하고 기준선 접수와 분석 증거가 공유하는 버전 경계를 제공합니다. */
+/** 재준비 이력을 보존하고 분석 증거가 쓰는 버전 경계를 제공합니다. */
 public final class PreparationResetHistory {
     private static final String KEY = "preparationResets";
 

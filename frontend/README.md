@@ -9,6 +9,8 @@ cd frontend
 npm install
 npm run dev        # http://localhost:5173
 npm test           # 단위 테스트 (vitest)
+npm run coverage   # 단위 테스트 + 커버리지 → coverage/index.html (CI frontend-test 잡과 같음)
+                   # 3D 화면(components/Room3D.tsx)은 jsdom 에서 그려지지 않아 커버리지 계산에서 뺀다. 화면 캡처로 확인한다
 ```
 
 목업 계정 (로그인 화면의 "목업 … 계정 채우기" 버튼):
@@ -18,6 +20,25 @@ npm test           # 단위 테스트 (vitest)
 
 역할마다 시작 화면과 사이드바 메뉴가 다르고, 다른 역할의 화면으로 들어가면 내 시작 화면으로 돌아간다 (`src/app/roles.ts`).
 화면 왼쪽 아래 `MOCK · 초기화` 버튼으로 목업 데이터를 처음 상태로 되돌릴 수 있습니다.
+
+## 코드 검사 (ESLint)
+
+**Node 22.15 이상**이 필요합니다 (`node -v`로 확인).
+
+```bash
+npm run lint       # 검사 (오류·경고가 하나라도 있으면 실패)
+npm run lint:fix   # 자동으로 고칠 수 있는 것만 고침
+npm run lint:prune # 기존 위반을 고친 뒤 eslint-suppressions.json 기록 줄이기
+```
+
+- 설정 파일은 `eslint.config.js`입니다.
+- ESLint 도입 전부터 있던 위반은 `eslint-suppressions.json`에 파일·규칙별 개수로 기록돼 있어서 통과합니다.
+  - 그 개수를 넘는 새 위반은 바로 오류가 납니다.
+  - 기존 위반을 고치면 `npm run lint:prune`으로 기록을 줄여 주세요. 줄이지 않으면 lint가 실패합니다.
+  - 이 파일을 손으로 늘리거나 `--suppress-all`로 다시 만들지는 마세요.
+- 이 프로젝트는 TypeScript 7을 씁니다. 그런데 typescript-eslint는 아직 TS 6 API만 읽을 수 있어서, ESLint를 실행할 때만 `eslint.ts6-bridge.js`가 TS 6 API(`@typescript/typescript6`)로 연결해 줍니다.
+  - build와 typecheck는 계속 TS 7을 씁니다.
+  - typescript-eslint를 업그레이드할 때는 이 bridge 파일부터 확인하세요.
 
 ## 화면
 
@@ -44,9 +65,10 @@ src/
 │   ├── types.ts     # FE↔BE 계약 (ERD 필드를 camelCase 로)
 │   ├── client.ts    # Api 인터페이스 — 화면은 이것만 쓴다
 │   ├── mock/        # 목업 구현 (localStorage 저장, 센서·기준선 시뮬레이터)
-│   ├── http.ts      # 실제 백엔드 구현 (경로는 BE 합의 전 초안)
+│   ├── service.ts   # service-api(/api/v1) 연결. 로그인·고사실·배치·센서·감독관 관리
+│   ├── server.ts    # VITE_USE_MOCK=false 일 때의 Api 구현. service.ts 에 대응 API가 없는 기능은 501
 │   ├── report/      # 본부 리포트(D-01~D-03) 계약·목업·http. C 화면 API와 파일을 나눔
-│   └── index.ts     # VITE_USE_MOCK 으로 mock/http 선택
+│   └── index.ts     # VITE_USE_MOCK 으로 mock/server 선택
 ├── app/             # 인증·토스트 Provider, roles.ts(역할별 시작 화면·메뉴)
 ├── components/      # Shell(사이드바·상단바), Stepper, FloorPlan(평면도 SVG), Room3D(3D 보기, Three.js), ui(Modal·배지·빈/오류 상태)
 ├── lib/grid.ts      # 번호 정렬·겹침 검사·기본 센서/구역 배치
@@ -56,9 +78,9 @@ src/
 
 ## 백엔드 붙이기
 
-1. `frontend/.env.local` 에 `VITE_USE_MOCK=false`
-2. `src/api/http.ts` 의 경로를 BE 와 맞춘다 (요청·응답 형태는 `types.ts`)
-3. 실시간(센서 heartbeat, 기준선 측정)은 WebSocket `/api/ws/sensors`, `/api/ws/baseline?type=` 을 가정
+1. `frontend/.env.local` 에 `VITE_SERVICE_API=true`, `VITE_USE_MOCK=false`
+2. 서버 계정으로 로그인한다. 화면은 `src/api/service.ts` 로 BE(`/api/v1`)와 주고받는다
+3. 서버에 대응 API가 없는 기능(기준선 측정·탐지 시험 등)은 `src/api/server.ts` 가 501 "아직 서버와 연동되지 않은 기능" 오류를 낸다
 
 ## 아직 안 한 것
 

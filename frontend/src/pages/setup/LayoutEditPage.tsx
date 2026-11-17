@@ -9,7 +9,7 @@ import { FloorPlan, layoutPlanProps } from '../../components/FloorPlan';
 import { Page } from '../../components/Shell';
 import { SetupHead } from '../../components/Stepper';
 import { SetupSteps } from '../../components/SetupSteps';
-import { Modal } from '../../components/ui';
+import { Modal, ErrorState } from '../../components/ui';
 import { useUnsavedChangesGuard } from '../../components/UnsavedChangesGuard';
 import { areSeatsChanged } from '../../lib/layoutChanges';
 import { renumberSeats, round2, seatConflicts } from '../../lib/grid';
@@ -58,7 +58,7 @@ function LayoutEditor({ selectedRoomId }: { selectedRoomId?: string }) {
   const [deleteIds, setDeleteIds] = useState<Set<string>>(new Set());
   const [history, setHistory] = useState<RoomLayout[]>([]);
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const [baseline, setBaseline] = useState<RoomLayout | null>(null);
+  const [stored, setStored] = useState<RoomLayout | null>(null);
   const [coordinateDraftChanged, setCoordinateDraftChanged] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -73,10 +73,10 @@ function LayoutEditor({ selectedRoomId }: { selectedRoomId?: string }) {
     const l = home.data?.layout;
     if (!l) return;
     setLayout(l);
-    setBaseline(l);
+    setStored(l);
   }, [home.data]);
 
-  const dirty = !!layout && !!baseline && areSeatsChanged(baseline.seats, layout.seats);
+  const dirty = !!layout && !!stored && areSeatsChanged(stored.seats, layout.seats);
   // 이탈 확인 창의 "저장하고 이동"이 부를 저장. 저장 함수가 아래에 있어 ref 로 넘긴다
   const leaveSave = useRef<() => Promise<boolean>>(async () => false);
   const guard = useUnsavedChangesGuard(dirty || coordinateDraftChanged, busy, 'layout-confirm', () => leaveSave.current());
@@ -181,7 +181,7 @@ function LayoutEditor({ selectedRoomId }: { selectedRoomId?: string }) {
       if (managed) await saveProctorLayout(home.data as ProctorWorkspace, layout);
       else await api.saveLayout(layout);
       // 저장 성공 뒤에는 완료 안내에서 이동해도 미저장으로 보지 않는다.
-      flushSync(() => setBaseline(layout));
+      flushSync(() => setStored(layout));
       // 이어갈 준비 단계는 저장 뒤 최신 단계 상태로 정한다. 다시 못 읽으면 저장 전 값으로 짐작하지 않는다
       // 서버 계정도 홈과 같은 단계 자료(proctorHome)로 다음 준비 단계를 정하고, 저장 전 서버 배치가 확인 전이었으면 첫 등록으로 본다
       const steps = await (managed ? proctorHome() : api.getHome()).then((h) => h.steps, () => null);
@@ -213,7 +213,7 @@ function LayoutEditor({ selectedRoomId }: { selectedRoomId?: string }) {
     try {
       if (managed) await saveProctorLayout(home.data as ProctorWorkspace, layout);
       else await api.saveLayout(layout);
-      flushSync(() => setBaseline(layout));
+      flushSync(() => setStored(layout));
       return true;
     } catch (err) {
       setError(errorMessage(err));
@@ -224,7 +224,7 @@ function LayoutEditor({ selectedRoomId }: { selectedRoomId?: string }) {
   };
   leaveSave.current = saveBeforeLeave;
 
-  if (home.error) return <Page crumbs={['감독관', '고사실']}><p className="error-text">{home.error}</p></Page>;
+  if (home.error) return <Page crumbs={['감독관', '고사실']}><ErrorState message={home.error} onRetry={home.reload} /></Page>;
   if (home.data && !home.data.layout)
     return (
       <Page crumbs={['감독관', '고사실']}>
@@ -654,7 +654,7 @@ function LayoutEditor({ selectedRoomId }: { selectedRoomId?: string }) {
       >
         {saved?.next.status === 'continue' && (
           <>
-            <p>센서 연결, 센서·구역 지정, 기준선 측정은 지금 이어서 하거나 나중에 홈에서 진행할 수 있어요.</p>
+            <p>센서·구역 지정과 센서 연결은 지금 이어서 하거나 나중에 홈에서 진행할 수 있어요.</p>
             <p>시험을 시작하려면 시험 준비를 모두 마쳐야 해요.</p>
           </>
         )}

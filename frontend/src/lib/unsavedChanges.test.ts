@@ -25,7 +25,7 @@ describe('편집 화면 이탈 흐름 (메모리 라우터)', () => {
   const setup = (initialEntries = ['/setup/placement'], initialIndex = initialEntries.length - 1) => {
     edit = { dirty: false, busy: false };
     router = createMemoryRouter(
-      ['/', '/setup/placement', '/setup/baseline'].map((path) => ({ path, element: null })),
+      ['/', '/setup/placement', '/setup/sensors'].map((path) => ({ path, element: null })),
       { initialEntries, initialIndex },
     );
     router.getBlocker(KEY, () => shouldBlockLeave(edit));
@@ -101,8 +101,8 @@ describe('편집 화면 이탈 흐름 (메모리 라우터)', () => {
     releaseIfSettled();
     expect(path()).toBe('/setup/placement');
 
-    await router.navigate('/setup/baseline');
-    expect(path()).toBe('/setup/baseline');
+    await router.navigate('/setup/sensors');
+    expect(path()).toBe('/setup/sensors');
   });
 
   it('저장에 실패하면 미저장 상태로 계속 막는다', async () => {

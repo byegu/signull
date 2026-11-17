@@ -4,6 +4,7 @@ import { api } from '../../api';
 import { detectMarkers, LAYOUT_API } from '../../api/layout';
 import { isServerProctor, loadProctorWorkspace, saveServerRoom } from '../../api/service';
 import { useAuth } from '../../app/authContext';
+import { useConfirm } from '../../components/ConfirmDialog';
 import { Page } from '../../components/Shell';
 import { ScanPlan } from '../../components/ScanPlan';
 import { SetupSteps } from '../../components/SetupSteps';
@@ -43,6 +44,7 @@ export function ScanImportPage() {
   // 서버 감독관은 배정 고사실(서버)에 저장하고, 이름은 본부가 정한 이름을 쓴다 (영상 등록과 같다)
   const managed = isServerProctor(user);
   const home = useAsync(() => api.getHome());
+  const { confirm, dialog } = useConfirm();
   // 배치 등록 전에는 목업 홈에 고사실이 없어, 머리의 배정 고사실 이름은 서버 배정에서 읽는다
   const assigned = useAsync(() => (managed ? loadProctorWorkspace().then((w) => w.serverRoom.name) : Promise.resolve(null)));
   const roomName = assigned.data ?? home.data?.room?.name;
@@ -118,7 +120,7 @@ export function ScanImportPage() {
 
   const confirmLayout = async () => {
     if (!twin) return;
-    if (home.data?.layout && !confirm('지금 배치가 이 스캔 결과로 바뀌어요. 배치 편집에서 옮긴 좌석과 센서·구역 위치도 다시 잡아야 해요. 계속할까요?')) return;
+    if (home.data?.layout && !(await confirm({ title: '지금 배치를 바꿀까요?', message: '지금 배치가 이 스캔 결과로 바뀌어요. 배치 편집에서 옮긴 좌석과 센서·구역 위치도 다시 잡아야 해요.', confirmLabel: '배치 바꾸기', danger: true }))) return;
     setBusy(true);
     setError(null);
     try {
@@ -250,6 +252,7 @@ export function ScanImportPage() {
   return (
     <Page crumbs={['감독관', 'LiDAR로 등록']} className="video-import-page scan-import-page">
       {head}
+      {dialog}
       <div className="grid-main grid-scan video-import-grid">
         <section className="card">
           <p className="card-label">
@@ -567,8 +570,8 @@ export function ScanImportPage() {
           <button
             type="button"
             className="btn"
-            onClick={() => {
-              if (hasEdits(draft.edits) && !confirm('수정한 내용이 사라져요. 다른 파일을 올릴까요?')) return;
+            onClick={async () => {
+              if (hasEdits(draft.edits) && !(await confirm({ title: '다른 파일을 올릴까요?', message: '수정한 내용이 사라져요.', confirmLabel: '다른 파일 올리기', danger: true }))) return;
               markerRun?.abort.abort();
               setScanZip(null);
               setDraft(null);
@@ -582,8 +585,8 @@ export function ScanImportPage() {
             type="button"
             className="btn"
             disabled={!hasEdits(draft.edits)}
-            onClick={() => {
-              if (!confirm('수정한 내용을 모두 지우고 스캔 원본으로 되돌릴까요?')) return;
+            onClick={async () => {
+              if (!(await confirm({ title: '스캔 원본으로 되돌릴까요?', message: '수정한 내용을 모두 지워요.', confirmLabel: '원본으로 되돌리기', danger: true }))) return;
               updateEdits(() => EMPTY_EDITS);
               setSelectedId(null);
             }}

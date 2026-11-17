@@ -1,0 +1,8 @@
+# Dockerfile 옆의 <이름>.dockerignore 는 BuildKit(docker compose build 기본)이 컨텍스트 루트의
+# .dockerignore 대신 읽습니다. 저장소 루트를 컨텍스트로 써도 아래 허용 목록만 들어갑니다.
+*
+!ai/glasses-pipeline/requirements.txt
+!ai/glasses-pipeline/glasspipe/
+!ai/ble-detect/bledetect/
+**/__pycache__
+**/*.pyc

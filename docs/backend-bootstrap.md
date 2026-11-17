@@ -1,6 +1,6 @@
 # 백엔드 개발 시작하기
 
-> 2026-11-04 갱신: 준비 완료·실제 교시 제어의 현재 동작은 [MVP 정책](control-mvp-policy.md), [준비 API](session-preparation-api.md), [교시 API](period-control-api.md), [내부 계약](service-interface.md)을 우선합니다. 아래 초기 검증 단계의 미정/차단 설명과 구분합니다. 기준선 요청 자체는 계속 영속 접수만 제공하며, 인증된 증거가 있는 baseline GET은 VERIFIED를 구분합니다.
+> 2026-11-04 갱신: 준비 완료·실제 교시 제어의 현재 동작은 [MVP 정책](control-mvp-policy.md), [준비 API](session-preparation-api.md), [교시 API](period-control-api.md), [내부 계약](service-interface.md)을 우선합니다. 아래 초기 검증 단계의 미정/차단 설명과 구분합니다. 기준선 기능은 삭제했습니다(S15P31B104-223).
 작업: [S15P31B104-93](https://ssafy.atlassian.net/browse/S15P31B104-93) · 담당: 강병구 · 상위 에픽: S15P31B104-40 · 리뷰 목표일: 2026-10-29.
 
 ## 구성과 범위
@@ -67,7 +67,7 @@ Invoke-RestMethod http://localhost:8080/actuator/health
 - UID `DEV-C3-01`~`06`, `DEV-C5-01`~`06`은 **실물 UID·접속 자격이 아닙니다**. 수령·설치 시 인증된 UID로 교체하고 노드 인증은 별도로 구성합니다.
 - 센서는 모두 UNKNOWN, heartbeat/관측/서버 수신 시각은 NULL입니다. 배치의 `enabled=false`를 유지하고 실측 교정 후 활성화합니다.
 - capabilities는 보드의 하드웨어 지원과 `validated` 실측 검증을 분리합니다. BLE·Wi-Fi 스니핑·LED는 검증 전 false입니다. 5GHz 하드웨어 지원은 C5만 true이며 C3에는 없습니다. 펌웨어·PCB·IDF 버전은 아직 NULL입니다.
-- 세션은 SYNTHETIC/PREPARING이고 config_snapshot·baseline_json은 NULL입니다. 시험 중 데이터처럼 보이는 의심 사건·측정 이력은 넣지 않습니다.
+- 세션은 SYNTHETIC/PREPARING이고 config_snapshot은 NULL입니다. 시험 중 데이터처럼 보이는 의심 사건·측정 이력은 넣지 않습니다.
 - 고정 ID 재실행은 중복 삽입하지 않으며 기존 이름·배치 등을 덮어쓰지 않습니다. 시퀀스도 뒤로 되돌리지 않습니다. 기관·시험·교시·고사실·담당자·세션·배정·센서의 고정 ID가 다른 부모 관계에 속하면 쓰기 전에 전용 개발 DB 사용을 요구하며 중단합니다.
 - 이 seed는 초기 개발 자료입니다. 운영 승인·인증·기관 범위 검사를 대신하지 않습니다.
 
@@ -85,6 +85,7 @@ docker compose -f infra/compose.local.yml exec postgres psql -U signull_dev -d s
 .\gradlew.bat test
 .\gradlew.bat check bootJar
 .\gradlew.bat javadoc
+.\gradlew.bat check jacocoTestReport
 ```
 
 - `test`: DB 없이 공통 오류 응답 단위 테스트를 실행합니다.
@@ -92,6 +93,7 @@ docker compose -f infra/compose.local.yml exec postgres psql -U signull_dev -d s
 - `check`: 위 두 종류를 모두 실행합니다. Docker가 없으면 통합 테스트를 조용히 건너뛰지 않고 실패합니다.
 - `bootJar`: `build/libs/signull-service-api-0.1.0-SNAPSHOT.jar`를 생성합니다.
 - `javadoc`: UTF-8·DocLint를 유지하여 `build/docs/javadoc/`을 생성합니다. 생성물은 Git에서 제외합니다.
+- `jacocoTestReport`: 앞서 실행한 단위·통합 테스트의 커버리지를 합쳐 `build/reports/jacoco/test/`(HTML·XML·CSV)에 만듭니다. 테스트를 직접 실행하지 않으므로 `check` 뒤에 붙여 씁니다. CI `backend-test`는 줄 커버리지를 파이프라인에 표시합니다.
 
 통합 테스트의 스키마 초기화는 Testcontainers가 만든 임시 DB에만 적용합니다. 로컬 Compose 볼륨이나 운영 DB에는 연결하지 않습니다. `ddl-auto=validate`는 이후 엔티티 매핑 검증용이며 현재 엔티티가 없는 상태에서 119개 컬럼 검증을 대신하지 않습니다.
 
@@ -127,11 +129,11 @@ Linux 테스트·`bootRun`·배포 JAR·운영 서버 설정에는 적용하지 
 | 2 | 내부 사건 콜백 → 저장 → 사건 조회 | sourceEventId/revision 멱등성, 기존 현장 결과 보존, 내부 서버 인증 |
 | 3 | 조치 기록·자원 version·실시간 갱신 | requestId 중복, 실제 확인자/기록자 분리, WS 구독 범위·재연결 REST 복구 |
 | 4 | 센서 조회·생존 상태 | last_seen_at은 서버 수신 시각, observed_at은 실제 관측 시각. UNKNOWN과 관측 0건을 구분합니다. S15P31B104-24 연계 |
-| 5 | 기준선·시작/종료 명령 | command 상태 조회/context API 경로, 영속 방식, ACK·부분 실패·시작/종료 순서 역전 처리 |
+| 5 | 시작/종료 명령 | command 상태 조회/context API 경로, 영속 방식, ACK·부분 실패·시작/종료 순서 역전 처리 |
 
 추가 command 테이블, 최소 센서 수, 교시 부분 시작, 위치 추정 성공 기준, 쉬는 시간 조작 정책은 미정입니다. 코드에 임의의 성공 조건을 넣지 않았습니다.
 
-현재 `frontend/src/api/types.ts`에는 이전 역할(`proctor/hq_admin`), 숫자 ID, 이전 좌석/구역 필드가 있습니다. 새 모델은 기관 계정과 HQ/HALLWAY/PROCTOR 담당자를 구분하고 교시를 별도 관리하며 배치는 버전 있는 JSON snapshot을 사용합니다. 업무 API 구현 전 FE와 ID 직렬화·교시(기준선은 0교시가 아님)·좌표·상태·응답 필드를 합의해야 합니다. 이번 초기 구성에서 기존 FE mock 데이터를 일괄 변경하지 않았습니다.
+현재 `frontend/src/api/types.ts`에는 이전 역할(`proctor/hq_admin`), 숫자 ID, 이전 좌석/구역 필드가 있습니다. 새 모델은 기관 계정과 HQ/HALLWAY/PROCTOR 담당자를 구분하고 교시를 별도 관리하며 배치는 버전 있는 JSON snapshot을 사용합니다. 업무 API 구현 전 FE와 ID 직렬화·교시·좌표·상태·응답 필드를 합의해야 합니다. 이번 초기 구성에서 기존 FE mock 데이터를 일괄 변경하지 않았습니다.
 
 ## 종료
 

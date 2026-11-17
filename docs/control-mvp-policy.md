@@ -8,7 +8,7 @@
 
 - 서비스 서버는 권한, 증거 접수·검사, READY 스냅샷, START/STOP 접수·영속 전송·적용 ACK를 구현합니다.
 - 저장소의 `ai/layout-api`는 비전 서버입니다. **RF 측정·명령 수신·센서 제어를 수행하는 분석 서버는 별도 구현이 필요합니다.** 아래 계약의 실제 HTTP 상대 서버로 백엔드를 테스트했으며 실제 장비 탐지/종료까지 확인했다는 뜻이 아닙니다.
-- 기존 기준선 POST는 측정 요청의 영수증만 저장합니다. 자동 측정 전송은 이번에도 추가하지 않습니다. 분석 서버는 인증된 preparation-context에서 최신 접수와 구성을 읽고 해당 measurementId로 실제 측정을 수행한 뒤 evidence를 제출해야 합니다. `NOT_DISPATCHED`를 측정 성공으로 해석하지 않습니다.
+- 분석 서버는 인증된 preparation-context에서 구성을 읽고 분석 준비·노드 heartbeat를 확인한 뒤 evidence를 제출해야 합니다. 기준선(빈 교실·기기 회수 후 측정) 기능은 삭제했습니다(S15P31B104-223).
 - 사건 자동 종결, 리포트 생성, 실시간 알림, RF 원시 관측의 cutoff 필터는 별도 작업입니다. 준비 증거의 heartbeat는 해당 보고의 검증 근거이며 sensor_node의 일반 상태/last_seen_at을 갱신하는 수집 API를 대신하지 않습니다. 센서 목록의 UNKNOWN을 자동 ONLINE으로 바꾸지 않습니다.
 
 ## 2. 준비 기본값과 변경 기준
@@ -20,11 +20,7 @@
 | LIVE 능력 | fixtureOnly=false + validated BLE 광고 또는 2.4GHz promiscuous 하나 이상 | 칩 사양과 펌웨어 실측 기능을 구분 | 실제 C3/C5 펌웨어 결과 등록 시 |
 | 노드 heartbeat | 모든 선택 노드 30초 이내 | 단절된 노드로 준비 완료되는 것을 차단 | 수집/무선 전송 주기를 확정한 뒤 |
 | 분석 준비 상태 | analysisReady=true, checkedAt 30초 이내 | 백엔드 저장 상태만으로 분석 준비를 추정하지 않음 | 분석 서비스 헬스체크 계약 확정 시 |
-| 기준선 단계 | EMPTY_ROOM → AFTER_COLLECTION | 빈 교실과 기기 회수 후를 별개로 비교 | 실제 시험 운영 절차 검토 시 |
-| 단계별 측정 | 각 10초 이상, 앞 단계 완료 후 다음 단계 시작 | 순간 샘플을 기준선으로 채택하지 않음 | 패킷 관측률/분산 측정 후 |
-| 기준선 유효기간 | 단계별 완료 시각 5분 이내 | 오래된 주변 전파 환경을 재사용하지 않음 | 실제 쉬는 시간과 RF 변동성 측정 후 |
-| 기준선 통과 | 두 단계 valid=true, unresolvedCount=0 | 미검토 신호를 숨겨 준비 완료하지 않음 | 검토·허용 정책과 분석 기준 확정 후 |
-| 시계 오차 | 미래 최대 5초, 요청 이전 측정도 최대 5초 오차 | 분산 서버 시계 오차만 좁게 허용 | NTP·장비 시간 실측 후 |
+| 시계 오차 | 미래 최대 5초 | 분산 서버 시계 오차만 좁게 허용 | NTP·장비 시간 실측 후 |
 
 REPLAY/SYNTHETIC도 데이터 출처를 명시하며 증거와 신선도·배치를 검사합니다. LIVE의 fixture/실측 능력 제한만 적용하지 않습니다. 개발 seed의 12개 노드는 fixtureOnly이며 준비 완료를 자동 통과하지 않습니다.
 
@@ -32,14 +28,13 @@ REPLAY/SYNTHETIC도 데이터 출처를 명시하며 증거와 신선도·배치
 
 1. ORG 또는 현재 권한이 있는 HQ/배정 PROCTOR가 `POST /api/v1/sessions/{id}/ready`에 `expectedVersion`을 보냅니다. HALLWAY는 불가합니다.
 2. 시험→교시→고사실 ID→세션 ID 순서로 잠그고 현재 권한/소속을 다시 확인합니다. 기존 센서 설치 API와 교착하지 않도록 노드 행을 역순 잠금하지 않습니다.
-3. 배치·버전·선택 센서 UID/좌표/능력·dataKind·활성 허용 신호 목록을 재귀 키 정렬 JSON의 SHA-256으로 묶습니다. 보고는 최신 단계별 measurementId 및 접수 이후의 측정 시간과 일치해야 합니다. session.version은 구성 해시에 포함하지 않습니다.
+3. 배치·버전·선택 센서 UID/좌표/능력·dataKind·활성 허용 신호 목록을 재귀 키 정렬 JSON의 SHA-256으로 묶습니다. session.version은 구성 해시에 포함하지 않습니다.
 4. 인증된 증거가 통과하면 READY, config_snapshot(schemaVersion=2), 준비 상태와 version 증가를 한 트랜잭션으로 저장합니다. 마지막 방이 준비되면 교시 READY, 시험 상태도 집계합니다.
 5. 같은 ready 재호출은 멱등 명령이 아닙니다. 최신 버전이어도 이미 READY이면409, 오래된 버전은409 VERSION_MISMATCH입니다.
-6. reportId는 전역 UUID이며 같은 세션/같은 JSON이면 최초 acceptedVersion을 재사용합니다. 다른 내용이면409입니다. 증거는 불변 이력으로 추가하고 이전 baseline 원문도 보관합니다.
-7. READY 이후 같은 configHash·동일한 기준선 phases에 한해 새 reportId로 heartbeat/checkedAt을 갱신할 수 있습니다. snapshot과 baseline 원문은 바꾸지 않습니다. 시작 직전 다시 신선도를 검사합니다. checkedAt은 직전 보고보다 늦어야 하며 이전 정상 보고가 새 장애 상태를 덮어쓰지 못합니다. 같은 reportId 재시도는 최초 응답을 재사용합니다.
-   유효하게 바인딩된 최신 보고가 analysisReady=false 또는 노드 heartbeat 만료를 알리면200으로 부정 관측을 기록합니다. 현재 readiness.ready=false/analysisState=NOT_READY를 표시하고 START는 차단합니다. 준비 전이면 baseline 원문을 부정 보고로 교체하지 않습니다. 더 늦은 정상 보고를 받아야 회복합니다. 200을 준비 완료로 해석하지 않습니다. 형식/구성/측정 바인딩이 틀린 보고는 계속409/400으로 거부합니다.
-8. 기준선이 만료된 READY 세션은 교시 제어를 접수하기 전에 기관 또는 해당 시험 본부가 [재준비 API](session-preparation-api.md#기준선-만료-후-재준비)로 PREPARING 상태로 되돌릴 수 있습니다. 이전 준비 자료는 이력에 보존하고 새 두 단계 측정과 분석 증거를 받아 READY를 다시 요청합니다.
-9. baseline GET의 VERIFIED/valid는 접수 당시 인증된 증거가 있었다는 뜻입니다. 현재 READY 가능 여부나 최신 heartbeat를 보장하지 않습니다. 원문 valid=true만 있는 과거 baseline은 UNVERIFIED입니다.
+6. reportId는 전역 UUID이며 같은 세션/같은 JSON이면 최초 acceptedVersion을 재사용합니다. 다른 내용이면409입니다. 증거는 불변 이력으로 추가합니다.
+7. READY 이후 같은 configHash에 한해 새 reportId로 heartbeat/checkedAt을 갱신할 수 있습니다. snapshot은 바꾸지 않습니다. 시작 직전 다시 신선도를 검사합니다. checkedAt은 직전 보고보다 늦어야 하며 이전 정상 보고가 새 장애 상태를 덮어쓰지 못합니다. 같은 reportId 재시도는 최초 응답을 재사용합니다.
+   유효하게 바인딩된 최신 보고가 analysisReady=false 또는 노드 heartbeat 만료를 알리면200으로 부정 관측을 기록합니다. 현재 readiness.ready=false/analysisState=NOT_READY를 표시하고 START는 차단합니다. 더 늦은 정상 보고를 받아야 회복합니다. 200을 준비 완료로 해석하지 않습니다. 형식/구성/노드 바인딩이 틀린 보고는 계속409/400으로 거부합니다.
+8. READY 세션은 교시 제어를 접수하기 전에 기관 또는 해당 시험 본부가 [재준비 API](session-preparation-api.md#시작-전-재준비)로 PREPARING 상태로 되돌릴 수 있습니다. 이전 준비 자료는 이력에 보존하고 새 분석 증거를 받아 READY를 다시 요청합니다.
 
 ## 4. 교시 명령
 

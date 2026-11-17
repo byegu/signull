@@ -1,0 +1,6 @@
+# 자원 상한. 학습은 runs/.train.lock 으로 한 번에 하나만.
+cpu_threads_total: 20
+lgbm_n_jobs: 8
+torch_threads: 4
+torch_device: auto            # auto = cuda 사용 가능하면 cuda, 아니면 cpu (현재 설치는 CPU 휠)
+max_ram_gb: 8

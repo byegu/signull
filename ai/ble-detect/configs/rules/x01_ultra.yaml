@@ -1,0 +1,165 @@
+# GLASSES-X01ULTRA 광고 지문 규칙 (rule / rule_noname 모델). 엔진: bledetect/models/rule/engine.py
+#
+# 원칙
+# - 데이터 근거 규칙은 default 분할의 TRAIN 세션(18개, 귀속 18)에서만 유도했다(val/test 미사용).
+#   재현: `.venv/bin/python -m bledetect.models.rule.derive` → runs/rule/derive/train_fingerprint.json (토큰 값 없음).
+# - 아래 개수는 모두 집계(토큰 값 없음). "관측" = 정확한 반복 보고(is_exact_dup)를 뺀 보고 1건.
+# - 안경 1대(X01ULTRA-unit1)에서 얻은 지문이다. 다른 개체·펌웨어·상태(video, media_transfer, voice_ai 미관측)로의
+#   일반화는 검증되지 않았다.
+# - 조건 문법: field / op(in, not_in, present, absent, range, contains_any) / agg(all|any|min_frac) — 관측 조건,
+#   또는 창 통계 필드(obs_gap_min_ms 등, batch.tabular)의 range(min/max, tune_min/tune_max).
+# - company_id 조건만으로 된 규칙은 엔진이 읽을 때 거부한다. provenance 는 규칙마다 필수.
+
+tunables:
+  gap_min_lo:
+    default: 900
+    candidates: [500, 900, 980]
+    provenance:
+      source: train_split
+      split: default
+      subset: train
+      counts: "TRAIN 안경 창 6,913 중 obs_gap_min 있는 6,730: p01 997 ms, 988 ms 10창, 357 ms 10창, <300 ms 0창. TRAIN OTHER(표본) 중 bare 서명 창의 obs_gap_min p25 280 ms, p50 288.5 ms"
+  gap_min_hi:
+    default: null
+    candidates: [null, 1100, 2100]
+    provenance:
+      source: train_split
+      split: default
+      subset: train
+      counts: "TRAIN 안경 수신기별 관측 간격 p50 2,008 ms, p75 3,021 ms(EXP-020), 창 obs_gap_min p50 1,002 ms, 최대 9,185 ms"
+  obs_min_rx:
+    default: 2
+    candidates: [1, 2, 3]
+    provenance:
+      source: train_split
+      split: default
+      subset: train
+      counts: "TRAIN 안경 창 n_obs_max_rx p01 1, p05 2, p10 3, p50 5"
+
+rules:
+  # ---------------------------------------------------------------- GLASSES (이름 패턴 없이)
+  - id: x01_bare_adv_ind_slow
+    target_class: GLASSES-X01ULTRA
+    weight: 1.0
+    description: >-
+      창의 모든 보고가 ADV_IND 이고 제조사 데이터·서비스 UUID·TX power 항목이 없으며(bare 서명),
+      수신기 안 최소 관측 간격이 약 1 s 광고 간격과 맞는다.
+    conditions:
+      - {field: pdu_type, op: in, values: [ADV_IND], agg: all}
+      - {field: company_id, op: absent, agg: all}
+      - {field: service_uuids, op: absent, agg: all}
+      - {field: tx_power_dbm, op: absent, agg: all}
+      - {field: obs_gap_min_ms, op: range, tune_min: gap_min_lo, tune_max: gap_min_hi}
+      - {field: n_obs_max_rx, op: range, tune_min: obs_min_rx}
+    provenance:
+      source: train_split
+      split: default
+      subset: train
+      counts: >-
+        TRAIN 안경 토큰 18(세션 18, EXP-010/015/018/020)의 관측 10,363건 100% 가 ADV_IND·company_id 없음·
+        service_uuids 없음·tx_power 없음(EXP-010 94, EXP-015 93, EXP-018 25, EXP-020 10,151건; device_state
+        worn_idle/boot/pairing/off/connected_idle/photo 포함). TRAIN OTHER 토큰 18,495 중 모든 관측이 bare 서명인
+        토큰 69(0.37%), bare 관측 9,084 / 9,364,849건. TRAIN 표본 창: 안경 6,913 창 전부 bare, OTHER 138,260 창 중
+        bare 281, 그중 obs_gap_min ≥ 900 ms 96.
+
+  - id: x01_bare_adv_ind
+    target_class: GLASSES-X01ULTRA
+    weight: 0.5
+    description: >-
+      bare ADV_IND 서명만(간격 조건 없음). 관측 1건 창처럼 간격을 알 수 없을 때의 약한 근거.
+      임계값(VAL 선택)이 0.5 이하일 때만 단독으로 GLASSES 가 된다.
+    conditions:
+      - {field: pdu_type, op: in, values: [ADV_IND], agg: all}
+      - {field: company_id, op: absent, agg: all}
+      - {field: service_uuids, op: absent, agg: all}
+      - {field: tx_power_dbm, op: absent, agg: all}
+    provenance:
+      source: train_split
+      split: default
+      subset: train
+      counts: "x01_bare_adv_ind_slow 와 같은 TRAIN 집계. TRAIN 안경 창 중 obs_gap 없음 183/6,913(2.6%)"
+
+  - id: x01_c5_detail_fingerprint
+    target_class: GLASSES-X01ULTRA
+    weight: 1.0
+    description: >-
+      DETAIL 필드(ESP32-C5 수신기만) 지문: 공개 주소, AD 구조 Flags+Complete Local Name(01;09), flags 0x0A,
+      광고 길이 13. C3 수신기 자료에서는 missing 이라 만족하지 않는다(시험 세트에 C5 자료 없음).
+    conditions:
+      - {field: pdu_type, op: in, values: [ADV_IND], agg: all}
+      - {field: addr_kind, op: in, values: [public], agg: all}
+      - {field: ad_types, op: in, values: ["01;09"], agg: all}
+      - {field: flags, op: in, values: ["0x0A"], agg: all}
+      - {field: adv_len, op: range, min: 13, max: 13, agg: all}
+    provenance:
+      source: train_split
+      split: default
+      subset: train
+      counts: >-
+        TRAIN EXP-010(C5, 세션 2) 안경 관측 94건 100%: addr_kind public, adv_props 0x13, adv_len 13, ad_types 01;09,
+        flags 0x0A, mfg_len 0, primary_phy 1M. 같은 세션 OTHER DETAIL 관측 121,967건 중 flags 0x0A 0건,
+        ad_types 01;09 토큰 1(2건), adv_len 13 토큰 2(17건), public 주소 토큰 19(1,653건).
+
+  # ---------------------------------------------------------------- GLASSES (이름 패턴 = 정답 근거, CIRCULAR)
+  - id: x01_name_pattern
+    target_class: GLASSES-X01ULTRA
+    weight: 2.0
+    description: >-
+      수신기 펌웨어의 Local Name 패턴 'x01' 일치. 정답 정의 자체라 순환(CIRCULAR) — rule 모델에만 실리고
+      rule_noname(use_name_pattern=false)에서는 빠진다.
+    conditions:
+      - {field: name_pattern_id, op: in, values: [x01], agg: any}
+    provenance:
+      source: label_definition
+      note: "docs/CONTRACT.md §3: 귀속 세션 28개에서 안경 토큰 관측 100%(19,541건)가 name_pattern_id=x01. TRAIN 10,363/10,363"
+
+  # ---------------------------------------------------------------- OTHER (일관된 반대 근거)
+  - id: contrary_non_bare_content
+    target_class: OTHER
+    weight: 1.0
+    description: >-
+      창 안에 bare ADV_IND 가 아닌 보고(다른 PDU, 또는 제조사 데이터·서비스 UUID·TX power 항목)가 하나라도 있다.
+      같은 토큰(주소)이 낸 내용이므로 등록 안경의 TRAIN 관측과 어긋난다.
+    conditions:
+      - {field: adv_signature, op: not_in, values: ["ADV_IND|CID=0|SVC=0|TX=0"], agg: any}
+    provenance:
+      source: train_split
+      split: default
+      subset: train
+      counts: >-
+        TRAIN 안경 관측 10,363건 중 bare 아닌 서명 0건(device_state 7종 포함). TRAIN OTHER 토큰 18,495 중
+        18,425(99.6%)는 bare 아닌 관측만 냈다.
+
+  - id: contrary_fast_repeat
+    target_class: OTHER
+    weight: 1.0
+    description: >-
+      수신기 안 최소 관측 간격 ≤ 300 ms. TRAIN 안경 창에서 한 번도 없었던 짧은 간격(광고 간격이 짧은 기기).
+    conditions:
+      - {field: obs_gap_min_ms, op: range, max: 300}
+    provenance:
+      source: train_split
+      split: default
+      subset: train
+      counts: "TRAIN 안경 창 obs_gap_min < 300 ms 0/6,730(최소 357 ms). TRAIN 표본 OTHER bare 창 중 ≤ 300 ms 132/244"
+
+  # ---------------------------------------------------------------- 공개 참고(비활성, 이 개체에서 미관측)
+  - id: ref_heycyan_service_uuid
+    enabled: false
+    target_class: GLASSES-X01ULTRA
+    weight: 1.0
+    description: >-
+      공개 탐지 앱 Nearby Glasses 의 HeyCyan SDK 서비스 UUID. X01ULTRA-unit1 에서는 관측되지 않았다
+      (EXP-010 collection_log: "CID 0x05D6·HeyCyan UUID 는 없음"; TRAIN 안경 관측 service_uuids 100% 없음).
+      양성 규칙으로 쓰지 않는다 — 문서용 비활성 항목.
+    conditions:
+      - {field: service_uuids, op: contains_any, values: ["7905FFF0-B5CE-4E99-A40F-4B1E122D00D0"], agg: any}
+    provenance:
+      source: public_reference
+      reference: "https://github.com/yjeanrenaud/yj_nearbyglasses (Iot/docs/devices/targets/GLASSES-X01ULTRA.md, 확인 2026-10-28)"
+
+references:
+  - name: jieli_company_id_0x05D6
+    value: "company_id 0x05D6"
+    status: "규칙 아님. company_id 단독 규칙은 엔진이 거부한다. X01ULTRA-unit1 에서 미관측(EXP-010 collection_log), TRAIN 안경 관측 company_id 100% 없음"
+    source: "https://github.com/yjeanrenaud/yj_nearbyglasses (Iot/docs/knowledge/x01_ultra_observability.md)"

@@ -25,20 +25,20 @@ import { SetupEntry } from './pages/setup/SetupEntry';
 import { LayoutEditPage } from './pages/setup/LayoutEditPage';
 import { SensorConnectPage } from './pages/setup/SensorConnectPage';
 import { PlacementPage } from './pages/setup/PlacementPage';
-import { BaselinePage } from './pages/setup/BaselinePage';
 import { DetectTestPage } from './pages/setup/DetectTestPage';
 import { PeriodSummaryPage } from './pages/hq/report/PeriodSummaryPage';
 import { ReportDetailPage } from './pages/hq/report/ReportDetailPage';
 import { ReportListPage } from './pages/hq/report/ReportListPage';
 import { HqDashboardPage } from './pages/hq/HqPages';
 import { HqLivePage } from './pages/hq/HqLivePage';
-import { SERVICE_API, hasServiceToken, isServerProctor } from './api/service';
+import { isServerProctor } from './api/service';
 import { syncServerRoomToMock } from './api/proctorHome';
 import { useAsync } from './lib/useAsync';
 import { Page } from './components/Shell';
 import { AppError } from './components/AppError';
-import { HqServerUnavailable } from './pages/hq/HqServerPage';
 import { HqViewProvider } from './pages/hq/hqView';
+import { ErrorState } from './components/ui';
+import { PreparationGate } from './components/PreparationGate';
 
 /**
  * 서버 계정 감독관도 목업 계정과 같은 화면을 쓴다. 서버와 아직 연동되지 않은 세팅 화면(03~05)은 목업 세션으로 동작하므로,
@@ -50,7 +50,7 @@ function ProctorRoute({ children, home = false }: { children: ReactNode; home?: 
 }
 function ServerRoomSync({ children }: { children: ReactNode }) {
   const sync = useAsync(syncServerRoomToMock);
-  if (sync.error) return <Page crumbs={['감독관', '고사실']}><p className="error-text">{sync.error}</p></Page>;
+  if (sync.error) return <Page crumbs={['감독관', '고사실']}><ErrorState message={sync.error} onRetry={sync.reload} /></Page>;
   if (!sync.data) return <Page crumbs={['감독관', '고사실']}><p className="muted">고사실 배치를 맞추는 중…</p></Page>;
   return children;
 }
@@ -58,10 +58,6 @@ function ServerRoomSync({ children }: { children: ReactNode }) {
 /** 본부 대시보드·실시간 탐지. 자료는 HqViewProvider가 서버에서 채운다 */
 function HqRoute({ detail = false }: { detail?: boolean }) {
   return detail ? <HqLivePage /> : <HqDashboardPage />;
-}
-function ReportRoute({ children }: { children: ReactNode }) {
-  const { user } = useAuth();
-  return user && SERVICE_API && hasServiceToken() ? <HqServerUnavailable /> : children;
 }
 
 export function RequireAuth({ children }: { children: ReactNode }) {
@@ -106,18 +102,20 @@ const router = createBrowserRouter(createRoutesFromElements(
         <Route index element={<ProctorRoute home><HomePage /></ProctorRoute>} />
         {/* 실시간 탐지: 배정 고사실만 (api/proctorHome proctorLiveRoom) */}
         <Route path="live" element={<ProctorLivePage />} />
-        <Route path="setup" element={<ProctorRoute home><SetupEntry /></ProctorRoute>} />
-        {/* 고사실 스캔은 휴대폰 영상 등록이 기본. LiDAR 스캔 파일은 따로, 사진 등록은 버튼만 내렸다 */}
-        <Route path="setup/room" element={<VideoImportPage />} />
-        <Route path="setup/room/lidar" element={<ProctorRoute><ScanImportPage /></ProctorRoute>} />
-        <Route path="setup/room/photo" element={<ProctorRoute><PhotoImportPage /></ProctorRoute>} />
-        <Route path="setup/room/video" element={<Navigate to="/setup/room" replace />} />
-        <Route path="setup/scan" element={<Navigate to="/setup/room" replace />} />
-        <Route path="setup/layout" element={<LayoutEditPage />} />
-        <Route path="setup/sensors" element={<ProctorRoute><SensorConnectPage /></ProctorRoute>} />
-        <Route path="setup/placement" element={<ProctorRoute><PlacementPage /></ProctorRoute>} />
-        <Route path="setup/baseline" element={<ProctorRoute><BaselinePage /></ProctorRoute>} />
-        <Route path="setup/detect-test" element={<ProctorRoute><DetectTestPage /></ProctorRoute>} />
+        {/* 같은 시험의 교시가 진행 중이면 서버가 준비 저장을 막으므로, 들어가기 전에 진행 중인 교시를 알린다 */}
+        <Route element={<PreparationGate />}>
+          <Route path="setup" element={<ProctorRoute home><SetupEntry /></ProctorRoute>} />
+          {/* 고사실 스캔은 휴대폰 영상 등록이 기본. LiDAR 스캔 파일은 따로, 사진 등록은 버튼만 내렸다 */}
+          <Route path="setup/room" element={<VideoImportPage />} />
+          <Route path="setup/room/lidar" element={<ProctorRoute><ScanImportPage /></ProctorRoute>} />
+          <Route path="setup/room/photo" element={<ProctorRoute><PhotoImportPage /></ProctorRoute>} />
+          <Route path="setup/room/video" element={<Navigate to="/setup/room" replace />} />
+          <Route path="setup/scan" element={<Navigate to="/setup/room" replace />} />
+          <Route path="setup/layout" element={<LayoutEditPage />} />
+          <Route path="setup/sensors" element={<ProctorRoute><SensorConnectPage /></ProctorRoute>} />
+          <Route path="setup/placement" element={<ProctorRoute><PlacementPage /></ProctorRoute>} />
+          <Route path="setup/detect-test" element={<ProctorRoute><DetectTestPage /></ProctorRoute>} />
+        </Route>
       </Route>
 
       {/* 시험장 본부 · 시험 진행과 리포트 */}
@@ -125,9 +123,9 @@ const router = createBrowserRouter(createRoutesFromElements(
         <Route index element={<HqRoute />} />
         <Route path="proctors" element={<ProctorManagementPage />} />
         <Route path="live" element={<HqRoute detail />} />
-        <Route path="summary/:periodNo" element={<ReportRoute><PeriodSummaryPage /></ReportRoute>} />
-        <Route path="reports" element={<ReportRoute><ReportListPage /></ReportRoute>} />
-        <Route path="reports/:reportId" element={<ReportRoute><ReportDetailPage /></ReportRoute>} />
+        <Route path="summary/:periodNo" element={<PeriodSummaryPage />} />
+        <Route path="reports" element={<ReportListPage />} />
+        <Route path="reports/:reportId" element={<ReportDetailPage />} />
       </Route>
     </Route>
     <Route path="*" element={<Navigate to="/" replace />} />

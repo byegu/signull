@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { db, resetMockDb } from './mock/db';
-import { loadServerProctorHome, proctorLiveRoom, rowCount } from './proctorHome';
+import { loadServerProctorHome, preparationSteps, proctorLiveRoom, rowCount } from './proctorHome';
+import type { SensorNode } from './types';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -33,7 +34,7 @@ it('서버 감독관 홈은 배정 고사실·시험·교시를 목업 홈과 �
   expect(home.proctorName).toBe('test01');
   expect(home.room).toMatchObject({ examRoomId: '3', name: 'A실', widthM: 7.4, depthM: 9 });
   expect(home.periods.map((p) => [p.periodNo, p.subject, p.startAt, p.endAt])).toEqual([[1, '국어', '08:40', '10:00'], [2, '수학', '10:30', '12:10']]);
-  expect(home.steps.map((s) => [s.key, s.state])).toEqual([['room', 'done'], ['layout', 'done'], ['placement', 'todo'], ['sensors', 'todo'], ['baseline', 'todo']]);
+  expect(home.steps.map((s) => [s.key, s.state])).toEqual([['room', 'done'], ['layout', 'done'], ['placement', 'todo'], ['sensors', 'todo']]);
 });
 
 it('배치가 아직 없으면 고사실 등록 전으로 둔다', async () => {
@@ -58,13 +59,9 @@ it('좌석 행 번호가 없어도 앞뒤 위치로 행을 센다', () => {
 it('목업 세션이 있으면 서버 배치를 목업에 옮기고, 같은 고사실의 새 배치에는 목업에서 지정한 구역을 이어 붙인다', async () => {
   stub({ roomId: '3', name: 'A실', layoutVersion: 2, confirmed: true, layout: seatsLayout }, true);
   resetMockDb();
-  const d = db();
-  d.baseline.completed = true;
   await loadServerProctorHome();
   expect(String(db().room?.examRoomId)).toBe('3');
   expect(db().layout?.seats).toHaveLength(3);
-  // 고사실이 바뀌어 기준선은 처음부터
-  expect(db().baseline.completed).toBe(false);
   const zone = { zoneId: 'z1', zoneType: 'collection' as const, label: '수거함', xM: 0, yM: 0, wM: 1, hM: 1 };
   db().layout!.zones.push(zone);
   db().placementSaved = true;
@@ -96,4 +93,18 @@ it('실시간 탐지는 배정 고사실만 연다. 주소의 고사실이 배�
   expect(room).toMatchObject({ roomId: '3', name: 'A실', rooms: [{ roomId: '3', name: 'A실' }] });
   expect(urls.some((u) => u.includes('/rooms/99'))).toBe(false);
   expect((await proctorLiveRoom('3')).roomId).toBe('3');
+});
+
+it('03·04 진행은 목업 세션이 아니라 서버 고사실 센서로 판정한다', () => {
+  const node = (id: number, name: string, status: SensorNode['status']) => ({ sensorNodeId: id, name, positionHint: '', macSuffix: '', status, lastRssi: null, lastSeenAt: null });
+  const at = (id: number) => ({ sensorNodeId: id, anchorNo: id, posXM: 1, posYM: 1, heightM: 1 });
+  const nodes = [node(1, 'B1', 'online'), node(2, 'B2', 'offline'), node(4, 'B4', 'online'), node(5, 'B5', 'online'), node(6, 'B6', 'offline')];
+  // 위치가 최소 개수보다 적으면 둘 다 해야 할 일
+  expect(preparationSteps(nodes, [at(1), at(2)], true).map((s) => s.state)).toEqual(['todo', 'todo']);
+  // 쓸 센서 중 하나가 끊겨 있으면 03 완료·04 경고. 쓰지 않는 B6 은 끊겨 있어도 보지 않는다
+  const warn = preparationSteps(nodes, [at(1), at(2), at(4), at(5)], true);
+  expect(warn.map((s) => [s.key, s.state])).toEqual([['placement', 'done'], ['sensors', 'warn']]);
+  expect(warn[1].summary).toBe('B2 미연결 · 3 / 4 온라인');
+  // 쓸 센서가 모두 온라인이면 04 완료
+  expect(preparationSteps(nodes, [at(1), at(4), at(5)], true).map((s) => s.state)).toEqual(['done', 'done']);
 });

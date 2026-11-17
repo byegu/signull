@@ -25,7 +25,7 @@ export const STATUS_LABEL: Record<IncidentStatus, string> = {
   waiting: '현장 확인 대기',
   deferred: '판단 보류',
   revising: '결과 수정 중',
-  closed: '사건 종결',
+  closed: '현장 결과 받음',
 };
 
 export interface HqRoom {
@@ -51,6 +51,8 @@ export interface IncidentStep {
 
 export interface HqIncident {
   incidentId: string;
+  /** 사건이 저장된 교시×고사실 세션 */
+  sessionId?: string;
   roomId: RoomId;
   kind: IncidentKind;
   title: string;
@@ -72,8 +74,13 @@ export interface HqIncident {
   message: string;
   deliveredAt?: string;
   deliveredAtMs?: number;
+  /** 감독관이 보낸 마지막 현장 결과. 본부는 직접 기록하지 않는다 */
   result?: IncidentResult;
   memo?: string;
+  /** 현장 결과를 보낸 사람(예: 감독관 홍길동) */
+  respondedBy?: string;
+  /** 마지막 전달 뒤 감독관이 확인한 시각(HH:mm:ss). 있으면 재전달을 묻지 않는다 */
+  ackedAt?: string;
   closedAt?: string;
   steps: IncidentStep[];
 }
@@ -81,15 +88,6 @@ export interface HqIncident {
 
 export function isOpen(incident: HqIncident) {
   return incident.status !== 'closed';
-}
-
-/**
- * 결과를 기록할 수 있는지. 시험 중에는 전달 후 대기·판단 보류·결과 수정 중일 때만.
- * 교시가 끝나면 전달할 수 없으므로 남은 사건은 전달 없이 바로 기록한다 (리포트는 처리 대기 0건이어야 확정된다).
- */
-export function canRecord(incident: HqIncident, ended = false) {
-  if (ended) return isOpen(incident);
-  return incident.status === 'waiting' || incident.status === 'deferred' || incident.status === 'revising';
 }
 
 /** 후보 좌석 막대 옆의 가능성 표시 */
@@ -109,6 +107,27 @@ export function locationText(incident: Pick<HqIncident, 'seatLabel'>) {
 }
 
 
+/** 사건 제목에서 위치 앞부분("A1번 좌석 주변에서 ")을 뺀, 무엇이 잡혔는지만. 위치를 따로 보여 주는 곳에서 쓴다 */
+export function signalSummary(incident: Pick<HqIncident, 'title' | 'seatLabel' | 'alertLabel'>) {
+  if (incident.alertLabel) return incident.alertLabel;
+  const prefix = incident.seatLabel ? `${incident.seatLabel}번 좌석 주변에서 ` : '';
+  return prefix && incident.title.startsWith(prefix) ? incident.title.slice(prefix.length) : incident.title;
+}
+
+/**
+ * 지금 사건을 본 뒤 넘어갈 다음 미처리 사건. 본부가 아직 전달하지 않은 사건(새 알림)을 먼저, 그중 위험(높음)을 먼저,
+ * 같은 순위면 지금 보는 고사실의 사건을 먼저, 그다음은 목록 순서(최근 감지 순)
+ */
+export function nextToCheck(incidents: HqIncident[], current?: Pick<HqIncident, 'incidentId' | 'roomId'>) {
+  const rank = (item: HqIncident) => (item.status === 'new' ? 0 : 2) + (item.kind === 'high' ? 0 : 1);
+  return incidents
+    .map((item, index) => ({ item, index }))
+    .filter(({ item }) => isOpen(item) && item.incidentId !== current?.incidentId)
+    .sort((a, b) => rank(a.item) - rank(b.item)
+      || Number(b.item.roomId === current?.roomId) - Number(a.item.roomId === current?.roomId)
+      || a.index - b.index)[0]?.item;
+}
+
 /** 교시 종료 요약(D-01) 화면 주소 */
 export function summaryLink(periodNo: number) {
   return `/hq/summary/${periodNo}`;
@@ -118,11 +137,11 @@ export type PeriodPill =
   | { kind: 'period'; key: string; label: string; state: 'done' | 'active' | 'upcoming'; startAt: string; endAt: string | null }
   | { kind: 'break'; key: string; label: string; startAt: string };
 
-/** 교시 일정에서 상단 교시 바를 만든다. 기준선(0교시)은 빼고, 쉬는 시간은 시작 시각 순서대로 끼운다 */
+/** 교시 일정에서 상단 교시 바를 만든다. 쉬는 시간은 시작 시각 순서대로 끼운다 */
 
 export function periodPills(periods: ExamPeriod[], activeNo: number, breaks: { label: string; startAt: string }[] = []): PeriodPill[] {
   const pills: PeriodPill[] = [
-    ...periods.filter((period) => period.periodNo > 0).map((period): PeriodPill => ({
+    ...periods.map((period): PeriodPill => ({
       kind: 'period',
       key: `p${period.periodNo}`,
       label: `${period.periodNo}교시 ${period.subject}`.trim(),

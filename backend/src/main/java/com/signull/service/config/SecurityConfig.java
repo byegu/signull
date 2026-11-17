@@ -18,6 +18,7 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import com.signull.service.auth.AuthProperties;
 import com.signull.service.auth.DevProctorLoginController;
 import com.signull.service.auth.LoginRateLimitFilter;
+import com.signull.service.control.DevExamResetController;
 import com.signull.service.event.DevEventPublishController;
 import jakarta.servlet.DispatcherType;
 import org.springframework.beans.factory.ObjectProvider;
@@ -50,6 +51,8 @@ public class SecurityConfig {
                     if (devEventPublish.getIfAvailable() != null) auth.requestMatchers(HttpMethod.POST, DevEventPublishController.PATH).authenticated();
                     if (devProctorEnabled) {
                         auth.requestMatchers(HttpMethod.POST, DevProctorLoginController.LOGIN_PATH, DevProctorLoginController.SIGNUP_PATH).permitAll();
+                        // 개발 서버 시험용: 시험을 교시 시작 전으로 되돌린다. 같은 조건에서만 컨트롤러가 뜬다
+                        auth.requestMatchers(HttpMethod.POST, DevExamResetController.PATH).authenticated();
                     }
                     auth.requestMatchers(EndpointRequest.to(HealthEndpoint.class)).permitAll()
                         .requestMatchers(HttpMethod.POST,"/api/v1/auth/proctor/register","/api/v1/auth/proctor/login").permitAll()
@@ -81,9 +84,7 @@ public class SecurityConfig {
                         .requestMatchers(org.springframework.http.HttpMethod.GET,"/api/v1/sessions/{sessionId}").authenticated()
                         .requestMatchers(org.springframework.http.HttpMethod.POST,
                                 "/api/v1/sessions/{sessionId}/ready", "/api/v1/sessions/{sessionId}/reprepare").authenticated()
-                        .requestMatchers(org.springframework.http.HttpMethod.POST,"/api/v1/sessions/{sessionId}/baseline-measurements").authenticated()
-                        .requestMatchers(org.springframework.http.HttpMethod.GET,"/api/v1/sessions/{sessionId}/baseline").authenticated()
-                        .requestMatchers(org.springframework.http.HttpMethod.POST,"/api/v1/sessions/{sessionId}/baseline/reviews","/api/v1/sessions/{sessionId}/allowed-devices").authenticated()
+                        .requestMatchers(org.springframework.http.HttpMethod.POST,"/api/v1/sessions/{sessionId}/allowed-devices").authenticated()
                         .requestMatchers(org.springframework.http.HttpMethod.GET,"/api/v1/sessions/{sessionId}/allowed-devices").authenticated()
                         .requestMatchers(org.springframework.http.HttpMethod.DELETE,"/api/v1/sessions/{sessionId}/allowed-devices/{id}").authenticated()
                         .requestMatchers(org.springframework.http.HttpMethod.POST,"/api/v1/events/{eventId}/actions").authenticated()

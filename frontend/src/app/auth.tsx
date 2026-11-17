@@ -25,10 +25,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (/^\s*[pi]-/i.test(code) && !isPersonalCode(code)) throw new ApiError(400, "개인 접속 코드 형식을 확인해 주세요. 초대 코드는 아래 '시험 초대 코드로 감독관 등록'에서 써 주세요.");
     if (isServerProctorCode(code) && name.trim().length > 60) throw new ApiError(400, '이름을 60자 이내로 입력해 주세요.');
     // 서버 감독관 코드(16진 8자리, 이전 P-+32자리)는 서버로 로그인한다.
-    // ponytail: 센서·구역·기준선 화면이 아직 목업이라 목업 감독관 세션도 같이 연다. 공통 adapter(109)가 오면 뺀다
+    // ponytail: 센서·구역·사진 등록 화면이 고사실 평면을 아직 목업 세션에서 읽어 목업 감독관 세션도 같이 연다. 공통 adapter(109)가 오면 뺀다
     if (isServerProctorCode(code)) {
       const serverUser = await serviceProctorLogin(name, code);
-      // 초대 등록·개발 계정 모두 서버와 연동 전인 세팅 화면(센서·구역·기준선)을 목업 세션으로 함께 쓴다
+      // 초대 등록·개발 계정 모두 그 화면들을 목업 세션으로 함께 쓴다
       setToken(USE_MOCK ? (await api.login(DEMO_LOGINS.proctor.name, DEMO_LOGINS.proctor.code)).token : null);
       setUser(serverUser);
       return serverUser;

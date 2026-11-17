@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { USE_MOCK, type User } from '../api';
 import type { AlertLevel } from '../components/ui';
 import { SERVICE_API, hasServiceToken, serviceToken } from '../api/service';
+import { OPEN_RELAYS, actionToast } from '../lib/relayNotices';
 import { InMemorySignalSource, ProctorAlertCenter, ServerEventParser, SseSignalSource, alertText, isNewOrEscalated, type SignalAlert } from '../lib/signalAlerts';
 import { useToast } from './toastContext';
 
@@ -118,6 +119,15 @@ export function ProctorAlertListener({ user }: { user: User }) {
     const center = SERVICE_API && hasServiceToken()
       ? new ProctorAlertCenter(new SseSignalSource(EVENT_STREAM_URL, serviceToken), new ServerEventParser(), roomIds)
       : new ProctorAlertCenter(proctorSignalSource, undefined, roomIds);
+    const stopActions = center.onAction((notice) => {
+      window.dispatchEvent(new Event(EVENT_RECEIVED));
+      const text = actionToast(notice, role);
+      if (!text) return;
+      const link = role === 'proctor' ? null : `/hq/live?${new URLSearchParams({ room: notice.roomId, incident: notice.eventId, ...(notice.examId ? { exam: notice.examId } : {}) })}`;
+      toast.show({ title: text.title, description: text.description, level: text.level, durationMs: role === 'proctor' ? 20000 : undefined,
+        onClick: () => (link ? navigate.current(link) : window.dispatchEvent(new Event(OPEN_RELAYS))) });
+      if (text.sound) playAlertSound(text.level === 'ok' ? 'info' : text.level);
+    });
     const unsubscribe = center.subscribe((alert, previous) => {
       window.dispatchEvent(new Event(EVENT_RECEIVED));
       if (!isNewOrEscalated(alert, previous)) return;
@@ -129,6 +139,7 @@ export function ProctorAlertListener({ user }: { user: User }) {
     return () => {
       center.stop();
       unsubscribe();
+      stopActions();
     };
   }, [rooms, toast, role]);
   return null;

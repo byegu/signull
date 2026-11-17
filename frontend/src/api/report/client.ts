@@ -9,4 +9,6 @@ export interface ReportApi {
   getReport(reportId: string): Promise<ReportDetail>;
   /** 교시가 끝났을 때의 요약 (D-01) */
   getPeriodSummary(periodNo: number): Promise<PeriodSummary>;
+  /** 최신 기록으로 리포트를 다시 만든다. 기록이 같으면 created:false 로 기존 판을 돌려준다. 목업은 없음 */
+  regenerateReport?(sessionId: string): Promise<{ reportId: string; created: boolean }>;
 }

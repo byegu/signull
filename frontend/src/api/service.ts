@@ -487,3 +487,24 @@ export async function saveProctorLayout(workspace: ProctorWorkspace, layout: Roo
   return call<{ roomId: string; layoutVersion: number; confirmed: boolean }>('PUT', `/rooms/${encodeURIComponent(currentRoom)}/layout`, { expectedVersion: workspace.serverRoom.layoutVersion, confirmed: true,
     layout: { ...raw, seats, objects: [...objects, ...additions] } });
 }
+
+/**
+ * 센서·구역 지정(03)에서 옮긴 구역을 서버 배치에 저장한다. 바뀐 게 없으면 요청하지 않고 null.
+ * 03 화면은 구역을 옮기기만 하므로(추가·삭제 없음) 옮긴 구역만 사각형으로 바꾸고, 나머지 구역·좌석·책상은 서버 값 그대로 둔다.
+ * room 은 화면을 열 때 읽은 고사실이라, 그사이 다른 곳에서 배치를 바꿨으면 서버가 버전 충돌(409)로 막는다.
+ */
+export async function saveRoomZones(room: RoomDetail, zones: Zone[]) {
+  const raw = room.layout;
+  const original = new Map(fromRoom04(raw, room.layoutVersion, []).zones.map((z) => [z.zoneId, z]));
+  const moved = new Map(zones.filter((z) => {
+    const o = original.get(z.zoneId);
+    return o && (o.xM !== z.xM || o.yM !== z.yM);
+  }).map((z) => [z.zoneId, z]));
+  if (!moved.size) return null;
+  const next = raw.zones.map((z) => {
+    const m = moved.get(z.id);
+    return m ? { ...z, ...toZone(m, raw.width, raw.depth) } : z;
+  });
+  return call<{ roomId: string; layoutVersion: number; confirmed: boolean }>('PUT', `/rooms/${encodeURIComponent(room.roomId)}/layout`,
+    { expectedVersion: room.layoutVersion, confirmed: room.confirmed ?? false, layout: { ...raw, zones: next } });
+}

@@ -31,16 +31,13 @@ html body .assigned-room h2,
 html body .hq-dashboard-room h3,
 html body .hq-live-plan-head h2,
 html body .hq-report-incident-title h2,
-html body .hq-report-expanded h2,
 html body .hq-summary-main h2,
-html body .baseline-card-title,
 html body .detection-card-title,
 html body .detect-title,
 html body .placement-page .card-label,
 html body .sensor-connect-page h2 { font-size: 18px; font-weight: 700; }
 
 /* ── 강조 16px (17px 은 16px 로) ── */
-html body .signal-head b,
 html body .dropzone b,
 html body .detection-notice > b { font-size: 16px; }
 
@@ -53,7 +50,6 @@ html body .tool kbd,
 html body .node-top,
 html body .node-status,
 html body .node .kv span:first-child,
-html body .signal-pos small,
 html body .toast small,
 html body .mock-tag,
 html body .seg-sm button,
@@ -92,4 +88,11 @@ html body .hq-report-list-note,
 html body .hq-report-list-table td[data-label]::before,
 html body .hq-summary-room-detail,
 html body .hq-summary-note,
-html body .hq-server-badge { font-size: 12px; }
+html body .hq-server-badge,
+/* S15P31B104-215: 빠져 있던 작은 글자 */
+html body .hq-side-room small,
+html body .hq-period-pill small,
+html body .hq-candidate small { font-size: 12px; }
+
+/* 공용 확인 창 제목은 로그아웃 창과 같은 22px (S15P31B104-215) */
+html body .confirm-dialog h2 { font-size: 22px; line-height: 28px; }

@@ -1,0 +1,105 @@
+/* S15P31B104-216: 리포트 화면에 덧붙인 요약·처리 상태·다시 만들기·해석 주의. 기존 list/detail CSS는 그대로 둔다 */
+
+
+/* D-02 표: 처리 칸이 늘어 너비를 다시 나눈다 */
+.hq-report-list-table th:nth-child(1) { width: 13%; }
+.hq-report-list-table th:nth-child(2) { width: 27%; }
+.hq-report-list-table th:nth-child(3) { width: 20%; }
+.hq-report-list-table th:nth-child(4) { width: 12%; }
+.hq-report-list-table th:nth-child(5) { width: 16%; }
+.hq-report-list-table .badge, .hq-report-list-table .hq-report-open { white-space: nowrap; }
+.hq-report-state-none { color: var(--muted); }
+
+/* D-03 다시 만들기 */
+.hq-report-regenerate { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px 24px; padding: 16px 20px; border: 1px solid #f0c9a0; border-radius: 10px; background: #fff8ef; }
+.hq-report-regenerate h2 { margin: 0; font-size: 14px; line-height: 1.6; }
+.hq-report-regenerate p { margin: 4px 0 0; color: var(--muted); font-size: 12px; line-height: 1.7; }
+.hq-report-regenerate .hq-report-regenerate-error { color: #c7472d; }
+.hq-report-regenerate .btn { white-space: nowrap; }
+
+/* D-03 해석 주의 */
+.hq-report-limitations { padding: 16px 20px; border-radius: 10px; background: #faf9f5; }
+.hq-report-limitations h2 { margin: 0 0 6px; font-size: 13px; font-weight: 500; }
+.hq-report-limitations ul { margin: 0; padding-left: 18px; color: var(--muted); font-size: 12px; line-height: 1.8; }
+
+@media (max-width: 760px) {
+  .hq-report-list-table td:nth-child(5) { grid-column: 2; text-align: right; }
+  .hq-report-regenerate .btn { width: 100%; min-height: 44px; }
+}
+@media print {
+  .hq-report-limitations { background: none; padding: 0; break-inside: avoid; }
+}
+
+/* 미처리 먼저 보기 */
+
+/* 표 열 너비: list.css와 선택자 세기가 같으면 CSS 불러오는 순서에 따라 덮여서 '열기'가 카드 밖으로 밀렸다.
+   목록 화면 선택자를 붙여 항상 이 너비가 쓰이게 하고, '열기'는 표 오른쪽 끝 안쪽에 맞춘다. */
+.hq-report-list-page .hq-report-list-table th:nth-child(1) { width: 13%; }
+.hq-report-list-page .hq-report-list-table th:nth-child(2) { width: 27%; }
+.hq-report-list-page .hq-report-list-table th:nth-child(3) { width: 20%; }
+.hq-report-list-page .hq-report-list-table th:nth-child(4) { width: 14%; }
+.hq-report-list-page .hq-report-list-table th:nth-child(5) { width: 16%; }
+.hq-report-list-page .hq-report-list-table th:nth-child(6) { width: 10%; }
+.hq-report-list-page .hq-report-list-table td.hq-report-open { padding-right: 0; text-align: right; }
+.hq-report-list-page .hq-report-open a { margin: -4px 0; }
+@media (max-width: 760px) {
+  .hq-report-list-page .hq-report-list-table th { width: auto; }
+  .hq-report-list-page .hq-report-open a { margin: -12px 0; }
+}
+
+/* S15P31B104-219 D-02 배치 (Figma): 제목 줄 오른쪽에 시험·정렬, 그 아래 교시 칩 */
+.hq-report-list-page .hq-report-list-heading { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 16px 24px; margin-bottom: 0; }
+.hq-report-list-page .hq-report-list-heading h1 { margin-bottom: 6px; }
+.hq-report-list-page .hq-report-list-filters { align-items: center; gap: 12px; }
+.hq-report-list-page .hq-report-list-filters label { padding: 0 6px 0 14px; border: 1px solid var(--line); border-radius: 999px; background: #fff; }
+.hq-report-list-page .hq-report-list-filters select { border: 0; padding: 8px 4px; background: transparent; font-weight: 500; }
+.hq-report-sort { display: inline-flex; gap: 4px; }
+.hq-report-sort button { padding: 8px 14px; border: 1px solid transparent; border-radius: 999px; background: transparent; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }
+.hq-report-sort button.on { border-color: var(--ink); background: #fff; color: var(--ink); font-weight: 600; }
+.hq-report-sort button:disabled, .hq-report-period-chips button:disabled { cursor: default; opacity: .6; }
+.hq-report-period-chips { margin-top: -4px; }
+.hq-report-list-page .hq-report-list-context { margin-top: 0; }
+.hq-report-list-page .hq-report-open a { text-decoration: underline; text-underline-offset: 3px; }
+@media (max-width: 760px) {
+  .hq-report-list-page .hq-report-list-filters { display: flex; flex-direction: column; align-items: stretch; width: 100%; }
+  .hq-report-list-page .hq-report-list-filters select { width: auto; flex: 1; }
+  .hq-report-sort { flex-wrap: wrap; }
+  .hq-report-sort button, .hq-report-period-chips button { min-height: 44px; }
+  .hq-report-period-chips { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; }
+  .hq-report-period-chips button { flex: none; }
+}
+
+/* S15P31B104-219 표 위 한 줄 요약 (예전 요약 카드 3개를 대신) */
+.hq-report-list-page .hq-report-list-context { align-items: center; justify-content: flex-start; gap: 8px 16px; font-size: 13px; color: var(--ink); }
+.hq-report-stats-line { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.hq-report-stats-pending { padding: 4px 10px; border: 0; border-radius: 999px; background: var(--orange-soft); color: #9a5b10; font: inherit; font-weight: 600; }
+button.hq-report-stats-pending { cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.hq-report-stats-done { color: var(--green); font-weight: 500; }
+.hq-report-stats-sensor { color: #9a5b10; }
+/* 행 전체를 눌러 연다 */
+.hq-report-list-page .hq-report-row { cursor: pointer; }
+.hq-report-list-page .hq-report-row:hover .hq-report-open a { text-decoration-thickness: 2px; }
+@media (max-width: 760px) {
+  button.hq-report-stats-pending { min-height: 44px; }
+}
+
+/* S15P31B104-219 리포트가 많을 때: 고사실 검색·미처리만, 시험·교시별 소제목 */
+.hq-report-list-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; margin-left: auto; }
+.hq-report-list-page .hq-report-list-context .link + .hq-report-list-tools { margin-left: 0; }
+.hq-report-search input { width: 180px; padding: 7px 12px; border: 1px solid var(--line); border-radius: 999px; background: #fff; color: var(--ink); font: inherit; font-size: 13px; }
+.hq-report-pending-only { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); font-size: 13px; cursor: pointer; }
+.hq-report-pending-only input { width: 16px; height: 16px; margin: 0; accent-color: var(--ink); }
+.hq-report-list-page .hq-report-list-table .hq-report-group th { padding: 18px 0 6px; border-bottom: 1px solid var(--line); color: var(--ink); font-size: 12px; font-weight: 600; }
+.hq-report-list-page .hq-report-list-table tbody tr.hq-report-group:first-child th { padding-top: 8px; }
+.hq-report-group th span { color: var(--muted); font-weight: 400; }
+/* 소제목 칸은 첫 열 너비 규칙(th:nth-child(1))을 받지 않게 한다 — 좁은 화면에서 한 글자씩 꺾이던 것 */
+.hq-report-list-page .hq-report-list-table .hq-report-group th:nth-child(1) { width: auto; }
+.hq-report-list-page .hq-report-list-table tbody tr.hq-report-group:hover { background: transparent; }
+@media (max-width: 760px) {
+  .hq-report-list-tools { width: 100%; margin-left: 0; }
+  .hq-report-search { flex: 1; }
+  .hq-report-search input { width: 100%; min-height: 44px; }
+  .hq-report-pending-only { min-height: 44px; }
+  .hq-report-list-page .hq-report-list-table tr.hq-report-group { display: block; padding: 0; border-top: 0; }
+  .hq-report-list-page .hq-report-list-table .hq-report-group th { display: block; padding: 20px 0 4px; }
+}

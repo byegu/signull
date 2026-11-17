@@ -57,7 +57,7 @@ class SessionApiIntegrationTest {
         for(var row:rows) {
             assertThat(row.path("sessionId").isTextual()).isTrue();assertThat(row.path("periodId").asText()).isEqualTo("2");
             assertThat(row.path("state").asText()).isEqualTo("PREPARING");assertThat(row.path("version").asInt()).isZero();
-            for(String field:List.of("readiness","analysisState","configSnapshot","baseline")) assertThat(row.path(field).isNull()).describedAs(field).isTrue();
+            for(String field:List.of("readiness","analysisState","configSnapshot")) assertThat(row.path(field).isNull()).describedAs(field).isTrue();
             assertThat(row.path("dataKind").asText()).isEqualTo("SYNTHETIC");
         }
         assertThat(jdbc.queryForObject("SELECT count(*) FROM sensor_node",Integer.class)).isZero();
@@ -114,11 +114,11 @@ class SessionApiIntegrationTest {
         jdbc.update("UPDATE exam SET status=? WHERE exam_id=1",state);
         code(call(HttpMethod.POST,"/api/v1/periods/2/sessions",create("LIVE","1"),org),409,"SESSION_STATE_CONFLICT");assertThat(count(2)).isZero();
     }
-    @Test void sameRoomInAnotherPeriodIsAnIndependentDraftAndDoesNotCopyEarlierBaseline() {
-        jdbc.execute("UPDATE exam_room_session SET baseline_json='{\"valid\":true}',config_snapshot='{\"keep\":true}' WHERE session_id=1");
+    @Test void sameRoomInAnotherPeriodIsAnIndependentDraftAndDoesNotCopyEarlierSnapshot() {
+        jdbc.execute("UPDATE exam_room_session SET config_snapshot='{\"keep\":true}' WHERE session_id=1");
         var response=call(HttpMethod.POST,"/api/v1/periods/2/sessions",create("REPLAY","1"),org);status(response,201);
-        assertThat(response.getBody().path("data").path("sessions").get(0).path("baseline").isNull()).isTrue();
-        assertThat(jdbc.queryForObject("SELECT baseline_json->>'valid' FROM exam_room_session WHERE session_id=1",String.class)).isEqualTo("true");
+        assertThat(response.getBody().path("data").path("sessions").get(0).path("configSnapshot").isNull()).isTrue();
+        assertThat(jdbc.queryForObject("SELECT config_snapshot->>'keep' FROM exam_room_session WHERE session_id=1",String.class)).isEqualTo("true");
     }
     @Test void orgHqHallwayAndProctorCanReadOnlyCurrentAuthorizedSession() {
         for(String bearer:List.of(org,token("OPERATOR",1),token("OPERATOR",2),token("OPERATOR",3))) {
@@ -131,7 +131,7 @@ class SessionApiIntegrationTest {
         code(call(HttpMethod.GET,"/api/v1/sessions/1",null,null),401,"AUTH_REQUIRED");
     }
     @Test void examNestedSessionAndStandaloneSessionUseTheSameStoredReadModel() {
-        jdbc.execute("UPDATE exam_room_session SET state='READY',version=7,config_snapshot='{\"schemaVersion\":1,\"room\":\"old\"}',baseline_json='{\"valid\":false}' WHERE session_id=1");
+        jdbc.execute("UPDATE exam_room_session SET state='READY',version=7,config_snapshot='{\"schemaVersion\":1,\"room\":\"old\"}' WHERE session_id=1");
         var standalone=call(HttpMethod.GET,"/api/v1/sessions/1",null,org);status(standalone,200);
         var nested=call(HttpMethod.GET,"/api/v1/exams/1",null,org).getBody().path("data").path("periods").get(0).path("sessions").get(0);
         assertThat(standalone.getBody().path("data")).isEqualTo(nested);
