@@ -7,6 +7,7 @@ import { filterReports, latestExamName, periodOptions, shortExamName, type Repor
 import { useAsync } from '../../../lib/useAsync';
 import './list.css';
 import { PendingCell, ReportListStats } from './reportExtras';
+import { opensReportRow } from './reportUi';
 
 /** 주소의 exam 값. 없으면 가장 최근 시험, ALL_EXAMS 면 모든 시험 */
 const ALL_EXAMS = 'all';
@@ -175,7 +176,7 @@ export function ReportListPage() {
                     </tr>
                   )}
                   {/* 행 어디를 눌러도 열린다. 키보드·화면 낭독기는 오른쪽 '열기' 링크를 쓴다. */}
-                  <tr className="hq-report-row" onClick={(e) => { if (!(e.target as HTMLElement).closest('a')) navigate(`/hq/reports/${row.reportId}`, { state: { listSearch: params.toString() } }); }}>
+                  <tr className="hq-report-row" onClick={(e) => { if (opensReportRow(e.target)) navigate(`/hq/reports/${row.reportId}`, { state: { listSearch: params.toString() } }); }}>
                   <td data-label="날짜" className="hq-report-date"><time dateTime={row.examDate}>{row.examDate.replaceAll('-', '.')}</time></td>
                   <td data-label={oneExam ? '교시' : '시험 · 교시'}>{oneExam ? '' : `${shortExamName(row.examName)} · `}{row.periodNo}교시 {row.subject}</td>
                   <td data-label="고사실">{row.roomName}</td>
