@@ -167,11 +167,13 @@ function HqSide() {
     <>
       <p className="side-label">고사실 · {view.rooms.length}</p>
       {view.rooms.map((room) => {
-        const warning = view.incidents.some((incident) => incident.roomId === room.roomId && isOpen(incident));
+        // 미처리 사건 중 위험이 있으면 빨강·확인 필요, 의심만 있으면 주황·의심 (S15P31B104-224)
+        const open = view.incidents.filter((incident) => incident.roomId === room.roomId && isOpen(incident));
+        const high = open.some((incident) => incident.kind === 'high');
         return (
           <Link key={room.roomId} className="hq-side-room" to={`/hq/live?room=${encodeURIComponent(room.roomId)}`}>
-            <span>{warning ? '🔴' : '🟢'}　{room.label}</span>
-            <small>{warning ? '확인 필요' : '정상'}</small>
+            <span>{high ? '🔴' : open.length ? '🟠' : '🟢'}　{room.label}</span>
+            <small>{high ? '확인 필요' : open.length ? '의심' : '정상'}</small>
           </Link>
         );
       })}

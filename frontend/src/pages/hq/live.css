@@ -36,6 +36,9 @@
 .hq-live-plan-caption { color: var(--muted); font-size: 11px; line-height: 1.9; margin: 32px 0 0; }
 .hq-live-tab-content { min-height: 440px; padding: 20px; background: #f8f9fb; border-radius: 8px; }
 .hq-live-case { padding: 24px; min-height: 580px; display: flex; flex-direction: column; }
+.hq-live-case-head { margin: -8px -10px 4px; padding: 8px 10px; border-radius: 10px; }
+.hq-live-case-head.danger { background: var(--red-soft); }
+.hq-live-case-head.unknown { background: var(--yellow-soft); }
 .hq-live-case-meta { display: flex; gap: 10px; align-items: center; font-size: 12px; margin-bottom: 22px; }
 .hq-live-case-meta .badge { font-size: 11px; }
 .hq-live-case .hq-live-location { font-size: 23px; line-height: 1.4; margin: 0 0 8px; }
