@@ -18,7 +18,8 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * 현장 노트북(수집기)이 모은 센서 연결 상태를 {@code sensor_node}에 반영합니다.
  * <p>MQTT 수집(S15P31B104-23·108)이 준비되기 전의 HTTP 중계 경로입니다. 노트북이 이미 판정한 상태를 그대로 저장하며
- * 서버는 지연·오프라인 임계값을 새로 계산하지 않습니다. {@code last_seen_at}은 노트북이 살아 있다고 보고한 노드에 대해
+ * 저장 시 지연·오프라인 임계값을 새로 계산하지 않습니다. 보고가 끊긴 노드는 조회 응답에서만
+ * {@link com.signull.service.sensor.SensorLiveness}가 {@code OFFLINE}으로 내립니다(LR-11). {@code last_seen_at}은 노트북이 살아 있다고 보고한 노드에 대해
  * 서버가 보고를 받은 시각이고, {@code observed_at}은 노트북이 마지막으로 그 노드의 데이터를 받은 시각입니다.
  * <p>전용 키 경로({@link InternalSensorController})는 모든 등록 노드를, 감독관 경로({@link RoomSensorHeartbeatController})는
  * 접근 가능한 한 고사실의 노드만 갱신합니다.
