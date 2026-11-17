@@ -145,11 +145,13 @@ class MigrationIntegrationTest {
         execute("DROP SCHEMA public CASCADE; CREATE SCHEMA public");
         Flyway.configure().dataSource(POSTGRES.getJdbcUrl(),POSTGRES.getUsername(),POSTGRES.getPassword()).locations("classpath:db/migration").target("1").load().migrate();
         rerunDevelopmentSeed();execute("UPDATE exam_room_session SET control_json='{\"keep\":true}',baseline_json='{\"legacy\":true}' WHERE session_id=1");
-        assertThat(migration(false).migrate().migrationsExecuted).isEqualTo(7);
+        assertThat(migration(false).migrate().migrationsExecuted).isEqualTo(8);
         assertThat(number("SELECT count(*) FROM exam_room_session WHERE session_id=1 AND control_json='{\"keep\":true}'")).isEqualTo(1);
         // V8: 기준선 컬럼은 지워지고 다른 세션 기록은 그대로 남는다 (S15P31B104-223)
         assertThat(number("SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND column_name IN ('baseline_json','prior_baseline_json')")).isZero();
-        assertThat(number("SELECT count(*) FROM period_control_request")).isZero();migration(false).validate();
+        assertThat(number("SELECT count(*) FROM period_control_request")).isZero();
+        // V9: 센서 수신 묶음별 줄 수 세기용 인덱스 (S15P31B104-228)
+        assertThat(number("SELECT count(*) FROM pg_index WHERE indexrelid='ix_sensor_ingest_message_batch'::regclass AND indisvalid")).isEqualTo(1);migration(false).validate();
     }
 
     @Test void upgradesV3WithoutRewritingExistingOperatorAcknowledgement() throws SQLException {
@@ -158,7 +160,7 @@ class MigrationIntegrationTest {
         rerunDevelopmentSeed();
         execute("INSERT INTO detection_event(session_id,source_event_id,revision,signal_key,severity,status,analysis_json,first_observed_at,last_observed_at) VALUES(1,'upgrade',1,'fixture','INFO','OPEN','{}',now(),now())");
         execute("INSERT INTO event_action(detection_event_id,request_id,action_type,recorder_operator_id,actor_json,note,acted_at,recorded_at) VALUES(1,'d4c0d714-7852-4e9c-99d4-4db6bda1253c','HQ_ACK',1,'{\"schemaVersion\":1,\"keep\":true}','보존',now(),now())");
-        assertThat(migration(false).migrate().migrationsExecuted).isEqualTo(5);
+        assertThat(migration(false).migrate().migrationsExecuted).isEqualTo(6);
         assertThat(number("SELECT count(*) FROM event_action WHERE recorder_operator_id=1 AND recorder_organization_id IS NULL AND actor_json='{\"schemaVersion\":1,\"keep\":true}' AND note='보존'")).isEqualTo(1);
         // V7: 기존 HQ_ACK 기록은 그대로 두고 감독관 확인(PROCTOR_ACK)도 저장할 수 있다
         execute("INSERT INTO event_action(detection_event_id,request_id,action_type,recorder_operator_id,actor_json,acted_at,recorded_at) VALUES(1,'6f0d1c2a-3b4e-4f5a-8b6c-7d8e9f0a1b2c','PROCTOR_ACK',1,'{\"schemaVersion\":1}',now(),now())");

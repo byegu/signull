@@ -161,7 +161,9 @@ def _default_detector(cfg: GlasspipeConfig) -> Detector:
 
     bdir = cfg.detect_bundle_dir
     if bdir is not None and bdir.is_dir():
-        return LgbmBundleDetector.load(bdir, cfg.detect_bundle_sha256, require_pinned=cfg.env == "prod")
+        # 예측 스레드를 컨테이너 CPU 몫(OMP_NUM_THREADS)에 맞춘다. 없으면 번들 설정(predict_n_jobs)을 쓴다
+        threads = int(os.environ.get("OMP_NUM_THREADS") or 0) or None
+        return LgbmBundleDetector.load(bdir, cfg.detect_bundle_sha256, require_pinned=cfg.env == "prod", n_threads=threads)
     if cfg.allow_dev_detector:
         return create_dev_detector(allow_dev=True, env=cfg.env)
     return _Unready("detect_bundle_not_configured" if bdir is None else "detect_bundle_missing")
