@@ -1,4 +1,4 @@
-package com.signull.service.baseline;
+package com.signull.service.signal;
 
 import com.signull.service.auth.SignullPrincipal;
 import com.signull.service.common.*;
@@ -9,7 +9,7 @@ import org.springframework.http.*;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
-/** 허용 신호 등록·해제·조회와 미정인 기준선 검토의 HTTP 경계입니다. 분석 서버를 호출하지 않습니다. */
+/** 허용 신호 등록·해제·조회의 HTTP 경계입니다. 분석 서버를 호출하지 않습니다. */
 @RestController @RequestMapping("/api/v1/sessions/{sessionId}")
 public class SignalManagementController {
     private final SignalManagementService service;
@@ -29,11 +29,5 @@ public class SignalManagementController {
             @RequestParam(required=false) String cursor,@RequestParam(required=false) Integer limit,HttpServletRequest request) {
         long session=ListQuery.id(sessionId);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ApiResponse.of(service.list(principal,session,ListQuery.parse(cursor,limit,SignalManagementService.resource(session))),request));
-    }
-    @PostMapping("/baseline/reviews")
-    ResponseEntity<?> review(@AuthenticationPrincipal SignullPrincipal principal,@PathVariable String sessionId,
-            @Valid @RequestBody SignalManagementModels.Review input,HttpServletRequest request) {
-        service.review(principal,ListQuery.id(sessionId),input);
-        throw new IllegalStateException("Review policy has not been resolved");
     }
 }

@@ -144,7 +144,7 @@ A안 세부 [제안]:
 - 컨테이너에는 `models/`를 **읽기 전용**으로 마운트하고 `BLE_DETECT_MODEL_BUNDLE`(번들 ID)과 `BLE_DETECT_MODEL_SHA256`(MANIFEST.json의 sha256)을 `.env`로 고정합니다.
 - 시작 시 검증: ① MANIFEST.json sha256 = 환경변수 값 ② 각 파일 sha256 = MANIFEST ③ `detector.json`의 특징 목록 = `featurizer.json` 출력 특징 ④ 코드가 지원하는 `version`. 하나라도 틀리면 **not ready로 대기**(종료 반복 루프를 만들지 않음, §6).
 - 공급 방법: 연구 PC에서 번들을 만들고(I4가 `bledetect export-bundle` 같은 명령 제공 제안) 사람이 서버에 복사합니다(현재 서버 접속 절차와 같은 scp, 사람 작업). CI 자동 공급은 모델 저장소가 정해진 뒤 결정(§9 D-4).
-- 자리 지문은 고사실 설치·보정 때마다 바뀌므로 모델 번들과 **별도 버전·sha256**으로 관리합니다. 공급 주체(파일 vs api의 baseline/준비 데이터)는 P1 결정.
+- 자리 지문은 고사실 설치·보정 때마다 바뀌므로 모델 번들과 **별도 버전·sha256**으로 관리합니다. 공급 주체(파일 vs api의 준비 데이터)는 P1 결정.
 
 ### 4.3 롤백
 

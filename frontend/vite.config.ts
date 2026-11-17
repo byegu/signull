@@ -19,7 +19,8 @@ export default defineConfig(({ mode }) => {
     build: { chunkSizeWarningLimit: 600 },
     // npm run coverage → coverage/ (text-summary 는 CI 커버리지 % 추출, cobertura 는 GitLab MR 표시용)
     test: {
-      coverage: { provider: 'v8', include: ['src/**/*.{ts,tsx}'], reporter: ['text-summary', 'html', 'lcov', 'cobertura'] },
+      // 3D 화면(Three.js)은 jsdom 에서 그려지지 않아 단위 테스트 대신 브라우저 캡처로 확인한다. 커버리지 계산에서 뺀다 (S15P31B104-212)
+      coverage: { provider: 'v8', include: ['src/**/*.{ts,tsx}'], exclude: ['src/components/Room3D.tsx'], reporter: ['text-summary', 'html', 'lcov', 'cobertura'] },
     },
   };
 });

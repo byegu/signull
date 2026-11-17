@@ -38,7 +38,6 @@ html body .placement-page .card-label,
 html body .sensor-connect-page h2 { font-size: 18px; font-weight: 700; }
 
 /* ── 강조 16px (17px 은 16px 로) ── */
-html body .signal-head b,
 html body .dropzone b,
 html body .detection-notice > b { font-size: 16px; }
 
@@ -51,7 +50,6 @@ html body .tool kbd,
 html body .node-top,
 html body .node-status,
 html body .node .kv span:first-child,
-html body .signal-pos small,
 html body .toast small,
 html body .mock-tag,
 html body .seg-sm button,

@@ -1,4 +1,6 @@
-# 센서·탐지·기준선·사건 API 구현 인수
+# 센서·탐지·허용 기기·사건 API 구현 인수
+
+> 2026-11-17 갱신: 기준선 기능 삭제(S15P31B104-223)로 아래 BASE-01~03 경로는 서버에서 제거했습니다.
 
 2026-11-09 · Jira [178](https://ssafy.atlassian.net/browse/S15P31B104-178) · 기준 develop `5089768`
 
@@ -21,9 +23,7 @@
 | TEST-01/02 | POST `/sessions/{sessionId}/test/start`, `/test/stop` | 신규 경계. `DetectionTestService.executeStart/executeStop` 내부 미구현 |
 | ALLOW-01 | POST `/sessions/{sessionId}/allowed-devices` | 기존 `SignalManagementService` 보존. 허용 기기 DB 등록 |
 | ALLOW-02 | DELETE `/sessions/{sessionId}/allowed-devices/{id}` | 기존 해제 이력 보존. 목록 캡처의 잘린 경로와 달리 **대상 id가 필요** |
-| BASE-01 | POST `/sessions/{sessionId}/baseline-measurements` | 기존 `BaselineService.request` 보존. 요청 영속 접수이며 실제 측정 자동 실행이 아님 |
-| BASE-02 | GET `/sessions/{sessionId}/baseline` | 기존 `BaselineService.detail` 보존. 미산출/검증 증거 구분 |
-| BASE-03 | POST `/sessions/{sessionId}/baseline/reviews` | 기존 `SignalManagementService` 보존. 신호 검토·이력/멱등 처리 |
+| BASE-01~03 | `/sessions/{sessionId}/baseline-measurements`, `/baseline`, `/baseline/reviews` | 삭제됨(S15P31B104-223) |
 | ACTION-01 | POST `/events/{eventId}/actions` | 기존 `EventActionService` 보존. ORG/HQ_ACK·HALLWAY_ACK·PROCTOR_ACK·FIELD_RESULT(현장 결과→field_result)·메모 구현. RELAY/CORRECTION은 기존 409 POLICY_UNRESOLVED |
 | EVENT-01 | GET `/sessions/{sessionId}/events` | 신규 경계. `EventQueryService.fetchList` 내부 미구현 |
 | EVENT-02 | GET `/events/{eventId}` | 신규 경계. `fetchDetail` 내부 미구현 |
@@ -89,7 +89,7 @@
 
 `SensorOperationModels.Exclude` → `Exclusion(long nodeId, String reason, int expectedVersion)`.
 
-ID는 JSON 문자열 양의 BIGINT, 서로 같은 old/new는 400입니다. `expectedVersion`은 세션 INTEGER와 맞춘 0 이상 JSON 정수이며 문자열/소수/boolean은 거부합니다. 사유는 공백이 아닌 최대 4,000자 문자열입니다. 이 두 변경 요청의 필수 필드/길이 제한은 캡처의 필드와 기존 세션 버전·메모 검증에 맞춘 **이번 경계의 구현 기준**이며, 교체의 캡처 밖 세부 계약은 내부 구현 전 검토해야 합니다. 현재 버전과의 비교·기준선 무효화·제외 허용 판정은 아직 하지 않습니다.
+ID는 JSON 문자열 양의 BIGINT, 서로 같은 old/new는 400입니다. `expectedVersion`은 세션 INTEGER와 맞춘 0 이상 JSON 정수이며 문자열/소수/boolean은 거부합니다. 사유는 공백이 아닌 최대 4,000자 문자열입니다. 이 두 변경 요청의 필수 필드/길이 제한은 캡처의 필드와 기존 세션 버전·메모 검증에 맞춘 **이번 경계의 구현 기준**이며, 교체의 캡처 밖 세부 계약은 내부 구현 전 검토해야 합니다. 현재 버전과의 비교·제외 허용 판정은 아직 하지 않습니다.
 
 ### 사건 목록·상세
 
@@ -131,7 +131,7 @@ ID는 JSON 문자열 양의 BIGINT, 서로 같은 old/new는 400입니다. `expe
 
 ### 기존 기능에 남아 있는 연동
 
-- 기준선 요청은 접수까지만 제공하며 실제 분석 측정 실행·관측 결과/검토 신호 공급은 후속 작업입니다. `docs/baseline-api.md`, `baseline-signal-api.md`, `service-interface.md`를 따릅니다.
+- 허용 기기 관리는 `baseline-signal-api.md`, 분석 서버 준비 증거는 `service-interface.md`를 따릅니다. 기준선 API는 삭제했습니다(S15P31B104-223).
 - READY/실교시 lifecycle은 이미 구현되어 있습니다. `docs/control-mvp-policy.md`의 현재 기본값과 증거/명령 계약을 보존합니다. RF 분석 서버의 수신·영속 접수·실측·결과 콜백을 연결하고 실물로 검증하는 작업이 남습니다.
 - ACTION-01의 ACK·현장 결과(FIELD_RESULT)와 메모는 이미 저장됩니다. RELAY/CORRECTION은 409 유지. 이것을 신규 501로 바꾸거나 동작하는 ACK를 비우지 않습니다.
 - 사건 ingest·실시간 발행/구독은 이번 7개 공개 경로와 별개이며 Jira26/27 소유입니다. SecurityConfig에 내부 wildcard를 추가하지 않습니다.

@@ -51,7 +51,7 @@ export function PlacementPage() {
   const [zones, setZones] = useState<Zone[]>([]);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [baseline, setBaseline] = useState<Pick<RoomLayout, 'sensors' | 'zones'> | null>(null);
+  const [stored, setStored] = useState<Pick<RoomLayout, 'sensors' | 'zones'> | null>(null);
   const [resetOpen, setResetOpen] = useState(false);
   // 목록에서 고른 센서와 지금 가리킨 센서. 평면도에서 같은 센서 둘레를 강조한다
   const [picked, setPicked] = useState<number | null>(null);
@@ -68,7 +68,7 @@ export function PlacementPage() {
     // 서버에 저장된 설치 위치가 있으면 그것을, 아직 하나도 없으면(처음 지정) 목업 세션의 기본 위치를 쓴다
     const serverSensors = server.data?.layout?.sensors ?? [];
     const ss = managed && serverSensors.length ? serverSensors : l.sensors;
-    setBaseline({ sensors: ss, zones: zs });
+    setStored({ sensors: ss, zones: zs });
     setSensors(ss);
     setZones(zs);
   }, [home.data, server.data, managed]);
@@ -89,7 +89,7 @@ export function PlacementPage() {
 
   const badSensors = badHeightSensors(sensors);
   // 저장된 값과 같으면 초기화·복원 뒤에도 이탈 경고를 띄우지 않는다.
-  const dirty = !!baseline && isPlacementChanged(baseline, { sensors, zones });
+  const dirty = !!stored && isPlacementChanged(stored, { sensors, zones });
   const guard = useUnsavedChangesGuard(dirty, busy, 'placement-modal');
 
   /** 바꾸기 전 상태를 실행 취소 한 단계로 남긴다 */
@@ -188,7 +188,7 @@ export function PlacementPage() {
       } else await api.savePlacement(sensors, zones);
       // 다음 화면으로 이동하기 전에 차단 조건을 해제한다.
       flushSync(() => {
-        setBaseline({ sensors, zones });
+        setStored({ sensors, zones });
         setBusy(false);
       });
       navigate('/setup/sensors');
@@ -208,9 +208,9 @@ export function PlacementPage() {
   const revert = () => {
     // 초기화한 것도 실행 취소로 다시 살릴 수 있게 남긴다
     record();
-    if (baseline) {
-      setSensors(baseline.sensors);
-      setZones(baseline.zones);
+    if (stored) {
+      setSensors(stored.sensors);
+      setZones(stored.zones);
     }
     setPicked(null);
     setResetOpen(false);

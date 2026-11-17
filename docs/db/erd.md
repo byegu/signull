@@ -27,6 +27,8 @@ V6([S15P31B104-23](https://ssafy.atlassian.net/browse/S15P31B104-23))는 센서 
 
 V7([S15P31B104-203](https://ssafy.atlassian.net/browse/S15P31B104-203))은 `event_action.action_type` CHECK에 감독관 확인 `PROCTOR_ACK`를 더합니다. 테이블·컬럼은 그대로입니다. 생성기가 `DROP CONSTRAINT`를 아직 변환하지 못해 `schema.sql`·`erdcloud-import.sql`의 이 CHECK·COMMENT는 V6 기준으로 남아 있습니다. 실제 제약은 V7 파일을 확인합니다.
 
+V8([S15P31B104-223](https://ssafy.atlassian.net/browse/S15P31B104-223))은 기준선 기능 삭제에 따라 `exam_room_session.baseline_json`과 `session_preparation_evidence.prior_baseline_json`을 삭제합니다. 생성기가 `DROP COLUMN`을 아직 변환하지 못해 `schema.sql`·`erdcloud-import.sql`에는 두 컬럼과 관련 CHECK·COMMENT가 남아 있습니다. 실제 스키마는 V8 파일을 확인합니다.
+
 V2는 기존 V1과 데이터를 수정하지 않고 제어용 테이블3개만 추가합니다. [MVP 정책](../control-mvp-policy.md)과 [내부 연동 계약](../service-interface.md)을 함께 확인합니다.
 
 V3([S15P31B104-157](https://ssafy.atlassian.net/browse/S15P31B104-157))는 영상 등록 점군 테이블 `exam_room_cloud`만 추가합니다. 고사실마다 1행이며 화면 3D 배경용입니다. 세션 snapshot·분석 입력에 쓰지 않습니다. ERDCloud 다이어그램에는 생성된 `erdcloud-import.sql`을 다시 가져와야 반영됩니다.
@@ -36,12 +38,12 @@ V3([S15P31B104-157](https://ssafy.atlassian.net/browse/S15P31B104-157))는 영�
 | 영역 | 테이블 | 역할 |
 |---|---|---|
 | 기관·시험 | organization | 기관 계정과 BCrypt 비밀번호 해시 |
-| 기관·시험 | exam / exam_period | 시험과 실제 교시. 기준선 측정을 0교시로 만들지 않습니다. |
+| 기관·시험 | exam / exam_period | 시험과 실제 교시 |
 | 고사실·배치 | exam_room | 현재 편집 배치 JSON·배치 버전·확정 여부 |
 | 고사실·배치 | exam_room_cloud | 영상 등록으로 재구성한 3D 점군(int16 mm 좌표·RGB BYTEA). 고사실 삭제 시 함께 삭제 |
 | 고사실·배치 | room_scan | 사진 분석 작업과 적용 전 결과. 배치를 자동 덮어쓰지 않습니다. |
-| 운영 | exam_room_session | 교시×고사실. 확정 배치·설정 snapshot, 기준선, 명령 기록, 데이터 출처 |
-| 제어 | session_preparation_evidence | 인증된 준비 증거의 불변 이력·이전 기준선 원문 |
+| 운영 | exam_room_session | 교시×고사실. 확정 배치·설정 snapshot, 명령 기록, 데이터 출처 |
+| 제어 | session_preparation_evidence | 인증된 준비 증거의 불변 이력 |
 | 제어 | period_control_request | 교시 범위 UUID·generation·최초 접수 영수증·종료 cutoff |
 | 제어 | session_control_command | 고정 세션 명령·전송 임대·재시도·적용 결과 |
 | 운영 | exam_operator / operator_room | HQ/HALLWAY/PROCTOR 담당자와 고사실 배정. 기관 회원과 별도입니다. |
@@ -92,8 +94,8 @@ FK는 기본 NO ACTION이며 연쇄 삭제를 구성하지 않습니다. 기관�
 
 - 고사실·담당자·시험·센서가 같은 기관에 속하는지, 담당자가 해당 시험/교시/고사실에 배정되어 있는지.
 - corrects_action_id가 **동일 사건**의 조치인지. 실제 수행자와 기록자가 권한 범위에 있는지.
-- READY 스냅샷은 불변입니다. 시작 전 기준선이 만료되어 재준비할 때는 기존 사본을 이력에 남기고 활성 스냅샷을 비웁니다. 진행 중 배치 변경 및 활성 세션 간 센서 사용 충돌은 서비스에서 막습니다.
-- baseline_json/config_snapshot/analysis_json의 JSON Schema와 schemaVersion. DB의 객체 타입 CHECK만으로는 필드 구조를 검증하지 않습니다.
+- READY 스냅샷은 불변입니다. 시작 전 재준비할 때는 기존 사본을 이력에 남기고 활성 스냅샷을 비웁니다. 진행 중 배치 변경 및 활성 세션 간 센서 사용 충돌은 서비스에서 막습니다.
+- config_snapshot/analysis_json의 JSON Schema와 schemaVersion. DB의 객체 타입 CHECK만으로는 필드 구조를 검증하지 않습니다.
 - 상태의 허용 전이. 상태 CHECK는 값의 오타만 막으며 READY→RUNNING 등 전이 순서를 보장하지 않습니다.
 - 동일 콜백 revision 재전송, 낮은 revision 무시, 현장 결과 보존. revision과 version의 원자적 증가.
 - 명령별 requestId/payloadHash 보존·재시도·ACK 순서. control_json을 마지막 명령 하나로 덮어쓰지 않습니다.

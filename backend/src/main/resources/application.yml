@@ -81,8 +81,6 @@ signull:
 control:
   minimum-sensors: ${CONTROL_MINIMUM_SENSORS:4}
   heartbeat-max-age: ${CONTROL_HEARTBEAT_MAX_AGE:PT30S}
-  baseline-max-age: ${CONTROL_BASELINE_MAX_AGE:PT5M}
-  minimum-measurement: ${CONTROL_MINIMUM_MEASUREMENT:PT10S}
   evidence-max-age: ${CONTROL_EVIDENCE_MAX_AGE:PT30S}
   clock-skew: ${CONTROL_CLOCK_SKEW:PT5S}
   http-timeout: ${CONTROL_HTTP_TIMEOUT:PT2S}

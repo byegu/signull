@@ -17,7 +17,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * 개발 서버에서 시험을 "교시 시작 전"으로 되돌리는 시험용 API입니다.
- * <p>시작·진행·종료된 세션을 준비 중으로 돌리고 확정 구성·시작/종료 시각을 지웁니다. 기준선·배치·사건 기록은 그대로 둡니다.
+ * <p>시작·진행·종료된 세션을 준비 중으로 돌리고 확정 구성·시작/종료 시각을 지웁니다. 배치·사건 기록은 그대로 둡니다.
  * 대기 중인 시작·종료 명령은 대체(SUPERSEDED) 처리해 나중에 세션 상태를 다시 바꾸지 않게 합니다.
  * 교시·시험 상태는 교시 제어와 같은 규칙({@code LifecycleStore.aggregate})으로 다시 계산합니다.
  * <p>개발용 감독관 로그인과 같은 {@code signull.dev-proctor.enabled=true}에서만 열립니다(운영 Compose는 false).

@@ -124,7 +124,7 @@ export const syncServerRoomToMock = async () => { await loadServerProctorHome();
 /** 감독관 홈 자료. 로그인은 서버 계정뿐이라 서버에서 읽는다 */
 export const proctorHome = (): Promise<ProctorHome> => loadServerProctorHome();
 
-/** 서버 감독관이 시험 준비(배치·센서·구역·기준선)를 바꿀 수 없는 이유. 바꿀 수 있으면 null */
+/** 서버 감독관이 시험 준비(배치·센서·구역)를 바꿀 수 없는 이유. 바꿀 수 있으면 null */
 export interface PreparationClosed {
   examId: string;
   /** 시험이 끝났다 */
@@ -149,7 +149,7 @@ export async function preparationClosed(): Promise<PreparationClosed | null> {
   };
 }
 
-/** 개발 서버 시험용: 시험의 모든 고사실을 교시 시작 전(준비 중)으로 되돌린다. 기준선·배치·사건 기록은 남는다 */
+/** 개발 서버 시험용: 시험의 모든 고사실을 교시 시작 전(준비 중)으로 되돌린다. 배치·사건 기록은 남는다 */
 export const resetExamStart = (examId: string) =>
   serviceRequest<{ resetSessions: number }>('POST', `/dev/exams/${encodeURIComponent(examId)}/reset-start`);
 

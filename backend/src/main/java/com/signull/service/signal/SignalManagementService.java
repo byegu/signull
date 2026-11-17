@@ -1,7 +1,7 @@
-package com.signull.service.baseline;
+package com.signull.service.signal;
 
 import static com.signull.service.access.Permission.*;
-import static com.signull.service.baseline.SignalManagementModels.*;
+import static com.signull.service.signal.SignalManagementModels.*;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.*;
@@ -22,7 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 시험 준비 중인 세션의 허용 신호와 해제 이력을 관리합니다.
- * <p>허용은 담당자의 수동 확인 기록이며 측정 성공이나 기준선 통과를 뜻하지 않습니다.
+ * <p>허용은 담당자의 수동 확인 기록이며 측정 성공을 뜻하지 않습니다.
  * 시험/교시 NO KEY UPDATE → 방 UPDATE → 세션 UPDATE 순서로 잠그고 현재 권한을 재검사합니다.
  * 결과 스키마와 decision 계약이 미정인 신호 검토는 성공 상태를 저장하지 않습니다.
  */
@@ -88,18 +88,6 @@ public class SignalManagementService {
         }
         require(subject,sessionId,false);
         return CursorPage.of(rows,query,resource(sessionId),Device::allowedDeviceId);
-    }
-
-    /** 미정인 decision·결과 스키마를 추정하지 않고 준비·버전을 검증한 뒤 정책 미확정을 응답합니다. */
-    @Transactional
-    void review(SignullPrincipal subject,long sessionId,Review input) {
-        text(input.measurementId(),Integer.MAX_VALUE);signalKey(input.signalKey());text(input.decision(),Integer.MAX_VALUE);
-        if(input.reason()!=null && !input.reason().isNull()) text(input.reason(),Integer.MAX_VALUE);
-        int expected=version(input.expectedVersion());
-        var locked=lock(subject,sessionId);
-        if(locked.version()!=expected) throw conflict(locked.version(),"VERSION_MISMATCH");
-        throw new ApiProblem(HttpStatus.CONFLICT,"POLICY_UNRESOLVED","신호 검토 결정과 측정 결과 계약을 먼저 확정해야 합니다.",Map.of("currentVersion",locked.version(),"policyResolved",false,
-                "blockers",List.of("BASELINE_REVIEW_DECISIONS_UNRESOLVED","BASELINE_RESULT_SCHEMA_UNRESOLVED")));
     }
 
     static String resource(long sessionId) {return "allowed-devices-"+sessionId;}

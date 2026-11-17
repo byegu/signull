@@ -192,6 +192,7 @@ flowchart TD
 | 센서 위치 지정 | 설치 좌표·높이 수동 기록 (FR-D03) | 영상·스캔에 찍힌 센서 받침 시트(AprilTag)로 위치 자동 채움 (S15P31B104-133) |
 | 영상 분석 기술 | OpenCV, Ultralytics, Roboflow | SAM 3, MapAnything, OpenCV (`ai/layout-api`) |
 | LiDAR | 3D 공간 재구성은 제외 범위 | LiDAR 스캔 파일(room.json) 가져오기를 보조 링크로 제공. 재구성은 하지 않음 |
+| 기준선 | 빈 고사실·수거 후 기준선 2회 측정과 검토 (FR-E) | 서비스 서버의 기준선 측정·조회·검토 API와 준비 완료 조건을 삭제 (S15P31B104-223). 허용 기기 관리는 유지 |
 
 처리 방식·모델 설정·측정값: [`ai/layout-api/README.md`](../ai/layout-api/README.md)
 

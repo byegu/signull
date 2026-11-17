@@ -158,20 +158,17 @@ class SensorApiIntegrationTest {
         jdbc.update("UPDATE exam_period SET status='PREPARING' WHERE period_id=1");jdbc.update("UPDATE exam SET status='RUNNING' WHERE exam_id=1");
         code(call(HttpMethod.PUT,"/api/v1/sensors/1/placement",save("4",1,1,1,true),org),409,"SESSION_STATE_CONFLICT");
     }
-    @Test void preparationSnapshotOrBaselineIsPreservedUntilRePreparationPolicyExists() {
-        for(var column:List.of("config_snapshot","baseline_json")) {
-            jdbc.execute("UPDATE exam_room_session SET "+column+"='{\"keep\":true}' WHERE session_id=1");
-            code(call(HttpMethod.PUT,"/api/v1/sensors/1/placement",save("2",1,1,1,true),org),409,"SESSION_STATE_CONFLICT");
-            assertThat(jdbc.queryForObject("SELECT "+column+"->>'keep' FROM exam_room_session WHERE session_id=1",String.class)).isEqualTo("true");
-            jdbc.execute("UPDATE exam_room_session SET "+column+"=NULL WHERE session_id=1");
-        }
+    @Test void preparationSnapshotIsPreservedUntilRePreparation() {
+        jdbc.execute("UPDATE exam_room_session SET config_snapshot='{\"keep\":true}' WHERE session_id=1");
+        code(call(HttpMethod.PUT,"/api/v1/sensors/1/placement",save("2",1,1,1,true),org),409,"SESSION_STATE_CONFLICT");
+        assertThat(jdbc.queryForObject("SELECT config_snapshot->>'keep' FROM exam_room_session WHERE session_id=1",String.class)).isEqualTo("true");
     }
     @Test void endedSnapshotAndDraftEnabledAreNotSessionExclusionOrReadiness() {
-        jdbc.execute("UPDATE exam_room_session SET state='ENDED',config_snapshot='{\"keep\":true}',baseline_json='{\"valid\":true}' WHERE session_id=1");
+        jdbc.execute("UPDATE exam_room_session SET state='ENDED',config_snapshot='{\"keep\":true}' WHERE session_id=1");
         var input=save("1",1,1,1,false);((Map<String,Object>)input.get("placement")).put("reason","설치 초안 확인 중");
         var result=call(HttpMethod.PUT,"/api/v1/sensors/1/placement",input,org);ok(result);
         assertThat(result.getBody().path("data").path("placement").path("enabled").asBoolean()).isFalse();
-        assertThat(jdbc.queryForObject("SELECT baseline_json->>'valid' FROM exam_room_session WHERE session_id=1",String.class)).isEqualTo("true");
+        assertThat(jdbc.queryForObject("SELECT config_snapshot->>'keep' FROM exam_room_session WHERE session_id=1",String.class)).isEqualTo("true");
         assertThat(jdbc.queryForObject("SELECT version FROM exam_room_session WHERE session_id=1",Integer.class)).isZero();
         // 제외 경로는 입력·권한 경계까지만 열렸으며 설치 초안 저장과 여전히 독립적입니다.
         code(call(HttpMethod.POST,"/api/v1/sessions/1/sensor-exclusions",Map.of("nodeId","1"),org),400,"INVALID_REQUEST");

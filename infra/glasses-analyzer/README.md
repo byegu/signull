@@ -159,9 +159,15 @@ docker compose logs --tail=100 -f glasses-analyzer
 cd /srv/signull/dev
 docker compose stop glasses-analyzer        # 탐지만 즉시 중단. 원본 저장(sensor-bridge→api)은 계속
 # 모델 롤백: .env 의 GLASSPIPE_DETECT_BUNDLE_ID·_SHA256 을 직전 값으로 고친 뒤(직전 값은 주석으로 남겨 두기)
-docker compose up -d glasses-analyzer       # 환경변수가 바뀌어 컨테이너가 다시 만들어집니다
+COMPOSE_PROFILES=mqtt,glasses docker compose up -d --no-deps glasses-analyzer   # 환경변수가 바뀌어 컨테이너가 다시 만들어집니다
 docker compose logs --tail=50 glasses-analyzer
 ```
+
+- 분석기를 **다시 만드는**(`up`·`build`) 명령은 프로필을 켜야 합니다. 서버 `.env`에는 `COMPOSE_PROFILES`가 없고 deploy.sh가 배포 때만
+  넘기므로, 그냥 `docker compose up -d glasses-analyzer`는 분석기가 의존하는 `mosquitto`(프로필 `mqtt`)를 못 찾아
+  `No such service: mosquitto`로 실패하고 컨테이너는 이전 설정 그대로 남습니다. `--no-deps`는 브로커를 다시 만들지 않게 합니다.
+  `sudo`로 실행하면 앞의 환경변수가 넘어가지 않으므로 `sudo env COMPOSE_PROFILES=mqtt,glasses docker compose ...`로 씁니다.
+  `ps`·`exec`·`logs`·`stop`·`rm`은 이미 있는 컨테이너를 다루므로 프로필 없이 됩니다.
 
 - 코드 롤백은 기존 정책대로 되돌림 커밋 머지 → 재배포입니다.
 - 완전히 끄려면 `.env`에서 `GLASSPIPE_DETECT_BUNDLE_ID` 줄을 지웁니다. 다음 배포에서 컨테이너가 제거됩니다
