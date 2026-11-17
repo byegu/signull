@@ -343,6 +343,8 @@ class LifecycleApiIntegrationTest {
     void concurrentReprepareRequestsOnlyResetOnceAndRejectStart() throws Exception {
         prepare(1);
         prepare(2);
+        // 준비 증거(30초)를 지나게 해 시작 요청이 재준비보다 먼저 잠금을 잡아도 PREPARATION_INCOMPLETE 로 막히게 한다
+        clock.advance(31);
         int version = session(1).path("version").asInt();
         var gate = new java.util.concurrent.CountDownLatch(1);
         try (var pool = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
