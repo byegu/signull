@@ -26,15 +26,17 @@ argument-hint: "[init|next|finish] (비우면 처음 세팅부터, 이미 진행
 
 1. 코드: `git status --short`, 현재 브랜치·HEAD 를 확인한다. `infra/sensor-forwarder/lab_run.py`·`lab_check.py` 가 없으면
    `feature/S15P31B104-213-lab-run-logs` 브랜치(또는 병합된 develop)로 맞출지 사람에게 묻는다. 사용자 변경을 덮어쓰지 않는다.
-2. 서버 배포: 운영 로그 MR 이 develop 에 병합·dev 배포됐는지 사람에게 묻는다(AI는 GitLab 에 직접 접근하지 않는다).
+2. 서버 준비: `docs/problem/README.md` 의 "측정 당일 서버 담당 요청" 명령·SQL 을 서버 담당에게 한 번에 요청하고 결과를 받는다
+   (시연 모드, 분석기 토큰, 방화벽 허용 대역, 번들, 센서 enabled, 고사실 21 세션 하나, layoutVersion). 최신 develop 이 dev 에 배포됐는지도 묻는다.
    안 됐으면 서버 쪽 성능 값(`event_sent`·`gateway_summary`)이 안 나온다는 점을 알리고 진행 여부를 묻는다.
 3. 측정 폴더: `python3 infra/sensor-forwarder/lab_run.py init`(계획을 바꿨으면 `--plan <파일>`).
 4. 핫스팟: `make -C Iot hotspot` 실행.
 5. 사전 점검: `lab_run.py check`(preflight). FAIL 별 처리:
    - **P1 구버전 설치**: 동의를 받고 `powershell.exe -ExecutionPolicy Bypass -File "$(wslpath -w infra/sensor-forwarder/install.ps1)"` → 다시 check.
-   - **P5 브로커 8883**: 사람에게 노트북 인터넷을 휴대폰 테더링으로 바꿔 달라고 하고 다시 check.
-     열리면 "현장 망 차단", 그래도 막히면 "서버 보안 그룹·브로커 문제(서버 담당)" 로 정리해 알린다.
+   - **P5 브로커 8883**: 서버 방화벽이 허용 대역(기본 14.50.47.0/24) 밖의 8883 을 버린다(`docs/problem/LR-01`).
+     사람에게 이 망의 공인 IP 를 확인해 서버 담당에게 허용 대역 추가를 요청하게 한다. 테더링은 대역 밖이라 시험이 되지 않는다.
      해결이 안 되면 **노트북 기록만 측정**(이후 server 단계 `skip`, G7·G8·M1–M3 SKIP)할지 사람이 정한다.
+   - **P9 시계 차이**: 사람에게 관리자 PowerShell 에서 `w32tm /resync` 를 요청하고 다시 check.
    - **P6 핫스팟**: `make -C Iot hotspot` 다시, 그래도 Off 면 Windows 설정에서 켜 달라고 요청.
    - 그 밖의 FAIL 은 `fix` 를 그대로 보여 주고 요청한다.
 6. 창·센서: `next` 의 `human` 을 요청(창 열기·고사실 선택·센서 전원) → 1분 뒤 `lab_run.py check`(sensors).

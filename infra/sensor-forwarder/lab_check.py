@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import calendar
 import csv
+import email.utils
 import glob
 import json
 import math
@@ -167,23 +168,28 @@ def preflight(rep: Report, a) -> None:
             f"{n}대: {', '.join(f'{v}({k})' for k, v in (cfg.get('nodes') or {}).items())}",
             "웹 센서·구역 지정에서 사용 센서 확인(창이 10 s 마다 서버 목록을 받음)")
     # API 응답: /api/v1/health 는 인증이 필요해 401 + AUTH_REQUIRED 면 API 가 살아 있는 것
+    server_date = None
     try:
-        urllib.request.urlopen(svc.rstrip("/") + "/api/v1/health", timeout=8)
+        with urllib.request.urlopen(svc.rstrip("/") + "/api/v1/health", timeout=8) as r:
+            server_date = r.headers.get("Date")
         rep.add("P4", PASS, "서비스 API 응답", "200")
     except urllib.error.HTTPError as e:
+        server_date = e.headers.get("Date") if e.headers else None
         body = e.read(400).decode("utf-8", "replace")
         ok = e.code == 401 and "AUTH_REQUIRED" in body
         rep.add("P4", PASS if ok else FAIL, "서비스 API 응답", f"HTTP {e.code}" + (" (인증 필요 = API 살아 있음)" if ok else ""),
                 "502/504 면 서버 api 컨테이너 확인(팀 서버 담당)")
     except (urllib.error.URLError, OSError, ValueError) as e:
         rep.add("P4", FAIL, "서비스 API 응답", e.__class__.__name__, "노트북 인터넷 연결 확인")
+    clock(rep, server_date, time.time())
     host = re.sub(r"^https?://", "", svc).split("/")[0].split(":")[0]
     try:
         socket.create_connection((host, a.broker_port), timeout=6).close()
         rep.add("P5", PASS, f"브로커 포트 {host}:{a.broker_port} TCP 연결", "브로커 주소=서비스 호스트 가정(발급 응답 host 가 다르면 무효)")
     except OSError as e:
         rep.add("P5", FAIL, f"브로커 포트 {host}:{a.broker_port} TCP 연결", e.__class__.__name__ + " (443·8443 은 따로 확인)",
-                "노트북 인터넷을 휴대폰 테더링으로 바꿔 다시 실행 — 그때 열리면 현장 망 차단, 그래도 막히면 서버 보안 그룹·브로커(서버 담당)")
+                "서버 방화벽이 8883 을 허용 대역(docs/infra-setup.md signull-mqtt-firewall, 기본 14.50.47.0/24) 밖에서 DROP 함 — "
+                "이 망의 공인 IP 를 서버 담당에게 알려 허용 대역에 추가(테더링은 대역 밖이라 막힘, docs/problem/LR-01)")
     hs = powershell(HOTSPOT_PS)
     if hs is None:
         rep.add("P6", SKIP, "모바일 핫스팟 켜짐", "powershell.exe 없음(WSL 아님)")
@@ -453,6 +459,19 @@ def server(rep: Report, a) -> None:
     rep.add("S9", PASS if rooms else WARN, "분석 고사실 시작(room_started)",
             ", ".join(f"{e.get('room_session_id')} fpmap={e.get('fpmap_id')}" for e in rooms[-3:]) or "구간 안에 없음",
             "시험 세션이 시작되어야 분석 대상이 됨(감독관 웹에서 교시 시작)")
+    ctx = [e for e in ev if e.get("event") == "context_changed"]
+    if ctx:
+        n = ctx[-1].get("rooms") or 0
+        rep.add("S13", PASS if n else FAIL, "분석기 분석 대상 고사실 ≥ 1(context_changed)",
+                f"rooms={n} sessions={ctx[-1].get('room_session_ids')}",
+                "서버 .env SIGNULL_DEMO_OPEN=true 후 api 재시작, 또는 교시 시작(docs/problem/LR-02)")
+    else:
+        rep.add("S13", INFO, "분석기 분석 대상 고사실(context_changed)", "구간 안 변화 없음(분석기 시작 시점 로그부터 받으면 판정)")
+    auth = [e for e in ev if e.get("event") in ("sink_auth_failed", "context_poll_failed") and "401" in str(e.get("reason"))]
+    dropped = [e for e in ev if e.get("event") == "sink_event_dropped"]
+    rep.add("S14", FAIL if auth else WARN if dropped else PASS, "분석기 → API 인증·사건 전달(401·버림 없음)",
+            (f"401 {len(auth)}건" if auth else "") + (f" 버림 {len(dropped)}건 {dropped[-1].get('reason')}" if dropped else "") or "0",
+            "401=분석기 토큰이 CONTROL_SERVICE_TOKEN 과 다름(.env GLASSES_ANALYZER_API_TOKEN 제거, docs/problem/LR-04)")
     alerts = [e for e in ev if e.get("event") == "alert"]
     rep.facts["alerts"] = [{k: e.get(k) for k in ("ts", "kind", "track_id", "room_session_id")} for e in alerts[-10:]]
     rep.add("S10", INFO, "분석 경보(alert) 수", str(len(alerts)))
@@ -473,6 +492,22 @@ def server(rep: Report, a) -> None:
                 json.dumps(bad) if bad else json.dumps(last) or "구간 안 전이 없음(계속 같은 상태)")
         rep.add("S12", WARN if unknown else PASS, "미등록 센서 보고 없음", ", ".join(sorted(unknown)) or "0",
                 "provision-lab-sensors.sql 로 고사실에 센서 등록")
+
+
+def clock(rep: Report, server_date: str | None, now: float) -> None:
+    """P9 노트북·서버 시계 차이(Date 헤더, 1초 단위). +5 s 넘게 빠르면 heartbeat 400, 120 s 넘게 늦으면 분석기가 전부 버림(LR-14)."""
+    if not server_date:
+        rep.add("P9", SKIP, "노트북·서버 시계 차이", "서버 Date 헤더 없음")
+        return
+    try:
+        srv = email.utils.parsedate_to_datetime(server_date).timestamp()
+    except (TypeError, ValueError):
+        rep.add("P9", SKIP, "노트북·서버 시계 차이", f"Date 해석 실패 {server_date!r}")
+        return
+    d = now - srv   # +: 노트북이 빠름
+    st = PASS if abs(d) <= 2 else WARN if abs(d) <= 5 else FAIL
+    rep.add("P9", st, "노트북·서버 시계 차이 ≤ 2 s", f"노트북이 {d:+.1f} s (Date 헤더는 1 s 단위)",
+            "관리자 PowerShell 에서 w32tm /resync (빠르면 heartbeat 400, 120 s 넘게 늦으면 분석기가 관측을 버림)")
 
 
 # ------------------------------------------------------------------ G: 측정 뒤 결과 검증(구간별)

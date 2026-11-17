@@ -28,7 +28,7 @@
 | # | 항목 | 확인 방법 | 기대 결과 | 2026-11-16 상태 |
 |---|---|---|---|---|
 | 0-1 | MR !168(NAMEPAT) → 운영 로그 MR 순서로 develop 병합·dev 배포 | GitLab 파이프라인 deploy-dev 성공(사람) | 서버 분석기 로그에 `gateway_summary` 이벤트가 나옴(4절) | 운영 로그 MR 미생성(브랜치 push 만) |
-| 0-2 | **브로커 포트 8883 이 노트북에서 열림** | `python3 infra/sensor-forwarder/lab_check.py preflight` 의 **P5** | PASS | **FAIL** — 이 노트북 망에서 8883·1883 시간 초과(443·8443 은 열림). 휴대폰 테더링으로 다시 확인해 망 차단인지 서버 보안 그룹·브로커 문제인지 가르고 서버 담당에 전달 |
+| 0-2 | **브로커 포트 8883 이 노트북에서 열림** | `python3 infra/sensor-forwarder/lab_check.py preflight` 의 **P5** | PASS | **FAIL** — 이 노트북 망에서 8883·1883 시간 초과(443·8443 은 열림). 원인 후보: 서버 방화벽이 14.50.47.0/24 밖을 DROP([LR-01](problem/LR-01-broker-firewall.md)) — 실험실 공인 IP 를 허용 대역에 추가 요청(테더링은 대역 밖) |
 | 0-3 | 노트북 설치본을 새 버전으로 | `powershell.exe -ExecutionPolicy Bypass -File "$(wslpath -w infra/sensor-forwarder/install.ps1)"` 뒤 preflight **P1** | PASS | FAIL(구버전 설치) |
 | 0-4 | 서버 요약 로그 주기 단축(선택) | 서버 `.env` 에 `GLASSPIPE_STATUS_LOG_S=15` → `docker compose up -d glasses-analyzer`(서버 담당) | 4절 로그에 15 s 마다 `gateway_summary` | 미적용 |
 | 0-5 | 실험용 고사실·센서 등록, 감독관 배정 | preflight **P2·P3** + 웹 센서·구역 지정(사람) | roomId 확인, 사용 센서 ≥ 4 | roomId 21, B1·B2·B4·B5 |
@@ -49,6 +49,7 @@
 | P5 | 브로커 8883 TCP 연결 | 0-2 |
 | P6 | 핫스팟 `hotspot=On` | `make -C Iot hotspot` |
 | P7 | UDP 7777 이 비어 있음(창 켠 뒤에는 pythonw 면 INFO) | win_relay·net-relay·make live 종료 |
+| P9 | 노트북·서버 시계 차이 ≤ 2 s(5 s 초과 FAIL) | 관리자 PowerShell `w32tm /resync` ([LR-14](problem/LR-14-clock.md)) |
 | P8 | 디스크 여유 ≥ 10 GB(기록 약 0.7 GB/시간) | 오래된 기록을 옮김(삭제 전 백업) |
 
 ## 2. 창 켜기·센서 연결 (켠 뒤 2분 안)
@@ -93,6 +94,8 @@
 | S8 | 분석기 구성요소 모두 준비(`status.components`) | 번들·맵 설정(서버 담당) |
 | S9 | `room_started`(분석 고사실 시작) | 교시 시작 |
 | S10 | 경보(alert) 수 — 정보 | — |
+| S13 | 분석기 분석 대상 고사실 ≥ 1(`context_changed`) | 서버 `SIGNULL_DEMO_OPEN=true`([LR-02](problem/LR-02-demo-mode.md)) |
+| S14 | 분석기 → API 401·사건 버림 없음 | 분석기 토큰 = `CONTROL_SERVICE_TOKEN`([LR-04](problem/LR-04-analyzer-token.md)) |
 | S11·S12 | API 센서 마지막 전이 ONLINE, 미등록 센서 없음 | `provision-lab-sensors.sql` |
 
 ## 4. 서버 로그 받는 명령 (서버 담당·SSH 가능한 사람)

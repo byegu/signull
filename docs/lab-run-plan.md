@@ -15,12 +15,13 @@ AI는 [`lab_run.py`](../infra/sensor-forwarder/lab_run.py)가 알려 주는 "다
 
 | ID | 상태 | 해결 | 담당 |
 |---|---|---|---|
-| P5 | **브로커 8883 시간 초과**(443·8443 은 열림) | 휴대폰 테더링으로 다시 점검 → 열리면 현장 망 차단, 막히면 서버 보안 그룹·브로커 | 사람 → 서버 담당 |
+| P5 | **브로커 8883 시간 초과**(443·8443 은 열림) — 서버 방화벽이 14.50.47.0/24 밖을 DROP([LR-01](problem/LR-01-broker-firewall.md)) | 실험실 공인 IP 를 허용 대역에 추가(테더링은 대역 밖) | 사람 → 서버 담당 |
 | P1 | 노트북 설치본이 구버전(운영 로그 없음) | `powershell.exe -ExecutionPolicy Bypass -File "$(wslpath -w infra/sensor-forwarder/install.ps1)"` | AI 실행 가능 |
 | P6 | 핫스팟 꺼짐 | `make -C Iot hotspot`(당일 현장에서) | AI 실행 가능 |
 | 0-1 | 운영 로그 MR 이 develop 에 없음 → 서버 분석기에 `event_sent`·`gateway_summary` 없음 | MR 생성·리뷰·병합·dev 배포 | 사람 |
 | D-01 | 연구실 맵 `lab-grid4-20261113` 의 room_id·seatId 가 실제 고사실과 안 맞아 자리가 `UNAVAILABLE` 로 나올 수 있음 | 맵을 고사실·seatId 로 옮긴 맵을 서버에 두거나, 이번엔 M2(자리) 값을 참고만 | 사람 결정 |
 
+그 밖의 측정 전 문제와 서버 담당 요청 목록은 [`docs/problem/`](problem/README.md)에 있습니다.
 8883 이 끝내 막히면 **노트북 기록만으로 측정**(서버 단계 `skip`, G7·G8·M1–M3 SKIP)할지 사람이 정합니다.
 노트북 기록(records)은 그대로 쌓이므로 나중에 재생으로 분석기에 넣을 수 있습니다.
 
