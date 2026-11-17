@@ -22,6 +22,9 @@ import org.springframework.transaction.annotation.Transactional;
  * 받는 세션 집합과 같습니다. 읽기만 하고 상태를 바꾸지 않습니다.
  * <p>센서는 세션 구성 스냅샷({@code config_snapshot.sensors}, READY 진입 때 {@code PreparationEvidenceService}가 저장)을 우선 쓰고,
  * 스냅샷에 센서 배열이 없을 때만 현재 {@code sensor_node}의 고사실 배치로 대신합니다.
+ * <p>배치 버전도 같은 규칙입니다. 스냅샷의 {@code layoutVersion}(READY 시점에 고정된 값)을 우선 쓰고, 스냅샷에 정수 값이 없으면
+ * (시연 모드로 고른 PREPARING 세션, 교시 되돌리기 후 세션 등) 현재 {@code exam_room.layout_version}을 돌려줍니다.
+ * 분석기는 이 값이 null이면 자리 판정을 하지 않습니다.
  * <p>주의: 서비스 토큰은 기관 구분이 없는 기존 내부 키라 전 기관의 활성 고사실을 돌려줍니다(다른 내부 API와 같은 범위).
  */
 @Service
@@ -36,8 +39,9 @@ public class ActiveRoomsService {
     /** 시연 모드의 고사실별 세션 하나. 결과는 기본과 같이 sessionId 오름차순 */
     private static final String DEMO_SESSIONS = """
             SELECT * FROM (SELECT DISTINCT ON (s.exam_room_id) s.session_id, s.exam_room_id, s.state, s.data_kind,
-                   s.config_snapshot::text AS snapshot, s.started_at
-            FROM exam_room_session s JOIN exam_period ep ON ep.period_id=s.period_id JOIN exam e ON e.exam_id=ep.exam_id
+                   s.config_snapshot::text AS snapshot, s.started_at, r.layout_version AS room_layout_version
+            FROM exam_room_session s JOIN exam_room r ON r.exam_room_id=s.exam_room_id
+                 JOIN exam_period ep ON ep.period_id=s.period_id JOIN exam e ON e.exam_id=ep.exam_id
             ORDER BY s.exam_room_id, s.state IN ('STARTING','RUNNING','STOPPING') DESC, s.state<>'ENDED' DESC,
                      abs(e.exam_date - CURRENT_DATE), ep.period_no, s.session_id) picked ORDER BY session_id""";
 
@@ -57,7 +61,7 @@ public class ActiveRoomsService {
      * @param roomId 고사실 ID
      * @param state STARTING / RUNNING / STOPPING
      * @param dataKind LIVE / REPLAY / SYNTHETIC
-     * @param layoutVersion 스냅샷의 배치 버전. 스냅샷에 없으면 null
+     * @param layoutVersion 스냅샷의 배치 버전. 스냅샷에 없으면 현재 고사실 배치 버전({@code exam_room.layout_version})
      * @param sensors nodeUid 오름차순 센서
      * @param startedAt 시작 시각(ISO-8601). 아직 없으면 null
      */
@@ -77,16 +81,19 @@ public class ActiveRoomsService {
     @Transactional(readOnly = true)
     public ActiveRooms list() {
         var rows = jdbc.sql(demoOpen ? DEMO_SESSIONS : """
-                SELECT session_id, exam_room_id, state, data_kind, config_snapshot::text AS snapshot, started_at
-                FROM exam_room_session WHERE state IN ('STARTING','RUNNING','STOPPING') ORDER BY session_id""")
+                SELECT s.session_id, s.exam_room_id, s.state, s.data_kind, s.config_snapshot::text AS snapshot, s.started_at,
+                       r.layout_version AS room_layout_version
+                FROM exam_room_session s JOIN exam_room r ON r.exam_room_id=s.exam_room_id
+                WHERE s.state IN ('STARTING','RUNNING','STOPPING') ORDER BY s.session_id""")
                 .query((r, n) -> new Row(r.getLong("session_id"), r.getLong("exam_room_id"), r.getString("state"), r.getString("data_kind"),
-                        r.getString("snapshot"), r.getObject("started_at", OffsetDateTime.class)))
+                        r.getString("snapshot"), r.getObject("started_at", OffsetDateTime.class), r.getInt("room_layout_version")))
                 .list();
         var rooms = new ArrayList<Room>();
         for (Row row : rows) {
             JsonNode snapshot = read(row.snapshot());
             JsonNode layout = snapshot.path("layoutVersion");
-            Integer layoutVersion = layout.isIntegralNumber() && layout.canConvertToInt() ? layout.intValue() : null;
+            // 스냅샷 값(READY 시점 고정)이 우선, 없으면 현재 고사실 배치 버전(센서와 같은 규칙)
+            int layoutVersion = layout.isIntegralNumber() && layout.canConvertToInt() ? layout.intValue() : row.roomLayoutVersion();
             JsonNode snapshotSensors = snapshot.path("sensors");
             List<Sensor> sensors = snapshotSensors.isArray() ? fromSnapshot(snapshotSensors) : fromRoom(row.roomId());
             rooms.add(new Room(Long.toString(row.sessionId()), Long.toString(row.roomId()), row.state(), row.dataKind(), layoutVersion, sensors,
@@ -127,5 +134,5 @@ public class ActiveRoomsService {
         if (value == null) return json.createObjectNode();
         try { return json.readTree(value); } catch (JsonProcessingException e) { throw new IllegalStateException("Invalid stored config_snapshot", e); }
     }
-    private record Row(long sessionId, long roomId, String state, String dataKind, String snapshot, OffsetDateTime startedAt) { }
+    private record Row(long sessionId, long roomId, String state, String dataKind, String snapshot, OffsetDateTime startedAt, int roomLayoutVersion) { }
 }

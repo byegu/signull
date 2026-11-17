@@ -68,6 +68,8 @@ class DemoOpenIntegrationTest {
         var data=rooms.getBody().path("data").path("rooms");
         assertThat(data.findValuesAsText("sessionId")).as("고사실마다 하나: 진행 중 → 끝나지 않은 → 끝난 세션").containsExactly("12","13","14");
         assertThat(data.findValuesAsText("state")).containsExactly("PREPARING","ENDED","RUNNING");
+        assertThat(data.get(0).path("layoutVersion").isInt()).as("스냅샷 없는 PREPARING 세션도 현재 배치 버전을 받음").isTrue();
+        assertThat(data.findValues("layoutVersion")).extracting(JsonNode::asInt).containsExactly(1,1,1);
 
         var created=call(HttpMethod.PUT,"/internal/v1/sessions/12/events/trk-demo",event("27"),KEY);
         code(created,200);

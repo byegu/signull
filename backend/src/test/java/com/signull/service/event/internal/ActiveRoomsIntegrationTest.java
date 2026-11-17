@@ -40,7 +40,8 @@ class ActiveRoomsIntegrationTest {
         jdbc.execute("TRUNCATE organization RESTART IDENTITY CASCADE");
         jdbc.execute("INSERT INTO organization(organization_id,name,login_id,password_hash) VALUES (1,'기관1','one','unused'),(2,'기관2','two','unused')");
         jdbc.execute("INSERT INTO exam(exam_id,organization_id,name,exam_date,status) VALUES (1,1,'시험','2026-11-20','RUNNING'),(2,2,'다른 시험','2026-11-20','RUNNING')");
-        jdbc.execute("INSERT INTO exam_room(exam_room_id,organization_id,name,layout_json) VALUES (27,1,'101호','{}'),(28,1,'102호','{}'),(29,1,'103호','{}'),(30,1,'104호','{}'),(31,1,'105호','{}'),(40,2,'외부','{}')");
+        // 고사실 27의 현재 배치 버전(7)은 스냅샷(3)과 다르다(스냅샷 우선). 28은 스냅샷에 배치 버전이 없어 현재 값(5)을 쓴다
+        jdbc.execute("INSERT INTO exam_room(exam_room_id,organization_id,name,layout_json,layout_version) VALUES (27,1,'101호','{}',7),(28,1,'102호','{}',5),(29,1,'103호','{}',0),(30,1,'104호','{}',0),(31,1,'105호','{}',0),(40,2,'외부','{}',0)");
         jdbc.execute("INSERT INTO exam_period(period_id,exam_id,period_no,name,scheduled_start,scheduled_end,status) VALUES (1,1,1,'1교시',now(),now()+interval '1 hour','RUNNING'),(2,2,1,'1교시',now(),now()+interval '1 hour','RUNNING')");
         // 고사실 27의 현재 배치에는 스냅샷과 다른 센서도 있다(스냅샷이 우선)
         jdbc.execute("""
@@ -72,12 +73,13 @@ class ActiveRoomsIntegrationTest {
         assertThat(running.path("roomId").asText()).isEqualTo("27");
         assertThat(running.path("state").asText()).isEqualTo("RUNNING");
         assertThat(running.path("dataKind").asText()).isEqualTo("LIVE");
-        assertThat(running.path("layoutVersion").asInt()).isEqualTo(3);
+        assertThat(running.path("layoutVersion").asInt()).as("스냅샷 배치 버전 우선(현재 7)").isEqualTo(3);
         assertThat(running.path("startedAt").asText()).isEqualTo("2026-11-01T01:00:00Z");
         assertThat(running.path("sensors").toString()).as("스냅샷 우선, nodeUid 정렬").isEqualTo("[{\"nodeUid\":\"OBS-A01\",\"enabled\":true},{\"nodeUid\":\"OBS-A02\",\"enabled\":true}]");
 
         var starting=data.path("rooms").get(1);
-        assertThat(starting.path("layoutVersion").isNull()).isTrue();
+        assertThat(starting.path("layoutVersion").isInt()).isTrue();
+        assertThat(starting.path("layoutVersion").asInt()).as("스냅샷에 배치 버전 없음 → 현재 exam_room.layout_version").isEqualTo(5);
         assertThat(starting.path("startedAt").isNull()).isTrue();
         assertThat(starting.path("sensors").toString()).as("스냅샷에 센서 없음 → 현재 배치")
                 .isEqualTo("[{\"nodeUid\":\"OBS-B01\",\"enabled\":false},{\"nodeUid\":\"OBS-B02\",\"enabled\":true},{\"nodeUid\":\"OBS-B03\",\"enabled\":false}]");
