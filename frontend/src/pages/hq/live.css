@@ -65,8 +65,6 @@
 .hq-live-timeline li { display: flex; gap: 12px; padding: 10px 0; line-height: 1.8; border-top: 1px solid var(--line); }
 .hq-live-timeline time { color: var(--muted); flex-shrink: 0; }
 .hq-live-timeline span { min-width: 0; overflow-wrap: anywhere; }
-.hq-live-observation { min-height: 390px; }
-.hq-live-observation .hq-live-soft { margin-top: 28px; background: #f7f9f8; }
 .hq-live-ended { margin: 0; background: #f4f1e9; border-radius: 8px; padding: 14px 18px; font-size: 13px; line-height: 1.8; }
 .hq-live-incidents { padding: 16px 18px; display: flex; flex-direction: column; gap: 4px; }
 .hq-live-incidents h2 { font-size: 14px; margin: 0 0 6px; }
