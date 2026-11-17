@@ -42,6 +42,8 @@ export interface HqView {
   /** 지금 교시가 시작됐다(시작 중·진행 중·종료 중) */
   live: boolean;
   ended: boolean;
+  /** 시험의 어느 교시라도 시작됐거나 끝났다. 개발 서버 시험용 "시험 시작 전으로 되돌리기" 버튼을 보인다 */
+  resettable: boolean;
   summaryLink: string;
   room(roomId: string): HqRoom;
   loadPlan(roomId: string): Promise<PlanRoom>;
@@ -70,6 +72,7 @@ export function HqViewProvider({ children }: { children: ReactNode }) {
 const SEVERITY = { INFO: 'info', SUSPICIOUS: 'suspect', HIGH: 'high' } as const;
 const ACTION: Record<string, string> = { HQ_ACK: '시험장 본부 확인', HALLWAY_ACK: '복도 감독관 확인', PROCTOR_ACK: '고사실 감독관 확인', RELAY: '전달', FIELD_RESULT: '현장 확인 결과', CORRECTION: '정정' };
 const LIVE_PERIOD = new Set(['STARTING', 'RUNNING', 'STOPPING']);
+const NOT_STARTED = new Set(['PREPARING', 'READY']);
 const KST = 'Asia/Seoul';
 const hhmm = (iso: string) => new Intl.DateTimeFormat('en-GB', { timeZone: KST, hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(iso)).replace(/^24:/, '00:');
 const hhmmss = (iso: string) => new Intl.DateTimeFormat('en-GB', { timeZone: KST, hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(new Date(iso)).replace(/^24:/, '00:');
@@ -210,6 +213,7 @@ function ServerHqView({ organizationId, userKey, children }: { organizationId: s
       startable: period?.status === 'PREPARING' || period?.status === 'READY',
       live: !!period && LIVE_PERIOD.has(period.status),
       ended: period?.status === 'ENDED',
+      resettable: (exam?.periods ?? []).some((p) => p.inProgress || !NOT_STARTED.has(p.status)),
       summaryLink: period ? summaryLink(period.periodNo) : '/hq/reports',
       room: (roomId) => rooms.find((room) => room.roomId === roomId) ?? fallbackRoom,
       loadPlan: async (roomId) => {
