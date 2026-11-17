@@ -73,8 +73,8 @@ S15P31B104-213에서 최소 구현했습니다. 본문과 잠정값의 근거는
 
 | HTTP | 오류 코드 | 조건 |
 | --- | --- | --- |
-| 200 | — | 위 다섯 결과 모두. 새로 만들어도 201이 아니라 200입니다(01 §4.11의 "200 → 완료"에 맞춤) |
-| 400 | INVALID_REQUEST | sessionId 형식, 필드 누락·형식·허용값, `status`/`fieldResult` 포함, roomId 불일치, 시각 역전. `error.details.field`로 필드를 알립니다 |
+| 200 | — | 위 다섯 결과와 `SUPPRESSED_MANUAL`(아래 감독관 확인 사건, 확정 중일 때) 모두. 새로 만들어도 201이 아니라 200입니다(01 §4.11의 "200 → 완료"에 맞춤) |
+| 400 | INVALID_REQUEST | sessionId 형식, `manual-`로 시작하는 sourceEventId(확인 사건 전용), 필드 누락·형식·허용값, `status`/`fieldResult` 포함, roomId 불일치, 시각 역전. `error.details.field`로 필드를 알립니다 |
 | 401 | AUTH_REQUIRED | 토큰 없음·불일치·사용자 JWT |
 | 404 | RESOURCE_NOT_FOUND | 세션 없음 |
 | 409 | SESSION_STATE_CONFLICT | 세션이 `STARTING`/`RUNNING`/`STOPPING`이 아님(`details.reason=SESSION_NOT_ACTIVE`, `details.state`) |
@@ -85,6 +85,24 @@ S15P31B104-213에서 최소 구현했습니다. 본문과 잠정값의 근거는
 - 세션 경계: 시작 전(`PREPARING`/`READY`)·종료(`ENDED`) 세션은 새 사건과 기존 사건 갱신 모두 409로 거부합니다. 종료 직후 늦게 온 갱신을 받을지 결정 필요.
 - 404의 재시도: 01 §4.11은 404를 백오프 재시도 대상으로 두었으나 세션이 없는 경우에도 404이므로, 분석기 쪽 재시도 상한을 함께 정해야 합니다.
 - severity 대응(경보 ACTIVE=`SUSPICIOUS`)과 `analysis` 객체의 공개 범위는 잠정입니다. 조회 API는 아직 `analysis`를 노출하지 않습니다.
+
+## 감독관 확인 사건 (단축키 자리 확정)
+
+S15P31B104-229. 감독관이 실물(안경)을 직접 확인한 뒤 현장 노트북 프로그램에서 숫자 키를 눌러 자리 확정을 켜고 끕니다. 합성·목업이 아니라 감독관 확인 입력을 위한 별도 경로이며, 새 사건의 저장 행과 실시간 메시지는 분석 사건과 같습니다. 상태는 서버에만 둡니다.
+
+| 항목 | 현재 동작 |
+| --- | --- |
+| 경로·인증 | 토글 `POST /api/v1/rooms/{roomId}/manual-detections/{seatLabel}`(본문 없음), 상태 `GET /api/v1/rooms/{roomId}/manual-detections`. 감독관 JWT. 그 고사실에 배정된 `PROCTOR`·`HALLWAY`만(`ACTION_WRITE`), 기관·본부·미배정은 403 |
+| 세션 | 분석기가 받는 활성 고사실 목록(`/internal/v1/analysis/active-rooms`와 같은 규칙, 시연 모드 포함)에서 그 고사실 세션을 고릅니다. 없으면 409 `SESSION_STATE_CONFLICT`(`details.reason=NO_ACTIVE_SESSION`) |
+| 좌석 | 세션 구성 스냅샷 배치(없으면 현재 고사실 배치)의 `seats[].label`과 비교(대소문자·앞뒤 공백 무시). 없으면 404 `RESOURCE_NOT_FOUND`(`details.seatLabel`) |
+| 토글 | 세션의 확정 자리는 많아야 하나. 확정 없음 → 그 자리 확정·새 사건(`CONFIRMED`). 같은 자리 확정 중 → 확정 해제, 측정 모드(`CANCELLED`, 새 사건·알림 없음). 다른 자리 확정 중 → 그것을 풀고 이 자리로 새 사건(`SWITCHED`). 취소 뒤 다시 누르면 새 사건으로 다시 확정 |
+| 저장 | 새 사건: `source_event_id=manual-<n>-<seatId>`(n=세션의 확인 사건 순번), `signal_key=manual:<seatId>`, revision 1, `SUSPICIOUS`, `OPEN`, 관측 시각=서버 현재, `seatCandidates=[{seatId, seatLabel, score:1.0}]`, `message=null`. `analysis_json.analysis`에 `source=MANUAL`, `active`, `confirmedBy{operatorId, role}`, 풀 때 `releasedAt`·`releasedBy`. 풀 때는 이 분석 필드만 바꾸고 사건 `version`·`status`·SSE는 그대로입니다(조회 API는 `analysis`를 노출하지 않음). 즉 취소해도 이미 뜬 알림 사건은 남고 정리는 웹의 사건 처리로 합니다 |
+| 분석 사건 억제 | 확정 중(`active=true`)인 사건이 있는 동안 그 세션의 분석 콜백은 자리와 상관없이 저장·전달하지 않고 200 `SUPPRESSED_MANUAL`(`applied=false`, `eventId`는 확정 사건)로 답합니다. 확정 전에 만든 분석 사건의 갱신도 막습니다. 취소하면 다음 콜백부터 다시 받습니다(사용자 결정 2026-11-17). 두 경로는 세션별 `pg_advisory_xact_lock`으로 순서를 맞춥니다 |
+| 실시간 전달 | `CONFIRMED`·`SWITCHED`만 커밋 뒤 `EVENT_CREATED` |
+
+토글 응답 `data`: `outcome`, `eventId`(새 사건, 취소면 푼 사건), `sessionId`, `roomId`, `seatId`, `seatLabel`, `previousSeatLabel`(이번에 풀린 자리, 없으면 null), `activeSeatLabel`(처리 후 확정 자리, 측정 모드면 null), `delivered`. 상태 응답 `data`: `sessionId`, `roomId`, `activeSeatLabel`.
+
+주의: 토글은 멱등이 아닙니다. 응답을 받지 못한 요청을 자동으로 다시 보내지 않습니다(노트북은 401 재로그인 1회만).
 
 ## 구현 전에 맞출 기준
 
