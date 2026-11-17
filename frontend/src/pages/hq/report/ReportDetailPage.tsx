@@ -166,13 +166,14 @@ function ReportDetailView({ reportId }: { reportId: string }) {
 }
 
 /** 선택한 사건 하나. 평면도·후보 좌석·신호·처리 기록·메모를 버튼 없이 바로 보여 준다 */
-function IncidentPanel({ report, incident }: { report: ReportDetail; incident: ReportIncident }) {
+export function IncidentPanel({ report, incident }: { report: ReportDetail; incident: ReportIncident }) {
   const { room, layout } = report;
   const seatOf = (label: string) => layout.seats.find((s) => s.label === label);
   const candidateIds = new Set(incident.candidates.flatMap((c) => seatOf(c.seatLabel)?.seatId ?? []));
   const top = incident.candidates[0] && seatOf(incident.candidates[0].seatLabel);
   const hits: FloorHit[] = top ? [{ no: 1, xM: top.posXM, yM: top.posYM }] : [];
-  const hasFacts = incident.candidates.length > 0 || !!incident.signal;
+  // 평면도는 후보 좌석을 짚어 줄 때만 쓸모가 있다. 후보가 없으면 빈 배치도만 남으므로 숨긴다
+  const hasCandidates = incident.candidates.length > 0;
   return (
     <section className="card hq-report-incident hq-report-detail-mainarea" aria-labelledby="report-incident-title">
       <div className="hq-report-incident-top">
@@ -184,14 +185,14 @@ function IncidentPanel({ report, incident }: { report: ReportDetail; incident: R
         <h2 id="report-incident-title">{incident.title}</h2>
         <ResultBadge result={incident.result} />
       </div>
-      {/* 기록이 없는 칸은 '없어요'만 남으므로 아예 숨기고, 평면도만 남으면 한 칸으로 보여 준다 */}
-      <div className={`hq-report-detail-body${hasFacts ? '' : ' is-plan-only'}`}>
-        <figure>
+      {/* 기록이 없는 칸은 '없어요'만 남으므로 아예 숨긴다. 후보 좌석이 있으면 작은 평면도 옆에 막대로 보여 준다 */}
+      {(hasCandidates || incident.signal) && <div className={`hq-report-detail-body${hasCandidates ? '' : ' is-single-col'}`}>
+        {hasCandidates && <figure>
           <FloorPlan widthM={room.widthM} depthM={room.depthM} {...layoutPlanProps(layout)} seats={layout.seats} sensors={layout.sensors} alertSeatIds={candidateIds} hits={hits} compact />
-          <figcaption>{report.layoutNote ?? '사건 발생 당시 배치'}{incident.candidates.length === 0 && ' · 후보 좌석 기록 없음'}</figcaption>
-        </figure>
-        {hasFacts && <div className="hq-report-incident-facts">
-          {incident.candidates.length > 0 && <section>
+          <figcaption>{report.layoutNote ?? '사건 발생 당시 배치'}</figcaption>
+        </figure>}
+        <div className="hq-report-incident-facts">
+          {hasCandidates && <section>
             <h3>후보 좌석</h3>
             {incident.candidates.map((candidate, index) => (
               <div key={candidate.seatLabel} className="candidate-row">
@@ -206,8 +207,8 @@ function IncidentPanel({ report, incident }: { report: ReportDetail; incident: R
             <h3>신호</h3>
             <SignalInfo incident={incident} />
           </section>}
-        </div>}
-      </div>
+        </div>
+      </div>}
       <section className="hq-report-incident-steps">
         <h3>처리 기록</h3>
         {incident.steps.length === 0 ? <p className="muted">아직 처리 기록이 없어요.</p> : (
