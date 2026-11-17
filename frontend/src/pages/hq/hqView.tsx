@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { ExamPeriod, RoomCloud, RoomLayout } from '../../api';
 import {
-  acknowledgeEvent, eventActions, isRelay, loadHqOverview, roomCloud, roomEvents, roomView, sessionEvents, stopPeriod,
+  acknowledgeEvent, eventActions, isRelay, loadHqOverview, roomCloud, roomEvents, roomView, sessionEvents, startPeriod, stopPeriod,
   FIELD_RESULTS, RELAY_NOTE, type FieldResult, type HqEvent, type HqEventAction, type HqOverview, type HqPeriod,
 } from '../../api/hq';
 import { fromRoom04, hasServiceToken, sensorPlacements } from '../../api/service';
@@ -37,6 +37,10 @@ export interface HqView {
   periodSessionIds: string[];
   /** 지금 교시의 예정 시작 시각(ms). 시작 전 교시는 종료할 수 없다(서버 PERIOD_NOT_STARTED) */
   periodStartsAt: number | null;
+  /** 지금 교시가 시작 전(준비 중·준비 완료)이라 시험 시작을 누를 수 있다 */
+  startable: boolean;
+  /** 지금 교시가 시작됐다(시작 중·진행 중·종료 중) */
+  live: boolean;
   ended: boolean;
   summaryLink: string;
   room(roomId: string): HqRoom;
@@ -44,6 +48,7 @@ export interface HqView {
   deliver(incidentId: string): Promise<void>;
   redeliver(incidentId: string): Promise<void>;
   /** 교시 종료. 본부는 결과를 직접 기록하지 않고, 감독관이 보낸 현장 결과가 사건과 보고서에 들어간다 */
+  startPeriod(): Promise<void>;
   endPeriod(): Promise<void>;
 }
 
@@ -202,6 +207,8 @@ function ServerHqView({ organizationId, userKey, children }: { organizationId: s
       rooms, incidents,
       periodSessionIds: period?.sessions.map((s) => s.sessionId) ?? [],
       periodStartsAt: period ? Date.parse(period.scheduledStart) : null,
+      startable: period?.status === 'PREPARING' || period?.status === 'READY',
+      live: !!period && LIVE_PERIOD.has(period.status),
       ended: period?.status === 'ENDED',
       summaryLink: period ? summaryLink(period.periodNo) : '/hq/reports',
       room: (roomId) => rooms.find((room) => room.roomId === roomId) ?? fallbackRoom,
@@ -214,6 +221,7 @@ function ServerHqView({ organizationId, userKey, children }: { organizationId: s
       },
       deliver: (id) => act(() => acknowledgeEvent(id, organizationId, deliveryNote(id, false))),
       redeliver: (id) => act(() => acknowledgeEvent(id, organizationId, deliveryNote(id, true))),
+      startPeriod: () => act(async () => { if (!period) throw new Error('시작할 교시가 없어요'); await startPeriod(period.periodId); }),
       endPeriod: () => act(async () => { if (!period) throw new Error('종료할 교시가 없어요'); await stopPeriod(period.periodId); }),
     };
   }, [data, query.error, refresh, act, organizationId]);

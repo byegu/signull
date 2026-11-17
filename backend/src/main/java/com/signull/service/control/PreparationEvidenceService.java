@@ -156,6 +156,11 @@ public class PreparationEvidenceService {
         return jdbc.sql("SELECT * FROM exam_room_session WHERE session_id=:id").param("id", id)
                 .query((row, index) -> SessionView.fromRow(row, json.mapper())).single();
     }
+    /** 분석 서버 없이 바로 시작하는 세션의 확정 구성. READY 스냅샷과 같은 모양이며 준비 증거 없이 서비스가 고정했다는 표시를 남깁니다(S15P31B104-222). */
+    ObjectNode localSnapshot(LifecycleStore.Session session,LifecycleStore.Room room){
+        var config=configuration(session,room);
+        return config.deepCopy().put("schemaVersion",2).put("policyVersion","control-mvp-v1").put("configHash",json.hash(config)).put("frozenBy","SERVICE_WITHOUT_ANALYSIS");
+    }
     ObjectNode configuration(LifecycleStore.Session session,LifecycleStore.Room room){
         var config=json.object().put("dataKind",session.dataKind()).put("layoutVersion",room.layoutVersion());config.set("layout",room.layout());var nodes=config.putArray("sensors");
         jdbc.sql("SELECT sensor_node_id,node_uid,placement_json::text,capabilities_json::text,organization_id FROM sensor_node WHERE exam_room_id=:id ORDER BY sensor_node_id").param("id",room.id()).query((r,n)->{
