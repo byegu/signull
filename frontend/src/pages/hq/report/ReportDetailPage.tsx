@@ -58,6 +58,16 @@ function ReportDetailView({ reportId }: { reportId: string }) {
   const shownConditions = conditionRows.filter(([, value]) => value);
   const hasConditionsCard = shownConditions.length > 0 || hasUptime;
   const selected = report.incidents.find((i) => i.incidentId === selectedId) ?? report.incidents[0] ?? null;
+  // 목록 아래쪽 사건을 고르면 사건 칸이 화면 밖에 있을 수 있다(좁은 화면은 목록이 위). 그럴 때만 사건 칸으로 옮긴다
+  const selectIncident = (id: string) => {
+    setSelectedId(id);
+    requestAnimationFrame(() => {
+      const panel = document.querySelector('.hq-report-incident');
+      if (!panel) return;
+      const { top } = panel.getBoundingClientRect();
+      if (top < 0 || top > window.innerHeight * 0.6) panel.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    });
+  };
   const madeBy = report.revision
     ? `제${report.revision.revisionNo}판 · ${revisionTime(report)} 자동 생성`
     : report.authorName ? `작성 시험장 본부 ${report.authorName}` : '교시 종료 때 자동으로 만든 리포트';
@@ -127,13 +137,16 @@ function ReportDetailView({ reportId }: { reportId: string }) {
         {report.incidents.length > 0 && (
           <section className="card hq-report-incident-picker no-print" aria-labelledby="report-incident-picker-title">
             <h2 id="report-incident-picker-title">이 리포트의 사건 {report.incidents.length}건</h2>
-            {report.incidents.map((item) => (
-              <button key={item.incidentId} type="button" aria-pressed={item.incidentId === selected?.incidentId} onClick={() => setSelectedId(item.incidentId)}>
-                <span className="hq-report-picker-head"><KindBadge kind={item.kind} /> {incidentNo(item.no)} · {item.detectedAt}</span>
-                <b>{item.title}</b>
-                <small className={`hq-report-picker-result is-${item.result}`}>{resultLabel(item.result)}</small>
-              </button>
-            ))}
+            {/* 사건이 많아도 목록이 화면을 다 차지하지 않게 높이를 묶고 안에서 스크롤한다 */}
+            <div className="hq-report-picker-list">
+              {report.incidents.map((item) => (
+                <button key={item.incidentId} type="button" aria-pressed={item.incidentId === selected?.incidentId} onClick={() => selectIncident(item.incidentId)}>
+                  <span className="hq-report-picker-head"><KindBadge kind={item.kind} /> {incidentNo(item.no)} · {item.detectedAt}</span>
+                  <b>{item.title}</b>
+                  <small className={`hq-report-picker-result is-${item.result}`}>{resultLabel(item.result)}</small>
+                </button>
+              ))}
+            </div>
           </section>
         )}
 

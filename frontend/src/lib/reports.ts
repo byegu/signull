@@ -6,16 +6,39 @@ export interface ReportFilter {
   examName: string | null;
   periodNo: number | null;
   sort: ReportSort;
+  /** 고사실 이름 검색 (공백 무시, 대소문자 무시) */
+  query?: string;
+  /** 미처리 사건이 있는 리포트만 */
+  pendingOnly?: boolean;
 }
 
-/** D-02 목록 필터·정렬. 최신순은 날짜 → 교시 내림차순, 같으면 고사실 이름 내림차순(B → A) */
+/** 고사실 이름을 숫자까지 자연스럽게 비교한다 (제2고사실 < 제10고사실) */
+export const roomOrder = new Intl.Collator('ko', { numeric: true, sensitivity: 'base' }).compare;
+
+const squash = (s: string) => s.replace(/\s+/g, '').toLowerCase();
+
+/**
+ * D-02 목록 필터·정렬. 최신순은 날짜 → 교시 내림차순, 같은 교시 안은 고사실 번호 순(제1 → 제2 → … → 제10).
+ * 사건 많은 순·미처리 많은 순도 같으면 최신순을 따른다.
+ */
 export function filterReports(rows: ReportRow[], f: ReportFilter): ReportRow[] {
-  const latest = (a: ReportRow, b: ReportRow) => b.examDate.localeCompare(a.examDate) || b.periodNo - a.periodNo || b.roomName.localeCompare(a.roomName);
+  // 같은 날 시험이 둘이어도 한 시험의 리포트끼리 붙어 있게 시험 이름을 교시보다 먼저 본다
+  const latest = (a: ReportRow, b: ReportRow) => b.examDate.localeCompare(a.examDate) || roomOrder(a.examName, b.examName) || b.periodNo - a.periodNo || roomOrder(a.roomName, b.roomName);
+  const q = squash(f.query ?? '');
   return rows
     .filter((r) => (f.examName === null || r.examName === f.examName) && (f.periodNo === null || r.periodNo === f.periodNo))
+    .filter((r) => !q || squash(r.roomName).includes(q))
+    .filter((r) => !f.pendingOnly || (r.pendingCount ?? 0) > 0)
     .sort(f.sort === 'incidents' ? (a, b) => b.incidentCount - a.incidentCount || latest(a, b)
       : f.sort === 'pending' ? (a, b) => (b.pendingCount ?? 0) - (a.pendingCount ?? 0) || latest(a, b)
         : latest);
+}
+
+/** 가장 최근에 치른 시험 이름. 시험이 쌓여도 처음 열면 이 시험만 보이게 한다 */
+export function latestExamName(rows: ReportRow[]): string | null {
+  let best: ReportRow | null = null;
+  for (const r of rows) if (!best || r.examDate > best.examDate) best = r;
+  return best?.examName ?? null;
 }
 
 /** D-02 목록 위 요약: 리포트·사건·미처리·센서 이상 합계 */
