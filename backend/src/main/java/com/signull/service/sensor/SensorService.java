@@ -22,7 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * 기관 소유 수신 노드의 현재 설치 초안을 관리합니다.
  * <p>이동은 센서 행 → 이전·새 고사실 ID 오름차순 잠금 후 다시 검사합니다.
- * snapshot·기준선·장비 지원 기능·수신 상태는 수정하지 않으며 설치 저장이 탐지 준비 완료를 뜻하지 않습니다.
+ * snapshot·장비 지원 기능·수신 상태는 수정하지 않으며 설치 저장이 탐지 준비 완료를 뜻하지 않습니다.
  * <p>응답의 {@code status}는 저장값이 아니라 {@link SensorLiveness}로 마지막 서버 수신 시각을 반영한 값입니다(LR-11).
  */
 @Service
@@ -92,7 +92,7 @@ public class SensorService {
         if(source!=null) access.requireRoom(subject,source,PREPARATION_WRITE);
         access.requireRoom(subject,target,PREPARATION_WRITE);
     }
-    /** 시연 모드(signull.demo.open, 기본 꺼짐. 서버 .env 의 SIGNULL_DEMO_OPEN=true). 켜면 확정 구성·기준선·진행 중 세션이 있어도 센서 위치를 바꿀 수 있습니다. 운영에서는 켜지 않습니다(S15P31B104-221). */
+    /** 시연 모드(signull.demo.open, 기본 꺼짐. 서버 .env 의 SIGNULL_DEMO_OPEN=true). 켜면 확정 구성·진행 중 세션이 있어도 센서 위치를 바꿀 수 있습니다. 운영에서는 켜지 않습니다(S15P31B104-221). */
     @Value("${signull.demo.open:false}") boolean demoOpen;
     private void requireMutable(long room) {
         if(demoOpen) return;
@@ -100,9 +100,9 @@ public class SensorService {
                 SELECT EXISTS(SELECT 1 FROM exam_room_session s JOIN exam_period ep ON ep.period_id=s.period_id JOIN exam e ON e.exam_id=ep.exam_id
                 WHERE s.exam_room_id=:room AND (s.state IN ('READY','STARTING','RUNNING','STOPPING') OR
                 ep.status IN ('READY','STARTING','RUNNING','STOPPING') OR e.status='RUNNING' OR
-                (s.state='PREPARING' AND (s.config_snapshot IS NOT NULL OR s.baseline_json IS NOT NULL))))
+                (s.state='PREPARING' AND s.config_snapshot IS NOT NULL)))
                 """).param("room",room).query(Boolean.class).single();
-        if(frozen) throw new ApiProblem(HttpStatus.CONFLICT,"SESSION_STATE_CONFLICT","확정 구성이나 기준선이 있는 고사실의 센서 위치는 변경할 수 없습니다.",Map.of());
+        if(frozen) throw new ApiProblem(HttpStatus.CONFLICT,"SESSION_STATE_CONFLICT","확정 구성이 있는 고사실의 센서 위치는 변경할 수 없습니다.",Map.of());
     }
     private View view(ResultSet rs) throws SQLException {
         var lastSeen=instant(rs,"last_seen_at");

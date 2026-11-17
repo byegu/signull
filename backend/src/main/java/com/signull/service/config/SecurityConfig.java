@@ -84,9 +84,7 @@ public class SecurityConfig {
                         .requestMatchers(org.springframework.http.HttpMethod.GET,"/api/v1/sessions/{sessionId}").authenticated()
                         .requestMatchers(org.springframework.http.HttpMethod.POST,
                                 "/api/v1/sessions/{sessionId}/ready", "/api/v1/sessions/{sessionId}/reprepare").authenticated()
-                        .requestMatchers(org.springframework.http.HttpMethod.POST,"/api/v1/sessions/{sessionId}/baseline-measurements").authenticated()
-                        .requestMatchers(org.springframework.http.HttpMethod.GET,"/api/v1/sessions/{sessionId}/baseline").authenticated()
-                        .requestMatchers(org.springframework.http.HttpMethod.POST,"/api/v1/sessions/{sessionId}/baseline/reviews","/api/v1/sessions/{sessionId}/allowed-devices").authenticated()
+                        .requestMatchers(org.springframework.http.HttpMethod.POST,"/api/v1/sessions/{sessionId}/allowed-devices").authenticated()
                         .requestMatchers(org.springframework.http.HttpMethod.GET,"/api/v1/sessions/{sessionId}/allowed-devices").authenticated()
                         .requestMatchers(org.springframework.http.HttpMethod.DELETE,"/api/v1/sessions/{sessionId}/allowed-devices/{id}").authenticated()
                         .requestMatchers(org.springframework.http.HttpMethod.POST,"/api/v1/events/{eventId}/actions").authenticated()

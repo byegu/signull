@@ -85,7 +85,7 @@ public class LifecycleService {
             String child=UUID.nameUUIDFromBytes((period+":"+command+":"+s.id()+":"+operation).getBytes(StandardCharsets.UTF_8)).toString(),hash=snapshot.path("configHash").asText();
             children.addObject().put("sessionId",Long.toString(s.id())).put("commandId",child).put("generation",generation).put("configHash",hash).put("state",start?"STARTING":local?"ENDED":"STOPPING");
             var payload=json.object().put("schemaVersion",1).put("sessionId",Long.toString(s.id())).put("commandId",child).put("generation",generation).put("type",operation).put("configHash",hash).put("dataKind",s.dataKind());
-            payload.set("configSnapshot",snapshot);payload.set("baseline",snapshot.path("baselineEvidence"));payload.set("allowedSignals",snapshot.path("allowedSignals"));if(!start)payload.put("effectiveAt",now.toString());payloads.put(child,payload);
+            payload.set("configSnapshot",snapshot);payload.set("allowedSignals",snapshot.path("allowedSignals"));if(!start)payload.put("effectiveAt",now.toString());payloads.put(child,payload);
         }
         var actor=json.object().put("type",principal.type().name()).put("id",Long.toString(principal.subjectId())).put("role",principal.role().name());
         long record=jdbc.sql("""

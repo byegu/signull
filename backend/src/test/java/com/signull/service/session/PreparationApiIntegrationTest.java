@@ -51,24 +51,23 @@ class PreparationApiIntegrationTest {
             var response=ready("1",Map.of("expectedVersion",0),bearer);code(response,409,"PREPARATION_INCOMPLETE");
             var details=response.getBody().path("error").path("details");
             assertThat(details.path("currentVersion").asInt()).isZero();assertThat(details.path("policyResolved").asBoolean()).isTrue();
-            assertThat(blockers(response)).contains("BASELINE_REQUIRED","MINIMUM_SENSOR_COUNT","TRUSTED_BASELINE_REQUIRED","ANALYSIS_READINESS_UNVERIFIED");
+            assertThat(blockers(response)).contains("MINIMUM_SENSOR_COUNT","ANALYSIS_READINESS_UNVERIFIED");
         }
         assertThat(jdbc.queryForObject("SELECT state FROM exam_room_session WHERE session_id=1",String.class)).isEqualTo("PREPARING");
         assertThat(jdbc.queryForObject("SELECT version FROM exam_room_session WHERE session_id=1",Integer.class)).isZero();
         assertThat(jdbc.queryForObject("SELECT config_snapshot FROM exam_room_session WHERE session_id=1",String.class)).isNull();
     }
-    @Test void opaqueBaselineAndClientForceFlagsCannotSupplyMissingPolicy() {
-        jdbc.execute("UPDATE exam_room_session SET baseline_json='{\"valid\":true,\"unresolvedCount\":0}',control_json='{\"keep\":true}' WHERE session_id=1");
+    @Test void clientForceFlagsCannotSupplyMissingPolicy() {
+        jdbc.execute("UPDATE exam_room_session SET control_json='{\"keep\":true}' WHERE session_id=1");
         var before=row(1);
-        var result=ready("1",Map.of("expectedVersion",0,"forceReady",true,"minimumSensors",0,"baselinePassed",true,"state","READY","configSnapshot",Map.of("injected",true)),org);
-        code(result,409,"PREPARATION_INCOMPLETE");assertThat(blockers(result)).contains("TRUSTED_BASELINE_REQUIRED").doesNotContain("BASELINE_REQUIRED");
+        var result=ready("1",Map.of("expectedVersion",0,"forceReady",true,"minimumSensors",0,"analysisReady",true,"state","READY","configSnapshot",Map.of("injected",true)),org);
+        code(result,409,"PREPARATION_INCOMPLETE");assertThat(blockers(result)).contains("ANALYSIS_READINESS_UNVERIFIED");
         assertThat(row(1)).isEqualTo(before);
     }
-    @Test void confirmedLayoutAndBaselinePresenceAreFactsRatherThanASuccessGuarantee() {
-        jdbc.execute("UPDATE exam_room_session SET baseline_json='{}' WHERE session_id=1");
+    @Test void confirmedLayoutIsAFactRatherThanASuccessGuarantee() {
         var response=ready("1",Map.of("expectedVersion",0),org);code(response,409,"PREPARATION_INCOMPLETE");
-        assertThat(blockers(response)).doesNotContain("LAYOUT_INVALID","LAYOUT_NOT_CONFIRMED","BASELINE_REQUIRED");
-        assertThat(blockers(response)).contains("MINIMUM_SENSOR_COUNT","TRUSTED_BASELINE_REQUIRED");
+        assertThat(blockers(response)).doesNotContain("LAYOUT_INVALID","LAYOUT_NOT_CONFIRMED");
+        assertThat(blockers(response)).contains("MINIMUM_SENSOR_COUNT","ANALYSIS_READINESS_UNVERIFIED");
     }
     @Test void invalidOrUnconfirmedStoredLayoutAddsActionableFactsAndNeverMutatesIt() {
         jdbc.execute("UPDATE exam_room SET layout_json='{}',layout_confirmed=false WHERE exam_room_id=1");
@@ -101,7 +100,7 @@ class PreparationApiIntegrationTest {
     }
     @ParameterizedTest @ValueSource(strings={"READY","STARTING","RUNNING","STOPPING","ENDED"})
     void existingNonPreparingSessionIsNeverReopenedOrOverwritten(String state) {
-        jdbc.update("UPDATE exam_room_session SET state=?,config_snapshot='{\"keep\":true}',baseline_json='{\"keep\":true}' WHERE session_id=1",state);var before=row(1);
+        jdbc.update("UPDATE exam_room_session SET state=?,config_snapshot='{\"keep\":true}' WHERE session_id=1",state);var before=row(1);
         code(ready("1",Map.of("expectedVersion",0),org),409,"SESSION_STATE_CONFLICT");assertThat(row(1)).isEqualTo(before);
     }
     @ParameterizedTest @ValueSource(strings={"READY","STARTING","RUNNING","STOPPING","ENDED"})
@@ -169,7 +168,7 @@ class PreparationApiIntegrationTest {
         var sessionBefore=row(1);var roomBefore=jdbc.queryForMap("SELECT * FROM exam_room WHERE exam_room_id=1");
         var result=ready("1",Map.of("expectedVersion",0),org);code(result,409,"PREPARATION_INCOMPLETE");
         if(outside) assertThat(blockers(result)).contains("LAYOUT_INVALID");else assertThat(blockers(result)).doesNotContain("LAYOUT_INVALID");
-        assertThat(blockers(result)).contains("TRUSTED_BASELINE_REQUIRED","MINIMUM_SENSOR_COUNT");
+        assertThat(blockers(result)).contains("ANALYSIS_READINESS_UNVERIFIED","MINIMUM_SENSOR_COUNT");
         assertThat(row(1)).isEqualTo(sessionBefore);assertThat(jdbc.queryForMap("SELECT * FROM exam_room WHERE exam_room_id=1")).isEqualTo(roomBefore);
     }
     private List<String> blockers(ResponseEntity<JsonNode> r) {var list=new ArrayList<String>();r.getBody().path("error").path("details").path("blockers").forEach(v->list.add(v.asText()));return list;}

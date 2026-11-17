@@ -22,7 +22,7 @@ public class AccessPolicy {
     static final Set<Permission> PROCTOR_LIVE=Set.of(Permission.EXAM_READ,Permission.ROOM_READ,Permission.EVENT_READ,Permission.ACTION_WRITE);
     private final JdbcClient jdbc;
     private final AuthStore store;
-    /** 시연 모드(signull.demo.open, 기본 꺼짐. 서버 .env 의 SIGNULL_DEMO_OPEN=true). 켜면 시험 진행 중에도 감독관 준비 쓰기(배치·센서·기준선)를 막지 않습니다. 운영에서는 켜지 않습니다(S15P31B104-221). */
+    /** 시연 모드(signull.demo.open, 기본 꺼짐. 서버 .env 의 SIGNULL_DEMO_OPEN=true). 켜면 시험 진행 중에도 감독관 준비 쓰기(배치·센서)를 막지 않습니다. 운영에서는 켜지 않습니다(S15P31B104-221). */
     @Value("${signull.demo.open:false}") boolean demoOpen;
     AccessPolicy(JdbcClient jdbc, AuthStore store) { this.jdbc=jdbc; this.store=store; }
 

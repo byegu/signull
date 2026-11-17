@@ -51,7 +51,7 @@ class PeriodControlApiIntegrationTest {
         jdbc.execute("INSERT INTO exam(exam_id,organization_id,name,exam_date,status) VALUES (1,1,'내 시험',CURRENT_DATE,'PREPARING'),(2,2,'외부',CURRENT_DATE,'PREPARING'),(3,1,'다른시험',CURRENT_DATE,'PREPARING')");
         jdbc.execute("INSERT INTO exam_period(period_id,exam_id,period_no,name,scheduled_start,scheduled_end,status) VALUES (1,1,1,'1교시',now(),now()+interval '1 hour','PREPARING'),(2,2,1,'외부',now(),now()+interval '1 hour','PREPARING'),(3,3,1,'다른시험',now(),now()+interval '1 hour','PREPARING')");
         jdbc.execute("INSERT INTO exam_room(exam_room_id,organization_id,name,layout_json) VALUES (1,1,'A','{}'),(2,1,'B','{}'),(3,2,'외부','{}'),(4,1,'다른시험','{}')");
-        jdbc.execute("INSERT INTO exam_room_session(session_id,period_id,exam_room_id,state,data_kind,control_json,baseline_json) VALUES (1,1,1,'PREPARING','SYNTHETIC','{\"keep\":true}','{\"legacy\":true,\"valid\":true}'),(2,2,3,'PREPARING','REPLAY','{}',NULL),(3,3,4,'PREPARING','LIVE','{}',NULL),(4,1,2,'PREPARING','SYNTHETIC','{}',NULL)");
+        jdbc.execute("INSERT INTO exam_room_session(session_id,period_id,exam_room_id,state,data_kind,control_json) VALUES (1,1,1,'PREPARING','SYNTHETIC','{\"keep\":true}'),(2,2,3,'PREPARING','REPLAY','{}'),(3,3,4,'PREPARING','LIVE','{}'),(4,1,2,'PREPARING','SYNTHETIC','{}')");
         jdbc.execute("INSERT INTO exam_operator(operator_id,exam_id,name,role) VALUES (1,1,'본부','HQ'),(2,1,'복도','HALLWAY'),(3,1,'감독관','PROCTOR')");
         jdbc.execute("INSERT INTO operator_room(operator_id,exam_room_id,assigned_by) VALUES (2,1,1),(3,1,1)");
         jdbc.execute("INSERT INTO detection_event(detection_event_id,session_id,source_event_id,revision,signal_key,severity,status,analysis_json,first_observed_at,last_observed_at) VALUES (1,1,'one',1,'opaque-test','HIGH','OPEN','{\"keep\":true}',now()-interval '1 hour',now()),(2,2,'two',1,'foreign','HIGH','OPEN','{}',now(),now()),(3,3,'three',1,'other','HIGH','OPEN','{}',now(),now()),(4,4,'four',1,'unassigned','HIGH','OPEN','{}',now(),now())");
@@ -65,13 +65,13 @@ class PeriodControlApiIntegrationTest {
         assertThat(details.path("periodId").asText()).isEqualTo("1");assertThat(details.path("operation").asText()).isEqualTo("START");
         var sessions=details.path("sessions");assertThat(sessions.size()).isEqualTo(2);
         assertThat(sessions.get(0).path("sessionId").asText()).isEqualTo("1");
-        assertThat(sessions.get(0).path("blockers").toString()).contains("SESSION_NOT_READY","SNAPSHOT_CONFIGURATION_MISMATCH").doesNotContain("\"BASELINE_REQUIRED\"");
-        assertThat(sessions.get(1).path("blockers").toString()).contains("BASELINE_REQUIRED");
+        assertThat(sessions.get(0).path("blockers").toString()).contains("SESSION_NOT_READY","SNAPSHOT_CONFIGURATION_MISMATCH");
+        assertThat(sessions.get(1).path("blockers").toString()).contains("ANALYSIS_READINESS_UNVERIFIED");
 
         assertThat(database()).isEqualTo(before);
         assertThat(response.getBody().toString()).doesNotContain("opaque-test","legacy","valid","control_json");
     }
-    @Test void storedReadyAndArbitraryValidBaselineDoNotBypassPolicyOrProduceStarting() {
+    @Test void storedReadyAndClientFlagsDoNotBypassPolicyOrProduceStarting() {
         ready();var before=database();var input=command().put("forceReady",true).put("minimumSensors",0).put("acknowledged",true);
         code(control("1","start",input,token("OPERATOR",1)),409,"PREPARATION_INCOMPLETE");assertThat(database()).isEqualTo(before);
     }
@@ -197,11 +197,11 @@ class PeriodControlApiIntegrationTest {
         }
     }
     @Test void opaqueExistingControlRecordsArePreservedAndNeverTreatedAsAnAcknowledgement() {
-        ready();jdbc.execute("UPDATE exam_room_session SET control_json='{\"unknown\":[1,2],\"commands\":{\"ack\":true},\"baselineMeasurementRequests\":{\"schemaVersion\":999}}' WHERE period_id=1");
+        ready();jdbc.execute("UPDATE exam_room_session SET control_json='{\"unknown\":[1,2],\"commands\":{\"ack\":true}}' WHERE period_id=1");
         var before=database();code(control("1","start",command(),token("OPERATOR",1)),409,"PREPARATION_INCOMPLETE");assertThat(database()).isEqualTo(before);
     }
 
-    void ready() {jdbc.execute("UPDATE exam_period SET status='READY' WHERE period_id=1");jdbc.execute("UPDATE exam_room_session SET state='READY',config_snapshot='{\"original\":true}',baseline_json='{\"valid\":true}' WHERE period_id=1");}
+    void ready() {jdbc.execute("UPDATE exam_period SET status='READY' WHERE period_id=1");jdbc.execute("UPDATE exam_room_session SET state='READY',config_snapshot='{\"original\":true}' WHERE period_id=1");}
     void running() {jdbc.execute("UPDATE exam_period SET status='RUNNING' WHERE period_id=1");jdbc.execute("UPDATE exam_room_session SET state='RUNNING',config_snapshot='{}',started_at=now()-interval '1 hour' WHERE period_id=1");}
     ObjectNode command() {return json.createObjectNode().put("commandId",UUID.randomUUID().toString());}
     Map<String,Object> database() {var result=new LinkedHashMap<String,Object>();for(String table:List.of("exam","exam_period","exam_room","exam_room_session","exam_operator","sensor_node","allowed_device","detection_event","event_action","exam_report")) result.put(table,jdbc.queryForObject("SELECT jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text)::text FROM "+table+" t",String.class));return result;}
