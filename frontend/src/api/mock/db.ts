@@ -53,7 +53,6 @@ function seed(): MockDb {
     sessions: {},
     exam: { examId: 1, name: '2026 대학수학능력시험', examDate: '2026-11-19' },
     periods: [
-      { periodId: 10, periodNo: 0, subject: '기준선', startAt: '08:00', endAt: null },
       { periodId: 11, periodNo: 1, subject: '국어', startAt: '08:40', endAt: '10:00' },
       { periodId: 12, periodNo: 2, subject: '수학', startAt: '10:30', endAt: '12:10' },
       { periodId: 13, periodNo: 3, subject: '영어', startAt: '13:10', endAt: '14:20' },

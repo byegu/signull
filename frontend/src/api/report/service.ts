@@ -166,7 +166,6 @@ export function toReportDetail(d: ServerReportDetail, room: RoomDetail, placemen
     incidents: toIncidents(d),
     conditions: {
       proctor: '',
-      baseline: `배치 v${c.layoutVersion ?? '—'} · 정책 ${c.policyVersion ?? '—'}`,
       envSignals: c.dataKind ? DATA_KIND[c.dataKind] ?? c.dataKind : '—',
       collection: '',
     },

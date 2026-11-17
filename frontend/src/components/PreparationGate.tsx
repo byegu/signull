@@ -27,7 +27,7 @@ function ServerGate() {
       <section className="card" role="alert">
         <h2>지금은 시험 준비 내용을 바꿀 수 없어요</h2>
         <p>{closedReason(check.data)}</p>
-        <p className="muted">교시가 진행되는 동안에는 같은 시험의 배치·센서·구역·기준선을 바꿀 수 없어요. 본부에 교시 상태를 확인해 주세요.</p>
+        <p className="muted">교시가 진행되는 동안에는 같은 시험의 배치·센서·구역을 바꿀 수 없어요. 본부에 교시 상태를 확인해 주세요.</p>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
           <Link className="btn" to="/">홈으로</Link>
           <ResetExamStartButton examId={check.data.examId} onDone={() => void check.reload()} />

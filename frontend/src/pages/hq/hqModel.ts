@@ -116,11 +116,11 @@ export type PeriodPill =
   | { kind: 'period'; key: string; label: string; state: 'done' | 'active' | 'upcoming'; startAt: string; endAt: string | null }
   | { kind: 'break'; key: string; label: string; startAt: string };
 
-/** 교시 일정에서 상단 교시 바를 만든다. 기준선(0교시)은 빼고, 쉬는 시간은 시작 시각 순서대로 끼운다 */
+/** 교시 일정에서 상단 교시 바를 만든다. 쉬는 시간은 시작 시각 순서대로 끼운다 */
 
 export function periodPills(periods: ExamPeriod[], activeNo: number, breaks: { label: string; startAt: string }[] = []): PeriodPill[] {
   const pills: PeriodPill[] = [
-    ...periods.filter((period) => period.periodNo > 0).map((period): PeriodPill => ({
+    ...periods.map((period): PeriodPill => ({
       kind: 'period',
       key: `p${period.periodNo}`,
       label: `${period.periodNo}교시 ${period.subject}`.trim(),

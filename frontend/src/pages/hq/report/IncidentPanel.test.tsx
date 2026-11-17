@@ -17,7 +17,7 @@ const report: ReportDetail = {
   reportId: 'r1', status: 'draft', examName: '시험', examDate: '2026-11-16', periodNo: 1, subject: '국어', startAt: '10:30', endAt: '11:40',
   room: { examRoomId: 1, name: '103호', building: '', widthM: room.widthM, depthM: room.depthM },
   layout: room.layout, proctorName: '', authorName: '', incidents: [],
-  conditions: { proctor: '', baseline: '', envSignals: '', collection: '' }, sensorUptime: [],
+  conditions: { proctor: '', envSignals: '', collection: '' }, sensorUptime: [],
 };
 
 const render = (i: ReportIncident) => renderToStaticMarkup(<IncidentPanel report={report} incident={i} />);
