@@ -14,10 +14,11 @@ const incident = (incidentId: string, roomId: string, status: HqIncident['status
 });
 
 let incidents: HqIncident[] = [];
+let resettable = false;
 vi.mock('./hqView', () => ({
   useHqView: () => ({
     incidents, rooms, ended: false, error: null, loading: false, exams: [], examLabel: '시험', pills: [],
-    periodSessionIds: [], activeLabel: '1교시', activeTime: '', periodStartsAt: null, live: true, startable: false,
+    periodSessionIds: [], activeLabel: '1교시', activeTime: '', periodStartsAt: null, live: true, startable: false, resettable, examId: '19',
     summaryLink: '/hq/summary/1', refresh: () => {}, selectExam: () => {}, deliver: async () => {}, redeliver: async () => {},
     loadPlan: () => new Promise(() => {}),
     room: (id: string) => rooms.find((r) => r.roomId === id)!,
@@ -54,5 +55,14 @@ describe('본부 실시간 탐지 화면 구성 (S15P31B104-225)', () => {
   it('남은 미처리가 지금 사건뿐이면 다음 버튼을 두지 않는다', () => {
     incidents = [incident('1', 'A', 'new')];
     expect(render('/hq/live?room=A')).not.toContain('다음 미처리 사건');
+  });
+
+  it('시작했거나 끝난 교시가 있을 때만 개발 서버용 되돌리기 버튼을 둔다 (S15P31B104-218)', () => {
+    incidents = [];
+    resettable = false;
+    expect(render('/hq/live')).not.toContain('시험 시작 전으로 되돌리기');
+    resettable = true;
+    expect(render('/hq/live')).toContain('시험 시작 전으로 되돌리기');
+    resettable = false;
   });
 });

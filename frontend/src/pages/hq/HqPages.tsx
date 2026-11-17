@@ -5,6 +5,7 @@ import { EmptyState, ErrorState, LevelBadge, Modal, StatusDot } from '../../comp
 import { useAsync } from '../../lib/useAsync';
 import { RESULT_LABEL, STATUS_LABEL, isOpen, locationText, signalSummary, type HqIncident, type RoomId } from './hqModel';
 import { useHqView, type PlanRoom } from './hqView';
+import { ResetExamStartButton } from '../../components/PreparationGate';
 import { planMarks } from './planMarks';
 import './hq.css';
 import './dashboard.css';
@@ -143,6 +144,8 @@ export function HqHeader({ title, room, dashboard = false, live = false }: { tit
             <button className="btn btn-sm btn-primary" onClick={() => { setStartError(null); setStartOpen(true); }}>시험 시작</button>
           )}
           <button className="btn btn-sm" disabled={view.ended || !activeLabel || notStarted} title={notStarted ? '교시 예정 시작 전에는 종료할 수 없어요' : undefined} onClick={() => setOpen(true)}>시험 종료</button>
+          {/* 개발 서버 시험용: 시험의 모든 고사실을 1교시 시작 전으로 되돌린다. 서버 연결 본부 화면은 개발 빌드에서만 켜진다 */}
+          {view.resettable && view.examId && <ResetExamStartButton examId={view.examId} onDone={view.refresh} />}
         </div>
       </header>
       {!dashboard && !live && schedule}
