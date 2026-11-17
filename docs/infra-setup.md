@@ -1081,4 +1081,5 @@ api 내부 사건 콜백으로 보내는 서비스입니다(S15P31B104-213). sen
    readiness 실패는 처음엔 **경고만** 나고 배포는 성공으로 끝납니다.
 
 중지는 `docker compose stop glasses-analyzer`(원본 저장은 계속), 모델 롤백은 `.env`의 번들 ID·sha256을
-직전 값으로 되돌리고 `docker compose up -d glasses-analyzer`입니다.
+직전 값으로 되돌리고 `COMPOSE_PROFILES=mqtt,glasses docker compose up -d --no-deps glasses-analyzer`입니다.
+프로필 없이 `up`하면 `No such service: mosquitto`로 실패하고 컨테이너가 이전 설정으로 남습니다(분석기 README "롤백·중지").
