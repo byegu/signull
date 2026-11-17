@@ -2,6 +2,8 @@
 .hq-top { min-height:64px; padding:12px 28px; display:flex; align-items:center; justify-content:space-between; gap:12px; border-bottom:1px solid var(--line); }
 .hq-high-banner { background:var(--red); color:white; padding:14px 28px; display:flex; align-items:center; justify-content:space-between; gap:16px; }.hq-high-banner b,.hq-high-banner small { display:block; }.hq-high-banner small { margin-top:4px; }.hq-high-banner .btn { color:var(--red); }
 .hq-side-room { display:flex; align-items:center; justify-content:space-between; text-decoration:none; padding:8px 0; font-size:13px; }.hq-side-room small { color:var(--muted); font-size:11px; }
+/* 실시간 탐지에서 보고 있는 고사실 */
+.hq-side-room[aria-current] { background:#e2e5eb; border-radius:6px; padding-inline:8px; margin-inline:-8px; font-weight:600; }
 .hq-top-actions { display:flex; align-items:center; gap:10px; color:var(--muted); font-size:12px; }
 .hq-muted,.hq-caption { color:var(--muted); }
 .hq-caption { font-size:12px; line-height:1.5; }

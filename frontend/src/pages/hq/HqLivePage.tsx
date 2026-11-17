@@ -12,7 +12,12 @@ import './live.css';
 /** 전달 후 이 시간이 지나도 응답이 없으면 다시 전달하라고 알린다. 기존 정책 유지 */
 const REDELIVER_AFTER_SEC = 120;
 const dbm = (rssi: number) => `${rssi < 0 ? '−' : ''}${Math.abs(rssi)} dBm`;
-const mmss = (sec: number) => `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
+// 한 시간이 넘으면 "257:26" 대신 "4시간 17분"으로 읽히게 한다
+const mmss = (sec: number) => sec >= 3600
+  ? `${Math.floor(sec / 3600)}시간 ${Math.floor((sec % 3600) / 60)}분`
+  : `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
+/** 위험(높음) 미처리 → 미처리 → 아무 사건 순. 대시보드 대표 사건과 같은 기준 */
+const firstToCheck = (list: HqIncident[]) => list.find((item) => isOpen(item) && item.kind === 'high') ?? list.find(isOpen) ?? list[0];
 
 /** C-02: 선택한 고사실의 위치와 사건 처리 상태를 확인한다. */
 export function HqLivePage() {
@@ -23,11 +28,11 @@ export function HqLivePage() {
   const exam = params.get('exam');
   const selectExam = view.selectExam;
   useEffect(() => { if (exam) selectExam(exam); }, [exam, selectExam]);
-  const fallback = incidents.find(isOpen) ?? incidents[0];
+  const fallback = firstToCheck(incidents);
   const roomId = rooms.find((item) => item.roomId === params.get('room'))?.roomId ?? fallback?.roomId ?? rooms[0]?.roomId;
   const room = roomId ? view.room(roomId) : null;
   const roomIncidents = room ? incidents.filter((item) => item.roomId === room.roomId) : [];
-  const incident = roomIncidents.find((item) => item.incidentId === params.get('incident')) ?? roomIncidents.find(isOpen) ?? roomIncidents[0];
+  const incident = roomIncidents.find((item) => item.incidentId === params.get('incident')) ?? firstToCheck(roomIncidents);
 
   return (
     <>
@@ -40,6 +45,7 @@ export function HqLivePage() {
             : <EmptyState title="표시할 고사실이 없어요" description="시험의 교시별 세션이나 감독관 배정을 확인해 주세요." action={<Link className="btn" to="/hq">대시보드로</Link>} />
         ) : (
           <>
+            {/* 넓은 화면은 사이드바 고사실 목록을 쓰고, 사이드바 목록이 숨는 좁은 화면에서만 보인다 (live.css) */}
             <nav className="hq-live-rooms" aria-label="고사실 선택">
               {rooms.map((item) => (
                 <Link key={item.roomId} to={`/hq/live?room=${encodeURIComponent(item.roomId)}`} aria-current={item.roomId === room.roomId ? 'page' : undefined}>
@@ -48,23 +54,22 @@ export function HqLivePage() {
               ))}
             </nav>
             {ended && <p className="hq-live-ended" role="status">교시 종료 · 남은 사건은 감독관이 현장 결과를 보내면 종료 보고서에 반영돼요.</p>}
-            {roomIncidents.length > 1 && (
-              <details className="card hq-live-incidents" open>
-                <summary>사건 목록 · {roomIncidents.length}건</summary>
-                <div>
-                  {roomIncidents.map((item) => (
-                    <Link key={item.incidentId} to={liveLink(item)} aria-current={item.incidentId === incident?.incidentId ? 'true' : undefined}>
-                      <span><LevelBadge level={item.kind} /> {STATUS_LABEL[item.status]}</span>
-                      <b>{locationText(item)}</b>
-                      <small>{item.detectedAt} · 사건 #{item.incidentId}</small>
-                    </Link>
-                  ))}
-                </div>
-              </details>
-            )}
             <div className="hq-live-grid">
               <PlanPanel key={room.roomId} roomId={room.roomId} incident={incident} />
               <div className="hq-live-stack">
+                {/* 사건이 여럿이면 평면도를 밀어내지 않게 처리 카드 위에 한 줄씩 */}
+                {roomIncidents.length > 1 && (
+                  <nav className="card hq-live-incidents" aria-label="이 고사실의 사건">
+                    <h2>사건 {roomIncidents.length}건 <span>미처리 {roomIncidents.filter(isOpen).length}</span></h2>
+                    {roomIncidents.map((item) => (
+                      <Link key={item.incidentId} to={liveLink(item)} aria-current={item.incidentId === incident?.incidentId ? 'true' : undefined}>
+                        <LevelBadge level={item.kind} />
+                        <span>{STATUS_LABEL[item.status]}</span>
+                        <small>{item.detectedAt} · #{item.incidentId}</small>
+                      </Link>
+                    ))}
+                  </nav>
+                )}
                 {incident ? (
                   <IncidentCard key={incident.incidentId} incident={incident} ended={ended} />
                 ) : <ObservationCard room={room} ended={ended} />}
@@ -89,39 +94,25 @@ function ObservationCard({ room, ended }: { room: HqRoom; ended: boolean }) {
       <div className="hq-live-soft"><b>현재 확인할 사건이 없어요</b></div>
       <dl className="hq-live-facts">
         <div><dt>등록 센서</dt><dd>{room.sensorCount}개</dd></div>
-        <div><dt>연결·수신 상태</dt><dd>수신 상태 연동 전</dd></div>
       </dl>
     </section>
   );
 }
 
 function PlanPanel({ roomId, incident }: { roomId: RoomId; incident?: HqIncident }) {
-  const [view, setView] = useState<'히트맵' | '3D' | '신호' | '기록'>('히트맵');
+  // 신호·기록은 오른쪽 사건 카드의 "근거 보기"·"최근 기록 보기"에 있어 평면도는 보는 방식만 고른다
+  const [view, setView] = useState<'히트맵' | '3D'>('히트맵');
   return (
     <section className="card hq-live-plan" aria-label="고사실 평면도">
       <div className="hq-live-plan-head">
         <h2>좌석 배치 · {incident?.status === 'closed' ? '사건 발생 당시' : '신호 위치'}</h2>
         <div className="hq-tabs" role="group" aria-label="평면도 보기">
-          {(['히트맵', '3D', '신호', '기록'] as const).map((item) => (
+          {(['히트맵', '3D'] as const).map((item) => (
             <button key={item} aria-pressed={view === item} className={view === item ? 'active' : ''} onClick={() => setView(item)}>{item}</button>
           ))}
         </div>
       </div>
-      {(view === '히트맵' || view === '3D') && (
-        <div className="hq-live-plan-body"><Plan roomId={roomId} incidents={incident ? [incident] : []} view3d={view === '3D'} /></div>
-      )}
-      {view === '신호' && (
-        <div className="hq-live-tab-content">
-          <h3>감지된 신호</h3>
-          {incident ? <SignalEvidence incident={incident} /> : <EmptyState title="감지된 신호가 없어요" />}
-        </div>
-      )}
-      {view === '기록' && (
-        <div className="hq-live-tab-content">
-          <h3>선택한 사건의 기록</h3>
-          {incident ? <StepList incident={incident} /> : <EmptyState title="기록이 없어요" />}
-        </div>
-      )}
+      <div className="hq-live-plan-body"><Plan roomId={roomId} incidents={incident ? [incident] : []} view3d={view === '3D'} /></div>
       <p className="hq-live-plan-caption">색상은 {incident?.status === 'closed' ? '사건 발생 당시의' : '신호가 감지된'} 추정 위치예요. 실제 위치는 현장에서 확인해 주세요.</p>
     </section>
   );

@@ -163,6 +163,9 @@ function ProctorSide() {
 /** 시험장 본부: 고사실 목록과 상태가 들어갈 자리. 본부 API 계약(교시·고사실 상태)이 정해지면 채운다 */
 function HqSide() {
   const view = useHqView();
+  // 실시간 탐지에서 지금 보고 있는 고사실을 표시한다
+  const location = useLocation();
+  const currentRoom = location.pathname === '/hq/live' ? new URLSearchParams(location.search).get('room') : null;
   return (
     <>
       <p className="side-label">고사실 · {view.rooms.length}</p>
@@ -171,9 +174,9 @@ function HqSide() {
         const open = view.incidents.filter((incident) => incident.roomId === room.roomId && isOpen(incident));
         const high = open.some((incident) => incident.kind === 'high');
         return (
-          <Link key={room.roomId} className="hq-side-room" to={`/hq/live?room=${encodeURIComponent(room.roomId)}`}>
+          <Link key={room.roomId} className="hq-side-room" to={`/hq/live?room=${encodeURIComponent(room.roomId)}`} aria-current={room.roomId === currentRoom ? 'page' : undefined}>
             <span>{high ? '🔴' : open.length ? '🟠' : '🟢'}　{room.label}</span>
-            <small>{high ? '확인 필요' : open.length ? '의심' : '정상'}</small>
+            <small>{high ? '확인 필요' : open.length ? '의심' : '정상'}{open.length ? ` ${open.length}` : ''}</small>
           </Link>
         );
       })}
