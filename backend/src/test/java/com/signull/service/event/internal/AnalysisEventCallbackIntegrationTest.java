@@ -122,6 +122,23 @@ class AnalysisEventCallbackIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT jsonb_typeof(analysis_json->'seatCandidates')||':'||jsonb_array_length(analysis_json->'seatCandidates') FROM detection_event WHERE detection_event_id="+eventId,String.class)).isEqualTo("array:0");
     }
 
+    @Test void seatLabelsComeFromSessionLayoutBySeatId() {
+        // 화면은 좌석 번호로 좌석을 찾으므로, 분석기가 표기를 빼거나 다르게 보내도 배치의 번호로 맞춘다
+        jdbc.execute("UPDATE exam_room SET layout_json='{\"seats\":[{\"id\":\"s-12\",\"label\":\"B9\"}]}' WHERE exam_room_id=27");
+        jdbc.execute("UPDATE exam_room_session SET config_snapshot='{\"layout\":{\"seats\":[{\"id\":\"s-12\",\"label\":\"A3\"},{\"id\":\"s-13\",\"label\":\"A4\"}]}}' WHERE session_id=11");
+        ObjectNode sent=body(1,"SUSPICIOUS");
+        sent.putArray("seatCandidates").add(mapper.createObjectNode().put("seatId","s-12").put("seatLabel","P1").put("score",0.8))
+                .add(mapper.createObjectNode().put("seatId","s-13").put("score",0.1)).add(mapper.createObjectNode().put("seatId","s-99").put("score",0.1));
+        String eventId=put("11","trk-4",sent,KEY).getBody().path("data").path("eventId").asText();
+        String labels="SELECT string_agg(coalesce(c->>'seatLabel','-'),',') FROM detection_event, jsonb_array_elements(analysis_json->'seatCandidates') c WHERE detection_event_id=";
+        // 시작 때 고정한 배치가 지금 고사실 배치보다 먼저, 배치에 없는 좌석은 보낸 그대로
+        assertThat(jdbc.queryForObject(labels+eventId,String.class)).isEqualTo("A3,A4,-");
+        // 고정 구성이 없는 세션은 지금 고사실 배치를 쓴다
+        jdbc.execute("UPDATE exam_room_session SET config_snapshot='{}' WHERE session_id=11");
+        code(put("11","trk-4",body(2,"SUSPICIOUS"),KEY),200);
+        assertThat(jdbc.queryForObject(labels+eventId,String.class)).isEqualTo("B9");
+    }
+
     @Test void rejectsBadAuthBodySessionAndEndedSession() {
         code(put("11","trk-3",body(1,"SUSPICIOUS"),null),401);
         code(put("11","trk-3",body(1,"SUSPICIOUS"),"wrong-key"),401);

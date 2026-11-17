@@ -12,6 +12,7 @@ import java.time.Clock;
 import java.time.DateTimeException;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -85,17 +86,19 @@ public class AnalysisEventCallbackService {
             throw invalid("sourceEventId");
         Input in = parse(body);
         Session session = jdbc.sql("""
-                SELECT s.session_id, s.state, s.data_kind, s.exam_room_id, ep.period_id, ep.exam_id, r.name AS room_name
+                SELECT s.session_id, s.state, s.data_kind, s.exam_room_id, ep.period_id, ep.exam_id, r.name AS room_name,
+                  COALESCE(s.config_snapshot->'layout'->'seats', r.layout_json->'seats')::text AS seats
                 FROM exam_room_session s JOIN exam_period ep ON ep.period_id=s.period_id JOIN exam_room r ON r.exam_room_id=s.exam_room_id
                 WHERE s.session_id=:session""").param("session", sessionId)
                 .query((r, n) -> new Session(r.getLong("session_id"), r.getString("state"), r.getString("data_kind"), r.getLong("exam_room_id"),
-                        r.getLong("period_id"), r.getLong("exam_id"), r.getString("room_name")))
+                        r.getLong("period_id"), r.getLong("exam_id"), r.getString("room_name"), r.getString("seats")))
                 .optional().orElseThrow(() -> new ApiProblem(HttpStatus.NOT_FOUND, "RESOURCE_NOT_FOUND", "세션을 찾을 수 없습니다.", Map.of("sessionId", Long.toString(sessionId))));
         if (session.roomId() != in.roomId()) throw invalid("roomId");
         if (!demoOpen && !ACTIVE.contains(session.state()))
             throw new ApiProblem(HttpStatus.CONFLICT, "SESSION_STATE_CONFLICT", "진행 중인 세션에만 사건을 넣을 수 있습니다.",
                     Map.of("reason", "SESSION_NOT_ACTIVE", "state", session.state()));
 
+        labelSeats(in.analysisJson().get("seatCandidates"), session.seats());
         String analysis = in.analysisJson().toString();
         Optional<Stored> created = jdbc.sql("""
                 INSERT INTO detection_event(session_id,source_event_id,revision,signal_key,severity,status,analysis_json,first_observed_at,last_observed_at)
@@ -178,6 +181,22 @@ public class AnalysisEventCallbackService {
         return new Input(revision.intValue(), roomId, severity, signalKey, first, last, stored);
     }
 
+    /**
+     * 좌석 후보의 seatLabel을 세션 배치(시작 때 고정한 구성, 없으면 지금 고사실 배치)의 좌석 번호로 맞춥니다.
+     * 분석기는 지문 지도에 좌석 표기가 없거나 배치와 다르면 seatId만 맞게 보내는데, 본부 화면은 좌석 번호로 좌석을 찾아 그립니다.
+     * 배치에 없는 seatId는 분석기가 보낸 값을 그대로 둡니다.
+     */
+    private void labelSeats(JsonNode candidates, String layoutSeats) {
+        if (candidates == null || !candidates.isArray() || layoutSeats == null) return;
+        var labels = new HashMap<String, String>();
+        for (JsonNode seat : read(layoutSeats))
+            if (seat.path("id").isTextual() && seat.path("label").isTextual()) labels.put(seat.get("id").textValue(), seat.get("label").textValue());
+        for (JsonNode candidate : candidates) {
+            String label = labels.get(candidate.path("seatId").asText(""));
+            if (label != null) ((ObjectNode) candidate).put("seatLabel", label);
+        }
+    }
+
     private static boolean iterableObjects(JsonNode array) {
         for (JsonNode item : array) if (!item.isObject()) return false;
         return true;
@@ -203,6 +222,6 @@ public class AnalysisEventCallbackService {
                 r.getTimestamp("first_observed_at").toInstant(), r.getTimestamp("last_observed_at").toInstant(), r.getString("analysis"), same);
     }
     private record Input(int revision, long roomId, String severity, String signalKey, Instant first, Instant last, ObjectNode analysisJson) { }
-    private record Session(long id, String state, String dataKind, long roomId, long periodId, long examId, String roomName) { }
+    private record Session(long id, String state, String dataKind, long roomId, long periodId, long examId, String roomName, String seats) { }
     private record Stored(long id, int revision, long version, String status, String severity, Instant first, Instant last, String analysis, boolean same) { }
 }
