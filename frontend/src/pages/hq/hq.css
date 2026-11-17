@@ -1,7 +1,11 @@
 /* 본부 공통 헤더·교시 일정·종료 모달과 현재 화면에서 사용하는 요소만 유지한다. */
 .hq-top { min-height:64px; padding:12px 28px; display:flex; align-items:center; justify-content:space-between; gap:12px; border-bottom:1px solid var(--line); }
 .hq-high-banner { background:var(--red); color:white; padding:14px 28px; display:flex; align-items:center; justify-content:space-between; gap:16px; }.hq-high-banner b,.hq-high-banner small { display:block; }.hq-high-banner small { margin-top:4px; }.hq-high-banner .btn { color:var(--red); }
-.hq-side-room { display:flex; align-items:center; justify-content:space-between; text-decoration:none; padding:8px 0; font-size:13px; }.hq-side-room small { color:var(--muted); font-size:11px; }
+.hq-side-room { display:flex; align-items:center; justify-content:space-between; text-decoration:none; padding:5px 0; font-size:13px; }.hq-side-room small { color:var(--muted); font-size:11px; }
+/* 고사실 목록만 사이드바 안에서 스크롤. 메뉴와 아래 계정·로그아웃은 늘 보인다 (S15P31B104-225) */
+.hq-side-rooms { flex:1 1 auto; min-height:80px; overflow-y:auto; margin-inline:-8px; padding-inline:8px; }
+.hq-side-attention { color:var(--red); font-weight:600; }
+.sidebar:has(.hq-side-rooms) .side-user { margin-top:12px; }
 /* 실시간 탐지에서 보고 있는 고사실 */
 .hq-side-room[aria-current] { background:#e2e5eb; border-radius:6px; padding-inline:8px; margin-inline:-8px; font-weight:600; }
 /* 미처리가 있는 고사실: 상태 글자 색 + 건수 배지 */
@@ -24,3 +28,6 @@
 .hq-candidate { display:flex; align-items:center; gap:10px; font-size:12px; margin:10px 0; }.hq-candidate>span { background:#e5e6e9; height:3px; flex:1; }.hq-candidate i { display:block; height:3px; background:var(--orange); }.hq-candidate small { min-width:30px; text-align:right; color:var(--muted); }
 .hq-warning { background:var(--red-soft); border:1px dashed var(--red); border-radius:10px; padding:12px; color:var(--red); }.hq-warning p { color:var(--muted); margin:6px 0; font-size:12px; }.hq-end { background:var(--red); color:white; border-color:var(--red); }
 @media(max-width:700px) { .hq-top { padding:12px 16px; flex-wrap:wrap; } }
+/* 고사실 줄을 숨기는 간결한 화면 틀·좁은 화면에서는 감싸는 칸도 숨긴다 (빈 자리 방지) */
+.design-shell--compact .hq-side-rooms { display:none; }
+@media (max-width: 760px) { .hq-side-rooms { display:none; } }
