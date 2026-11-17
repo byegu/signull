@@ -10,6 +10,7 @@ import { KindBadge, ResultBadge, resultLabel } from './reportBadges';
 import './detail.css';
 import './detailLayout.css';
 import { RegenerateNotice, ReportLimitations } from './reportExtras';
+import { pickIncident } from './reportUi';
 import { useReportListHref } from './useReportListHref';
 
 const WEEK = '일월화수목금토';
@@ -57,7 +58,7 @@ function ReportDetailView({ reportId }: { reportId: string }) {
     : [['감독관', conditions.proctor], ['기준선', conditions.baseline], ['환경 신호', conditions.envSignals], ['수거함 구역', conditions.collection]];
   const shownConditions = conditionRows.filter(([, value]) => value);
   const hasConditionsCard = shownConditions.length > 0 || hasUptime;
-  const selected = report.incidents.find((i) => i.incidentId === selectedId) ?? report.incidents[0] ?? null;
+  const selected = pickIncident(report.incidents, selectedId);
   // 목록 아래쪽 사건을 고르면 사건 칸이 화면 밖에 있을 수 있다(좁은 화면은 목록이 위). 그럴 때만 사건 칸으로 옮긴다
   const selectIncident = (id: string) => {
     setSelectedId(id);
@@ -80,7 +81,8 @@ function ReportDetailView({ reportId }: { reportId: string }) {
           <div className="hq-report-detail-meta">
             <span className={`badge ${report.status === 'final' ? 'badge-green' : 'badge-orange'}`}>{report.status === 'final' ? '확정' : '처리 중'}</span>
             {report.laterRecords && !report.revision && <span className="badge badge-orange">이후 추가 기록 있음</span>}
-            {report.notRealData && <span className="badge badge-gray" title="실제 시험에서 관측한 기록이 아니에요">{report.notRealData}</span>}
+            {/* 실측이 아니라는 경고는 툴팁만으로는 터치·화면 낭독기에 전달되지 않아 보이는 문구로 쓴다 */}
+            {report.notRealData && <span className="badge badge-gray">{report.notRealData} · 실제 시험 기록 아님</span>}
           </div>
           <h1>{report.room.name} 리포트</h1>
           <p>
@@ -110,19 +112,7 @@ function ReportDetailView({ reportId }: { reportId: string }) {
       </header>
       <RegenerateNotice report={report} onSame={reload} />
       {/* 화면에서는 한 사건만 펼치므로, PDF에는 선택하지 않은 사건도 남도록 전체 목록을 따로 싣는다. */}
-      <section className="hq-report-print-incidents">
-        <h2>전체 사건 {report.incidents.length}건</h2>
-        {report.incidents.length === 0 ? <p>기록된 사건이 없어요.</p> : (
-          <table>
-            <thead><tr><th scope="col">번호</th><th scope="col">감지 시각</th><th scope="col">제목</th><th scope="col">결과</th></tr></thead>
-            <tbody>
-              {report.incidents.map((item) => (
-                <tr key={item.incidentId}><td>{incidentNo(item.no)}</td><td>{item.detectedAt}</td><td>{item.title}</td><td>{resultLabel(item.result)}</td></tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </section>
+      <PrintIncidents incidents={report.incidents} />
 
       {/* 넓은 화면: 왼쪽 선택한 사건, 오른쪽 사건 목록·시험 조건. 좁은 화면: 사건 목록 → 사건 → 시험 조건 */}
       <div className={`hq-report-detail-layout${hasConditionsCard || report.incidents.length > 0 ? '' : ' is-single'}`}>
@@ -134,21 +124,7 @@ function ReportDetailView({ reportId }: { reportId: string }) {
           </section>
         )}
 
-        {report.incidents.length > 0 && (
-          <section className="card hq-report-incident-picker no-print" aria-labelledby="report-incident-picker-title">
-            <h2 id="report-incident-picker-title">이 리포트의 사건 {report.incidents.length}건</h2>
-            {/* 사건이 많아도 목록이 화면을 다 차지하지 않게 높이를 묶고 안에서 스크롤한다 */}
-            <div className="hq-report-picker-list">
-              {report.incidents.map((item) => (
-                <button key={item.incidentId} type="button" aria-pressed={item.incidentId === selected?.incidentId} onClick={() => selectIncident(item.incidentId)}>
-                  <span className="hq-report-picker-head"><KindBadge kind={item.kind} /> {incidentNo(item.no)} · {item.detectedAt}</span>
-                  <b>{item.title}</b>
-                  <small className={`hq-report-picker-result is-${item.result}`}>{resultLabel(item.result)}</small>
-                </button>
-              ))}
-            </div>
-          </section>
-        )}
+        {report.incidents.length > 0 && <IncidentPicker incidents={report.incidents} selectedId={selected?.incidentId ?? null} onSelect={selectIncident} />}
 
         {hasConditionsCard && (
           <section className="card hq-report-conditions" aria-labelledby="report-conditions-title">
@@ -179,6 +155,44 @@ function ReportDetailView({ reportId }: { reportId: string }) {
 }
 
 /** 선택한 사건 하나. 평면도·후보 좌석·신호·처리 기록·메모를 버튼 없이 바로 보여 준다 */
+/** 오른쪽 사건 목록. 누르면 왼쪽 사건 칸이 그 사건으로 바뀐다 */
+export function IncidentPicker({ incidents, selectedId, onSelect }: { incidents: ReportIncident[]; selectedId: string | null; onSelect: (id: string) => void }) {
+  return (
+    <section className="card hq-report-incident-picker no-print" aria-labelledby="report-incident-picker-title">
+      <h2 id="report-incident-picker-title">이 리포트의 사건 {incidents.length}건</h2>
+      {/* 사건이 많아도 목록이 화면을 다 차지하지 않게 높이를 묶고 안에서 스크롤한다 */}
+      <div className="hq-report-picker-list">
+        {incidents.map((item) => (
+          <button key={item.incidentId} type="button" aria-pressed={item.incidentId === selectedId} onClick={() => onSelect(item.incidentId)}>
+            <span className="hq-report-picker-head"><KindBadge kind={item.kind} /> {incidentNo(item.no)} · {item.detectedAt}</span>
+            <b>{item.title}</b>
+            <small className={`hq-report-picker-result is-${item.result}`}>{resultLabel(item.result)}</small>
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/** 화면에서는 한 사건만 펼치므로, PDF에는 선택하지 않은 사건도 남도록 전체 목록을 따로 싣는다(화면에서는 숨김) */
+export function PrintIncidents({ incidents }: { incidents: ReportIncident[] }) {
+  return (
+    <section className="hq-report-print-incidents">
+      <h2>전체 사건 {incidents.length}건</h2>
+      {incidents.length === 0 ? <p>기록된 사건이 없어요.</p> : (
+        <table>
+          <thead><tr><th scope="col">번호</th><th scope="col">감지 시각</th><th scope="col">제목</th><th scope="col">결과</th></tr></thead>
+          <tbody>
+            {incidents.map((item) => (
+              <tr key={item.incidentId}><td>{incidentNo(item.no)}</td><td>{item.detectedAt}</td><td>{item.title}</td><td>{resultLabel(item.result)}</td></tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </section>
+  );
+}
+
 export function IncidentPanel({ report, incident }: { report: ReportDetail; incident: ReportIncident }) {
   const { room, layout } = report;
   const seatOf = (label: string) => layout.seats.find((s) => s.label === label);

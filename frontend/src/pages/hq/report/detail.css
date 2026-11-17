@@ -11,30 +11,16 @@
 .hq-report-detail-totals > div { display: flex; gap: 8px; }
 .hq-report-detail-page dd { margin: 0; }
 .hq-report-detail-page .card { border-radius: 10px; min-width: 0; }
-.hq-report-incident-summary { display: grid; grid-template-columns: minmax(0, 350fr) minmax(0, 697fr); gap: 26px; padding: 24px; }
-.hq-report-incident-intro { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; gap: 20px; }
 .hq-report-incident-title { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .hq-report-incident-title h2 { margin: 0; font-size: 16px; line-height: 1.7; overflow-wrap: anywhere; }
 .hq-report-incident-picker { display: flex; flex-direction: column; gap: 8px; width: 100%; }
-.hq-report-incident-picker h3 { margin: 0 0 4px; font-size: 13px; font-weight: 500; }
 .hq-report-incident-picker button { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; width: 100%; border: 1px solid var(--line); border-radius: 8px; background: #fff; padding: 10px 12px; text-align: left; cursor: pointer; font-size: 12px; line-height: 1.7; overflow-wrap: anywhere; }
 .hq-report-incident-picker button[aria-pressed=true] { border-color: var(--ink); background: #faf9f5; }
 .hq-report-incident-picker button > span:first-child, .hq-report-incident-picker small { color: var(--muted); font-size: 11px; }
-.hq-report-detail-toggle.btn { width: min(230px, 100%); min-height: 46px; margin-top: auto; border-radius: 23px; background: var(--ink); border-color: var(--ink); font-size: 14px; }
-.hq-report-incident-result { min-width: 0; }
-.hq-report-incident-result-title { margin: 0 0 20px; color: var(--muted); font-size: 14px; font-weight: 400; line-height: 1.7; }
 .hq-report-timeline { list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 16px; margin: 0 0 28px; padding: 0; }
 .hq-report-timeline li { display: flex; flex-direction: column; gap: 8px; font-size: 12px; line-height: 1.7; overflow-wrap: anywhere; }
 .hq-report-timeline b { font-weight: 500; }
 .hq-report-timeline time, .hq-report-timeline li > span { color: var(--muted); font-size: 11px; }
-.hq-report-result-line { display: flex; align-items: center; gap: 12px; font-size: 14px; font-weight: 600; }
-.hq-report-incident-result p { color: var(--muted); font-size: 12px; line-height: 1.8; margin: 10px 0 0; }
-.hq-report-incident-result p b { font-weight: 500; }
-.hq-report-incident-result .hq-report-result-help { margin: 16px 0 24px; }
-.hq-report-expanded { padding: 24px; }
-.hq-report-expanded-heading { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 24px; }
-.hq-report-expanded h2 { margin: 0; font-size: 16px; line-height: 1.7; }
-.hq-report-expanded-heading .link { font-size: 12px; }
 .hq-report-detail-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px; align-items: start; }
 .hq-report-detail-body figure { margin: 0; min-width: 0; }
 .hq-report-detail-body figcaption { color: var(--muted); font-size: 11px; line-height: 1.8; margin-top: 12px; }
@@ -44,9 +30,6 @@
 .hq-report-memo { margin: 0; padding: 16px; background: #faf9f5; border-radius: 8px; font-size: 13px; line-height: 1.9; white-space: pre-wrap; overflow-wrap: anywhere; }
 .hq-report-conditions { padding: 0; }
 .hq-report-conditions h2 { margin: 0; }
-.hq-report-conditions h2 button { display: flex; justify-content: space-between; gap: 16px; width: 100%; padding: 28px 24px; text-align: left; border: 0; background: transparent; color: var(--muted); font-size: 14px; font-weight: 500; cursor: pointer; }
-.hq-report-conditions-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px; padding: 0 24px 24px; }
-.hq-report-conditions-grid > section { min-width: 0; }
 .hq-report-condition-values { margin: 0; display: flex; flex-direction: column; gap: 12px; font-size: 12px; line-height: 1.8; }
 .hq-report-condition-values > div { display: grid; grid-template-columns: 70px minmax(0, 1fr); gap: 10px; }
 .hq-report-condition-values dt { color: var(--muted); }
@@ -58,29 +41,19 @@
 .hq-report-detail-page > .hq-report-detail-note { margin: 0; }
 .hq-report-print-incidents { display: none; }
 .hq-report-detail-page :is(a, button, [tabindex]):focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
-@media (max-width: 1100px) {
-  .hq-report-incident-summary { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); }
-  .hq-report-conditions-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
 @media (max-width: 760px) {
   .page.hq-report-detail-page { padding: 28px 16px; gap: 16px; }
   .hq-report-detail-heading h1 { font-size: 23px; }
   .hq-report-detail-heading p { font-size: 13px; }
-  .hq-report-incident-summary, .hq-report-detail-body, .hq-report-conditions-grid { grid-template-columns: minmax(0, 1fr); }
-  .hq-report-incident-summary, .hq-report-expanded { padding: 20px; }
-  .hq-report-detail-toggle.btn { width: 100%; }
-  .hq-report-conditions h2 button { padding: 24px 20px; }
-  .hq-report-conditions-grid { padding: 0 20px 24px; }
+  .hq-report-detail-body { grid-template-columns: minmax(0, 1fr); }
   .hq-report-detail-actions .link, .hq-report-detail-page > .link { display: inline-flex; align-items: center; min-height: 44px; }
   .hq-report-detail-actions .btn, .hq-report-detail-page .state-box .btn { min-height: 44px; }
 }
 @media print {
   :root:has(.hq-report-detail-page) { background: #fff; }
   .page.hq-report-detail-page { padding: 0; gap: 16px; }
-  .hq-report-expanded-heading, .hq-report-memo-title { break-after: avoid; }
-  .hq-report-detail-page .hq-report-print-content[hidden] { display: block; }
-  .hq-report-incident-summary, .hq-report-detail-body { grid-template-columns: minmax(0, 1fr); }
-  .hq-report-conditions-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hq-report-memo-title { break-after: avoid; }
+  .hq-report-detail-body { grid-template-columns: minmax(0, 1fr); }
   .hq-report-print-incidents { display: block; break-inside: avoid; }
   .hq-report-print-incidents h2 { margin: 0 0 10px; font-size: 14px; }
   .hq-report-print-incidents p { margin: 0; color: var(--muted); font-size: 12px; }
@@ -89,6 +62,4 @@
   .hq-report-print-incidents th { background: #faf9f5; font-weight: 600; }
   .hq-report-print-incidents tr { break-inside: avoid; }
   .hq-report-detail-body figure, .hq-report-memo, .hq-report-condition-values { break-inside: avoid; }
-  .hq-report-conditions h2 button { color: var(--ink); }
-  .hq-report-conditions h2 button span { display: none; }
 }
