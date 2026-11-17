@@ -1,9 +1,11 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { api, type DetectionTestEvent, type Unsubscribe } from '../../api';
+import { USE_MOCK, api, type DetectionTestEvent, type Unsubscribe } from '../../api';
+import { SERVICE_API } from '../../api/service';
 import { FloorPlan, layoutPlanProps, type FloorHit } from '../../components/FloorPlan';
 import { Page } from '../../components/Shell';
 import { SetupSteps } from '../../components/SetupSteps';
+import { DetectPracticeNotice, DetectPracticeResult } from './DetectPractice';
 import { ErrorState } from '../../components/ui';
 import { errorMessage, useAsync } from '../../lib/useAsync';
 import './detection.css';
@@ -12,6 +14,12 @@ import './detection.css';
 const Room3D = lazy(() => import('../../components/Room3D').then((m) => ({ default: m.Room3D })));
 
 type Result = Extract<DetectionTestEvent, { type: 'detected' }>;
+
+/**
+ * 서비스 API 모드인데 탐지 시험만 목업 api 를 쓰는 경우(dev 배포). 서버 탐지 시험은 아직 501 이라
+ * 목업이 4초 뒤 무작위 좌석을 돌려준다. 이때는 연습(목업) 결과로 표시하고 실측은 /live 로 안내한다 (LR-10)
+ */
+const PRACTICE = SERVICE_API && USE_MOCK;
 
 function DetectTestHead({ running, failed }: { running?: boolean; failed?: boolean }) {
   let description = '센서가 신호를 감지하는지 확인해 주세요';
@@ -23,6 +31,7 @@ function DetectTestHead({ running, failed }: { running?: boolean; failed?: boole
       <SetupSteps current="sensors" after="준비 완료 후 확인" />
       <h1>탐지 시험</h1>
       <p>{description}</p>
+      {PRACTICE && <DetectPracticeNotice />}
       {/* 탐지 시험은 5단계를 모두 마친 뒤의 확인이라 단계 뒤에 현재 위치를 붙인다 */}
     </header>
   );
@@ -107,7 +116,7 @@ export function DetectTestPage() {
   // 좌석 없는 detected 응답은 신호 부재로 단정하지 않고 위치 추정 불가로 안내한다.
   const failed = !!error || (!!result && !result.seatLabel);
   const needsCheck = failed || verdict === 'wrong';
-  let resultTitle = '테스트 기기를 찾았어요';
+  let resultTitle = PRACTICE ? '연습(목업) 결과가 나왔어요' : '테스트 기기를 찾았어요';
   if (verdict === 'ok') resultTitle = '정상적으로 탐지됐어요';
   if (verdict === 'wrong') resultTitle = '다른 자리로 표시됐어요';
   if (failed) resultTitle = error ? '탐지 시험을 시작하지 못했어요' : '시험 기기의 위치를 좁히지 못했어요';
@@ -145,7 +154,7 @@ export function DetectTestPage() {
               <p className="detection-description">{verdict === 'wrong' ? '화면의 추정 위치와 실제 기기를 둔 자리가 달라요.' : '기기와 센서 상태를 확인한 뒤 다시 시험해 주세요.'}</p>
               {error && <p className="error-text" role="alert">{error}</p>}
               {result && (
-                <p className="detection-hint">화면 표시: {result.seatLabel ? `${result.seatLabel}번 좌석 주변 · 가능성 ${result.likelihood}` : '위치 추정 불가'} · {result.elapsedSec}초 · 참여 센서 {result.sensorNames.join(' · ') || '없음'}</p>
+                <p className="detection-hint">{PRACTICE && '연습(목업) · '}화면 표시: {result.seatLabel ? `${result.seatLabel}번 좌석 주변 · 가능성 ${result.likelihood}` : '위치 추정 불가'} · {result.elapsedSec}초 · 참여 센서 {result.sensorNames.join(' · ') || '없음'}</p>
               )}
               <div className="detection-notice">
                 <b>다음 순서대로 확인해 주세요</b>
@@ -166,11 +175,11 @@ export function DetectTestPage() {
             <>
               <h2 className="detection-status">{resultTitle}</h2>
               <dl className="detection-facts">
-                <div><dt>화면 표시</dt><dd>{result.seatLabel}번 좌석 주변 · 가능성 {result.likelihood}</dd></div>
+                <div><dt>화면 표시</dt><dd>{PRACTICE && <span className="badge badge-gray">목업</span>} {result.seatLabel}번 좌석 주변 · 가능성 {result.likelihood}</dd></div>
                 <div><dt>걸린 시간</dt><dd>{result.elapsedSec}초</dd></div>
                 <div><dt>참여 센서</dt><dd>{result.sensorNames.join(' · ') || '없음'}</dd></div>
               </dl>
-              {verdict === null ? (
+              {PRACTICE ? <DetectPracticeResult /> : verdict === null ? (
                 <>
                   <p className="detection-question">실제로 둔 자리와 같나요?</p>
                   <div className="detection-card-actions">
@@ -228,7 +237,7 @@ export function DetectTestPage() {
                   <Room3D widthM={room.widthM} depthM={room.depthM} layout={layout} sensors={layout.sensors} sensorNodes={sensors} cloud={cloud.data} hits={hits} />
                 </Suspense>
               ) : <FloorPlan widthM={room.widthM} depthM={room.depthM} {...layoutPlanProps(layout)} seats={layout.seats} sensors={layout.sensors} sensorNodes={sensors} hits={hits} />}
-              <p className="detection-hint detection-plan-note">{running ? '결과가 나오면 추정 위치를 표시해요.' : '위치는 추정 정보예요. 기기를 둔 실제 자리와 비교해 주세요.'}</p>
+              <p className="detection-hint detection-plan-note">{PRACTICE ? '연습(목업) 위치예요. 실제 센서 신호로 잡은 위치가 아니에요.' : running ? '결과가 나오면 추정 위치를 표시해요.' : '위치는 추정 정보예요. 기기를 둔 실제 자리와 비교해 주세요.'}</p>
               {cloud.error && planView === '3d' && <p className="detection-hint">점군을 불러오지 못해 배치 모형으로 표시해요.</p>}
             </section>
           )}
@@ -237,7 +246,7 @@ export function DetectTestPage() {
       <div className="actions detection-actions">
         <button type="button" className="btn" disabled={running} onClick={() => navigate('/setup/sensors')}>← 이전 · 센서 연결</button>
         <div className="right">
-          <p className="detection-hint">{running ? '시험을 중단한 뒤 이동할 수 있어요.' : verdict === 'ok' ? '시험 기기를 회수하고 점검을 마쳐 주세요.' : '위치가 맞게 뜨면 점검을 완료할 수 있어요.'}</p>
+          <p className="detection-hint">{running ? '시험을 중단한 뒤 이동할 수 있어요.' : verdict === 'ok' ? '시험 기기를 회수하고 점검을 마쳐 주세요.' : PRACTICE ? '연습 화면이라 점검 완료로 치지 않아요.' : '위치가 맞게 뜨면 점검을 완료할 수 있어요.'}</p>
           <button type="button" className={`btn ${verdict === 'ok' ? 'btn-primary' : ''}`} disabled={running} onClick={() => navigate('/')}>
             {verdict === 'ok' ? '점검 완료 · 홈으로' : '홈으로'}
           </button>
