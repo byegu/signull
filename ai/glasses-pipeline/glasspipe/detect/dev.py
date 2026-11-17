@@ -65,6 +65,11 @@ class DevDetector:
         return _WINDOW_MS
 
     @property
+    def threshold(self) -> float:
+        """점수가 1.0/0.0 뿐이라 0.5 를 판정 임계로 둔다(시연 모드 흐름 확인용)."""
+        return 0.5
+
+    @property
     def alert_params(self):
         from bledetect.alert import AlertParams
         return AlertParams()
