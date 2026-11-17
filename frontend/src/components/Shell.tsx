@@ -176,7 +176,8 @@ function HqSide() {
         return (
           <Link key={room.roomId} className="hq-side-room" to={`/hq/live?room=${encodeURIComponent(room.roomId)}`} aria-current={room.roomId === currentRoom ? 'page' : undefined}>
             <span>{high ? '🔴' : open.length ? '🟠' : '🟢'}　{room.label}</span>
-            <small>{high ? '확인 필요' : open.length ? '의심' : '정상'}{open.length ? ` ${open.length}` : ''}</small>
+            {/* 미처리가 있으면 상태 글자를 색으로, 건수를 배지로 (넓은 화면에서 고사실 탭 줄 대신 눈에 띄게) */}
+            <small className={high ? 'danger' : open.length ? 'warn' : undefined}>{high ? '확인 필요' : open.length ? '의심' : '정상'}{open.length > 0 && <b className="hq-side-count">{open.length}</b>}</small>
           </Link>
         );
       })}

@@ -4,6 +4,11 @@
 .hq-side-room { display:flex; align-items:center; justify-content:space-between; text-decoration:none; padding:8px 0; font-size:13px; }.hq-side-room small { color:var(--muted); font-size:11px; }
 /* 실시간 탐지에서 보고 있는 고사실 */
 .hq-side-room[aria-current] { background:#e2e5eb; border-radius:6px; padding-inline:8px; margin-inline:-8px; font-weight:600; }
+/* 미처리가 있는 고사실: 상태 글자 색 + 건수 배지 */
+.hq-side-room small.danger { color:var(--red); font-weight:600; }
+.hq-side-room small.warn { color:var(--orange); font-weight:600; }
+.hq-side-count { display:inline-flex; align-items:center; justify-content:center; min-width:18px; height:18px; margin-left:6px; padding:0 5px; border-radius:999px; color:#fff; font-size:11px; font-weight:700; background:var(--red); }
+.hq-side-room small.warn .hq-side-count { background:var(--orange); }
 .hq-top-actions { display:flex; align-items:center; gap:10px; color:var(--muted); font-size:12px; }
 .hq-muted,.hq-caption { color:var(--muted); }
 .hq-caption { font-size:12px; line-height:1.5; }
