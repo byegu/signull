@@ -75,6 +75,14 @@
 .hq-live-incidents a:hover { background: #f8f9fb; }
 .hq-live-incidents a[aria-current] { border-color: var(--ink); background: #faf9f5; font-weight: 600; }
 .hq-live-incidents small { color: var(--muted); font-size: 11px; font-weight: 400; }
+.hq-live-incidents-done { margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 4px; }
+.hq-live-incidents-done > summary { cursor: pointer; color: var(--muted); font-size: 12px; padding: 4px 10px; }
+.hq-live-incidents-done a { opacity: .75; }
+/* 다음 미처리 사건으로 넘어가는 버튼 */
+.hq-live-page .hq-live-next { display: flex; align-items: center; justify-content: space-between; gap: 12px; text-decoration: none; background: #fff; }
+.hq-live-next span { font-weight: 600; }
+.hq-live-next small { color: var(--muted); font-size: 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hq-live-next span { flex-shrink: 0; }
 
 @media (max-width: 1150px) {
   .shell.hq-live-shell { grid-template-columns: 200px minmax(0, 1fr); }

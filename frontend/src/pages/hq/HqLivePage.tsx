@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { EmptyState, ErrorState, LevelBadge } from '../../components/ui';
 import {
-  RESULT_LABEL, STATUS_LABEL, candidateLevel, isOpen, locationText, signalName,
+  RESULT_LABEL, STATUS_LABEL, candidateLevel, isOpen, locationText, nextToCheck, signalName,
   type HqIncident, type HqRoom, type RoomId,
 } from './hqModel';
 import { HqHeader, Plan, liveLink } from './HqPages';
@@ -29,10 +29,22 @@ export function HqLivePage() {
   const selectExam = view.selectExam;
   useEffect(() => { if (exam) selectExam(exam); }, [exam, selectExam]);
   const fallback = firstToCheck(incidents);
-  const roomId = rooms.find((item) => item.roomId === params.get('room'))?.roomId ?? fallback?.roomId ?? rooms[0]?.roomId;
+  // 메뉴로 들어왔는데(고사실 지정 없음) 남은 사건도 없으면 아무 고사실이나 열지 않고 안내만 한다
+  const nothingToCheck = !params.get('room') && !params.get('incident') && !incidents.some(isOpen);
+  const roomId = nothingToCheck ? undefined : rooms.find((item) => item.roomId === params.get('room'))?.roomId ?? fallback?.roomId ?? rooms[0]?.roomId;
   const room = roomId ? view.room(roomId) : null;
   const roomIncidents = room ? incidents.filter((item) => item.roomId === room.roomId) : [];
   const incident = roomIncidents.find((item) => item.incidentId === params.get('incident')) ?? firstToCheck(roomIncidents);
+  const next = room ? nextToCheck(incidents, incident ?? { incidentId: '', roomId: room.roomId }) : undefined;
+  const openList = roomIncidents.filter(isOpen);
+  const doneList = roomIncidents.filter((item) => !isOpen(item));
+  const incidentRow = (item: HqIncident) => (
+    <Link key={item.incidentId} to={liveLink(item)} aria-current={item.incidentId === incident?.incidentId ? 'true' : undefined}>
+      <LevelBadge level={item.kind} />
+      <span>{STATUS_LABEL[item.status]}</span>
+      <small>{item.detectedAt} · #{item.incidentId}</small>
+    </Link>
+  );
 
   return (
     <>
@@ -40,7 +52,13 @@ export function HqLivePage() {
       <main className="hq-live-page">
         <h1 className="hq-live-sr-only">{room?.label ?? '고사실'} 실시간 탐지</h1>
         {view.error && <ErrorState message={view.error} onRetry={view.refresh} />}
-        {!room ? (
+        {nothingToCheck && !view.loading && rooms.length > 0 ? (
+          <EmptyState
+            title={ended ? '교시가 끝났어요' : '지금 확인할 사건이 없어요'}
+            description="새 사건이 생기면 알림이 오고 왼쪽 고사실 목록 맨 위에 표시돼요. 고사실을 고르면 배치와 지난 사건을 볼 수 있어요."
+            action={<Link className="btn" to="/hq">대시보드로</Link>}
+          />
+        ) : !room ? (
           view.loading ? <p className="muted" role="status">고사실을 불러오는 중…</p>
             : <EmptyState title="표시할 고사실이 없어요" description="시험의 교시별 세션이나 감독관 배정을 확인해 주세요." action={<Link className="btn" to="/hq">대시보드로</Link>} />
         ) : (
@@ -57,17 +75,24 @@ export function HqLivePage() {
             <div className="hq-live-grid">
               <PlanPanel key={room.roomId} roomId={room.roomId} incident={incident} />
               <div className="hq-live-stack">
-                {/* 사건이 여럿이면 평면도를 밀어내지 않게 처리 카드 위에 한 줄씩 */}
+                {/* 하나를 처리한 뒤 다른 고사실까지 바로 넘어간다 (새 알림·위험 먼저). 스크롤 없이 보이게 오른쪽 맨 위에 한 줄 */}
+                {next && (
+                  <Link className="btn hq-live-next" to={liveLink(next)}>
+                    <small>{next.roomId === room.roomId ? '이 고사실' : view.room(next.roomId).label} · {STATUS_LABEL[next.status]} · #{next.incidentId}</small>
+                    <span>다음 미처리 사건 →</span>
+                  </Link>
+                )}
+                {/* 사건이 여럿이면 평면도를 밀어내지 않게 처리 카드 위에 한 줄씩. 남은 사건을 위에, 끝난 사건은 접어 둔다 */}
                 {roomIncidents.length > 1 && (
                   <nav className="card hq-live-incidents" aria-label="이 고사실의 사건">
-                    <h2>사건 {roomIncidents.length}건 <span>미처리 {roomIncidents.filter(isOpen).length}</span></h2>
-                    {roomIncidents.map((item) => (
-                      <Link key={item.incidentId} to={liveLink(item)} aria-current={item.incidentId === incident?.incidentId ? 'true' : undefined}>
-                        <LevelBadge level={item.kind} />
-                        <span>{STATUS_LABEL[item.status]}</span>
-                        <small>{item.detectedAt} · #{item.incidentId}</small>
-                      </Link>
-                    ))}
+                    <h2>미처리 {openList.length}건 <span>전체 {roomIncidents.length}건</span></h2>
+                    {openList.map(incidentRow)}
+                    {doneList.length > 0 && (
+                      <details className="hq-live-incidents-done" open={incident ? !isOpen(incident) : false}>
+                        <summary>처리 끝난 사건 {doneList.length}건</summary>
+                        {doneList.map(incidentRow)}
+                      </details>
+                    )}
                   </nav>
                 )}
                 {incident ? (
