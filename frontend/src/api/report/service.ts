@@ -95,11 +95,12 @@ const dateClock = (iso: string) => {
   return `${p.month}.${p.day} ${p.hour === '24' ? '00' : p.hour}:${p.minute}`;
 };
 
-/** 상세에 더 싣는 값: 개정판·한계 문구·센서 이상 수 */
-export const detailExtras = (d: ServerReportDetail & { conditions: { limitations?: string[] } }): Pick<ReportDetail, 'revision' | 'limitations' | 'sensorFaults'> => ({
+/** 상세에 더 싣는 값: 개정판·한계 문구·센서 이상 수·실측이 아닌 데이터 종류 */
+export const detailExtras = (d: ServerReportDetail & { conditions: { limitations?: string[] } }): Pick<ReportDetail, 'revision' | 'limitations' | 'sensorFaults' | 'notRealData'> => ({
   revision: { sessionId: d.sessionId, revisionNo: d.revisionNo, generatedAt: dateClock(d.generatedAt) },
   limitations: d.conditions.limitations ?? [],
   sensorFaults: { total: d.summary.sensorFaultCount, unrecovered: d.summary.unrecoveredSensorFaultCount },
+  notRealData: d.conditions.dataKind && d.conditions.dataKind !== 'LIVE' ? DATA_KIND[d.conditions.dataKind] ?? d.conditions.dataKind : undefined,
 });
 
 export function toIncidents(d: Pick<ServerReportDetail, 'events' | 'actions' | 'sensorFaults'>): ReportIncident[] {

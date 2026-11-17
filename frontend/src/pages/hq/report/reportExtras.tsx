@@ -4,19 +4,22 @@ import { regenerateReport, type ReportDetail, type ReportRow } from '../../../ap
 import { reportRowTotals } from '../../../lib/reports';
 import './extras.css';
 
-/** D-02 목록 위 요약. 지금 보이는(필터한) 리포트 기준으로 센다 */
+/**
+ * D-02 표 위 한 줄 요약. 사건 수는 바로 앞 안내에 있으니 미처리·센서 이상만 붙인다.
+ * 미처리 수를 누르면 미처리 많은 순으로 정렬한다.
+ */
 export function ReportListStats({ rows, onShowPending }: { rows: ReportRow[]; onShowPending?: () => void }) {
   const t = reportRowTotals(rows);
+  const pendingText = `미처리 ${t.pending}건 · 고사실 ${t.pendingRooms}곳`;
   return (
-    <dl className="hq-report-stats" aria-label="보이는 리포트 요약">
-      <div><dt>사건</dt><dd>{t.incidents}건</dd></div>
-      <div className={t.pending ? 'is-alert' : ''}>
-        <dt>미처리</dt>
-        <dd>{t.pending}건{t.pending > 0 && <small> · 고사실 {t.pendingRooms}곳</small>}</dd>
-        {t.pending > 0 && onShowPending && <button type="button" className="link" onClick={onShowPending}>미처리 먼저 보기</button>}
-      </div>
-      <div className={t.sensorFaults ? 'is-notice' : ''}><dt>센서 이상</dt><dd>{t.sensorFaults}건</dd></div>
-    </dl>
+    <span className="hq-report-stats-line" aria-label="보이는 리포트 요약">
+      {t.pending > 0
+        ? onShowPending
+          ? <button type="button" className="hq-report-stats-pending" onClick={onShowPending} title="미처리 많은 순으로 보기">{pendingText} 먼저 보기</button>
+          : <b className="hq-report-stats-pending">{pendingText}</b>
+        : <span className="hq-report-stats-done">모두 처리됨</span>}
+      {t.sensorFaults > 0 && <span className="hq-report-stats-sensor">센서 이상 {t.sensorFaults}건</span>}
+    </span>
   );
 }
 

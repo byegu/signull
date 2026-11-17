@@ -20,8 +20,15 @@ it('상세에 개정판(한국 시각)·한계 문구·센서 이상 수를 싣�
     revision: { sessionId: '101', revisionNo: 2, generatedAt: '11.19 10:05' },
     limitations: ['관측이 없다는 것은 기기가 없다는 뜻이 아닙니다.'],
     sensorFaults: { total: 2, unrecovered: 1 },
+    notRealData: undefined,
   });
   expect(detailExtras({ ...detail, conditions: { ...detail.conditions, limitations: undefined } }).limitations).toEqual([]);
+});
+
+it('실측이 아닌 리포트는 데이터 종류를 경고용으로 싣는다', () => {
+  expect(detailExtras({ ...detail, conditions: { ...detail.conditions, dataKind: 'SYNTHETIC' } }).notRealData).toBe('합성 데이터');
+  expect(detailExtras({ ...detail, conditions: { ...detail.conditions, dataKind: 'REPLAY' } }).notRealData).toBe('재생');
+  expect(detailExtras({ ...detail, conditions: { ...detail.conditions, dataKind: null } }).notRealData).toBeUndefined();
 });
 
 it('다시 만들기는 교시 세션에 POST 하고 새 리포트 ID를 돌려준다', async () => {
