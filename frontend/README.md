@@ -10,6 +10,7 @@ npm install
 npm run dev        # http://localhost:5173
 npm test           # 단위 테스트 (vitest)
 npm run coverage   # 단위 테스트 + 커버리지 → coverage/index.html (CI frontend-test 잡과 같음)
+                   # 3D 화면(components/Room3D.tsx)은 jsdom 에서 그려지지 않아 커버리지 계산에서 뺀다. 화면 캡처로 확인한다
 ```
 
 목업 계정 (로그인 화면의 "목업 … 계정 채우기" 버튼):
