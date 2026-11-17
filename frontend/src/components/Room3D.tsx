@@ -22,8 +22,9 @@ interface Props {
   extraDesks?: { xM: number; yM: number; rotDeg: number }[];
   /** 영상을 찍으며 걸은 경로 [x, y, 높이] m. 있으면 켜고 끄는 버튼이 생긴다 (처음엔 끔) */
   path?: [number, number, number][];
-  /** 2D 평면도와 같은 탐지 표시: 의심 좌석(책상을 빨갛게)과 신호 위치(바닥 원) */
+  /** 2D 평면도와 같은 탐지 표시: 위험 좌석(책상 빨강)·의심 좌석(책상 주황)과 신호 위치(바닥 원) */
   alertSeatIds?: Set<string>;
+  suspectSeatIds?: Set<string>;
   hits?: FloorHit[];
 }
 
@@ -47,6 +48,7 @@ const COLOR = {
   sensor: 0x3b6fd8,
   offline: 0xe5484d,
   alert: 0xe5484d,
+  suspect: 0xe8710a,
   extra: 0x8a8d96,
   path: 0xe5484d,
 };
@@ -305,7 +307,7 @@ function hitMarker(h: FloorHit, at: ReturnType<typeof toScene>) {
   const g = new THREE.Group();
   // 바닥 점군·책상에 묻히지 않게 깊이 검사 없이 맨 위에 그린다
   // 감독관이 확인한 신호(quiet)는 회색으로 멈춰 있다
-  const flat = { color: h.quiet ? 0x9aa1b1 : COLOR.alert, transparent: true, side: THREE.DoubleSide, depthTest: false, depthWrite: false };
+  const flat = { color: h.quiet ? 0x9aa1b1 : h.suspect ? COLOR.suspect : COLOR.alert, transparent: true, side: THREE.DoubleSide, depthTest: false, depthWrite: false };
   const disk = new THREE.Mesh(new THREE.CircleGeometry(0.5, 48), new THREE.MeshBasicMaterial({ ...flat, opacity: 0.28 }));
   // 2D 평면도처럼 두 고리가 반 박자 어긋나게 원 밖으로 퍼진다 (pulse = 시작 위상)
   const rings = (h.quiet ? [] : [0, 0.5]).map((phase) => {
@@ -319,7 +321,7 @@ function hitMarker(h: FloorHit, at: ReturnType<typeof toScene>) {
     g.add(m);
   }
   g.position.copy(at(h.xM, h.yM, 0.015));
-  const tag = label(String(h.no), h.quiet ? '#9aa1b1' : '#e5484d', 0.32);
+  const tag = label(String(h.no), h.quiet ? '#9aa1b1' : h.suspect ? '#e8710a' : '#e5484d', 0.32);
   tag.position.y = 1.3;
   g.add(tag);
   return g;
@@ -412,7 +414,7 @@ export function Room3D(props: Props) {
   const viewRef = useRef<(v: View) => void>(() => {});
   const cloudRef = useRef<(on: boolean) => void>(() => {});
   const pathRef = useRef<(on: boolean) => void>(() => {});
-  const overlayRef = useRef<(alerts: Set<string> | undefined, hits: FloorHit[] | undefined) => void>(() => {});
+  const overlayRef = useRef<(alerts: Set<string> | undefined, hits: FloorHit[] | undefined, suspects?: Set<string>) => void>(() => {});
   const latest = useRef(props);
   latest.current = props;
   // 장면을 다시 만들 때(3D 를 연 뒤 점군이 늦게 도착할 때 등) 보던 시점을 이어 쓴다 (S15P31B104-206)
@@ -470,18 +472,18 @@ export function Room3D(props: Props) {
     // 탐지 표시: 의심 좌석 책상 상판 색과 신호 위치 원
     const overlay = new THREE.Group();
     scene.add(overlay);
-    overlayRef.current = (alerts, hits = []) => {
+    overlayRef.current = (alerts, hits = [], suspects) => {
       deskTops.forEach((top, seatId) => {
         const mat = top.material as THREE.MeshStandardMaterial;
-        const on = !!alerts?.has(seatId);
-        mat.color.setHex(on ? COLOR.alert : COLOR.desk);
-        mat.emissive.setHex(on ? 0x5a1416 : 0x000000);
+        const level = alerts?.has(seatId) ? 'alert' : suspects?.has(seatId) ? 'suspect' : null;
+        mat.color.setHex(level ? COLOR[level] : COLOR.desk);
+        mat.emissive.setHex(level === 'alert' ? 0x5a1416 : level === 'suspect' ? 0x5a2c04 : 0x000000);
       });
       dispose(overlay);
       overlay.clear();
       for (const h of hits) overlay.add(hitMarker(h, at));
     };
-    overlayRef.current(latest.current.alertSeatIds, latest.current.hits);
+    overlayRef.current(latest.current.alertSeatIds, latest.current.hits, latest.current.suspectSeatIds);
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.maxPolarAngle = Math.PI / 2 - 0.05;
@@ -576,8 +578,8 @@ export function Room3D(props: Props) {
 
   // 탐지 표시는 장면을 그대로 두고 색과 원만 바꾼다
   useEffect(
-    () => overlayRef.current(props.alertSeatIds, props.hits),
-    [JSON.stringify([[...(props.alertSeatIds ?? [])], props.hits])],
+    () => overlayRef.current(props.alertSeatIds, props.hits, props.suspectSeatIds),
+    [JSON.stringify([[...(props.alertSeatIds ?? [])], [...(props.suspectSeatIds ?? [])], props.hits])],
   );
   useEffect(() => cloudRef.current(showCloud), [showCloud]);
   useEffect(() => pathRef.current(showPath), [showPath]);

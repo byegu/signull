@@ -168,6 +168,7 @@ a { color: inherit; }
 .floor .seat text { font-size: 0.16px; fill: var(--muted); font-weight: 600; pointer-events: none; }
 .floor .seat.selected .desk { fill: #fdeeb4; stroke: var(--ink); stroke-dasharray: 0.06 0.04; }
 .floor .seat.alert .desk { fill: var(--red-soft); stroke: var(--red); }
+.floor .seat.suspect .desk { fill: var(--orange-soft); stroke: var(--orange); }
 .floor .wall-line { stroke: var(--ink); stroke-width: 0.08; stroke-linecap: round; pointer-events: none; }
 .floor .door { stroke: var(--orange); stroke-width: 0.12; pointer-events: none; }
 .floor .window { stroke: var(--blue); stroke-width: 0.1; pointer-events: none; }
@@ -228,6 +229,9 @@ a { color: inherit; }
 /* 신호 퍼짐: 점에서 시작해 원 밖(1.8배)까지 커지며 옅어진다. 평면도 미터 단위라 선 굵기도 미터 */
 .floor .hit-wave { fill: none; stroke: var(--red); stroke-width: 0.05; transform-box: fill-box; transform-origin: center; animation: hit-wave 2s ease-out infinite; pointer-events: none; }
 .floor .hit-wave-late { animation-delay: -1s; }
+/* 의심 신호: 주황 */
+.floor .hit-mark.suspect .hit, .floor .hit-mark.suspect .hit-dot { fill: var(--orange); }
+.floor .hit-mark.suspect .hit-wave { stroke: var(--orange); }
 /* 감독관이 확인한 신호: 회색 정지 표시 */
 .floor .hit-mark.quiet .hit { fill: var(--muted); opacity: .12; }
 .floor .hit-mark.quiet .hit-dot { fill: #9aa1b1; }
@@ -235,6 +239,10 @@ a { color: inherit; }
 .room-events h3 { display: flex; align-items: center; gap: 8px; }
 .room-events li.room-event { padding: 10px 12px; border: 1px solid #e8ecf2; border-left-width: 4px; border-radius: 8px; }
 .room-events li.room-event.unconfirmed { border-color: var(--red); border-left-color: var(--red); background: var(--red-soft); }
+.room-events li.room-event.unconfirmed.suspect { border-color: var(--orange); border-left-color: var(--orange); background: var(--orange-soft); }
+.room-event-history summary { cursor: pointer; font-size: 12px; color: var(--muted); }
+.room-event-history ol { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 2px; font-size: 12px; }
+.room-event-history time { margin-right: 6px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .room-events li.room-event.confirmed { border-left-color: #9aa1b1; background: #f4f5f7; }
 .room-events li.room-event.closed { opacity: .6; }
 .room-event-ack { color: var(--green); font-weight: 600; font-size: 12px; }

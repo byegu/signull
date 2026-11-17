@@ -14,6 +14,8 @@ export interface FloorHit {
   yM: number;
   /** 감독관이 이미 확인한 신호. 회색으로 멈춰 있고 퍼지지 않는다 */
   quiet?: boolean;
+  /** 의심 등급 신호. 주황으로 그린다 (없으면 위험 빨강) */
+  suspect?: boolean;
 }
 
 interface Props {
@@ -25,8 +27,10 @@ interface Props {
   deskDM?: number;
   /** 스캔한 벽 윤곽. 없으면 교실 사각형 */
   walls?: WallSegment[];
-  /** 겹침 경고를 띄울 좌석 */
+  /** 빨갛게 칠할 좌석 (배치 편집의 겹침 경고, 탐지 화면의 위험 사건 좌석) */
   alertSeatIds?: Set<string>;
+  /** 주황으로 칠할 좌석 (의심 사건 좌석). 빨강 좌석이 우선 */
+  suspectSeatIds?: Set<string>;
   sensors?: SensorPlacement[];
   sensorNodes?: SensorNode[];
   zones?: Zone[];
@@ -233,7 +237,7 @@ export function FloorPlan(props: Props) {
       {seats.map((s) => (
         <g
           key={s.seatId}
-          className={`seat ${s.seatId === props.selectedSeatId || props.selectedSeatIds?.has(s.seatId) ? 'selected' : ''} ${props.alertSeatIds?.has(s.seatId) ? 'alert' : ''} ${draggable.seat ? 'draggable' : ''}`}
+          className={`seat ${s.seatId === props.selectedSeatId || props.selectedSeatIds?.has(s.seatId) ? 'selected' : ''} ${props.alertSeatIds?.has(s.seatId) ? 'alert' : props.suspectSeatIds?.has(s.seatId) ? 'suspect' : ''} ${draggable.seat ? 'draggable' : ''}`}
           onPointerDown={draggable.seat ? startDrag('seat', s.seatId, s.posXM, s.posYM) : undefined}
           onClick={!draggable.seat && props.onSeatClick ? () => props.onSeatClick!(s.seatId) : undefined}
         >
@@ -289,7 +293,7 @@ export function FloorPlan(props: Props) {
 
       {hits.map((h) => (
         // 숫자는 좌석별 사건 수라 겹칠 수 있어 위치로 구분한다
-        <g key={`${h.xM}:${h.yM}`} className={`hit-mark${h.quiet ? ' quiet' : ''}`}>
+        <g key={`${h.xM}:${h.yM}`} className={`hit-mark${h.suspect ? ' suspect' : ''}${h.quiet ? ' quiet' : ''}`}>
           {/* 신호가 원에서 바깥으로 퍼져 나간다. 두 고리를 반 박자 어긋나게. 확인한 신호는 퍼지지 않는다 */}
           {!h.quiet && <circle className="hit-wave" cx={h.xM} cy={h.yM} r={0.5} />}
           {!h.quiet && <circle className="hit-wave hit-wave-late" cx={h.xM} cy={h.yM} r={0.5} />}
