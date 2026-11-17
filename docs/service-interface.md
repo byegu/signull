@@ -99,7 +99,7 @@ state는 APPLIED/FAILED만, FAILED errorCode는64자 이하 `[A-Z0-9_]+`입니�
 - 범위: 서비스 토큰에는 기관 구분이 없어 **전 기관**의 활성 세션을 돌려줍니다. 기존 내부 API(`preparation-context`, `sensor-batches`, 사건 콜백)도 기관 검사 없이 세션·센서 ID로 동작합니다.
 - 대상: `exam_room_session.state IN (STARTING, RUNNING, STOPPING)`, sessionId 오름차순. 사건 콜백이 받는 세션 집합과 같습니다. 없으면 `rooms: []`.
 - `sensors`: `config_snapshot.sensors` 배열이 있으면 그것을 씁니다(빈 배열 포함, READY 때 배치에서 켠 센서만 저장됨 → `enabled`는 항목의 `enabled`, 없으면 `placement.enabled`, 없으면 true). 배열이 없으면 현재 `sensor_node WHERE exam_room_id`를 쓰고 `placement_json.enabled = true`만 `enabled: true`입니다. nodeUid 오름차순.
-- `layoutVersion`: 스냅샷의 정수 값, 없으면 null. `startedAt`: 없으면 null.
+- `layoutVersion`: 스냅샷의 정수 값(READY 시점 고정)을 우선 씁니다. 스냅샷에 없으면(시연 모드로 고른 PREPARING 세션, 교시 되돌리기 후 세션 등) 현재 `exam_room.layout_version`을 돌려주므로 null이 아닙니다(`sensors`와 같은 규칙). `startedAt`: 없으면 null.
 - `version`: 정렬된 `rooms` 배열을 JSON으로 직렬화한 SHA-256(16진수 64자). `generatedAt`은 포함하지 않으므로 내용이 같으면 같은 값입니다. 분석기는 이 값으로 변경 여부만 비교합니다.
 
 ```json

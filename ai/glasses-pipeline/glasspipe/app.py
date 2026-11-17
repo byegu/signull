@@ -550,11 +550,29 @@ class Engine:
                 if st is None:
                     st = self._rooms[rsid] = _RoomState(room)
                     self.counters["rooms_started"] += 1
+                    jlog(logging.INFO, "room_started", room_session_id=rsid, sensor_uids=list(room.sensor_uids),
+                         gateway_ids=list(room.gateway_ids), fpmap_id=room.fpmap_id)
                     self._load_locator(st)
                 self._schedule(st, hop, keep)
         if now - self._last_status_log >= self.cfg.status_log_interval_s:
             self._last_status_log = now
             jlog(logging.INFO, "status", **self._status_brief())
+            self._log_gateways()
+
+    def _log_gateways(self) -> None:
+        """게이트웨이마다 한 줄: 직전 상태 로그 이후 묶음·줄·받은 관측·거부 사유·수신기별 관측(실측 진행 확인용)."""
+        gws = getattr(getattr(self.source, "ingestor", None), "gateways", None)
+        if gws is None:
+            return
+        try:
+            rows = gws.report(int(time.time() * 1000))
+        except Exception as e:  # noqa: BLE001 — 운영 로그 실패가 엔진을 멈추지 않게
+            jlog(logging.WARNING, "gateway_report_error", reason=e.__class__.__name__)
+            return
+        for row in rows:
+            quiet = not row["batches"] and row["state"] != "offline"
+            jlog(logging.WARNING if quiet or row["missing_batches"] else logging.INFO, "gateway_summary",
+                 interval_s=self.cfg.status_log_interval_s, **row)
 
     def _schedule(self, st: _RoomState, hop: int, keep: int) -> None:
         rsid = st.room.room_session_id
@@ -686,7 +704,9 @@ class Engine:
             elif te.kind in (TrackEventKind.CREATED, TrackEventKind.ALERT_ACTIVE):
                 if te.kind is TrackEventKind.CREATED:
                     self._created_here.add(te.track.track_id)
-                jlog(logging.INFO, "alert", kind=te.kind.value, track_id=te.track.track_id, room_session_id=rsid)
+                jlog(logging.INFO, "alert", kind=te.kind.value, track_id=te.track.track_id, room_session_id=rsid,
+                     max_raw_score=te.track.max_raw_score, window_end_ms=job.end_ms,
+                     lag_ms=self._wall_ms() - job.end_ms)
         self._live_tracks = len([t for t in self.tracker.live_tracks() if not t.expired])  # 전체 고사실 합
         if not tracks:
             return
@@ -730,6 +750,15 @@ class Engine:
         ev, _ = build_event(room, tr, loc, self._det_info, dk, revision=rev)
         with _stage("sink"):
             self.sink.submit(ev)
+        top = max(loc.seat_posterior, key=lambda sp: sp.p) if loc.seat_posterior else None
+        seat = loc.seat or (top.seat if top else None)
+        # 실측 성능 확인용(판정 아님): 위치 상태·1순위 자리·확률·결정 지연. 토큰(src_key)은 남기지 않는다
+        jlog(logging.INFO, "event_sent", track_id=tr.track_id, room_session_id=tr.room_session_id, revision=rev,
+             alert_state=tr.alert_state.value, max_raw_score=tr.max_raw_score, loc_state=loc.state.value,
+             seat_fp=seat.fp_seat_id if seat else None, seat_layout=seat.layout_seat_id if seat else None,
+             seat_label=seat.seat_label if seat else None, top_p=round(top.p, 3) if top else None,
+             n_sensors_recent=loc.n_sensors_recent, hold_reason=loc.hold_reason.value if loc.hold_reason else None,
+             decision_lag_ms=self._wall_ms() - loc.t_decision_ms)
         self._last_body[tr.track_id] = sig
         self._last_sent[tr.track_id] = (fp, now)
         self._last_event_wall_ms = self._wall_ms()
@@ -813,6 +842,7 @@ class Engine:
                 "parse_errors": ing.get("parse_errors"), "detect_queue": len(self._jobs),
                 "detect_dropped": self._jobs.dropped, "live_tracks": self._live_tracks,
                 "events_built": self.counters["events_built"], "sink_pending": _sink_stats(self.sink).get("pending"),
+                "inference_ms": _pct(self._infer_ms), "queue_wait_ms": _pct(self._queue_wait_ms),
                 "components": {k: v["ok"] for k, v in self.components_status().items()}}
 
     def status(self) -> dict:

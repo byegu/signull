@@ -158,7 +158,7 @@ export function SensorConnectPage() {
   return (
     <Page crumbs={['감독관', '센서 연결']} className="sensor-connect-page">
       <header className="setup-heading sensor-heading">
-        {/* 고사실 등록과 같은 단계 표시. 시험 준비 03 센서·구역 지정 → 04 센서 연결 → 05 기준선 측정 */}
+        {/* 고사실 등록과 같은 단계 표시. 시험 준비 03 센서·구역 지정 → 04 센서 연결 */}
         <SetupSteps current="sensors" />
         <h1>센서 연결</h1>
         <p>{heading}</p>

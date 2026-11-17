@@ -121,9 +121,12 @@ if [ -n "$mqtt" ]; then
   done
   [ -n "$(env_value GLASSES_ANALYZER_MQTT_PASSWORD)$(env_value GLASSPIPE_MQTT_PASSWORD_FILE)" ] ||
     gp_missing="$gp_missing GLASSES_ANALYZER_MQTT_PASSWORD"
-  # API 토큰은 기본으로 CONTROL_SERVICE_TOKEN 을 재사용합니다(전용 키 GLASSES_ANALYZER_API_TOKEN 이 있으면 우선).
-  [ -n "$(env_value GLASSES_ANALYZER_API_TOKEN)$(env_value GLASSPIPE_API_TOKEN_FILE)$(env_value CONTROL_SERVICE_TOKEN)" ] ||
-    gp_missing="$gp_missing CONTROL_SERVICE_TOKEN(또는 GLASSES_ANALYZER_API_TOKEN)"
+  # API 토큰은 compose 가 넘기는 CONTROL_SERVICE_TOKEN(api 가 비교하는 값)이거나 그 값을 담은 _FILE 입니다.
+  [ -n "$(env_value GLASSPIPE_API_TOKEN_FILE)$(env_value CONTROL_SERVICE_TOKEN)" ] ||
+    gp_missing="$gp_missing CONTROL_SERVICE_TOKEN"
+  # 예전 안내의 전용 키는 더는 쓰이지 않습니다. 남아 있으면 헷갈리지 않게 알려 줍니다(값은 출력하지 않음).
+  [ -z "$(env_value GLASSES_ANALYZER_API_TOKEN)" ] ||
+    echo "참고: .env 의 GLASSES_ANALYZER_API_TOKEN 은 쓰이지 않습니다(분석기는 CONTROL_SERVICE_TOKEN 을 씁니다). 줄을 지워도 됩니다."
   if [ -z "$gp_bundle" ]; then
     echo "$env: 안경 분석기를 띄우지 않습니다(.env 에 GLASSPIPE_DETECT_BUNDLE_ID 가 없음)."
   elif [ -n "$gp_missing" ]; then
@@ -147,7 +150,9 @@ if [ -n "$mqtt" ]; then
     rsync -a --delete --exclude=__pycache__/ ai/glasses-pipeline/glasspipe/ "$gp_src/ai/glasses-pipeline/glasspipe/" &&
     rsync -a --delete --exclude=__pycache__/ ai/ble-detect/bledetect/ "$gp_src/ai/ble-detect/bledetect/"; }; then
     echo "경고: $gp_src 에 복사하지 못해 분석기 없이 배포합니다. 폴더 소유자를 확인하세요."
-  elif ! (cd "$dir" && docker compose --profile glasses build glasses-analyzer); then
+  # 분석기는 mosquitto(profile mqtt)에 depends_on 이 있어 mqtt 도 켜야 Compose 가 설정을 받는다.
+  # glasses 만 켜면 "depends on undefined service mosquitto: invalid compose project" 로 빌드가 실패한다
+  elif ! (cd "$dir" && docker compose --profile mqtt --profile glasses build glasses-analyzer); then
     echo "경고: 안경 분석기 이미지 빌드에 실패해 분석기 없이 배포합니다."
   else
     glasses=glasses

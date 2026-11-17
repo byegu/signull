@@ -654,7 +654,7 @@ function LayoutEditor({ selectedRoomId }: { selectedRoomId?: string }) {
       >
         {saved?.next.status === 'continue' && (
           <>
-            <p>센서 연결, 센서·구역 지정, 기준선 측정은 지금 이어서 하거나 나중에 홈에서 진행할 수 있어요.</p>
+            <p>센서·구역 지정과 센서 연결은 지금 이어서 하거나 나중에 홈에서 진행할 수 있어요.</p>
             <p>시험을 시작하려면 시험 준비를 모두 마쳐야 해요.</p>
           </>
         )}

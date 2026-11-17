@@ -1054,8 +1054,8 @@ api 내부 사건 콜백으로 보내는 서비스입니다(S15P31B104-213). sen
 |---|---|
 | Compose 서비스 | `glasses-analyzer`, profile `glasses`. **서버 로컬 빌드 이미지**(python 3.10 slim + libgomp1, 비루트) |
 | 켜고 끄기 | `deploy.sh`가 정합니다. 브로커가 켜지고 `.env`에 `GLASSPIPE_DETECT_BUNDLE_ID` 등이 있고 번들 manifest sha256이 맞을 때만. 기본 꺼짐 |
-| 브로커 접속 | `mosquitto:1883`, 계정 `glasses-analyzer` (ACL: `up` 구독만) |
-| 서비스 접속 | `http://api:8080`, `Authorization: Bearer` 기존 `CONTROL_SERVICE_TOKEN` 재사용(전용 `GLASSES_ANALYZER_API_TOKEN`이 있으면 우선) |
+| 브로커 접속 | `mosquitto:1883`, 계정 `glasses-analyzer` (ACL: `up`·`status` 구독만) |
+| 서비스 접속 | `http://api:8080`, `Authorization: Bearer` 기존 `CONTROL_SERVICE_TOKEN` 재사용(api가 받는 키는 이것 하나. 전용 키 없음) |
 | 번들 | 호스트 `/srv/signull/<env>/glasses/bundles/{detect,fpmap}/` → `/bundles` 읽기 전용. Git·이미지에 넣지 않음 |
 | 상태 | 컨테이너 내부 8090 `/healthz`·`/readyz`·`/status`. 호스트 포트·nginx 경로 없음 |
 | 자원 | `cpus 1.0`, `mem 1g`, 로그 10 MB × 5 (잠정) |
@@ -1067,8 +1067,9 @@ api 내부 사건 콜백으로 보내는 서비스입니다(S15P31B104-213). sen
 2. 번들을 `/srv/signull/dev/glasses/bundles/detect/<id>/`에 복사(gitlab-runner 소유, 755/644)하고
    `sha256sum bundle_manifest.json`을 기록.
 3. `/srv/signull/dev/.env`에 `GLASSPIPE_DETECT_BUNDLE_ID`, `GLASSPIPE_DETECT_BUNDLE_SHA256`,
-   `GLASSES_ANALYZER_MQTT_PASSWORD` 추가. API 토큰은 기존 `CONTROL_SERVICE_TOKEN`(12절)을 그대로 쓰고, 전용 키를 두려면
-   `GLASSES_ANALYZER_API_TOKEN`(우선). 비밀은 `GLASSPIPE_*_FILE` 변형도 가능.
+   `GLASSES_ANALYZER_MQTT_PASSWORD` 추가. API 토큰은 기존 `CONTROL_SERVICE_TOKEN`(12절)을 그대로 씁니다
+   (예전 안내의 `GLASSES_ANALYZER_API_TOKEN`은 api가 받지 않아 401이 나므로 쓰지 않습니다). 비밀은 `GLASSPIPE_*_FILE` 변형도 가능
+   (`GLASSPIPE_API_TOKEN_FILE` 내용은 `CONTROL_SERVICE_TOKEN`과 같은 값).
    세션 문맥은 `GLASSPIPE_CONTEXT_FILE`을 비워 두면 api `GET /internal/v1/analysis/active-rooms`(같은 API 토큰) 폴링으로
    동작합니다(`GLASSPIPE_CONTEXT_POLL_S` 기본 5초). 정적 문맥 파일은 개발·재생용입니다. 고사실별 맵은
    `GLASSPIPE_FPMAP_MAP_FILE=/config/<파일>`({roomId: fpmapId} JSON, 형식 오류면 deploy.sh가 분석기를 켜지 않음).

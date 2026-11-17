@@ -126,7 +126,7 @@ export function ProctorAlertListener({ user }: { user: User }) {
       const link = role === 'proctor' ? null : `/hq/live?${new URLSearchParams({ room: notice.roomId, incident: notice.eventId, ...(notice.examId ? { exam: notice.examId } : {}) })}`;
       toast.show({ title: text.title, description: text.description, level: text.level, durationMs: role === 'proctor' ? 20000 : undefined,
         onClick: () => (link ? navigate.current(link) : window.dispatchEvent(new Event(OPEN_RELAYS))) });
-      if (text.sound) playAlertSound(text.level);
+      if (text.sound) playAlertSound(text.level === 'ok' ? 'info' : text.level);
     });
     const unsubscribe = center.subscribe((alert, previous) => {
       window.dispatchEvent(new Event(EVENT_RECEIVED));

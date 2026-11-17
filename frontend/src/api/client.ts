@@ -1,9 +1,6 @@
 import type {
   AccessCodeInfo,
   DetectionTestEvent,
-  BaselineEvent,
-  BaselineState,
-  BaselineType,
   LoginHistory,
   ProctorHome,
   RoomCloud,
@@ -27,7 +24,7 @@ export interface ProfileInput {
 
 /**
  * 화면은 이 인터페이스로만 서버와 이야기한다.
- * 지금은 mock 구현이 응답하고, 백엔드가 준비되면 http 구현으로 바꾼다 (VITE_USE_MOCK=false).
+ * 기본은 mock 구현이 응답하고, VITE_USE_MOCK=false 면 서버(service-api) 구현(api/server.ts)이 응답한다.
  */
 export interface Api {
   login(name: string, code: string): Promise<Session>;
@@ -54,11 +51,6 @@ export interface Api {
   subscribeSensors(onChange: (nodes: SensorNode[]) => void): Unsubscribe;
   savePlacement(sensors: SensorPlacement[], zones: Zone[]): Promise<RoomLayout>;
 
-  getBaseline(): Promise<BaselineState>;
-  /** 측정을 시작하고 진행 이벤트를 받는다. 반환 함수로 중단 */
-  startBaseline(type: BaselineType, onEvent: (e: BaselineEvent) => void): Unsubscribe;
-  allowDevice(shortIdentifier: string, reason: string): Promise<BaselineState>;
-  completeBaseline(): Promise<void>;
   /** 테스트 기기를 둔 좌석을 위치 추정이 맞히는지 본다. 반환 함수로 중단 */
   startDetectionTest(onEvent: (e: DetectionTestEvent) => void): Unsubscribe;
 }

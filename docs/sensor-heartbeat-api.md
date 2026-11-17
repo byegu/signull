@@ -14,7 +14,7 @@ frontend 센서 연결 화면 ─GET /api/v1/sensors?roomId= (1초 폴링)─▶
 
 - `nodeUid` = 실험실 `observer_id`(예: `OBS-B01`). 받침 `S1`~ 마다 BLE `OBS-B0k`(라벨 `Bk`)와 와이파이 `OBS-W0k`(라벨 `Wk`). 화면은 라벨 숫자를 받침 번호로 읽어 같은 받침으로 묶는다(`installNo`·`groupByStand`).
 - 개발 DB 정리: `psql -v room='<고사실 이름>' -f infra/provision-lab-sensors.sql` — 장부 보드(B·W)를 지정 고사실에 `Bk`·`Wk` 로, 장부 밖 센서는 고사실에서 뺌(2026-11-12 결정).
-- 노트북이 판정한 상태를 그대로 저장한다. 서버는 지연·오프라인 임계값을 계산하지 않는다(live `live.health` 의 stale 3 s·offline 10 s 는 **실측 전 시작값**, G-28 미결정).
+- 노트북이 판정한 상태를 그대로 저장한다. 저장 시 서버는 지연·오프라인 임계값을 계산하지 않는다(조회 응답의 만료 처리는 아래 "전달기가 멈추면" 항목 참고. live `live.health` 의 stale 3 s·offline 10 s 는 **실측 전 시작값**, G-28 미결정).
 - 재연결·센서 제외는 서버 계약이 없어 화면 상태로만 처리한다(세션 센서 제외 API는 501).
 
 ## 요청
@@ -82,6 +82,6 @@ Authorization: Bearer <감독관 접근 토큰>   # POST /api/v1/auth/proctor/lo
 
 ## 알려진 한계·후속
 
-- 전달기가 멈추면 마지막 상태(예: ONLINE)가 그대로 남는다. 화면은 마지막 수신 시각을 함께 보여 주며, 서버 측 만료 판정(`control.heartbeat-max-age` 활용 여부)은 미결정이다.
+- 전달기가 멈추면 DB에는 마지막 상태(예: ONLINE)가 그대로 남는다. 센서 목록(`GET /api/v1/sensors`)과 고사실 상세(`GET /api/v1/rooms/{roomId}`)는 `last_seen_at`이 `signull.sensor.heartbeat-stale`(기본 `PT15S`)보다 오래된 `ONLINE`·`DELAYED`를 `OFFLINE`으로 응답한다(LR-11, S15P31B104-213). 기본값 근거: 노트북 보고 주기 `report_s=1s`의 15배이고, 노트북 자체 `offline_s=10s`와 한 주기 최악 지연(HTTP 제한 5 s × 2 + 1 s)보다 길다. 실측 후 조정 가능한 시작값이며, 준비 증거 신선도 `control.heartbeat-max-age`와는 별개다.
 - MQTT 운영 보안(TLS·계정·ACL), 최소 센서 수, 좌표계 변환은 이번 범위에서 정하지 않았다.
 - 실측·합성·재생 구분: 이 경로는 실물 센서 연결 상태만 다룬다. `make live SOURCE=replay` 로 보낸 상태는 실측이 아니다.

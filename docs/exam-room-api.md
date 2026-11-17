@@ -31,7 +31,7 @@
 
 name과 examDate, 한 개 이상의 periods가 필요합니다. 교시 번호는 양의 정수이며 같은 시험에서 유일해야 합니다. scheduledEnd는 scheduledStart보다 뒤여야 합니다. 시험과 교시는 PREPARING으로만 생성합니다. 한 교시라도 잘못되면 시험·교시 전체를 저장하지 않습니다. 교시 간 중복 시간·시험일과 지역 날짜의 추가 관계는 확정 규칙이 없어 임의 제한하지 않습니다. 같은 이름 시험을 금지하거나 생성 요청을 임의 멱등 처리하지 않습니다.
 
-생성 결과는 examId와 periods이며 교시에 periodId/periodNo/name/scheduledStart/scheduledEnd/status/sessions를 반환합니다. 상세 결과는 examId/name/examDate/status/periods입니다. 세션이 없으면 sessions는 빈 배열입니다. 기존 세션은 sessionId/periodId/roomId/state/version/configSnapshot/baseline과 함께 반환합니다. **readiness와 analysisState는 계산·연동 전이므로 null**이며 성공 또는 IDLE을 만들어 넣지 않습니다. snapshot과 baseline도 DB에 없으면 null입니다.
+생성 결과는 examId와 periods이며 교시에 periodId/periodNo/name/scheduledStart/scheduledEnd/status/inProgress/sessions를 반환합니다. `inProgress`는 교시 상태나 그 교시의 어느 고사실 세션이라도 `STARTING`·`RUNNING`·`STOPPING`이면 `true`입니다. 교시 상태는 세션을 모아 정하므로 일부 고사실만 시작되면 `PREPARING`으로 남을 수 있어 이 값으로 진행 여부를 봅니다. 감독관에게는 진행 중인 세션이 sessions에 보이지 않아도 이 값은 보입니다. 하나라도 `true`이면 같은 시험의 감독관 준비 쓰기(`PREPARATION_WRITE`)가 막힙니다 (S15P31B104-218). 상세 결과는 examId/name/examDate/status/periods입니다. 세션이 없으면 sessions는 빈 배열입니다. 기존 세션은 sessionId/periodId/roomId/state/version/configSnapshot/baseline과 함께 반환합니다. **readiness와 analysisState는 계산·연동 전이므로 null**이며 성공 또는 IDLE을 만들어 넣지 않습니다. snapshot과 baseline도 DB에 없으면 null입니다.
 
 ORG는 자신의 기관, HQ/HALLWAY/PROCTOR는 한 담당 시험만 조회합니다. 상세 세션 SQL도 기관·실제 배정 방으로 제한합니다. PROCTOR는 준비 단계에서 볼 수 있는 세션만 받으며 진행 중에는 세션 상세를 노출하지 않습니다. 해석할 수 없는 담당자 access_policy_json은 인증 단계401, 배정 validity_json은 범위 검사403으로 차단합니다. 다른 기관의 고사실을 잘못 FK로 연결해도 해당 세션은 반환하지 않습니다.
 
@@ -79,7 +79,7 @@ FE의 책상+의자 세트 중심을 (sx,sy), 앞쪽 오프셋을 f, 각도를 �
 
 좌석 ID의 본문 설명은 UUID지만 상세 예시와 기존 개발 fixture는 비UUID 문자열이어서 형식 계약이 충돌합니다. 이번에는 비어 있지 않은 고유 문자열을 검증하고 번호와 ID를 분리하며, UUID 파싱을 요구하는 형식 변경은 미정으로 남겼습니다. 신규 FE ID는 위 예시처럼 UUID를 쓰는 것을 권장하지만 저장된 기존 ID를 임의 재발급하지 않습니다. 오목한 경계에 접촉하는 객체·구역도 JDK Area의 면적 차집합으로 방 밖 영역이 없음을 확인합니다. 이는 기하 검증이며 센서 실측 정확도 판정이 아닙니다.
 
-고사실 검색 query의 %, _, !는 패턴 명령이 아닌 문자로 취급합니다. 상세 scanStatus는 가장 최근 생성 시각/ID 작업의 상태이며 작업이 없으면 null입니다. 센서는 같은 기관 소유이면서 해당 방에 설치된 항목만 반환하며 관측/heartbeat 시각이 없으면 null입니다. 파일 경로나 미소유 센서는 반환하지 않습니다. 스캔·센서 제어 API를 구현한 것은 아닙니다.
+고사실 검색 query의 %, _, !는 패턴 명령이 아닌 문자로 취급합니다. 상세 scanStatus는 가장 최근 생성 시각/ID 작업의 상태이며 작업이 없으면 null입니다. 센서는 같은 기관 소유이면서 해당 방에 설치된 항목만 반환하며 관측/heartbeat 시각이 없으면 null입니다. 센서 `status`는 [센서 목록](sensor-api.md)과 같은 만료 규칙(`signull.sensor.heartbeat-stale`, LR-11)을 적용합니다. 파일 경로나 미소유 센서는 반환하지 않습니다. 스캔·센서 제어 API를 구현한 것은 아닙니다.
 
 배치 저장은 권한 확인→고사실 행 FOR UPDATE→권한 재검사→세션 상태 확인→버전 비교→배치 검증→증가 순서입니다. 동시 저장은 하나만 성공하고 기다린 요청은409/currentVersion을 받습니다. 단순 재시도라도 같은 expectedVersion으로 덮어쓰지 않습니다.
 

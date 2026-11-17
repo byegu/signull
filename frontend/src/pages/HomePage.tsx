@@ -10,6 +10,7 @@ import { PREPARATION_STEPS, REGISTRATION_STEPS, preparationCard, registrationCar
 import { usedSensors } from '../lib/sensorUse';
 import { useAsync } from '../lib/useAsync';
 import { ErrorState } from '../components/ui';
+import { ResetExamStartButton } from '../components/PreparationGate';
 
 // Three.js 는 3D 를 처음 열 때만 불러온다
 const Room3D = lazy(() => import('../components/Room3D').then((m) => ({ default: m.Room3D })));
@@ -20,7 +21,6 @@ const STEP_META: Record<SetupStepKey, { no: string; title: string; path: string;
   layout: { no: '02', title: '배치 확인', path: '/setup/layout', doneLink: '배치 편집', todoLink: '배치 확인' },
   placement: { no: '03', title: '센서 · 구역 지정', path: '/setup/placement', doneLink: '보기', todoLink: '지정하기' },
   sensors: { no: '04', title: '센서 연결', path: '/setup/sensors', doneLink: '보기', todoLink: '센서 연결' },
-  baseline: { no: '05', title: '기준선 측정', path: '/setup/baseline', doneLink: '결과 보기', todoLink: '시험 당일 진행' },
 };
 
 function daysUntil(date: string) {
@@ -96,7 +96,7 @@ function weekday(date: string) {
 
 export function HomePage() {
   // 서버 계정은 서버의 배정 고사실·시험을, 목업 계정은 목업을 같은 화면으로 보여 준다
-  const { data: home, error } = useAsync(proctorHome);
+  const { data: home, error, reload } = useAsync(proctorHome);
   // 영상으로 등록한 교실은 실제 교실 점군을 3D 배경으로 쓴다
   const { data: cloud } = useAsync(proctorCloud);
   const [expanded, setExpanded] = useState(false);
@@ -153,8 +153,6 @@ export function HomePage() {
           <b>
             <span className="home-step-number">{meta.no}</span> {meta.title}
             {warn && <span className="badge badge-red">확인 필요</span>}
-            {/* 링크가 "시험 당일 진행"이면 같은 말을 배지로 겹쳐 두지 않는다 */}
-            {s.key === 'baseline' && s.state !== 'done' && (locked || isPrimary) && <span className="badge badge-gray">시험 당일</span>}
             {summary && <span className="home-step-inline">{summary}</span>}
           </b>
         </div>
@@ -273,12 +271,17 @@ export function HomePage() {
                 {periods.map((p) => (
                   <tr key={p.periodId} className={p.periodNo === 0 ? 'base' : undefined}>
                     <th scope="row">{p.periodNo === 0 ? '시험 전' : `${p.periodNo}교시`}</th>
-                    <td>{p.subject}</td>
+                    <td>
+                      {p.subject}
+                      {p.inProgress && <> <span className="badge badge-red">진행 중</span></>}
+                    </td>
                     <td>{p.endAt ? `${p.startAt} – ${p.endAt}` : p.startAt}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
+            {/* 진행 중인 교시가 있으면 같은 시험의 준비 저장이 막힌다. 개발 서버에서 다시 준비해 볼 수 있게 되돌리기 버튼을 둔다 */}
+            {periods.some((p) => p.inProgress) && <ResetExamStartButton examId={String(exam.examId)} onDone={() => void reload()} />}
           </section>
         </div>
       </div>

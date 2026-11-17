@@ -48,8 +48,6 @@ interface Props {
   focusSensorId?: number | null;
   /** 센서를 누르거나 끌어 옮긴 뒤 */
   onSensorPick?(sensorNodeId: number): void;
-  /** 둘레를 강조할 감지 번호 (기준선 측정에서 기기 목록과 평면도를 잇는다) */
-  focusHitNo?: number | null;
 }
 
 const PAD = 0.45;
@@ -302,12 +300,6 @@ export function FloorPlan(props: Props) {
           </text>
         </g>
       ))}
-      {/* 목록에서 가리킨 감지 번호 둘레 */}
-      {hits
-        .filter((h) => h.no === props.focusHitNo)
-        .map((h) => (
-          <circle key="hit-focus" className="hit-focus" cx={h.xM} cy={h.yM} r={0.62} pointerEvents="none" />
-        ))}
 
       {draft && (
         <rect

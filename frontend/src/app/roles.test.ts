@@ -16,14 +16,12 @@ describe('shellClassFor', () => {
     expect(shellClassFor('proctor', '/setup/layout')).toBe('proctor-home-shell layout-editor-shell');
     expect(shellClassFor('proctor', '/setup/sensors')).toBe('proctor-home-shell sensor-connect-shell');
     expect(shellClassFor('proctor', '/setup/placement')).toBe('proctor-home-shell placement-shell');
-    expect(shellClassFor('proctor', '/setup/baseline')).toBe('proctor-home-shell baseline-shell');
     expect(shellClassFor('proctor', '/setup/detect-test')).toBe('proctor-home-shell detection-shell');
   });
 
   it('끝 슬래시는 같은 화면으로 본다', () => {
     expect(shellClassFor('proctor', '/setup/layout/')).toBe('proctor-home-shell layout-editor-shell');
     expect(shellClassFor('proctor', '/setup/placement//')).toBe('proctor-home-shell placement-shell');
-    expect(shellClassFor('proctor', '/setup/baseline/')).toBe('proctor-home-shell baseline-shell');
     expect(shellClassFor('proctor', '/setup/detect-test/')).toBe('proctor-home-shell detection-shell');
   });
 
@@ -39,7 +37,7 @@ describe('shellClassFor', () => {
   });
 
   it('하위 화면·다른 화면은 기존 사이드바 그대로', () => {
-    expect(shellClassFor('proctor', '/setup/baseline/unknown')).toBeUndefined();
+    expect(shellClassFor('proctor', '/setup/placement/unknown')).toBeUndefined();
     expect(shellClassFor('proctor', '/account/unknown')).toBeUndefined();
   });
 
@@ -122,7 +120,6 @@ describe('shellClassesFor', () => {
     expect(shellClassesFor('proctor', '/setup/layout/')).toBe('design-shell proctor-home-shell layout-editor-shell proctor-flow-shell');
     expect(shellClassesFor('proctor', '/setup/sensors')).toBe('design-shell proctor-home-shell sensor-connect-shell proctor-flow-shell');
     expect(shellClassesFor('proctor', '/setup/placement')).toBe('design-shell proctor-home-shell placement-shell proctor-flow-shell');
-    expect(shellClassesFor('proctor', '/setup/baseline')).toBe('design-shell proctor-home-shell baseline-shell proctor-flow-shell');
     for (const [role, path] of [
       ['hq_admin', '/hq'],
       ['hq_admin', '/hq/live'],

@@ -64,9 +64,10 @@ src/
 │   ├── types.ts     # FE↔BE 계약 (ERD 필드를 camelCase 로)
 │   ├── client.ts    # Api 인터페이스 — 화면은 이것만 쓴다
 │   ├── mock/        # 목업 구현 (localStorage 저장, 센서·기준선 시뮬레이터)
-│   ├── http.ts      # 실제 백엔드 구현 (경로는 BE 합의 전 초안)
+│   ├── service.ts   # service-api(/api/v1) 연결. 로그인·고사실·배치·센서·감독관 관리
+│   ├── server.ts    # VITE_USE_MOCK=false 일 때의 Api 구현. service.ts 에 대응 API가 없는 기능은 501
 │   ├── report/      # 본부 리포트(D-01~D-03) 계약·목업·http. C 화면 API와 파일을 나눔
-│   └── index.ts     # VITE_USE_MOCK 으로 mock/http 선택
+│   └── index.ts     # VITE_USE_MOCK 으로 mock/server 선택
 ├── app/             # 인증·토스트 Provider, roles.ts(역할별 시작 화면·메뉴)
 ├── components/      # Shell(사이드바·상단바), Stepper, FloorPlan(평면도 SVG), Room3D(3D 보기, Three.js), ui(Modal·배지·빈/오류 상태)
 ├── lib/grid.ts      # 번호 정렬·겹침 검사·기본 센서/구역 배치
@@ -76,9 +77,9 @@ src/
 
 ## 백엔드 붙이기
 
-1. `frontend/.env.local` 에 `VITE_USE_MOCK=false`
-2. `src/api/http.ts` 의 경로를 BE 와 맞춘다 (요청·응답 형태는 `types.ts`)
-3. 실시간(센서 heartbeat, 기준선 측정)은 WebSocket `/api/ws/sensors`, `/api/ws/baseline?type=` 을 가정
+1. `frontend/.env.local` 에 `VITE_SERVICE_API=true`, `VITE_USE_MOCK=false`
+2. 서버 계정으로 로그인한다. 화면은 `src/api/service.ts` 로 BE(`/api/v1`)와 주고받는다
+3. 서버에 대응 API가 없는 기능(기준선 측정·탐지 시험 등)은 `src/api/server.ts` 가 501 "아직 서버와 연동되지 않은 기능" 오류를 낸다
 
 ## 아직 안 한 것
 

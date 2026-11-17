@@ -73,6 +73,10 @@ signull:
     env: ${SIGNULL_ENV:}
     admin-timeout: ${MQTT_ADMIN_TIMEOUT:PT3S}
     sweep-interval: ${MQTT_CREDENTIAL_SWEEP:PT60S}
+  # 센서 조회 응답의 연결 만료(LR-11, S15P31B104-213). 노트북 보고가 이 시간 넘게 끊기면 ONLINE·DELAYED를 OFFLINE으로 응답(저장값은 그대로).
+  # 근거: 노트북 agent.py 보고 주기 report_s=1s의 15배, 노트북 자체 offline_s=10s보다 길고 HTTP 제한 5s 두 번(센서 목록 동기화+보고)+주기 1s=11s를 넘김.
+  sensor:
+    heartbeat-stale: ${SENSOR_HEARTBEAT_STALE:PT15S}
 
 control:
   minimum-sensors: ${CONTROL_MINIMUM_SENSORS:4}

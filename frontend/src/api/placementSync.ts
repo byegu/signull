@@ -6,7 +6,7 @@ import type { SensorNode, SensorPlacement, Zone } from './types';
  * 센서·구역 지정(03)에서 고친 센서를 서버 고사실 센서에 저장하고, 센서 연결(04)이 같은 센서만 보게 한다 (S15P31B104-199).
  * - 남은 센서: 설치 위치·높이를 PUT /sensors/{id}/placement (enabled: true)
  * - 지운 센서: 같은 API 로 enabled: false. 센서 연결 화면의 목록·연결 조건에서 빠진다
- * 구역은 서버에 저장할 곳이 없어 지금처럼 목업 세션에만 둔다.
+ * 구역은 고사실 배치(PUT /rooms/{id}/layout)에 저장한다 (service.ts saveRoomZones).
  * service.ts 의 listRoomSensors 와 같은 목록을 읽고, 화면 번호(sensorNodeId)도 같은 displayNumbers 로 매긴다.
  */
 
@@ -75,7 +75,7 @@ export async function saveRoomSensorPlacements(roomId: string, room: Pick<Room04
 }
 
 /**
- * 서버 센서를 쓰는 감독관의 저장을 목업 세션에도 남긴다. 기준선(05)·홈 진행 표시가 목업 세션을 읽기 때문이다.
+ * 서버 센서를 쓰는 감독관의 저장을 목업 세션에도 남긴다. 센서·구역 화면이 고사실 평면을 목업 세션에서 읽기 때문이다.
  * 목업 savePlacement 는 목업 센서(S1~S6)만 받아 서버 센서 번호(101 등)를 거절하므로 여기서 직접 쓴다
  */
 export function mirrorPlacementToMock(sensors: SensorPlacement[], zones: Zone[]) {

@@ -83,6 +83,20 @@ class SensorApiIntegrationTest {
         code(call(HttpMethod.GET,"/api/v1/sensors",null,token("OPERATOR",2)),403,"ACCESS_DENIED");
         code(call(HttpMethod.GET,"/api/v1/sensors",null,null),401,"AUTH_REQUIRED");
     }
+    @Test void staleHeartbeatIsListedOfflineWithoutRewritingStoredStatus() {
+        // LR-11: 노트북 보고가 signull.sensor.heartbeat-stale(기본 15초)보다 오래 끊기면 응답만 OFFLINE
+        jdbc.update("UPDATE sensor_node SET status='ONLINE',last_seen_at=now()-interval '1 minute' WHERE sensor_node_id=1");
+        jdbc.update("UPDATE sensor_node SET status='DELAYED',last_seen_at=now() WHERE sensor_node_id=2");
+        var rows=call(HttpMethod.GET,"/api/v1/sensors",null,org).getBody().path("data").path("items");
+        assertThat(rows.get(0).path("status").asText()).isEqualTo("OFFLINE");assertThat(rows.get(0).path("lastSeenAt").isNull()).isFalse();
+        assertThat(rows.get(1).path("status").asText()).isEqualTo("DELAYED");assertThat(rows.get(2).path("status").asText()).isEqualTo("UNKNOWN");
+        var room=call(HttpMethod.GET,"/api/v1/rooms/1",null,org);ok(room);
+        assertThat(room.getBody().path("data").path("sensors").get(0).path("status").asText()).isEqualTo("OFFLINE");
+        assertThat(jdbc.queryForObject("SELECT status FROM sensor_node WHERE sensor_node_id=1",String.class)).isEqualTo("ONLINE");
+        jdbc.update("UPDATE sensor_node SET last_seen_at=now() WHERE sensor_node_id=1");
+        assertThat(call(HttpMethod.GET,"/api/v1/sensors?roomId=1",null,org).getBody().path("data").path("items").get(0).path("status").asText()).isEqualTo("ONLINE");
+        assertThat(call(HttpMethod.GET,"/api/v1/rooms/1",null,org).getBody().path("data").path("sensors").get(0).path("status").asText()).isEqualTo("ONLINE");
+    }
     @Test void malformedFiltersAreNotSilentlyCoerced() {
         for(var q:List.of("roomId=01","roomId=0","roomId=9223372036854775808","unassigned=1","unassigned=foo","unassigned=","roomId=1&unassigned=true","limit=0","cursor=invalid"))
             code(call(HttpMethod.GET,"/api/v1/sensors?"+q,null,org),400,"INVALID_REQUEST");

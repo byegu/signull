@@ -54,7 +54,7 @@ Jira **S15P31B104-24**를 재사용합니다. 기존 에픽40·담당 강병구�
 }
 ```
 
-기존 목록 예시에 재편집에 필요한 `roomId/placement/capabilities/lastSeenAt`를 추가한 DTO입니다. 미설치 `roomId`와 수신하지 않은 시각은null입니다. `placement/capabilities`는 현재 DB JSON을 반환하며 오래된 레코드가 빈 객체이면 UI는 미설정으로 표시해야 합니다. 응답 예시는 개발 fixture 설명이며 실측 증거가 아닙니다. 저장된 status와 수신 시각을 반환할 뿐, 임의 시간 임계값으로 ONLINE/OFFLINE을 계산하지 않습니다.
+기존 목록 예시에 재편집에 필요한 `roomId/placement/capabilities/lastSeenAt`를 추가한 DTO입니다. 미설치 `roomId`와 수신하지 않은 시각은null입니다. `placement/capabilities`는 현재 DB JSON을 반환하며 오래된 레코드가 빈 객체이면 UI는 미설정으로 표시해야 합니다. 응답 예시는 개발 fixture 설명이며 실측 증거가 아닙니다. 수신 시각은 저장값을 반환합니다. `status`가 `ONLINE`·`DELAYED`인데 `lastSeenAt`(서버 수신 시각)이 없거나 `signull.sensor.heartbeat-stale`(기본 `PT15S`, 환경변수 `SENSOR_HEARTBEAT_STALE`)보다 오래되면 응답만 `OFFLINE`으로 내립니다(LR-11, S15P31B104-213). DB 저장값은 바꾸지 않으며 `UNKNOWN`·`OFFLINE`은 그대로입니다.
 
 ## 설치 위치 저장
 
@@ -142,4 +142,4 @@ S15P31B104-102부터 고사실 객체는 [중심 기준 회전 계약](exam-room
 
 ## 연결 상태 보고
 
-현장 수집기가 올리는 `status`·`observedAt`·`lastSeenAt` 갱신은 [센서 상태 보고 API](sensor-heartbeat-api.md)(S15P31B104-197)를 따른다. `heartbeatAt`은 분석 서버가 넘긴 실장비 센서 `hb` 줄의 게이트웨이 수신 시각이다([센서 메시지 수신 API](sensor-ingest-api.md), S15P31B104-23). 이 목록 API는 저장값을 그대로 반환한다.
+현장 수집기가 올리는 `status`·`observedAt`·`lastSeenAt` 갱신은 [센서 상태 보고 API](sensor-heartbeat-api.md)(S15P31B104-197)를 따른다. `heartbeatAt`은 분석 서버가 넘긴 실장비 센서 `hb` 줄의 게이트웨이 수신 시각이다([센서 메시지 수신 API](sensor-ingest-api.md), S15P31B104-23). 이 목록 API는 시각은 저장값을 그대로, `status`는 위 만료 규칙(`heartbeat-stale`)을 적용해 반환한다.

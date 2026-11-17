@@ -9,6 +9,7 @@ import { Page } from '../components/Shell';
 import { SensorLegend, SilentSensorBanner } from '../components/SensorLegend';
 import { useAsync } from '../lib/useAsync';
 import { ErrorState } from '../components/ui';
+import { useLiveSensors, withLiveSensors } from './liveSensors';
 
 // Three.js 는 3D 를 처음 열 때만 불러온다
 const Room3D = lazy(() => import('../components/Room3D').then((m) => ({ default: m.Room3D })));
@@ -21,11 +22,14 @@ export function ProctorLivePage() {
 }
 
 function LiveRoom({ wanted }: { wanted: string | null }) {
-  const { data: room, error } = useAsync(() => proctorLiveRoom(wanted));
+  const { data: loaded, error } = useAsync(() => proctorLiveRoom(wanted));
   // 확인 기록(PROCTOR_ACK)은 로그인한 감독관 이름으로 남는다
   const { user } = useAuth();
   // 새 사건은 실시간 알림을 받으면 바로, 아니면 5초마다 다시 읽는다
-  const events = useRoomEvents(room?.roomId ?? null);
+  const events = useRoomEvents(loaded?.roomId ?? null);
+  // 센서 연결 상태도 5초마다 다시 읽어 '모두 응답 없음' 띠와 평면도 센서 색을 갱신한다 (LR-12)
+  const sensors = useLiveSensors(loaded?.roomId ?? null);
+  const room = loaded ? withLiveSensors(loaded, sensors.data) : null;
   const [view3d, setView3d] = useState(false);
 
   if (error) return <Page crumbs={['감독관', '실시간 탐지']}><ErrorState message={error} /></Page>;
