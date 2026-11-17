@@ -20,8 +20,8 @@ export function Plan({ roomId, incidents = [], compact = false, view3d = false }
   if (error) return <div className="hq-plan-canvas center-msg">{error}</div>;
   if (!room) return <div className="hq-plan-canvas center-msg">고사실 불러오는 중…</div>;
   // 종결 사건도 감독관 확인 전이면 화면 제목이 "사건 발생 당시"라 그대로 빨갛게 둔다
-  const { alerts, hits } = planMarks(incidents, room.layout.seats);
-  if (view3d) return <Plan3D room={room} alerts={alerts} hits={hits} />;
+  const { alerts, suspects, hits } = planMarks(incidents, room.layout.seats);
+  if (view3d) return <Plan3D room={room} alerts={alerts} suspects={suspects} hits={hits} />;
   return (
     <div className="hq-plan-canvas">
       <FloorPlan
@@ -33,6 +33,7 @@ export function Plan({ roomId, incidents = [], compact = false, view3d = false }
         zones={room.layout.zones}
         compact={compact}
         alertSeatIds={alerts.size ? alerts : undefined}
+        suspectSeatIds={suspects}
         hits={hits}
       />
     </div>
@@ -40,13 +41,13 @@ export function Plan({ roomId, incidents = [], compact = false, view3d = false }
 }
 
 /** 점군(약 1 MB)은 3D 를 열 때만 받는다 */
-function Plan3D({ room, alerts, hits }: { room: PlanRoom; alerts: Set<string>; hits: FloorHit[] }) {
+function Plan3D({ room, alerts, suspects, hits }: { room: PlanRoom; alerts: Set<string>; suspects: Set<string>; hits: FloorHit[] }) {
   const { data: cloud, loading } = useAsync(room.cloud);
   // 점군을 받기 전에 그리면 장면을 한 번 더 만들며 시점이 바뀌어 보여서, 받은 뒤(없거나 실패해도)에 그린다 (S15P31B104-206)
   if (loading) return <div className="room3d center-msg">3D 불러오는 중…</div>;
   return (
     <Suspense fallback={<div className="room3d center-msg">3D 불러오는 중…</div>}>
-      <Room3D widthM={room.widthM} depthM={room.depthM} layout={room.layout} sensors={room.layout.sensors} alertSeatIds={alerts} hits={hits} cloud={cloud} />
+      <Room3D widthM={room.widthM} depthM={room.depthM} layout={room.layout} sensors={room.layout.sensors} alertSeatIds={alerts} suspectSeatIds={suspects} hits={hits} cloud={cloud} />
     </Suspense>
   );
 }

@@ -14,7 +14,7 @@ import { useLiveSensors, withLiveSensors } from './liveSensors';
 // Three.js 는 3D 를 처음 열 때만 불러온다
 const Room3D = lazy(() => import('../components/Room3D').then((m) => ({ default: m.Room3D })));
 
-/** 감독관 실시간 탐지. 배정 고사실의 평면도에 사건 좌석을 빨갛게, 옆에 사건 목록. 고사실을 바꾸면 처음부터 다시 읽는다 */
+/** 감독관 실시간 탐지. 배정 고사실의 평면도에 사건 좌석을 위험 빨강·의심 주황으로, 옆에 사건 목록. 고사실을 바꾸면 처음부터 다시 읽는다 */
 export function ProctorLivePage() {
   const [params] = useSearchParams();
   const wanted = params.get('room');
@@ -35,7 +35,7 @@ function LiveRoom({ wanted }: { wanted: string | null }) {
   if (error) return <Page crumbs={['감독관', '실시간 탐지']}><ErrorState message={error} /></Page>;
   if (!room) return <Page crumbs={['감독관', '실시간 탐지']}><p className="muted">불러오는 중…</p></Page>;
   const { layout } = room;
-  const alerts = layout ? eventSeatIds(events.data, layout.seats) : new Set<string>();
+  const { alerts, suspects } = layout ? eventSeatIds(events.data, layout.seats) : { alerts: new Set<string>(), suspects: new Set<string>() };
   const hits = layout ? eventHits(events.data, layout.seats) : [];
 
   return (
@@ -72,13 +72,13 @@ function LiveRoom({ wanted }: { wanted: string | null }) {
             {!layout ? (
               <p className="muted">아직 고사실 배치가 없어요. 교실 영상을 등록하면 평면도에 신호 위치가 보여요.</p>
             ) : view3d ? (
-              <Room3DView room={room} alerts={alerts} hits={hits} />
+              <Room3DView room={room} alerts={alerts} suspects={suspects} hits={hits} />
             ) : (
-              <FloorPlan widthM={room.widthM} depthM={room.depthM} {...layoutPlanProps(layout)} seats={layout.seats} sensors={layout.sensors} sensorNodes={room.sensors} alertSeatIds={alerts.size ? alerts : undefined} hits={hits} />
+              <FloorPlan widthM={room.widthM} depthM={room.depthM} {...layoutPlanProps(layout)} seats={layout.seats} sensors={layout.sensors} sensorNodes={room.sensors} alertSeatIds={alerts.size ? alerts : undefined} suspectSeatIds={suspects} hits={hits} />
             )}
           </div>
           {layout && <SensorLegend />}
-          <p className="muted" style={{ margin: 0, fontSize: 12 }}>빨간 좌석은 신호가 잡힌 추정 위치예요. 실제 위치는 현장에서 확인해 주세요.</p>
+          <p className="muted" style={{ margin: 0, fontSize: 12 }}>빨간 좌석은 위험, 주황 좌석은 의심 신호가 잡힌 추정 위치예요. 실제 위치는 현장에서 확인해 주세요.</p>
         </section>
         <section className="card home-events">
           <RoomEvents query={events} ackAs={user?.subjectId} />
@@ -89,13 +89,13 @@ function LiveRoom({ wanted }: { wanted: string | null }) {
 }
 
 /** 점군은 3D 를 열 때만 받는다 */
-function Room3DView({ room, alerts, hits }: { room: ProctorLiveRoom; alerts: Set<string>; hits: ReturnType<typeof eventHits> }) {
+function Room3DView({ room, alerts, suspects, hits }: { room: ProctorLiveRoom; alerts: Set<string>; suspects: Set<string>; hits: ReturnType<typeof eventHits> }) {
   const { data: cloud, loading } = useAsync(() => roomCloud(room.roomId));
   // 점군을 받기 전에 그리면 장면을 한 번 더 만들며 시점이 바뀌어 보여서, 받은 뒤(없거나 실패해도)에 그린다 (S15P31B104-206)
   if (loading) return <div className="room3d center-msg">3D 불러오는 중…</div>;
   return (
     <Suspense fallback={<div className="room3d center-msg">3D 불러오는 중…</div>}>
-      <Room3D widthM={room.widthM} depthM={room.depthM} layout={room.layout!} sensors={room.layout!.sensors} sensorNodes={room.sensors} cloud={cloud} alertSeatIds={alerts} hits={hits} />
+      <Room3D widthM={room.widthM} depthM={room.depthM} layout={room.layout!} sensors={room.layout!.sensors} sensorNodes={room.sensors} cloud={cloud} alertSeatIds={alerts} suspectSeatIds={suspects} hits={hits} />
     </Suspense>
   );
 }

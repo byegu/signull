@@ -4,6 +4,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.signull.service.common.ApiResponse;
 import com.signull.service.event.EventStreamHub;
 import jakarta.servlet.http.HttpServletRequest;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -18,6 +20,7 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @RestController
 class AnalysisEventCallbackController {
+    private static final Logger log = LoggerFactory.getLogger(AnalysisEventCallbackController.class);
     /** 보안 설정이 함께 쓰는 경로 패턴입니다. */
     static final String PATH = "/internal/v1/sessions/{sessionId}/events/{sourceEventId}";
     private final AnalysisEventCallbackService service;
@@ -30,6 +33,8 @@ class AnalysisEventCallbackController {
     ResponseEntity<ApiResponse<Received>> put(@PathVariable String sessionId, @PathVariable String sourceEventId, @RequestBody JsonNode body, HttpServletRequest request) {
         var result = service.apply(sessionId, sourceEventId, body);
         int delivered = result.message().map(hub::publish).orElse(0);
+        // 분석 서버가 보낸 사건 본문을 받은 그대로 남긴다(비밀값 없음). 서버에서 docker compose logs api 로 본다
+        log.info("분석 사건 수신 session={} source={} outcome={} eventId={} delivered={} body={}", sessionId, sourceEventId, result.outcome(), result.eventId(), delivered, body);
         var data = new Received(result.outcome().name(), result.outcome().applied(), Long.toString(result.eventId()), Long.toString(result.eventVersion()),
                 result.revision(), sessionId, sourceEventId, delivered);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ApiResponse.of(data, request));
