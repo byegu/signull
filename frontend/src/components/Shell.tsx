@@ -163,20 +163,30 @@ function ProctorSide() {
 /** 시험장 본부: 고사실 목록과 상태가 들어갈 자리. 본부 API 계약(교시·고사실 상태)이 정해지면 채운다 */
 function HqSide() {
   const view = useHqView();
+  // 실시간 탐지에서 지금 보고 있는 고사실을 표시한다
+  const location = useLocation();
+  const currentRoom = location.pathname === '/hq/live' ? new URLSearchParams(location.search).get('room') : null;
+  // 미처리 사건 중 위험이 있으면 빨강·확인 필요, 의심만 있으면 주황·의심 (S15P31B104-224)
+  // 고사실이 많아도 확인할 곳이 위에 오도록 위험 → 의심 → 정상 순, 같은 단계는 원래(이름) 순서 (S15P31B104-225)
+  const rows = view.rooms.map((room, index) => {
+    const open = view.incidents.filter((incident) => incident.roomId === room.roomId && isOpen(incident));
+    const high = open.some((incident) => incident.kind === 'high');
+    return { room, open, high, rank: high ? 0 : open.length ? 1 : 2, index };
+  }).sort((a, b) => a.rank - b.rank || a.index - b.index);
+  const attention = rows.filter((row) => row.open.length).length;
   return (
     <>
-      <p className="side-label">고사실 · {view.rooms.length}</p>
-      {view.rooms.map((room) => {
-        // 미처리 사건 중 위험이 있으면 빨강·확인 필요, 의심만 있으면 주황·의심 (S15P31B104-224)
-        const open = view.incidents.filter((incident) => incident.roomId === room.roomId && isOpen(incident));
-        const high = open.some((incident) => incident.kind === 'high');
-        return (
-          <Link key={room.roomId} className="hq-side-room" to={`/hq/live?room=${encodeURIComponent(room.roomId)}`}>
+      <p className="side-label">고사실 {view.rooms.length}{attention > 0 && <b className="hq-side-attention"> · 미처리 {attention}곳</b>}</p>
+      {/* 메뉴·계정은 제자리에 두고 고사실 목록만 사이드바 안에서 스크롤 (hq.css) */}
+      <div className="hq-side-rooms">
+        {rows.map(({ room, open, high }) => (
+          <Link key={room.roomId} className="hq-side-room" to={`/hq/live?room=${encodeURIComponent(room.roomId)}`} aria-current={room.roomId === currentRoom ? 'page' : undefined}>
             <span>{high ? '🔴' : open.length ? '🟠' : '🟢'}　{room.label}</span>
-            <small>{high ? '확인 필요' : open.length ? '의심' : '정상'}</small>
+            {/* 미처리가 있으면 상태 글자를 색으로, 건수를 배지로 (넓은 화면에서 고사실 탭 줄 대신 눈에 띄게) */}
+            <small className={high ? 'danger' : open.length ? 'warn' : undefined}>{high ? '확인 필요' : open.length ? '의심' : '정상'}{open.length > 0 && <b className="hq-side-count">{open.length}</b>}</small>
           </Link>
-        );
-      })}
+        ))}
+      </div>
     </>
   );
 }

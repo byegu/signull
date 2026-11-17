@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { FloorPlan, type FloorHit } from '../../components/FloorPlan';
 import { EmptyState, ErrorState, LevelBadge, Modal, StatusDot } from '../../components/ui';
 import { useAsync } from '../../lib/useAsync';
-import { RESULT_LABEL, STATUS_LABEL, isOpen, locationText, type HqIncident, type RoomId } from './hqModel';
+import { RESULT_LABEL, STATUS_LABEL, isOpen, locationText, signalSummary, type HqIncident, type RoomId } from './hqModel';
 import { useHqView, type PlanRoom } from './hqView';
 import { planMarks } from './planMarks';
 import './hq.css';
@@ -191,24 +191,15 @@ export function HqDashboardPage() {
   const featured = high ?? pending[0];
   const otherPending = pending.filter((incident) => incident.incidentId !== featured?.incidentId);
   const affectedRooms = new Set(pending.map((incident) => incident.roomId));
-  const statusLabel = ended ? '교시 종료됨' : pending.length ? `확인 필요 ${affectedRooms.size}곳` : '확인할 알림 없음';
 
   return (
     <>
       <HqHeader title="대시보드" dashboard />
-      {high && (
-        <div className="hq-high-banner" role="alert">
-          <div>
-            <b>높음 · {view.room(high.roomId).label} · {high.alertLabel ?? high.signal?.type ?? '무선 신호'}</b>
-            <small>{locationText(high)}{high.note ? ` · ${high.note}` : ''} · {high.detectedAt}</small>
-          </div>
-          <Link className="btn btn-sm" to={liveLink(high)}>고사실 보기 →</Link>
-        </div>
-      )}
+      {/* 높음 사건은 바로 아래 대표 사건 카드와 같아서 상단 배너는 따로 두지 않는다. 카드가 빨간 테두리로 경고한다 */}
       <main className="hq-dashboard-page">
         <header className="hq-dashboard-heading">
+          {/* 확인할 사건·고사실 수는 바로 아래 요약 카드 한 곳에서만 말한다 */}
           <h1>고사실 현황</h1>
-          {(ended || pending.length > 0) && <StatusDot tone={ended ? 'idle' : high ? 'danger' : 'warn'}>{statusLabel}</StatusDot>}
           {view.exams.length <= 1 && <p>{view.examLabel}</p>}
         </header>
 
@@ -219,51 +210,39 @@ export function HqDashboardPage() {
           <div className="hq-dashboard-summary-copy">
             <span className={`hq-dashboard-summary-icon ${ended ? 'is-ended' : pending.length ? 'needs-attention' : ''}`} aria-hidden="true">{ended ? '—' : pending.length ? '!' : '✓'}</span>
             <div>
-              <h2>{ended ? '교시가 종료됐어요' : pending.length ? `확인이 필요한 사건 ${pending.length}건이 있어요` : '현재 확인할 알림이 없어요'}</h2>
-              {(ended || pending.length > 0) && <p>{ended ? '남은 사건의 결과를 기록하거나 종료 요약을 확인해 주세요.' : '추정 위치와 신호를 확인하고 현장 확인을 진행해 주세요.'}</p>}
+              <h2>{ended ? '교시가 종료됐어요' : pending.length ? `확인할 사건 ${pending.length}건 · 고사실 ${affectedRooms.size}곳` : '확인할 사건이 없어요'}</h2>
+              {ended && pending.length > 0 && <p>남은 사건은 감독관이 현장 결과를 보내면 리포트에 반영돼요.</p>}
             </div>
           </div>
           <dl>
-            <div><dt>누적 알림</dt><dd>{incidents.length}건</dd></div>
+            <div><dt>전체 사건</dt><dd>{incidents.length}건</dd></div>
             <div><dt>미처리</dt><dd>{pending.length}건</dd></div>
-            <div><dt>담당 고사실</dt><dd>{rooms.length}곳</dd></div>
+            <div><dt>고사실</dt><dd>{rooms.length}곳</dd></div>
           </dl>
           {ended && <Link className="btn" to={view.summaryLink}>종료 요약 보기 →</Link>}
         </section>
 
         {featured && (
-          <section className="card hq-dashboard-featured" aria-labelledby="hq-featured-title">
+          <section className={`card hq-dashboard-featured${high ? ' is-high' : ''}`} aria-labelledby="hq-featured-title" role={high ? 'alert' : undefined}>
             <div className="hq-dashboard-featured-copy">
               <div className="hq-dashboard-featured-level">
                 <LevelBadge level={featured.kind} />
-                <span>{ended ? '결과 기록 필요' : STATUS_LABEL[featured.status]}</span>
+                <span>{ended ? '현장 결과 대기' : STATUS_LABEL[featured.status]}</span>
               </div>
               <h2 id="hq-featured-title">{view.room(featured.roomId).label} · {locationText(featured)}</h2>
-              <p>{featured.title}</p>
+              {/* 제목이 이미 위치를 말하므로 "A1번 좌석 주변에서 …" 같은 앞부분은 빼고 무엇이 잡혔는지만 */}
+              <p>{signalSummary(featured)}</p>
               <dl>
                 <div><dt>담당 감독관</dt><dd>{view.room(featured.roomId).proctorName}</dd></div>
                 <div><dt>감지 시각</dt><dd>{featured.detectedAt}</dd></div>
                 {view.room(featured.roomId).extension && <div><dt>내선</dt><dd>{view.room(featured.roomId).extension}</dd></div>}
               </dl>
-              <Link className="btn btn-primary" to={liveLink(featured)}>{ended ? '결과 기록하기' : '확인하기'}</Link>
+              <Link className="btn btn-primary" to={liveLink(featured)}>확인하기</Link>
             </div>
             <div className="hq-dashboard-featured-plan">
-              <p>{view.room(featured.roomId).label} · 위치 미리보기</p>
+              <p>위치 미리보기</p>
               <Plan key={featured.roomId} compact roomId={featured.roomId} incidents={[featured]} />
             </div>
-          </section>
-        )}
-
-        {otherPending.length > 0 && (
-          <section className="card hq-dashboard-other" aria-label="추가 확인할 사건">
-            <h2>추가 확인할 사건 <span>{otherPending.length}건</span></h2>
-            {otherPending.map((incident) => (
-              <Link key={incident.incidentId} className="hq-incident-link" to={liveLink(incident)}>
-                <LevelBadge level={incident.kind} />
-                <span>{view.room(incident.roomId).label} · {incident.title}</span>
-                <span>{ended ? '결과 기록 →' : '확인 →'}</span>
-              </Link>
-            ))}
           </section>
         )}
 
@@ -273,9 +252,9 @@ export function HqDashboardPage() {
           <div className="hq-dashboard-rooms">
             {rooms.map((room) => {
               const roomPending = pending.filter((incident) => incident.roomId === room.roomId);
-              // 종료 후에는 경고 대신 결과 기록이 남았는지만 보여준다 (상단 배너와 같은 기준)
+              // 종료 후에는 경고 대신 현장 결과가 남았는지만 보여준다 (대표 사건과 같은 기준)
               const roomHigh = !ended && roomPending.some((incident) => incident.kind === 'high');
-              const roomStatus = roomHigh ? '경고' : !roomPending.length ? '알림 없음' : ended ? '결과 기록 필요' : '확인 필요';
+              const roomStatus = roomHigh ? '경고' : !roomPending.length ? '알림 없음' : ended ? '현장 결과 대기' : '확인 필요';
               const weakSensorNo = roomPending.find((incident) => incident.weakSensorNo)?.weakSensorNo;
               return (
                 <Link className={`card hq-dashboard-room ${roomHigh ? 'has-high-alert' : ''}`} key={room.roomId} to={`/hq/live?room=${encodeURIComponent(room.roomId)}`}>
@@ -292,15 +271,29 @@ export function HqDashboardPage() {
           </div>
         </section>
 
+        {/* 고사실 현황을 먼저 보이고, 대표 사건 외 미처리는 그 아래에. 같은 문구가 겹쳐도 구분되게 시각·번호를 붙인다 */}
+        {otherPending.length > 0 && (
+          <section className="card hq-dashboard-other" aria-label="추가 확인할 사건">
+            <h2>추가 확인할 사건 <span>{otherPending.length}건</span></h2>
+            {otherPending.map((incident) => (
+              <Link key={incident.incidentId} className="hq-incident-link" to={liveLink(incident)}>
+                <LevelBadge level={incident.kind} />
+                <span>{view.room(incident.roomId).label} · {incident.title}<small>{incident.detectedAt} 감지 · 사건 #{incident.incidentId} · {ended ? '현장 결과 대기' : STATUS_LABEL[incident.status]}</small></span>
+                <span>확인 →</span>
+              </Link>
+            ))}
+          </section>
+        )}
+
         <details className="hq-dashboard-history">
-          <summary>누적 기록 · {incidents.length}건</summary>
+          <summary>전체 사건 · {incidents.length}건</summary>
           {incidents.length ? incidents.map((incident) => (
             <Link className="hq-dashboard-log" key={incident.incidentId} to={liveLink(incident)}>
-              <span>{incident.detectedAt} · {incident.status === 'closed' ? '종결' : incident.kind === 'high' ? '높음' : incident.kind === 'info' ? '참고' : '의심'}</span>
+              <span>{incident.detectedAt} · {incident.status === 'closed' ? '현장 결과 받음' : incident.kind === 'high' ? '높음' : incident.kind === 'info' ? '참고' : '의심'}</span>
               <b>{view.room(incident.roomId).label} · {incident.title}</b>
               {incident.result && <span>{RESULT_LABEL[incident.result]}</span>}
             </Link>
-          )) : <EmptyState title="누적 기록이 없어요" />}
+          )) : <EmptyState title="아직 사건이 없어요" />}
         </details>
       </main>
     </>
