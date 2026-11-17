@@ -147,6 +147,13 @@ services:
       GLASSPIPE_MAX_TOTAL_OBS:
       # 상태·게이트웨이별 요약 로그 주기(초, 기본 60). 실험실 실측 때 .env 에 15 등으로 줄여 진행을 빨리 본다.
       GLASSPIPE_STATUS_LOG_S:
+      # 시연 모드(S15P31B104-230). 기본 꺼짐. 켜면 등록 안경 ID 는 더 빨리, 다른 송신원은 더 엄격하게 판정.
+      # 안경 ID 는 .env 의 GLASSPIPE_DEMO_TOKENS 또는 /config 아래 파일(GLASSPIPE_DEMO_TOKENS_FILE=/config/demo-tokens.txt).
+      GLASSPIPE_DEMO_MODE:
+      GLASSPIPE_DEMO_TOKENS:
+      GLASSPIPE_DEMO_TOKENS_FILE:
+      GLASSPIPE_DEMO_THRESHOLD_RAISE:
+      GLASSPIPE_DEMO_TOKEN_BONUS:
       # 비밀 파일 변형(컨테이너 경로, 예: /config/mqtt_password). 설정되면 위 값 대신 파일을 읽습니다.
       GLASSPIPE_MQTT_PASSWORD_FILE:
       GLASSPIPE_API_TOKEN_FILE:
