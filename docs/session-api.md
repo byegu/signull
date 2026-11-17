@@ -1,6 +1,6 @@
 # 교시별 고사실 세션 생성·조회 API
 
-> 2026-11-04 갱신: 준비 완료·실제 교시 제어의 현재 동작은 [MVP 정책](control-mvp-policy.md), [준비 API](session-preparation-api.md), [교시 API](period-control-api.md), [내부 계약](service-interface.md)을 우선합니다. 아래 초기 검증 단계의 미정/차단 설명과 구분합니다. 기준선 요청 자체는 계속 영속 접수만 제공하며, 인증된 증거가 있는 baseline GET은 VERIFIED를 구분합니다.
+> 2026-11-04 갱신: 준비 완료·실제 교시 제어의 현재 동작은 [MVP 정책](control-mvp-policy.md), [준비 API](session-preparation-api.md), [교시 API](period-control-api.md), [내부 계약](service-interface.md)을 우선합니다. 아래 초기 검증 단계의 미정/차단 설명과 구분합니다. 기준선 기능은 삭제했습니다(S15P31B104-223).
 Jira S15P31B104-100 · 담당 강병구 · 에픽44 · High · 현재4주차 · 리뷰 목표2026-10-30 · 초기 추정3SP(팀 확정 전).
 
 ## 적용 명세와 범위
@@ -10,7 +10,7 @@ Jira S15P31B104-100 · 담당 강병구 · 에픽44 · High · 현재4주차 · 
 | 명세 | HTTP | 접근 | 결과 |
 |---|---|---|---|
 | EXAM-04 | POST /api/v1/periods/{periodId}/sessions | ORG | 교시×고사실 초안 일괄 생성,201 |
-| SESSION-01 | GET /api/v1/sessions/{sessionId} | ORG/HQ/HALLWAY/PROCTOR·현재 범위 | 저장된 세션 상태·출처·확정 구성·기준선,200 |
+| SESSION-01 | GET /api/v1/sessions/{sessionId} | ORG/HQ/HALLWAY/PROCTOR·현재 범위 | 저장된 세션 상태·출처·확정 구성,200 |
 | 기존 EXAM-03 | GET /api/v1/exams/{examId} | 기존 권한 유지 | periods[].sessions에 같은 공통 세션 DTO 제공 |
 
 교시별 조회는 기존 시험 상세를 사용합니다. GET /periods/{periodId}/sessions나 세션 수정·삭제·READY·시작/종료 API는 추가하지 않았습니다. 모든 업무 요청은 Bearer 인증과 기존 data/meta·error/meta를 사용하며 ID는 BIGINT 문자열, 응답 시각은 UTC입니다.
@@ -38,9 +38,9 @@ Content-Type: application/json
 
 기관은 자신의 시험에 속한 교시와 같은 기관 고사실만 연결합니다. HQ도 생성할 수 없습니다. 모든 방을 먼저 검증한 뒤 저장하며 한 방이라도 권한 밖·미존재·중복이면 전체를 저장하지 않습니다. 기존 교시와 방의 조합을 재전송하면409 DUPLICATE_ASSIGNMENT이며 기존 레코드를 upsert하거나 데이터 종류를 바꾸지 않습니다.
 
-생성은 대상 시험 PREPARING/READY, 교시 PREPARING에서만 허용합니다. 기준선 만료 후 재준비로 교시가 PREPARING이 된 경우에도 기관 계정에 같은 생성 조건을 적용합니다. 다른 교시의 같은 방에 별도 PREPARING 초안을 만드는 것은 가능하지만 센서 점유·기준선 공유·동시 시험 진행을 허용하는 정책이 아닙니다.
+생성은 대상 시험 PREPARING/READY, 교시 PREPARING에서만 허용합니다. 재준비로 교시가 PREPARING이 된 경우에도 기관 계정에 같은 생성 조건을 적용합니다. 다른 교시의 같은 방에 별도 PREPARING 초안을 만드는 것은 가능하지만 센서 점유·동시 시험 진행을 허용하는 정책이 아닙니다.
 
-배치 미확정·센서0개도 초안은 만들 수 있습니다. 생성 때 준비 완료 기준을 적용하지 않습니다. 요청의 state/version/configSnapshot/baseline/organizationId 등을 넣어도 실제 생성 상태와 소속으로 사용하지 않습니다. 생성 결과는 항상 PREPARING/version0/configSnapshot null/baseline null입니다. 부모 시험·교시 상태, 현재 방/센서, 다른 세션 기준선은 변경하지 않습니다.
+배치 미확정·센서0개도 초안은 만들 수 있습니다. 생성 때 준비 완료 기준을 적용하지 않습니다. 요청의 state/version/configSnapshot/organizationId 등을 넣어도 실제 생성 상태와 소속으로 사용하지 않습니다. 생성 결과는 항상 PREPARING/version0/configSnapshot null입니다. 부모 시험·교시 상태, 현재 방/센서는 변경하지 않습니다.
 
 ## 생성·조회 공통 응답
 
@@ -56,7 +56,6 @@ Content-Type: application/json
         "version": 0,
         "readiness": null,
         "configSnapshot": null,
-        "baseline": null,
         "analysisState": null,
         "dataKind": "SYNTHETIC"
       }
@@ -68,7 +67,7 @@ Content-Type: application/json
 
 POST는 위처럼 data.sessions 배열을 반환합니다. GET /sessions/101의 data는 배열 안의 단일 세션 객체입니다. 시험 상세의 periods[].sessions도 같은 SessionView를 사용합니다. 기존 응답 필드는 유지하며 저장된 **dataKind를 추가**했습니다.
 
-로컬 초기 상세 예시의 version3·readiness.ready=false/BASELINE_REQUIRED·analysisState=IDLE은 새 세션의 실제 산출 근거가 아닙니다. 초기 버전은 V1 기본값과 일치하는0이고, readiness/analysisState는 아직 계산하지 않아null입니다. false나 IDLE을 만들어 준비 실패 또는 정상 분석 대기로 단정하지 않습니다. READY/ENDED 기존 세션을 조회해도 저장된 state/version/snapshot/baseline은 그대로 반환하고 미산출 readiness는null입니다.
+로컬 초기 상세 예시의 version3·readiness.ready=false·analysisState=IDLE은 새 세션의 실제 산출 근거가 아닙니다. 초기 버전은 V1 기본값과 일치하는0이고, readiness/analysisState는 아직 계산하지 않아null입니다. false나 IDLE을 만들어 준비 실패 또는 정상 분석 대기로 단정하지 않습니다. READY/ENDED 기존 세션을 조회해도 저장된 state/version/snapshot은 그대로 반환하고 미산출 readiness는null입니다.
 
 ## 권한과 동시성
 
@@ -90,7 +89,7 @@ POST는 위처럼 data.sessions 배열을 반환합니다. GET /sessions/101의 
 | 409 DUPLICATE_ASSIGNMENT | 요청 내 방 중복 또는 기존 교시×방 세션; 전체 롤백 |
 | 409 SESSION_STATE_CONFLICT | 생성 허용 범위를 벗어난 시험/교시 상태 |
 
-준비 완료 기준, 최소 센서 수·품질, 기준선 유효성·미검토 신호 조건, 분석 서버 연결 판정, 데이터 출처 운영 분류·변경, 담당자 인증, 교시 제한, READY 재설정, 명령/ACK는 미정/후속으로 유지합니다. 세션 생성이 준비 완료나 탐지 가능성을 보증하지 않습니다. 내부 제어 정보 control_json은 일반 응답에 추가하지 않았습니다.
+준비 완료 기준, 최소 센서 수·품질, 분석 서버 연결 판정, 데이터 출처 운영 분류·변경, 담당자 인증, 교시 제한, READY 재설정, 명령/ACK는 미정/후속으로 유지합니다. 세션 생성이 준비 완료나 탐지 가능성을 보증하지 않습니다. 내부 제어 정보 control_json은 일반 응답에 추가하지 않았습니다.
 
 ## 검증·병합·인수
 

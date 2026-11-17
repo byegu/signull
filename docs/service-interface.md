@@ -22,18 +22,13 @@
       "dataKind":"LIVE","layoutVersion":1,"layout":{},
       "sensors":[{"nodeId":"1","nodeUid":"노드 UID","placement":{"x":1,"y":1,"z":2,"enabled":true},"capabilities":{}}],
       "allowedSignals":[{"signalKey":"불투명 신호 키","signalType":"BLE"}]
-    },
-    "measurementRequests":{
-      "EMPTY_ROOM":{"measurementId":"4548fa2e-fbd1-48da-b051-60ff355f1cb7","commandId":"83208199-575c-4665-a91c-b201e18aa6c3","phase":"EMPTY_ROOM","status":"QUEUED","dispatchStatus":"NOT_DISPATCHED","requestedAt":"2026-11-04T01:00:00Z","version":1,"requestedLayoutVersion":1,"comparisonPerformed":false,"comparisonMeasurementId":null}
     }
   },
   "meta":{}
 }
 ```
 
-예시의 빈 layout/capabilities는 축약 표시이며 실제 검증 가능한 데이터는 아닙니다. measurementRequests는 기존 영속 접수에서 각 단계의 최신 receipt이며 없으면 해당 키가 없습니다. 분석은 이 measurementId/구성으로 실제 관측을 수행해야 합니다. configHash는 서비스가 만든 문맥 바인딩이며 직접 다른 기준으로 재해석하지 않습니다. 구성/허용 목록이 변경됐으면 문맥을 다시 읽고 다시 측정합니다.
-
-재준비 이후에는 `measurementRequests`에 새 준비의 접수만 표시합니다. 구성 해시가 같아도 이전 측정 ID는 현재 증거에서 거절되므로 문맥을 다시 읽고 두 단계의 새 ID로 측정합니다.
+예시의 빈 layout/capabilities는 축약 표시이며 실제 검증 가능한 데이터는 아닙니다. configHash는 서비스가 만든 문맥 바인딩이며 직접 다른 기준으로 재해석하지 않습니다. 구성/허용 목록이 변경됐으면 분석 서버는 문맥을 다시 읽고 새 해시로 증거를 제출합니다. 기준선 기능 삭제(S15P31B104-223)로 이 문맥은 `measurementRequests`를 반환하지 않습니다.
 
 ## 2. 준비 증거 제출 (분석→서비스)
 
@@ -44,19 +39,15 @@
   "reportId":"c101d20b-363e-4bbc-a75a-ded95c411bd8",
   "configHash":"문맥에서 받은 64자리 해시",
   "checkedAt":"2026-11-04T01:00:20Z","analysisReady":true,
-  "nodes":[{"nodeUid":"선택된 노드 UID","heartbeatAt":"2026-11-04T01:00:20Z"}],
-  "phases":[
-    {"phase":"EMPTY_ROOM","measurementId":"4548fa2e-fbd1-48da-b051-60ff355f1cb7","startedAt":"2026-11-04T01:00:00Z","completedAt":"2026-11-04T01:00:10Z","valid":true,"unresolvedCount":0},
-    {"phase":"AFTER_COLLECTION","measurementId":"d8900ffc-a6c5-4bbe-94c7-68805ac62d2f","startedAt":"2026-11-04T01:00:10Z","completedAt":"2026-11-04T01:00:20Z","valid":true,"unresolvedCount":0}
-  ]
+  "nodes":[{"nodeUid":"선택된 노드 UID","heartbeatAt":"2026-11-04T01:00:20Z"}]
 }
 ```
 
-nodes에는 활성 센서 **전체와 정확히 동일한 UID 집합**을 넣고 중복/추가 노드는 금지합니다. 위 한 노드는 축약 예시입니다. phases는 두 단계만 허용합니다. 측정·신선도·능력 검사값은 [정책](control-mvp-policy.md) 참조. 실제 분류 알고리즘의 valid를 서비스가 대신 계산하지 않습니다. 서명된 사용자 입력이나 baseline_json의 arbitrary valid를 증거로 수락하지 않습니다.
+nodes에는 활성 센서 **전체와 정확히 동일한 UID 집합**을 넣고 중복/추가 노드는 금지합니다. 위 한 노드는 축약 예시입니다. 신선도·능력 검사값은 [정책](control-mvp-policy.md) 참조. 서비스는 서명된 사용자 입력을 증거로 수락하지 않습니다. 기준선 단계(`phases`)는 기준선 기능 삭제와 함께 없어졌습니다(S15P31B104-223).
 
-200 data: `{sessionId,reportId,version}`. 최초 접수 version은 READY 요청에 사용합니다. 같은 reportId+같은 body는 처음 version을 재사용하며, 다른 내용이면409 COMMAND_PAYLOAD_CONFLICT입니다. READY 이후 heartbeat/checkedAt을 갱신하려면 새 reportId와 **기존 phases 배열 그대로** 보내야 합니다. 기준선/snapshot은 유지됩니다. checkedAt은 해당 세션의 직전 보고보다 반드시 늦어야 합니다(같은 reportId 재시도 제외). 이전/같은 checkedAt은409 EVIDENCE_OUT_OF_ORDER이며 오래된 정상 보고로 새 부정 보고를 덮어쓸 수 없습니다. 시간 정밀도가 낮다면 동일 시각에 서로 다른 상태 보고를 생성하지 않습니다.
+200 data: `{sessionId,reportId,version}`. 최초 접수 version은 READY 요청에 사용합니다. 같은 reportId+같은 body는 처음 version을 재사용하며, 다른 내용이면409 COMMAND_PAYLOAD_CONFLICT입니다. READY 이후 heartbeat/checkedAt을 갱신하려면 같은 configHash와 새 reportId로 보내야 합니다. snapshot은 유지됩니다. checkedAt은 해당 세션의 직전 보고보다 반드시 늦어야 합니다(같은 reportId 재시도 제외). 이전/같은 checkedAt은409 EVIDENCE_OUT_OF_ORDER이며 오래된 정상 보고로 새 부정 보고를 덮어쓸 수 없습니다. 시간 정밀도가 낮다면 동일 시각에 서로 다른 상태 보고를 생성하지 않습니다.
 
-**200은 보고 접수이며 준비 통과가 아닙니다.** 구성이 일치하고 측정/노드 바인딩과 checkedAt이 유효한 보고의 analysisReady=false 또는 오래된 heartbeat는 최신 부정 관측으로 저장합니다. baseline/snapshot은 보존하고 READY 세션의 저장된 readiness.ready=false/analysisState=NOT_READY로 표시합니다. 이후 START/READY 검사는 최신 부정 관측으로 차단됩니다. 회복하려면 더 늦은 checkedAt의 정상 보고를 보내야 합니다. 형식/해시/측정ID·단계/선택 노드 집합 불일치 등409는 저장/버전 증가 없이 반환합니다.
+**200은 보고 접수이며 준비 통과가 아닙니다.** 구성이 일치하고 노드 바인딩과 checkedAt이 유효한 보고의 analysisReady=false 또는 오래된 heartbeat는 최신 부정 관측으로 저장합니다. snapshot은 보존하고 READY 세션의 저장된 readiness.ready=false/analysisState=NOT_READY로 표시합니다. 이후 START/READY 검사는 최신 부정 관측으로 차단됩니다. 회복하려면 더 늦은 checkedAt의 정상 보고를 보내야 합니다. 형식/해시/선택 노드 집합 불일치 등409는 저장/버전 증가 없이 반환합니다.
 
 ## 3. 세션 명령 전달 (서비스→분석)
 
@@ -66,12 +57,12 @@ nodes에는 활성 센서 **전체와 정확히 동일한 UID 집합**을 넣고
 {
   "schemaVersion":1,"sessionId":"1","commandId":"65696c57-8cc2-3280-a51d-619b41ec484c",
   "generation":1,"type":"START","configHash":"고정 구성 해시","dataKind":"LIVE",
-  "configSnapshot":{"schemaVersion":2,"policyVersion":"control-mvp-v1","configHash":"고정 구성 해시","dataKind":"LIVE","layoutVersion":1,"layout":{},"sensors":[],"allowedSignals":[],"baselineEvidence":{}},
-  "baseline":{},"allowedSignals":[]
+  "configSnapshot":{"schemaVersion":2,"policyVersion":"control-mvp-v1","configHash":"고정 구성 해시","dataKind":"LIVE","layoutVersion":1,"layout":{},"sensors":[],"allowedSignals":[]},
+  "allowedSignals":[]
 }
 ```
 
-STOP은 type=STOP, 증가한 generation, `effectiveAt`(논리적 cutoff)을 추가합니다. snapshot/baseline은 READY 때 검증한 사본이며 다시 현재 초안으로 계산하지 않습니다.
+STOP은 type=STOP, 증가한 generation, `effectiveAt`(논리적 cutoff)을 추가합니다. snapshot은 READY 때 검증한 사본이며 다시 현재 초안으로 계산하지 않습니다.
 
 분석 서버는 명령을 **영속/멱등 접수한 뒤200 또는202**를 반환하고 실제 적용 결과를 다음 콜백으로 전달합니다. 서비스는 응답 헤더의 상태만 읽고 본문 스트림을 즉시 닫으므로 응답 본문을 끝내지 않아도 다음 명령을 막지 않습니다. 응답 body는 상태 확정 근거로 사용하지 않습니다. 같은 commandId의 재전송을 다시 실행하거나 이전 generation START를 최신 STOP 뒤에 실행하면 안 됩니다. 최고 generation의 키는 **sessionId**이며 `(sessionId, commandId)`의 payload 동일성을 보존해야 합니다. generation은 교시마다1부터 시작하므로 고사실ID만으로 최고 generation을 저장하면 다음 교시를 잘못 거부합니다. 물리적 노드 점유와 이전 세션 중단 여부는 별도로 확인해야 합니다. 부분 실패도 각 세션별 결과를 콜백합니다. 센서 하드웨어 ACK와 이 분석 서비스 ACK의 관계는 분석 구현에서 실제 중단/시작 기준을 맞춰야 합니다.
 
@@ -111,4 +102,4 @@ state는 APPLIED/FAILED만, FAILED errorCode는64자 이하 `[A-Z0-9_]+`입니�
 
 ## 5. 후속 구현에서 맞출 항목
 
-RF 분석팀은 위 명령 수신·세대 fencing·멱등 저장·실제 센서 적용 판단·결과 콜백을 구현해야 합니다. 기존 MQTT 수집/기준선 검토와 연결한 실측 검증은 별도입니다. 서비스 서버는 추정 ACK나 개발 fixture로 RUNNING/ENDED를 만들지 않습니다. 이벤트 수집 cutoff/재준비/강제 종료/STOP 최종 실패 수습 UI는 [정책 문서의 제한](control-mvp-policy.md)을 확인합니다.
+RF 분석팀은 위 명령 수신·세대 fencing·멱등 저장·실제 센서 적용 판단·결과 콜백을 구현해야 합니다. 기존 MQTT 수집과 연결한 실측 검증은 별도입니다. 서비스 서버는 추정 ACK나 개발 fixture로 RUNNING/ENDED를 만들지 않습니다. 이벤트 수집 cutoff/재준비/강제 종료/STOP 최종 실패 수습 UI는 [정책 문서의 제한](control-mvp-policy.md)을 확인합니다.
