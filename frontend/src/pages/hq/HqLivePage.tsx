@@ -167,6 +167,8 @@ function IncidentCard({ incident, ended }: { incident: HqIncident; ended: boolea
   return (
     <section className={`card hq-live-case${high ? ' hq-live-high' : ''}`} aria-label="사건 처리">
       <div className="hq-live-sr-only" role="status">{room.label} 사건 #{incident.incidentId} · {STATUS_LABEL[incident.status]}</div>
+      {/* 머리 배경: 위험이면 연한 빨강, 위치를 추정하지 못했으면 연한 노랑 (S15P31B104-224) */}
+      <div className={`hq-live-case-head${incident.kind === 'high' ? ' danger' : !incident.seatLabel ? ' unknown' : ''}`}>
       <div className="hq-live-case-meta"><LevelBadge level={incident.kind} /><span>사건 #{incident.incidentId}</span></div>
       {incident.status === 'new' ? (
         <>
@@ -180,6 +182,7 @@ function IncidentCard({ incident, ended }: { incident: HqIncident; ended: boolea
           <p className="hq-caption">{room.label} · {locationText(incident)}</p>
         </>
       )}
+      </div>
       {incident.status !== 'closed' && <DeliveryStep incident={incident} ended={ended} />}
       {incident.status === 'closed' ? <ClosedResult incident={incident} /> : (
         // 본부는 결과를 직접 기록하지 않는다. 감독관이 알림에서 보낸 현장 결과가 여기와 보고서에 들어간다
