@@ -107,6 +107,13 @@ export function locationText(incident: Pick<HqIncident, 'seatLabel'>) {
 }
 
 
+/** 사건 제목에서 위치 앞부분("A1번 좌석 주변에서 ")을 뺀, 무엇이 잡혔는지만. 위치를 따로 보여 주는 곳에서 쓴다 */
+export function signalSummary(incident: Pick<HqIncident, 'title' | 'seatLabel' | 'alertLabel'>) {
+  if (incident.alertLabel) return incident.alertLabel;
+  const prefix = incident.seatLabel ? `${incident.seatLabel}번 좌석 주변에서 ` : '';
+  return prefix && incident.title.startsWith(prefix) ? incident.title.slice(prefix.length) : incident.title;
+}
+
 /** 교시 종료 요약(D-01) 화면 주소 */
 export function summaryLink(periodNo: number) {
   return `/hq/summary/${periodNo}`;
