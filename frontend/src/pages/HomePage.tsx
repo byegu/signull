@@ -269,8 +269,8 @@ export function HomePage() {
               </thead>
               <tbody>
                 {periods.map((p) => (
-                  <tr key={p.periodId} className={p.periodNo === 0 ? 'base' : undefined}>
-                    <th scope="row">{p.periodNo === 0 ? '시험 전' : `${p.periodNo}교시`}</th>
+                  <tr key={p.periodId}>
+                    <th scope="row">{p.periodNo}교시</th>
                     <td>
                       {p.subject}
                       {p.inProgress && <> <span className="badge badge-red">진행 중</span></>}

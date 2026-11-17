@@ -10,7 +10,7 @@
 -- 지정 고사실에 있던 장부 밖 센서(<센서1 ID>·DEMO 등)는 지우지 않고 고사실에서만 뺀다(장애 이력 보존).
 --   그 센서에 저장된 설치 좌표가 있고 같은 받침 번호의 장부 보드에 좌표가 없으면 좌표를 넘겨 준다(같은 받침 = 같은 자리).
 -- 다른 고사실에서 옮겨 온 보드의 예전 좌표는 그 고사실 기준이라 지운다.
--- 확정 구성·기준선이 있는 고사실(SensorService.requireMutable 과 같은 조건)이 걸리면 아무것도 바꾸지 않고 중단한다.
+-- 확정 구성이 있는 고사실(SensorService.requireMutable 과 같은 조건)이 걸리면 아무것도 바꾸지 않고 중단한다.
 \set ON_ERROR_STOP on
 BEGIN;
 SELECT set_config('signull.lab_room', :'room', true);
@@ -39,8 +39,8 @@ BEGIN
         WHERE s.exam_room_id IN (SELECT target_room UNION SELECT exam_room_id FROM sensor_node
                                  WHERE node_uid ~ '^OBS-[BW]0[1-9]$' AND exam_room_id IS NOT NULL)
           AND (s.state IN ('READY','STARTING','RUNNING','STOPPING') OR ep.status IN ('READY','STARTING','RUNNING','STOPPING')
-               OR e.status = 'RUNNING' OR (s.state = 'PREPARING' AND (s.config_snapshot IS NOT NULL OR s.baseline_json IS NOT NULL)))) THEN
-        RAISE EXCEPTION '확정 구성·기준선이 있는 고사실이 있어 센서를 옮길 수 없습니다';
+               OR e.status = 'RUNNING' OR (s.state = 'PREPARING' AND s.config_snapshot IS NOT NULL))) THEN
+        RAISE EXCEPTION '확정 구성이 있는 고사실이 있어 센서를 옮길 수 없습니다';
     END IF;
 
     -- 1) DB 에 있는 장부 보드: 지정 고사실, 라벨 Bk·Wk

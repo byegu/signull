@@ -123,7 +123,7 @@ function report(id: string, periodNo: number, roomKey: 'A' | 'B', incidents: Rep
     proctorName: room.proctor,
     authorName: '이본부',
     incidents,
-    conditions: { proctor: `${room.proctor} · ${room.extension}`, baseline: '08:58 측정 · 23대', envSignals: '21개 · 자동 제외', collection: '앞쪽 왼편 · 16대' },
+    conditions: { proctor: `${room.proctor} · ${room.extension}`, envSignals: '21개 · 자동 제외', collection: '앞쪽 왼편 · 16대' },
     sensorUptime: [
       { name: 'S1', pct: 100 },
       { name: 'S2', pct: 100 },

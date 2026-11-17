@@ -46,7 +46,7 @@ public class SensorOperationService {
 
     /** 구현 지점: LED 지원 확인·명령 영속 접수·전송·ACK 계약을 추가하고 readOnly 트랜잭션도 조정해야 합니다. */
     Identification executeIdentify(SignullPrincipal principal,long nodeId,UUID commandId) {throw pending("SENSOR-03");}
-    /** 구현 지점: 잠금 후 재인가·버전 비교·세션 구성/기준선 무효화·점유 정책을 적용해야 합니다. */
+    /** 구현 지점: 잠금 후 재인가·버전 비교·세션 구성 무효화·점유 정책을 적용해야 합니다. */
     Changed executeReplacement(SignullPrincipal principal,long sessionId,Replacement input) {throw pending("SENSOR-04");}
     /** 구현 지점: 최소 센서 수·제외 정책·재준비/진행 중 허용 여부 결정 전까지 상태를 바꾸지 않습니다. */
     Changed executeExclusion(SignullPrincipal principal,long sessionId,Exclusion input) {throw pending("SENSOR-05");}

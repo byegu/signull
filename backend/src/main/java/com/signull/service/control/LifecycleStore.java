@@ -12,7 +12,7 @@ import org.springframework.stereotype.Component;
 class LifecycleStore {
     private final JdbcClient jdbc;private final ControlJson json;
     LifecycleStore(JdbcClient jdbc,ControlJson json){this.jdbc=jdbc;this.json=json;}
-    record Session(long id,long periodId,long roomId,String state,int version,String dataKind,JsonNode snapshot,JsonNode baseline,JsonNode control,Instant started,Instant ended){}
+    record Session(long id,long periodId,long roomId,String state,int version,String dataKind,JsonNode snapshot,JsonNode control,Instant started,Instant ended){}
     record Room(long id,long organizationId,JsonNode layout,int layoutVersion,boolean confirmed){}
     record Locked(long periodId,long examId,long organizationId,String examState,String periodState,List<Session> sessions,Map<Long,Room> rooms){
         Session session(long id){return sessions.stream().filter(s->s.id()==id).findFirst().orElseThrow(()->ControlJson.conflict("CONTEXT_CHANGED"));}
@@ -29,7 +29,7 @@ class LifecycleStore {
             var room=jdbc.sql("SELECT * FROM exam_room WHERE exam_room_id=:id FOR UPDATE").param("id",id).query((r,n)->new Room(id,r.getLong("organization_id"),json.read(r.getString("layout_json")),r.getInt("layout_version"),r.getBoolean("layout_confirmed"))).optional().orElseThrow(LifecycleStore::denied);
             if(room.organizationId()!=owner.id())throw denied();rooms.put(id,room);
         }
-        var sessions=jdbc.sql("SELECT * FROM exam_room_session WHERE period_id=:id ORDER BY session_id FOR UPDATE").param("id",periodId).query((r,n)->new Session(r.getLong("session_id"),r.getLong("period_id"),r.getLong("exam_room_id"),r.getString("state"),r.getInt("version"),r.getString("data_kind"),json.read(r.getString("config_snapshot")),json.read(r.getString("baseline_json")),json.read(r.getString("control_json")),r.getObject("started_at",java.time.OffsetDateTime.class)==null?null:r.getObject("started_at",java.time.OffsetDateTime.class).toInstant(),r.getObject("ended_at",java.time.OffsetDateTime.class)==null?null:r.getObject("ended_at",java.time.OffsetDateTime.class).toInstant())).list();
+        var sessions=jdbc.sql("SELECT * FROM exam_room_session WHERE period_id=:id ORDER BY session_id FOR UPDATE").param("id",periodId).query((r,n)->new Session(r.getLong("session_id"),r.getLong("period_id"),r.getLong("exam_room_id"),r.getString("state"),r.getInt("version"),r.getString("data_kind"),json.read(r.getString("config_snapshot")),json.read(r.getString("control_json")),r.getObject("started_at",java.time.OffsetDateTime.class)==null?null:r.getObject("started_at",java.time.OffsetDateTime.class).toInstant(),r.getObject("ended_at",java.time.OffsetDateTime.class)==null?null:r.getObject("ended_at",java.time.OffsetDateTime.class).toInstant())).list();
         for(var s:sessions){long org=jdbc.sql("SELECT organization_id FROM exam_room WHERE exam_room_id=:id").param("id",s.roomId()).query(Long.class).single();if(org!=owner.id())throw denied();}
         if(!refs.equals(sessions.stream().map(s->List.of(s.id(),s.roomId())).toList()))throw ControlJson.conflict("CONTEXT_CHANGED");
         return new Locked(periodId,exam,owner.id(),owner.state(),p.state(),sessions,rooms);

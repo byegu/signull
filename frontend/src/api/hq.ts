@@ -106,6 +106,8 @@ export const recordFieldResult = (eventId: string, operatorId: string, result: F
     requestId: crypto.randomUUID(), actionType: 'FIELD_RESULT', actedAt: new Date().toISOString(), actor: { operatorId: id(operatorId) }, result, note,
   });
 /** 교시 종료. 분석 서버가 없는 환경은 바로 끝나고 고사실별 종료 보고서가 만들어진다(있으면 분석 서버 확인 뒤). docs/period-control-api.md */
+/** 교시 시작. 분석 서버가 없는 환경은 바로 진행 중이 되고 그 시점 배치·센서를 구성으로 고정한다(S15P31B104-222). docs/period-control-api.md */
+export const startPeriod = (periodId: string) => serviceRequest<unknown>('POST', `/periods/${id(periodId)}/start`, { commandId: crypto.randomUUID() });
 export const stopPeriod = (periodId: string) => serviceRequest<unknown>('POST', `/periods/${id(periodId)}/stop`, { commandId: crypto.randomUUID() });
 /** 세션(교시×고사실) 사건 목록. 고사실 목록(roomEvents)은 서버가 고른 "현재 세션"만 주므로, 교시를 고른 화면은 이걸 쓴다 */
 export const sessionEvents = (sessionId: string, signal?: AbortSignal) => allPages<HqEvent>(`/sessions/${id(sessionId)}/events`, signal);

@@ -54,7 +54,7 @@ function ReportDetailView({ reportId }: { reportId: string }) {
   const { conditions } = report;
   const conditionRows: [string, string][] = report.revision
     ? []
-    : [['감독관', conditions.proctor], ['기준선', conditions.baseline], ['환경 신호', conditions.envSignals], ['수거함 구역', conditions.collection]];
+    : [['감독관', conditions.proctor], ['환경 신호', conditions.envSignals], ['수거함 구역', conditions.collection]];
   const shownConditions = conditionRows.filter(([, value]) => value);
   const hasConditionsCard = shownConditions.length > 0 || hasUptime;
   const selected = report.incidents.find((i) => i.incidentId === selectedId) ?? report.incidents[0] ?? null;

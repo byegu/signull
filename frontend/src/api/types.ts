@@ -47,7 +47,7 @@ export interface Exam {
   examDate: string; // YYYY-MM-DD
 }
 
-/** exam_period — periodNo 0 은 기준선 측정 */
+/** exam_period — periodNo 는 1부터 */
 export interface ExamPeriod {
   periodId: number;
   periodNo: number;

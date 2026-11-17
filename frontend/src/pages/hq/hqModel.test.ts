@@ -2,9 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { locationText, periodPills } from './hqModel';
 
 describe('본부 사건 표시 규칙', () => {
-  it('교시 바는 기준선을 빼고 쉬는 시간을 시각 순서대로 끼운다', () => {
+  it('교시 바는 쉬는 시간을 시각 순서대로 끼운다', () => {
     const periods = [
-      { periodId: 10, periodNo: 0, subject: '기준선', startAt: '08:00', endAt: null },
       { periodId: 11, periodNo: 1, subject: '국어', startAt: '08:40', endAt: '10:00' },
       { periodId: 12, periodNo: 2, subject: '수학', startAt: '10:30', endAt: '12:10' },
       { periodId: 13, periodNo: 3, subject: '영어', startAt: '13:10', endAt: '14:20' },

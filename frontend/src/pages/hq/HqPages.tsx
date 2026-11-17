@@ -60,14 +60,17 @@ export function HqHeader({ title, room, dashboard = false, live = false }: { tit
   const [open, setOpen] = useState(false);
   const [ending, setEnding] = useState(false);
   const [endError, setEndError] = useState<string | null>(null);
+  const [startOpen, setStartOpen] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const [startError, setStartError] = useState<string | null>(null);
   const navigate = useNavigate();
   // 종료할 교시의 미처리만 센다. 앞 교시에 남은 사건은 그 교시 보고서에 이미 들어가 있다
   const pending = view.incidents.filter((incident) => isOpen(incident) && (!incident.sessionId || view.periodSessionIds.includes(incident.sessionId)));
   const { activeLabel, activeTime } = view;
-  // 앞 교시를 끝낸 직후 다음 교시가 잡혀도 예정 시작 전이면 끝낼 수 없다(서버도 PERIOD_NOT_STARTED로 막는다)
+  // 시작하지 않은 교시는 예정 시작 전이면 끝낼 수 없다(서버도 PERIOD_NOT_STARTED로 막는다). 본부가 시작한 교시는 예정 시각과 상관없이 끝낼 수 있다
   const [now, setNow] = useState(Date.now);
   useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 15_000); return () => window.clearInterval(timer); }, []);
-  const notStarted = view.periodStartsAt !== null && now < view.periodStartsAt;
+  const notStarted = !view.live && view.periodStartsAt !== null && now < view.periodStartsAt;
 
   const schedule = (
     <div className="hq-period">
@@ -98,6 +101,19 @@ export function HqHeader({ title, room, dashboard = false, live = false }: { tit
     }
   };
 
+  const begin = async () => {
+    setStarting(true);
+    setStartError(null);
+    try {
+      await view.startPeriod();
+      setStartOpen(false);
+    } catch (error) {
+      setStartError(error instanceof Error ? error.message : '교시를 시작하지 못했어요');
+    } finally {
+      setStarting(false);
+    }
+  };
+
   return (
     <>
       <header className="hq-top">
@@ -105,7 +121,7 @@ export function HqHeader({ title, room, dashboard = false, live = false }: { tit
           {dashboard ? (
             <span className="hq-dashboard-crumb">본부 / 대시보드</span>
           ) : <><span className="hq-muted">본부 / {room ? `${title} / ` : ''}</span><b>{room ?? title}</b></>}
-          <span className="hq-pill">{!dashboard && '● '}{view.ended ? '종료됨' : !activeLabel ? '교시 없음' : notStarted ? '시작 전' : '진행 중'}</span>
+          <span className="hq-pill">{!dashboard && '● '}{view.ended ? '종료됨' : !activeLabel ? '교시 없음' : view.live ? '진행 중' : '시작 전'}</span>
         </div>
         <div className="hq-top-actions">
           {view.exams.length > 1 && (
@@ -123,10 +139,27 @@ export function HqHeader({ title, room, dashboard = false, live = false }: { tit
               {schedule}
             </details>
           )}
+          {view.startable && activeLabel && (
+            <button className="btn btn-sm btn-primary" onClick={() => { setStartError(null); setStartOpen(true); }}>시험 시작</button>
+          )}
           <button className="btn btn-sm" disabled={view.ended || !activeLabel || notStarted} title={notStarted ? '교시 예정 시작 전에는 종료할 수 없어요' : undefined} onClick={() => setOpen(true)}>시험 종료</button>
         </div>
       </header>
       {!dashboard && !live && schedule}
+      <Modal
+        open={startOpen}
+        title={`${activeLabel}을 시작할까요?`}
+        onClose={() => setStartOpen(false)}
+        actions={
+          <>
+            <button className="btn" onClick={() => setStartOpen(false)}>취소</button>
+            <button className="btn btn-primary" disabled={starting} onClick={() => void begin()}>{starting ? '시작 요청 중…' : `${activeLabel} 시작`}</button>
+          </>
+        }
+      >
+        <p>모든 고사실이 진행 중으로 바뀌고 탐지를 시작해요. 지금 고사실 배치와 센서 위치로 시험 구성을 고정해요.</p>
+        {startError && <p className="hq-warning" role="alert">{startError}</p>}
+      </Modal>
       <Modal
         open={open}
         title={`${activeLabel}을 종료할까요?`}
