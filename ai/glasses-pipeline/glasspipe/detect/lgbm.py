@@ -185,6 +185,12 @@ class LgbmBundleDetector:
         return self._hop_ms
 
     @property
+    def threshold(self) -> float | None:
+        """번들 판정 임계 t_hi(이 값 이상이면 GLASSES). 미준비면 None. 시연 모드(`detect.demo`)가 기준으로 쓴다."""
+        t = getattr(self._det, "t_hi", None) if self._ready else None
+        return float(t) if t is not None else None
+
+    @property
     def keep_ms(self) -> int:
         """창 계산에 필요한 관측 길이(ms). 엔진이 `window(E − keep_ms, E)` 로 넘기면 된다."""
         return self._keep_ms

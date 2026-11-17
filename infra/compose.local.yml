@@ -64,6 +64,11 @@ services:
       GLASSPIPE_MAX_OBS_PER_SOURCE:
       GLASSPIPE_MAX_TOTAL_OBS:
       GLASSPIPE_STATUS_LOG_S:
+      GLASSPIPE_DEMO_MODE:
+      GLASSPIPE_DEMO_TOKENS:
+      GLASSPIPE_DEMO_TOKENS_FILE:
+      GLASSPIPE_DEMO_THRESHOLD_RAISE:
+      GLASSPIPE_DEMO_TOKEN_BONUS:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
