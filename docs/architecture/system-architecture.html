@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Signull 시스템 아키텍처</title>
+<style>
+:root{
+  --bg:#f6f7fb; --card:#ffffff; --fg:#1d2433; --muted:#667085; --line:#d0d5dd;
+  --site:#f59e0b; --site-bg:#fff7e6;
+  --mqtt:#7c3aed; --mqtt-bg:#f3edff;
+  --be:#2563eb; --be-bg:#eaf1ff;
+  --ai:#059669; --ai-bg:#e7f8f1;
+  --fe:#0e7490; --fe-bg:#e6f6f9;
+  --zone:#eef0f5;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0f1218; --card:#171b24; --fg:#e6e9ef; --muted:#98a2b3; --line:#344054;
+    --site-bg:#2a2112; --mqtt-bg:#221a35; --be-bg:#152036; --ai-bg:#11281f; --fe-bg:#10252a; --zone:#141821;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0f1218; --card:#171b24; --fg:#e6e9ef; --muted:#98a2b3; --line:#344054;
+  --site-bg:#2a2112; --mqtt-bg:#221a35; --be-bg:#152036; --ai-bg:#11281f; --fe-bg:#10252a; --zone:#141821;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 "Pretendard","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif}
+main{max-width:1240px;margin:0 auto;padding:32px 16px 48px}
+h1{font-size:26px;margin:0 0 4px}
+.sub{color:var(--muted);margin:0 0 24px}
+h2{font-size:18px;margin:36px 0 12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px}
+.diagram{overflow-x:auto}
+.diagram svg{display:block;width:100%;min-width:900px;height:auto}
+svg text{fill:var(--fg);font-family:inherit}
+svg .t{font-size:15px;font-weight:700}
+svg .s{font-size:12px;fill:var(--muted)}
+svg .l{font-size:12px;font-weight:600}
+svg .zone{fill:var(--zone);stroke:var(--line);stroke-dasharray:6 5}
+svg .zl{font-size:13px;font-weight:700;fill:var(--muted)}
+.b-site{fill:var(--site-bg);stroke:var(--site)} .b-mqtt{fill:var(--mqtt-bg);stroke:var(--mqtt)}
+.b-be{fill:var(--be-bg);stroke:var(--be)} .b-ai{fill:var(--ai-bg);stroke:var(--ai)} .b-fe{fill:var(--fe-bg);stroke:var(--fe)}
+svg rect.box{stroke-width:2}
+.a{fill:none;stroke-width:2.5}
+.a-main{stroke:var(--mqtt);stroke-width:4}
+.a-site{stroke:var(--site)} .a-be{stroke:var(--be)} .a-ai{stroke:var(--ai)} .a-fe{stroke:var(--fe)}
+.a-dash{stroke:var(--muted);stroke-dasharray:6 5;stroke-width:2}
+.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
+.topic{font-family:ui-monospace,Consolas,monospace;font-size:13px;word-break:break-all}
+.tag{display:inline-block;font-size:12px;padding:2px 8px;border-radius:999px;margin:2px 4px 2px 0;border:1px solid var(--line);color:var(--muted)}
+.tag.on{border-color:var(--mqtt);color:var(--mqtt)}
+.k{font-size:12px;color:var(--muted);margin:0 0 4px}
+.v{font-weight:700;margin:0}
+ul{margin:0;padding-left:18px} li{margin:2px 0}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:13px;color:var(--muted);margin-top:10px}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+</style>
+</head>
+<body>
+<main>
+<h1>Signull 시스템 아키텍처</h1>
+<p class="sub">고사실 무선 신호 탐지 · 기준 develop <code>28111fc</code> (2026-11-17)</p>
+
+<div class="card diagram">
+<svg viewBox="0 0 1600 760" role="img" aria-label="센서에서 MQTT, 서비스 서버, 대시보드까지의 데이터 흐름">
+  <defs>
+    <marker id="h" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="context-stroke"/></marker>
+  </defs>
+
+  <!-- zones -->
+  <rect class="zone" x="20" y="60" width="350" height="600" rx="18"/>
+  <text class="zl" x="40" y="88">① 고사실 현장</text>
+  <rect class="zone" x="400" y="60" width="960" height="600" rx="18"/>
+  <text class="zl" x="420" y="88">② AWS EC2 · dev  (Docker Compose)</text>
+  <text class="zl" x="1400" y="88">③ 사용자</text>
+
+  <!-- sensors -->
+  <rect class="box b-site" x="40" y="110" width="150" height="74" rx="12"/>
+  <text class="t" x="56" y="140">ESP32-C3</text><text class="s" x="56" y="162">node_ble · BLE 광고</text>
+  <rect class="box b-site" x="40" y="210" width="150" height="74" rx="12"/>
+  <text class="t" x="56" y="240">ESP32-C5</text><text class="s" x="56" y="262">node_wifi · Wi-Fi</text>
+  <rect class="box b-site" x="220" y="210" width="130" height="74" rx="12"/>
+  <text class="t" x="236" y="240">node_gw</text><text class="s" x="236" y="262">BLE GATT 수신</text>
+
+  <!-- gateway -->
+  <rect class="box b-site" x="40" y="330" width="310" height="140" rx="14"/>
+  <text class="t" x="58" y="362">현장 게이트웨이 (노트북)</text>
+  <text class="s" x="58" y="388">signull_sensor.pyw</text>
+  <text class="s" x="58" y="410">로컬 JSONL 먼저 기록</text>
+  <text class="s" x="58" y="432">1초 묶음 · MQTT 5 클라이언트</text>
+  <text class="s" x="58" y="454">MAC 차단 · HMAC 토큰</text>
+
+  <rect class="box b-site" x="40" y="510" width="310" height="60" rx="12" style="stroke-dasharray:5 4"/>
+  <text class="t" x="58" y="537" style="font-size:14px">replay_publish.py</text>
+  <text class="s" x="58" y="557">저장된 JSONL → REPLAY 재발행</text>
+
+  <path class="a a-site" d="M190 147 H362 V370 H352" marker-end="url(#h)"/>
+  <text class="l" x="200" y="138">UDP 7777 · 1 s</text>
+  <path class="a a-site" d="M190 247 H218" marker-end="url(#h)"/>
+  <path class="a a-site" d="M285 284 V328" marker-end="url(#h)"/>
+  <text class="l" x="292" y="312">USB</text>
+
+  <!-- mosquitto -->
+  <rect class="box b-mqtt" x="430" y="290" width="200" height="190" rx="14"/>
+  <text class="t" x="448" y="322">Mosquitto 2</text>
+  <text class="s" x="448" y="350">TLS 8883 · 외부</text>
+  <text class="s" x="448" y="372">1883 · 내부망</text>
+  <text class="s" x="448" y="394">게이트웨이별 계정</text>
+  <text class="s" x="448" y="416">ACL: 자기 토픽만</text>
+  <text class="s" x="448" y="438">dynsec 자동 발급</text>
+
+  <!-- main MQTT arrow -->
+  <path class="a a-main" d="M350 400 H428" marker-end="url(#h)"/>
+  <text class="l" x="356" y="388" style="fill:var(--mqtt)">up</text>
+  <path class="a a-main" d="M350 440 H428" marker-end="url(#h)" style="stroke-width:2.5;stroke-dasharray:6 4"/>
+  <text class="l" x="356" y="460" style="fill:var(--mqtt)">status</text>
+  <path class="a a-dash" d="M350 540 H390 V460 H428" marker-end="url(#h)"/>
+
+  <!-- consumers -->
+  <rect class="box b-mqtt" x="720" y="220" width="210" height="84" rx="12"/>
+  <text class="t" x="738" y="252">sensor-bridge</text><text class="s" x="738" y="276">Python · snake → camel</text>
+  <rect class="box b-ai" x="720" y="420" width="210" height="104" rx="12"/>
+  <text class="t" x="738" y="452">glasses-analyzer</text>
+  <text class="s" x="738" y="476">LightGBM 분류</text>
+  <text class="s" x="738" y="498">HMM 좌석 추정</text>
+
+  <path class="a a-main" d="M630 340 H670 V262 H718" marker-end="url(#h)" style="stroke-width:3"/>
+  <path class="a a-main" d="M630 430 H670 V470 H718" marker-end="url(#h)" style="stroke-width:3"/>
+  <text class="l" x="640" y="210" style="fill:var(--mqtt)">각자 구독 · QoS 1</text>
+
+  <!-- API -->
+  <rect class="box b-be" x="1020" y="220" width="210" height="190" rx="14"/>
+  <text class="t" x="1038" y="252">service-api</text>
+  <text class="s" x="1038" y="276">Spring Boot 3.5 · Java 21</text>
+  <text class="s" x="1038" y="306">묶음 검증 · 중복 제거</text>
+  <text class="s" x="1038" y="328">탐지 이벤트 · 조치</text>
+  <text class="s" x="1038" y="350">JWT · 역할 권한</text>
+  <text class="s" x="1038" y="380">SSE 실시간 푸시</text>
+
+  <rect class="box b-be" x="1020" y="500" width="210" height="80" rx="12"/>
+  <text class="t" x="1038" y="532">PostgreSQL 16</text><text class="s" x="1038" y="556">Flyway · ingest · event</text>
+
+  <path class="a a-be" d="M930 262 H1018" marker-end="url(#h)"/>
+  <text class="l" x="975" y="252" text-anchor="middle">batches</text>
+  <path class="a a-ai" d="M930 470 H975 V370 H1018" marker-end="url(#h)"/>
+  <text class="l" x="940" y="460">events</text>
+  <path class="a a-be" d="M1125 410 V498" marker-end="url(#h)"/>
+
+  <!-- dynsec mgmt -->
+  <path class="a a-dash" d="M1125 220 V140 H530 V288" marker-end="url(#h)"/>
+  <text class="l" x="640" y="132" style="fill:var(--muted)">게이트웨이 계정 생성·만료 (1883 관리)</text>
+
+  <!-- nginx -->
+  <rect class="box b-fe" x="1260" y="220" width="80" height="190" rx="12"/>
+  <text class="t" x="1300" y="310" text-anchor="middle">nginx</text>
+  <text class="s" x="1300" y="332" text-anchor="middle">TLS</text>
+  <path class="a a-be" d="M1230 315 H1258" marker-end="url(#h)" marker-start="url(#h)"/>
+
+  <!-- HTTPS from gateway -->
+  <path class="a a-dash" d="M40 450 H30 V620 H1300 V412" marker-end="url(#h)"/>
+  <text class="l" x="460" y="612" style="fill:var(--muted)">HTTPS · 게이트웨이 계정 요청 · 센서 상태 보고</text>
+
+  <!-- users -->
+  <rect class="box b-fe" x="1400" y="180" width="180" height="84" rx="12"/>
+  <text class="t" x="1416" y="212">감독관 웹</text><text class="s" x="1416" y="236">고사실 준비 · 센서 배치</text>
+  <rect class="box b-fe" x="1400" y="300" width="180" height="84" rx="12"/>
+  <text class="t" x="1416" y="332">본부 대시보드</text><text class="s" x="1416" y="356">실시간 탐지 · 리포트</text>
+  <text class="s" x="1416" y="408">React 19 · Vite · three.js</text>
+  <path class="a a-fe" d="M1340 260 H1370 V222 H1398" marker-end="url(#h)"/>
+  <path class="a a-fe" d="M1340 342 H1398" marker-end="url(#h)"/>
+  <text class="l" x="1346" y="168" style="fill:var(--fe)">REST · SSE</text>
+
+  <rect class="box b-ai" x="1400" y="500" width="180" height="84" rx="12" style="stroke-dasharray:5 4"/>
+  <text class="t" x="1416" y="532">layout-api</text><text class="s" x="1416" y="556">SAM 3 · 팀원 GPU PC</text>
+  <path class="a a-dash" d="M1300 410 V542 H1398" marker-end="url(#h)"/>
+  <text class="l" x="1310" y="530" style="fill:var(--muted)">Tailscale</text>
+</svg>
+<div class="legend">
+  <span><i style="background:var(--site)"></i>현장 장비</span>
+  <span><i style="background:var(--mqtt)"></i>MQTT 경로</span>
+  <span><i style="background:var(--be)"></i>서비스 서버</span>
+  <span><i style="background:var(--ai)"></i>분석</span>
+  <span><i style="background:var(--fe)"></i>웹</span>
+  <span>점선 = 보조 경로</span>
+</div>
+</div>
+
+<h2>MQTT 계약 v1</h2>
+<div class="grid">
+  <div class="card">
+    <p class="k">데이터 묶음 · 게이트웨이 → 서버</p>
+    <p class="topic">signull/{env}/v1/gw/{gatewayId}/<b>up</b></p>
+    <span class="tag on">QoS 1</span><span class="tag">1초 묶음</span><span class="tag">≤ 2000줄 · 900 KiB</span>
+  </div>
+  <div class="card">
+    <p class="k">게이트웨이 생존</p>
+    <p class="topic">signull/{env}/v1/gw/{gatewayId}/<b>status</b></p>
+    <span class="tag on">QoS 1</span><span class="tag">retained</span><span class="tag">Will = offline</span>
+  </div>
+  <div class="card">
+    <p class="k">서버 → 게이트웨이</p>
+    <p class="topic">signull/{env}/v1/gw/{gatewayId}/<b>cmd</b></p>
+    <span class="tag">v1 미사용</span><span class="tag">ACL 없음</span>
+  </div>
+</div>
+
+<div class="grid" style="margin-top:12px">
+  <div class="card">
+    <p class="k">up 페이로드</p>
+    <p class="topic">v · gateway_id · gw_boot_id · seq · data_kind · record_file · record_from · t_publish_ms · items[]</p>
+  </div>
+  <div class="card">
+    <p class="k">신뢰성</p>
+    <ul>
+      <li>JSONL 먼저 쓰고 발행 → 끊겨도 이어 보냄</li>
+      <li>중복 키 <code>(gw, boot, seq)</code></li>
+      <li>중계기는 200·400·409일 때만 PUBACK</li>
+    </ul>
+  </div>
+  <div class="card">
+    <p class="k">보안</p>
+    <ul>
+      <li>외부 TLS 8883만 개방</li>
+      <li>사용자명 = gatewayId, <code>%u</code> ACL</li>
+      <li>감독관 로그인 뒤 계정 자동 발급</li>
+    </ul>
+  </div>
+  <div class="card">
+    <p class="k">data_kind</p>
+    <span class="tag on">LIVE</span><span class="tag">REPLAY</span><span class="tag">SYNTHETIC</span>
+    <p class="k" style="margin-top:8px">heartbeat는 LIVE만 반영</p>
+  </div>
+</div>
+
+<h2>상태</h2>
+<div class="grid">
+  <div class="card"><p class="k">구현</p><p class="v">센서 → 게이트웨이 → MQTT → 중계기 → 저장, 분석기 → 이벤트 → SSE</p></div>
+  <div class="card"><p class="k">미검증</p><p class="v">자동 계정 발급 → TLS 발행 실장비 흐름, 분석 정확도(실험실 데이터만)</p></div>
+  <div class="card"><p class="k">미정</p><p class="v">cmd 토픽, 노트북 stale·offline 기준, 실측 샘플(M-03)</p></div>
+</div>
+</main>
+</body>
+</html>
