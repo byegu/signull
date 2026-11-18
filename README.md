@@ -1,4 +1,5 @@
 # Signull — 스마트 글래스 무선 신호 탐지 시스템
+![alt text](readme_asset/signull-logo-signal-black.gif)
 
 SSAFY 15기 자율 프로젝트(IoT) · 팀 B104 **안경잡이**
 
@@ -15,7 +16,9 @@ SSAFY 15기 자율 프로젝트(IoT) · 팀 B104 **안경잡이**
 | 구분 | 내용 |
 |---|---|
 | 문제 | AI 안경은 일반 안경과 겉모습이 비슷해 감독관이 육안으로 식별하기 어렵습니다. 의심이 들어도 어느 좌석인지 특정하기 어렵고, 시험 중 본부와 감독관이 실시간으로 대응하기도 어렵습니다. |
-| 해결 | ① 고사실 센서가 무선 신호(BLE 광고)를 수신하고 서버가 안경 신호를 가려냅니다. ② 고사실을 디지털 트윈(2D 평면도·3D 점군)으로 등록해 두고 신호 세기로 좌석 후보를 추정합니다. ③ 시험 중 사건을 SSE로 본부·감독관 화면에 실시간 전달합니다. |
+| 해결 | ① 고사실 센서가 무선 신호(BLE 광고)를 수신하고 서버가 안경 신호를 가려냅니다. 
+||② 고사실을 디지털 트윈(2D 평면도·3D 점군)으로 등록해 두고 신호 세기로 좌석 후보를 추정합니다. 
+||③ 시험 중 사건을 SSE로 본부·감독관 화면에 실시간 전달합니다. |
 | 원칙 | 기기 주소(MAC)를 저장하지 않고 센서 안에서 비식별 토큰으로 바꿉니다. 무선 신호만으로 안경 모델·부정행위·정확한 좌석을 확정하지 않으며, 화면의 위치는 **추정**이고 최종 확인은 감독관이 현장에서 합니다. |
 
 배경·목표·범위는 [`docs/project-overview.md`](docs/project-overview.md)를 봅니다.
@@ -26,10 +29,10 @@ SSAFY 15기 자율 프로젝트(IoT) · 팀 B104 **안경잡이**
 |---|---|
 | 강병구 | BE, DB |
 | 김민석 | IoT, 센서 탐지 |
-| 김태은 | 팀장, FE |
+| 김태은 | 팀장, PM, FE |
 | 양해미 | Infra, DB, FE |
 | 이가영 | AI(공간 모델링), FE |
-| 장민식 | AI, 발표 |
+| 장민식 | AI(공간 모델링), 발표 |
 
 ## 3. 시스템 아키텍처
 
@@ -46,7 +49,7 @@ SSAFY 15기 자율 프로젝트(IoT) · 팀 B104 **안경잡이**
 | 웹 | `frontend/` | 감독관 준비·실시간 탐지 화면, 본부 대시보드·리포트 | [`frontend/README.md`](frontend/README.md) |
 | layout-api | `ai/layout-api/` | 고사실 영상·사진에서 책상 배치를 계산. EC2에 GPU가 없어 팀원 GPU PC에서 실행하고 nginx가 `/layout/`을 Tailscale로 넘깁니다 | [README](ai/layout-api/README.md), [`docs/infra-setup.md`](docs/infra-setup.md) 10장 |
 
-그림 원본: [`docs/architecture/system-architecture.html`](docs/architecture/system-architecture.html) (어두운 버전 `system-architecture-dark.png`).
+html으로 보기: [`docs/architecture/system-architecture.html`](docs/architecture/system-architecture.html)
 
 **발표 자료와 저장소의 차이**
 
@@ -132,17 +135,7 @@ SSAFY 15기 자율 프로젝트(IoT) · 팀 B104 **안경잡이**
 - [개발자 사용법](docs/guide/developer.md) — 현장 게이트웨이·센서 실행, 기록 재생, 로컬 실행, 테스트, 배포·로그
 - [시험장 본부(기관) 사용법](docs/guide/hq.md) — 기관 로그인부터 시험 진행, 실시간 탐지, 리포트까지
 
-## 8. 시작하기
-
-클론 후 1회 실행합니다.
-
-```bash
-sh .githooks/setup.sh
-```
-
-이 스크립트가 commit-msg 훅 경로, push 시 MR 자동 생성 옵션(target `develop`), `git feat <번호> <요약>` 별칭(최신 `origin/develop`에서 `feature/S15P31B104-<번호>-<요약>` 생성)을 설정합니다. 브랜치·커밋·MR 규칙은 [`docs/git-convention.md`](docs/git-convention.md)를 따릅니다.
-
-## 9. 문서
+## 8. 문서
 
 **작업 안내·인프라**
 
