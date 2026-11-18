@@ -27,43 +27,7 @@ SSAFY 15기 자율 프로젝트(IoT) · 팀 B104 **안경잡이**
 
 ## 3. 시스템 아키텍처
 
-```mermaid
-flowchart LR
-  subgraph ROOM["고사실 현장"]
-    C3["ESP32-C3 · node_ble<br/>BLE 광고 수신"]
-    C5["ESP32-C5 · node_wifi<br/>Wi-Fi 관측"]
-    NGW["ESP32-C5 · node_gw<br/>BLE 게이트웨이"]
-    GW["현장 게이트웨이(노트북, Python)<br/>signull_sensor.pyw · 로컬 JSONL 먼저 기록"]
-    C3 -- "UDP 7777 (노트북 핫스팟)" --> GW
-    C5 -- "BLE GATT" --> NGW
-    NGW -. "USB (실험실 make live 경로)" .-> GW
-  end
-
-  subgraph EC2["AWS EC2"]
-    NGINX["nginx (호스트)<br/>HTTPS 443 운영 · 8443 개발"]
-    subgraph DC["Docker Compose"]
-      MQ["Mosquitto 2<br/>TLS 8883 · 게이트웨이별 계정·ACL"]
-      BR["sensor-bridge<br/>원본 저장 중계"]
-      GA["glasses-analyzer<br/>LightGBM 탐지 · HMM 좌석 추정"]
-      API["service-api<br/>Spring Boot 3.5 · Java 21"]
-      DB[("PostgreSQL 16<br/>Flyway")]
-    end
-  end
-
-  GPU["layout-api (GPU PC)<br/>SAM 3 · MapAnything"]
-  WEB["감독관 웹 · 본부 대시보드<br/>React 19 · Vite · three.js"]
-
-  GW -- "MQTT 5 · QoS 1<br/>signull/{env}/v1/gw/{id}/up · status" --> MQ
-  GW -- "HTTPS: 로그인 · 센서 상태 · 브로커 계정 발급" --> NGINX
-  MQ -- "1883 내부망" --> BR
-  MQ -- "1883 내부망" --> GA
-  BR -- "REST: 관측 묶음 저장" --> API
-  GA -- "REST: 사건 생성·갱신 / 활성 고사실 조회" --> API
-  API --- DB
-  NGINX -- "/api/" --> API
-  WEB -- "REST · SSE" --> NGINX
-  NGINX -- "/layout/ (Tailscale)" --> GPU
-```
+![Signull 시스템 아키텍처](docs/architecture/system-architecture-light.png)
 
 | 구성 | 위치 | 역할 | 근거 |
 |---|---|---|---|
@@ -76,7 +40,7 @@ flowchart LR
 | 웹 | `frontend/` | 감독관 준비·실시간 탐지 화면, 본부 대시보드·리포트 | [`frontend/README.md`](frontend/README.md) |
 | layout-api | `ai/layout-api/` | 고사실 영상·사진에서 책상 배치를 계산. EC2에 GPU가 없어 팀원 GPU PC에서 실행하고 nginx가 `/layout/`을 Tailscale로 넘깁니다 | [README](ai/layout-api/README.md), [`docs/infra-setup.md`](docs/infra-setup.md) 10장 |
 
-상세 그림: [`docs/architecture/system-architecture.html`](docs/architecture/system-architecture.html)(밝은/어두운 PNG 포함).
+그림 원본: [`docs/architecture/system-architecture.html`](docs/architecture/system-architecture.html) (어두운 버전 `system-architecture-dark.png`).
 
 **발표 자료와 저장소의 차이**
 
