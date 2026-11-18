@@ -61,6 +61,7 @@ const NAV_ICON: Record<NavIcon, () => ReactNode> = {
   dashboard: DashboardIcon,
   live: LiveIcon,
   report: ReportIcon,
+  calendar: CalendarIcon,
 };
 
 function CalendarIcon() {

@@ -14,7 +14,7 @@ export const ROLE_LABEL: Record<Role, string> = {
   hq_admin: '본부 관리자',
 };
 
-export type NavIcon = 'home' | 'room' | 'dashboard' | 'live' | 'report';
+export type NavIcon = 'home' | 'room' | 'dashboard' | 'live' | 'report' | 'calendar';
 
 export interface NavItem {
   to: string;
@@ -33,6 +33,7 @@ export const ROLE_NAV: Record<Role, NavItem[]> = {
   ],
   hq_admin: [
     { to: '/hq', label: '대시보드', icon: 'dashboard' },
+    { to: '/hq/exams/new', label: '시험 만들기', icon: 'calendar' },
     { to: '/hq/proctors', label: '감독관 관리', icon: 'room' },
     { to: '/hq/live', label: '실시간 탐지', icon: 'live' },
     { to: '/hq/reports', label: '리포트', icon: 'report' },
@@ -78,6 +79,8 @@ export function shellClassFor(role: Role, pathname: string) {
     if (/^\/hq\/summary\/[1-9]\d*$/.test(path)) return 'hq-summary-shell';
     // 감독관 관리도 대시보드와 같은 새 틀을 쓴다 (예전 사이드바·로고가 남아 있던 화면, S15P31B104-194)
     if (path === '/hq/proctors') return 'hq-proctors-shell';
+    // 시험 만들기도 같은 새 틀 (S15P31B104-234)
+    if (path === '/hq/exams/new') return 'hq-exam-create-shell';
     return undefined;
   }
   if (role !== 'proctor') return undefined;
