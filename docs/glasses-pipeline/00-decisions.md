@@ -14,6 +14,7 @@
 | 운영 탐지 모델 | 현재 `lab-v0` 그대로 구현. 모델 결정·수정은 별도 세션에서 진행 |
 | 자리 확정 임계 0.85 | 그대로 두고 이후 테스트에서 확인 |
 | 세션 문맥 획득 | **안 B 채택**([03-context-linkage.md](03-context-linkage.md) §4): 읽기 전용 `GET /internal/v1/analysis/active-rooms`(ANALYSIS_SERVICE) + 분석기 5 s 폴링. 정적 파일은 개발·재생용으로 유지. START/STOP 명령 수신(안 A)은 하지 않음 |
+| 분석기 시연 모드 (2026-11-17, S15P31B104-230) | `GLASSPIPE_DEMO_MODE`(기본 꺼짐). 등록 안경 ID(device_token)는 로짓 가중 점수로 평소보다 낮은 임계, 다른 송신원은 상향 임계로 판정. 경보 규칙·자리 추정·원점수는 그대로. 상승량 2.0·가중 5.0(로짓)은 잠정 |
 
 ### active-rooms 계약 `ar-1`
 

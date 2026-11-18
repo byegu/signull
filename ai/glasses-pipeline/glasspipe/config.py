@@ -14,6 +14,9 @@
   GLASSPIPE_MQTT_CLEAN_START GLASSPIPE_MQTT_SESSION_EXPIRY_S GLASSPIPE_LATENESS_S
   GLASSPIPE_MAX_LAG_S(기록 재생 REPLAY 는 0 — 아니면 stale_backlog 로 버려짐) GLASSPIPE_MAX_SOURCES_PER_ROOM
   GLASSPIPE_MAX_OBS_PER_SOURCE GLASSPIPE_MAX_TOTAL_OBS GLASSPIPE_STATUS_LOG_S(60, 상태·게이트웨이 요약 로그 주기). 비밀 두 개는 `<이름>_FILE`(파일 경로) 변형도 받는다.
+- 시연 모드(S15P31B104-230, `glasspipe.detect.demo`): GLASSPIPE_DEMO_MODE(false)
+  GLASSPIPE_DEMO_TOKENS(등록 안경 device_token, 쉼표·공백 구분) GLASSPIPE_DEMO_TOKENS_FILE(같은 값, 줄마다 하나 또는 JSON 배열, # 주석)
+  GLASSPIPE_DEMO_THRESHOLD_RAISE(2.0, 로짓) GLASSPIPE_DEMO_TOKEN_BONUS(5.0, 로짓, 상승량보다 커야 함). 두 값은 잠정이다.
 
 규칙
 - 빈 문자열은 설정 안 함과 같다(compose 가 선택값을 빈 값으로 넘길 수 있음).
@@ -22,6 +25,7 @@
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 from dataclasses import dataclass, field, fields
@@ -36,6 +40,7 @@ _SHA_RE = re.compile(r"^[0-9a-f]{64}$")
 _ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
 _LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
 SECRET_FIELDS = ("mqtt_password", "api_token")
+COUNT_FIELDS = ("demo_tokens",)  # 로그·/status 에 개수만
 
 
 @dataclass(frozen=True)
@@ -94,6 +99,11 @@ class GlasspipeConfig:
     sink_unready_after_failures: int = 5
     shutdown_flush_s: float = 5.0
     status_log_interval_s: float = 60.0
+    # ---- 시연 모드(S15P31B104-230). 로짓 단위, 잠정값
+    demo_mode: bool = False
+    demo_tokens: frozenset = field(default=frozenset(), repr=False)
+    demo_threshold_raise: float = 2.0
+    demo_token_bonus: float = 5.0
 
     def __post_init__(self):
         if not self.context_source:
@@ -132,6 +142,13 @@ class GlasspipeConfig:
             raise ConfigError("GLASSPIPE_STATUS_LOG_S ≥ 1")
         if not self.context_poll_s > 0:
             raise ConfigError("GLASSPIPE_CONTEXT_POLL_S > 0")
+        if self.demo_mode:
+            if not self.demo_tokens:
+                raise ConfigError("GLASSPIPE_DEMO_MODE=true 는 GLASSPIPE_DEMO_TOKENS(_FILE) 에 등록 안경 ID 가 필요합니다")
+            if not self.demo_threshold_raise >= 0:
+                raise ConfigError("GLASSPIPE_DEMO_THRESHOLD_RAISE ≥ 0")
+            if not self.demo_token_bonus > self.demo_threshold_raise:
+                raise ConfigError("GLASSPIPE_DEMO_TOKEN_BONUS 는 GLASSPIPE_DEMO_THRESHOLD_RAISE 보다 커야 합니다")
         if self.log_level not in _LOG_LEVELS:
             raise ConfigError("GLASSPIPE_LOG_LEVEL 은 DEBUG|INFO|WARNING|ERROR|CRITICAL")
         if self.env == "prod":
@@ -189,6 +206,8 @@ class GlasspipeConfig:
             v = getattr(self, f.name)
             if f.name in SECRET_FIELDS:
                 out[f.name] = "***" if v else None
+            elif f.name in COUNT_FIELDS:
+                out[f.name] = len(v)
             elif isinstance(v, Path):
                 out[f.name] = str(v)
             else:
@@ -247,6 +266,28 @@ class GlasspipeConfig:
             raw = raw if raw is not None else default
             return Path(raw) if raw else None
 
+        def demo_tokens() -> frozenset:
+            from .detect.demo import parse_tokens
+            vals = re.split(r"[\s,]+", get("GLASSPIPE_DEMO_TOKENS") or "")
+            fpath = get("GLASSPIPE_DEMO_TOKENS_FILE")
+            if fpath:
+                try:
+                    with open(fpath, encoding="utf-8") as f:
+                        text = f.read()
+                except OSError as e:
+                    raise ConfigError(f"GLASSPIPE_DEMO_TOKENS_FILE 을 읽을 수 없습니다: {e.__class__.__name__}") from None
+                if text.lstrip().startswith("["):
+                    try:
+                        arr = json.loads(text)
+                    except ValueError:
+                        raise ConfigError("GLASSPIPE_DEMO_TOKENS_FILE JSON 형식 오류") from None
+                    if not isinstance(arr, list):
+                        raise ConfigError("GLASSPIPE_DEMO_TOKENS_FILE 은 문자열 배열")
+                    vals += [str(x) for x in arr]
+                else:
+                    vals += [ln.split("#", 1)[0].strip() for ln in text.splitlines()]
+            return parse_tokens(vals)
+
         sha = get("GLASSPIPE_DETECT_BUNDLE_SHA256")
         return GlasspipeConfig(
             env=(get("GLASSPIPE_ENV") or ""),
@@ -282,4 +323,8 @@ class GlasspipeConfig:
             max_obs_per_source=num("GLASSPIPE_MAX_OBS_PER_SOURCE", None, int),
             max_total_obs=num("GLASSPIPE_MAX_TOTAL_OBS", None, int),
             status_log_interval_s=num("GLASSPIPE_STATUS_LOG_S", 60.0, float),
+            demo_mode=flag("GLASSPIPE_DEMO_MODE", False),
+            demo_tokens=demo_tokens(),
+            demo_threshold_raise=num("GLASSPIPE_DEMO_THRESHOLD_RAISE", 2.0, float),
+            demo_token_bonus=num("GLASSPIPE_DEMO_TOKEN_BONUS", 5.0, float),
         )

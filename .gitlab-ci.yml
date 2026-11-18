@@ -172,6 +172,11 @@ deploy-prod:
   resource_group: deploy-prod
   variables:
     DEPLOY_ENV: prod
+    # 로그인 화면의 "시험장 본부·기관" 탭이 이 값으로 켜진다 (frontend/src/pages/LoginPage.tsx).
+    # 꺼두면 감독관 탭만 남아 본부 운영자가 운영 서버에 접속할 길이 없다.
+    # 개발 감독관 로그인(/dev/signup)은 BE 가 --signull.dev-proctor.enabled=false 로 막으므로
+    # 이 값을 켜도 운영에서 열리지 않는다 (infra/deploy.sh).
+    VITE_SERVICE_API: "true"
   environment:
     name: prod
     url: https://k15b104.p.ssafy.io

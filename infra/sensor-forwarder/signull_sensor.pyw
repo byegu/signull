@@ -4,6 +4,9 @@
 배정 고사실이 여럿이면 고르게 한다.
 관측 전송(MQTT) 자격 증명은 로그인한 감독관 기준으로 서버가 자동 발급한다(S15P31B104-207). 창에는 상태 한 줄만 보인다.
 창을 켜 두는 동안 센서 상태를 서버로 보낸다. 창을 닫으면 센서에 STOP, 서버에 OFFLINE 을 알린다.
+감독관 확인 단축키(S15P31B104-229): 이 창이 앞에 있을 때 숫자 키(설정 hotkey_seats, 기본 1=A1 2=A2 3=B2 4=B1)를 누르면
+실물을 확인한 그 자리로 확정해 분석 사건과 같은 알림을 보내고, 확정 중에는 그 세션의 안경 탐지 알림을 막는다.
+같은 키를 다시 누르면 확정을 풀고 측정 모드로 돌아가며, 다른 키를 누르면 그 자리로 바꿔 고정한다.
 """
 import os
 import re
@@ -155,6 +158,23 @@ def main() -> None:
         shown["nodes"] = nodes
     mqtt_line = tk.Label(root, font=("Malgun Gothic", 9), anchor="w", justify="left", wraplength=520)
     mqtt_line.pack(fill="x", padx=16)
+    seats = agent.hotkey_seats()
+    keys_text = " · ".join(f"{k} → {v}" for k, v in sorted(seats.items()))
+    tk.Label(root, text=f"실물 확인 후 숫자 키로 자리 확정(다시 누르면 취소): {keys_text}" if seats else "자리 확정 단축키가 설정되지 않았어요",
+             font=("Malgun Gothic", 9, "bold"), anchor="w").pack(fill="x", padx=16, pady=(8, 0))
+    mode_line = tk.Label(root, font=("Malgun Gothic", 13, "bold"), anchor="w")
+    mode_line.pack(fill="x", padx=16)
+    manual_line = tk.Label(root, font=("Malgun Gothic", 10), anchor="w", justify="left", wraplength=520)
+    manual_line.pack(fill="x", padx=16)
+
+    def on_key(event):
+        # 이 창(root)의 키만 받는다. 로그인·고사실 창은 따로라 숫자 입력이 알림이 되지 않는다. 입력 칸 포커스도 무시
+        if isinstance(event.widget, tk.Entry) or picking["open"]:
+            return
+        key = event.char or (event.keysym[3:] if event.keysym.startswith("KP_") else "")
+        if key and agent.confirm_seat(key):
+            manual_line.config(text=agent.manual["message"], fg="#666")
+    root.bind("<KeyPress>", on_key)
     hint = tk.Label(root, text="이 창을 켜 둔 채 웹 화면(시험 준비 → 03 센서 연결)에서 확인하세요.\n창을 닫으면 센서 연결이 끝나요.",
                     font=("Malgun Gothic", 9), fg="#666", justify="left")
     hint.pack(fill="x", padx=16, pady=(8, 4))
@@ -195,6 +215,14 @@ def main() -> None:
         server.config(text=("● " if s["ok"] else "○ ") + text, fg="#1f8f4e" if s["ok"] else "#d23b3b" if s["ok"] is False else "#666")
         ok, line = agent.mqtt_line()   # 켜짐 + gatewayId / 서버 준비 중 / 권한 없음 / 꺼짐 + 이유 (비밀번호는 없음)
         mqtt_line.config(text=line, fg="#1f8f4e" if ok else "#d23b3b" if ok is False else "#666")
+        m = agent.manual
+        manual_line.config(text=m["message"], fg="#1f8f4e" if m["ok"] else "#d23b3b" if m["ok"] is False else "#666")
+        # 마지막으로 서버가 알려 준 상태. 보고 주기마다 sensor_sync_s 간격으로 서버 상태를 다시 읽는다
+        if not m.get("known"):
+            mode_line.config(text="○ 자리 확정 상태를 서버에서 확인하는 중", fg="#666")
+        else:
+            mode_line.config(text=f"● {m['active']} 자리 고정 중 · 안경 알림 멈춤 (같은 키로 취소)" if m["active"] else "○ 측정 모드",
+                             fg="#d23b3b" if m["active"] else "#1f8f4e")
         if agent.tracker.nodes != shown["nodes"]:
             build_rows(agent.tracker.nodes)
         for label, st, age in agent.snapshot():

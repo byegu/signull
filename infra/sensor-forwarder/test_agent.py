@@ -10,6 +10,7 @@ import tempfile
 import threading
 import time
 import unittest
+import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -173,6 +174,10 @@ class FakeService:
         # 고사실 센서 목록(GET /sensors?roomId=). None 이면 404 → 프로그램은 설정 파일 목록을 그대로 쓴다
         self.sensors: list[dict] | None = None
         self.sensor_queries: list[str] = []
+        # 감독관 확인 단축키(229). 받은 (경로, Authorization). 서버처럼 확정 자리를 토글하고, manual_status 가 있으면 그 상태로 거절
+        self.manual_calls: list[tuple[str, str]] = []
+        self.manual_status: int | None = None
+        self.manual_active: str | None = None
         fake = self
 
         class H(BaseHTTPRequestHandler):
@@ -187,6 +192,21 @@ class FakeService:
                 return self.headers.get("Authorization") == f"Bearer tok{fake.logins}"
 
             def do_POST(self):
+                m = re.fullmatch(r"/api/v1/rooms/([^/]+)/manual-detections/([^/]+)", self.path)
+                if m:
+                    if fake.expire_next or not self.authed():
+                        fake.expire_next = False
+                        return self.reply(401)
+                    with fake.lock:
+                        fake.manual_calls.append((self.path, self.headers.get("Authorization")))
+                        if fake.manual_status:
+                            return self.reply(fake.manual_status)
+                        label, prev = urllib.parse.unquote(m.group(2)).upper(), fake.manual_active
+                        outcome = "CANCELLED" if prev == label else "SWITCHED" if prev else "CONFIRMED"
+                        fake.manual_active = None if outcome == "CANCELLED" else label
+                    return self.reply(200, {"outcome": outcome, "eventId": "5", "sessionId": "11", "roomId": m.group(1),
+                                            "seatId": f"s-{label.lower()}", "seatLabel": label, "previousSeatLabel": prev,
+                                            "activeSeatLabel": fake.manual_active, "delivered": 0 if outcome == "CANCELLED" else 1})
                 b = self.body()
                 if self.path == "/api/v1/auth/proctor/login":
                     with fake.lock:
@@ -211,6 +231,11 @@ class FakeService:
             def do_GET(self):
                 if not self.authed():
                     return self.reply(401)
+                m = re.fullmatch(r"/api/v1/rooms/([^/]+)/manual-detections", self.path)
+                if m:
+                    if fake.manual_status:
+                        return self.reply(fake.manual_status)
+                    return self.reply(200, {"sessionId": "11", "roomId": m.group(1), "activeSeatLabel": fake.manual_active})
                 if self.path == "/api/v1/me":
                     return self.reply(200, {"roomIds": list(fake.rooms)})
                 if self.path.startswith("/api/v1/sensors?"):
@@ -319,6 +344,80 @@ class RoomSensorSyncTest(unittest.TestCase):
         s.sendto(datagram("OBS-B03"), ("127.0.0.1", port))   # 설정 파일에 없던 센서도 서버 목록에 있으면 시작시킨다
         self.assertEqual([s.recvfrom(100)[0].decode().strip() for _ in SETUP_COMMANDS], list(SETUP_COMMANDS))
 
+
+
+class ManualConfirmTest(unittest.TestCase):
+    """감독관 확인 단축키(S15P31B104-229): 숫자 키 → 그 고사실 배치 좌석으로 확정 사건."""
+
+    def setUp(self):
+        self.fake = FakeService()
+        self.addCleanup(self.fake.close)
+        self.logs: list[str] = []
+        self.agent = agent_for(self.fake, log=self.logs.append)
+
+    def test_default_keys_map_to_test01_room1_seats(self):
+        self.assertEqual(load_config(Path("/nonexistent"))["hotkey_seats"], {"1": "A1", "2": "A2", "3": "B2", "4": "B1"})
+        for key, seat in (("1", "A1"), ("2", "A2"), ("3", "B2"), ("4", "B1")):
+            self.assertTrue(self.agent.confirm_seat(key, background=False))
+            self.assertEqual(self.fake.manual_calls[-1][0], f"/api/v1/rooms/1/manual-detections/{seat}")
+        self.assertFalse(self.agent.confirm_seat("5", background=False))   # 매핑 없는 키는 보내지 않는다
+        self.assertEqual(len(self.fake.manual_calls), 4)
+
+    def test_same_key_cancels_other_key_switches(self):
+        self.agent.confirm_seat("1", background=False)
+        self.assertEqual(self.agent.manual["active"], "A1")
+        self.assertIn("A1 자리 확정 · 알림 보냄", self.agent.manual["message"])
+        self.agent.confirm_seat("3", background=False)                       # 다른 자리: 바꿔서 고정
+        self.assertEqual(self.agent.manual["active"], "B2")
+        self.assertIn("A1 → B2 자리로 바꿔 확정", self.agent.manual["message"])
+        self.agent.confirm_seat("3", background=False)                       # 같은 자리: 취소 → 측정 모드
+        self.assertIsNone(self.agent.manual["active"])
+        self.assertIn("B2 확정 취소 · 측정 모드로 돌아감", self.agent.manual["message"])
+        self.agent.confirm_seat("3", background=False)                       # 취소 뒤 다시 누르면 다시 확정
+        self.assertEqual(self.agent.manual["active"], "B2")
+        self.assertTrue(any("[확정] B2 outcome=CANCELLED" in m for m in self.logs))
+        self.assertFalse(any("tok" in m or "ABCD1234" in m for m in self.logs))
+
+    def test_follows_server_state_after_restart(self):
+        self.fake.manual_active = "A2"                                     # 창을 닫기 전 확정해 둔 자리
+        self.assertFalse(self.agent.manual["known"])
+        self.agent.report_once()
+        self.assertEqual((self.agent.manual["known"], self.agent.manual["active"]), (True, "A2"))
+        self.agent.confirm_seat("2", background=False)                       # 서버 기준으로 같은 자리 → 취소
+        self.assertIsNone(self.agent.manual["active"])
+        self.fake.manual_active = "B1"                                     # 다른 노트북에서 바꿈
+        self.agent.sync_manual(force=True)
+        self.assertEqual(self.agent.manual["active"], "B1")
+        self.assertTrue(any("서버 상태 반영: 측정 모드 → B1" in m for m in self.logs))
+        self.fake.manual_status = 409                                      # 진행 중 시험 없음 → 확정 없음
+        self.agent.sync_manual(force=True)
+        self.assertIsNone(self.agent.manual["active"])
+
+    def test_relogins_once_on_expired_token(self):
+        self.agent.report_once()
+        self.fake.expire_next = True
+        self.agent.confirm_seat("2", background=False)
+        self.assertTrue(self.agent.manual["ok"], self.agent.manual)
+        self.assertEqual(self.fake.logins, 2)                                    # 만료 401 뒤 한 번 다시 로그인
+        self.assertEqual([a for _, a in self.fake.manual_calls], ["Bearer tok2"])
+
+    def test_explains_server_refusals_and_keeps_state(self):
+        self.agent.confirm_seat("1", background=False)
+        for status, words in ((409, "진행 중인 시험"), (404, "배치에 B1 자리가 없어요"), (403, "권한이 없어요")):
+            self.fake.manual_status = status
+            self.agent.confirm_seat("4", background=False)
+            self.assertFalse(self.agent.manual["ok"])
+            self.assertIn(words, self.agent.manual["message"])
+            self.assertEqual(self.agent.manual["active"], "A1")              # 실패는 상태를 바꾸지 않는다
+        self.assertTrue(any("[확정] B1 실패 HTTP 409" in m for m in self.logs))
+
+    def test_ignores_keys_while_sending_and_bad_mapping(self):
+        self.agent.manual_busy = True
+        self.assertTrue(self.agent.confirm_seat("1", background=False))
+        self.assertEqual(self.fake.manual_calls, [])
+        self.agent.manual_busy = False
+        self.agent.cfg["hotkey_seats"] = {"1": "", "2": 3, "77": "A1", "9": "C3"}
+        self.assertEqual(self.agent.hotkey_seats(), {"9": "C3"})
 
 
 class SetupCommandsTest(unittest.TestCase):

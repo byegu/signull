@@ -161,7 +161,9 @@ def _default_detector(cfg: GlasspipeConfig) -> Detector:
 
     bdir = cfg.detect_bundle_dir
     if bdir is not None and bdir.is_dir():
-        return LgbmBundleDetector.load(bdir, cfg.detect_bundle_sha256, require_pinned=cfg.env == "prod")
+        # 예측 스레드를 컨테이너 CPU 몫(OMP_NUM_THREADS)에 맞춘다. 없으면 번들 설정(predict_n_jobs)을 쓴다
+        threads = int(os.environ.get("OMP_NUM_THREADS") or 0) or None
+        return LgbmBundleDetector.load(bdir, cfg.detect_bundle_sha256, require_pinned=cfg.env == "prod", n_threads=threads)
     if cfg.allow_dev_detector:
         return create_dev_detector(allow_dev=True, env=cfg.env)
     return _Unready("detect_bundle_not_configured" if bdir is None else "detect_bundle_missing")
@@ -407,6 +409,7 @@ class Engine:
         self.source = self.comp.source(cfg, self.context)
         self.revisions = RevisionStore(self.state_dir)
         self._det_info = self._describe_detector()
+        self.demo, self._demo_reason = self._make_demo()
         self._rooms: dict[str, _RoomState] = {}
         self._jobs = _DropOldest(cfg.detect_queue_max)
         self._control: collections.deque = collections.deque()  # 고사실 종료 등(추론 스레드가 처리, 버리지 않음)
@@ -444,6 +447,29 @@ class Engine:
             d["dev"] = True
             d.setdefault("model_id", "dev-fake")
         return d
+
+    def _make_demo(self):
+        """시연 모드 판정 보정기(S15P31B104-230). 꺼져 있으면 (None, None).
+
+        켰는데 탐지기 임계를 알 수 없으면(미준비 등) 보정 없이 평소 판정을 쓰고 이유를 /status 에 남긴다.
+        """
+        if not self.cfg.demo_mode:
+            return None, None
+        from .detect.demo import DemoBoost
+        t = getattr(self.detector, "threshold", None) if self.detector.ready else None
+        if not isinstance(t, (int, float)) or not (0.0 < float(t) < 1.0):
+            jlog(logging.WARNING, "demo_mode_inactive", reason="detector_threshold_unavailable")
+            return None, "detector_threshold_unavailable"
+        demo = DemoBoost(self.cfg.demo_tokens, float(t), self.cfg.demo_threshold_raise, self.cfg.demo_token_bonus)
+        jlog(logging.WARNING, "demo_mode_on", **{k: v for k, v in demo.describe().items() if k != "counts"})
+        return demo, None
+
+    def demo_status(self) -> dict:
+        """/status 의 시연 모드 항목(토큰 원문 없음)."""
+        out = {"enabled": self.cfg.demo_mode, "active": self.demo is not None, "reason": self._demo_reason}
+        if self.demo is not None:
+            out.update(self.demo.describe())
+        return out
 
     def _keep_ms(self) -> int:
         k = getattr(self.detector, "keep_ms", None)
@@ -681,6 +707,8 @@ class Engine:
         st = self._rooms.get(rsid)
         with _stage("detect"):
             results = self.detector.predict(rsid, job.observations, job.end_ms, job.t0_ms)
+            if self.demo is not None:
+                results = self.demo.apply(results)
         self.counters["detections"] += len(results)
         first_obs: dict[str, int] = {}
         last_obs: dict[str, int] = {}
@@ -866,6 +894,7 @@ class Engine:
             "components": self.components_status(),
             "detector": self._safe_detector_summary() | {"ready": self.detector.ready,
                                                          "not_ready_reason": self.detector.not_ready_reason},
+            "demo": self.demo_status(),
             "fpmap_id_default": self.cfg.fpmap_id,
             "rooms": {"count": len(rooms), "active": [r.room_session_id for r in rooms],
                       "fpmap": {r.room_session_id: r.fpmap_id or self.cfg.fpmap_id for r in rooms},

@@ -15,6 +15,8 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+    # 같은 서버(4코어)의 안경 분석기 판정이 DB 부하에 밀리지 않게 묶는다 (S15P31B104-228)
+    cpus: 1.5
     restart: unless-stopped
 
   # 센서 MQTT → 서비스 REST 임시 중계기(S15P31B104-205). 분석 서버가 생기면 없앱니다.
@@ -115,7 +117,8 @@ services:
       GLASSPIPE_ALLOW_DEV_DETECTOR: ${GLASSPIPE_ALLOW_DEV_DETECTOR:-false}
       GLASSPIPE_BUFFER_SECONDS: ${GLASSPIPE_BUFFER_SECONDS:-120}
       GLASSPIPE_LOG_LEVEL: ${GLASSPIPE_LOG_LEVEL:-INFO}
-      OMP_NUM_THREADS: "1"
+      # 탐지 예측 스레드. 분석기가 이 값으로 LightGBM 예측 스레드도 맞춘다. 아래 cpus 와 같게 둔다 (S15P31B104-228)
+      OMP_NUM_THREADS: "2"
       # 비밀값은 .env 에서만 옵니다. api 토큰은 api 가 비교하는 CONTROL_SERVICE_TOKEN 하나만 넘깁니다.
       # 다른 값(예전 GLASSES_ANALYZER_API_TOKEN)을 넘기면 api 가 401 을 주고 분석기는 사건을 버립니다.
       GLASSPIPE_MQTT_PASSWORD: ${GLASSES_ANALYZER_MQTT_PASSWORD:-}
@@ -144,6 +147,13 @@ services:
       GLASSPIPE_MAX_TOTAL_OBS:
       # 상태·게이트웨이별 요약 로그 주기(초, 기본 60). 실험실 실측 때 .env 에 15 등으로 줄여 진행을 빨리 본다.
       GLASSPIPE_STATUS_LOG_S:
+      # 시연 모드(S15P31B104-230). 기본 꺼짐. 켜면 등록 안경 ID 는 더 빨리, 다른 송신원은 더 엄격하게 판정.
+      # 안경 ID 는 .env 의 GLASSPIPE_DEMO_TOKENS 또는 /config 아래 파일(GLASSPIPE_DEMO_TOKENS_FILE=/config/demo-tokens.txt).
+      GLASSPIPE_DEMO_MODE:
+      GLASSPIPE_DEMO_TOKENS:
+      GLASSPIPE_DEMO_TOKENS_FILE:
+      GLASSPIPE_DEMO_THRESHOLD_RAISE:
+      GLASSPIPE_DEMO_TOKEN_BONUS:
       # 비밀 파일 변형(컨테이너 경로, 예: /config/mqtt_password). 설정되면 위 값 대신 파일을 읽습니다.
       GLASSPIPE_MQTT_PASSWORD_FILE:
       GLASSPIPE_API_TOKEN_FILE:
@@ -164,7 +174,7 @@ services:
       retries: 3
     stop_signal: SIGTERM
     stop_grace_period: 20s
-    cpus: 1.0
+    cpus: 2.0
     mem_limit: 1g
     pids_limit: 128
     logging:

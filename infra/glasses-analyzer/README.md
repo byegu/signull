@@ -153,6 +153,37 @@ docker compose logs --tail=100 -f glasses-analyzer
   다른 것입니다. `GLASSPIPE_API_TOKEN_FILE`을 쓰면 그 파일 내용이 같아야 합니다. 401 사건은 재시도 없이 버려지고
   다음 전송이 성공할 때까지 `/readyz`가 503(`sink_auth_failed_401`)입니다.
 
+## 시연 모드 (S15P31B104-230)
+
+시연 때 미리 등록한 안경을 더 빨리 잡고, 다른 송신원은 잡히지 않게 하는 분석기 내부 설정입니다. 기본 꺼짐이고
+실제 시험 흐름을 볼 때는 끕니다. api의 `SIGNULL_DEMO_OPEN`(세션 잠금 해제)과는 별개입니다.
+
+| 값 | 기본 | 뜻 |
+|---|---|---|
+| `GLASSPIPE_DEMO_MODE` | false | 켜기 |
+| `GLASSPIPE_DEMO_TOKENS` | | 등록 안경 ID(`device_token`, 소문자 hex 16자). 쉼표·공백 구분 |
+| `GLASSPIPE_DEMO_TOKENS_FILE` | | 같은 값을 파일로(`/config/demo-tokens.txt`, 줄마다 하나·`#` 주석, 또는 JSON 배열). 두 곳 값을 합칩니다 |
+| `GLASSPIPE_DEMO_THRESHOLD_RAISE` | 2.0 | 판정 임계 상승량(로짓) |
+| `GLASSPIPE_DEMO_TOKEN_BONUS` | 5.0 | 등록 안경 가중 점수(로짓). 상승량보다 커야 합니다 |
+
+- 판정: 창 점수 p를 로짓 L(p)=ln(p/(1−p))로 바꿉니다. 등록하지 않은 송신원은 L(p) ≥ L(t_hi)+상승량일 때만 안경 후보,
+  등록 안경은 L(p)+가중 ≥ L(t_hi)+상승량이면 후보입니다. 결과적으로 등록 안경의 임계는 평소보다 (가중−상승량)만큼 낮아
+  k-of-n(3/5) 경보가 빨리 켜집니다. t_hi는 번들 값(확률 0.94~0.9999)이라 확률에 바로 더하지 않고 로짓으로 더합니다.
+- 경보 규칙(k-of-n·해제)과 자리 추정은 그대로입니다. 사건의 `maxRawScore`는 모델 원점수입니다.
+- 켜졌는지·실제 임계(확률)·보정 건수는 `/status`의 `demo`에서 봅니다(`threshold_other`·`threshold_known`·`counts`).
+  ID 원문은 로그·`/status`에 나오지 않고 개수만 나옵니다. 탐지기가 미준비면 `active=false`, `reason`이 붙고 평소 판정입니다.
+- 켰는데 ID가 없거나, 형식이 틀리거나, 가중 ≤ 상승량이면 분석기가 exit 2로 시작을 거부합니다.
+- 기본값 2.0·5.0은 잠정입니다(실측 근거 없음). 시연 전에 등록 안경으로 `threshold_known`이 적당한지 확인합니다.
+- ID는 실험 키 HMAC 의사 ID지만 Git·Jira·채팅에 남기지 않고 서버 `.env`나 `/config` 파일에만 둡니다.
+
+```sh
+# /srv/signull/dev/.env 에 추가(또는 GLASSPIPE_DEMO_TOKENS_FILE=/config/demo-tokens.txt)
+# GLASSPIPE_DEMO_MODE=true
+# GLASSPIPE_DEMO_TOKENS=<안경 device_token>
+COMPOSE_PROFILES=mqtt,glasses docker compose up -d --no-deps glasses-analyzer
+docker compose exec -T glasses-analyzer python -c "import json,urllib.request as u;print(json.load(u.urlopen('http://127.0.0.1:8090/status'))['demo'])"
+```
+
 ## 롤백·중지
 
 ```sh

@@ -77,6 +77,8 @@ export interface HqEventAction {
   /** 기록한 사람의 당시 이름·역할. 알 수 없는 과거 형식이면 null */
   actor?: { name: string | null; role: string | null } | null;
 }
+/** 조치 이름. 본부 처리 기록과 감독관 사건 목록이 같이 쓴다 */
+export const ACTION_LABEL: Record<string, string> = { HQ_ACK: '시험장 본부 확인', HALLWAY_ACK: '복도 감독관 확인', PROCTOR_ACK: '고사실 감독관 확인', RELAY: '전달', FIELD_RESULT: '현장 확인 결과', CORRECTION: '정정' };
 /** 본부가 현장 전달을 기록한 확인 메모의 머리말. 감독관 알림 목록은 이 메모가 붙은 본부 확인을 전달로 읽는다 */
 export const RELAY_NOTE = '현장 전달';
 /** 본부 확인 중 현장 전달인지 */

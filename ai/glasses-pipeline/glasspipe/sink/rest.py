@@ -1,7 +1,7 @@
 """사건 REST 전송(I4): `PUT {base}/internal/v1/sessions/{sessionId}/events/{sourceEventId}`.
 
 응답 처리(01 §4.11 + I4-BE 구현 응답):
-- 2xx → 완료. 본문 `data.outcome`(CREATED|UPDATED|DUPLICATE|REVISION_CONFLICT_IGNORED|STALE_IGNORED)을 센다.
+- 2xx → 완료. 본문 `data.outcome`(CREATED|UPDATED|DUPLICATE|REVISION_CONFLICT_IGNORED|STALE_IGNORED|SUPPRESSED_MANUAL)을 센다.
 - 400(INVALID_REQUEST)·409(SESSION_STATE_CONFLICT)·기타 4xx → 재시도 안 함, 이유 코드만 로그.
 - 401 → 재시도 안 함, sink 미준비(`sink_auth_failed_401`) — 다음 성공 전까지 /readyz 503.
 - 404(세션 없음) → 제한 횟수(기본 5)만 백오프 재시도.

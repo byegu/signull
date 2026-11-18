@@ -81,6 +81,10 @@ DEFAULTS = {
     # 브로커 ACL 이 `signull/+/v1/gw/%u/...`(사용자명=게이트웨이 ID)만 허용하기 때문
     "mqtt": {"host": "", "port": 8883, "tls": True, "env": "dev", "gateway_id": "", "username": "", "password": ""},
     "name_patterns": ["x01"],  # 센서에 NAMEPAT 으로 보내는 안경 이름 패턴(위 NAME_PATTERN 형식만)
+    # 감독관 확인 단축키(S15P31B104-229): 창이 앞에 있을 때 숫자 키 → 그 고사실 배치의 좌석 번호로 확정 알림.
+    # 같은 키를 다시 누르면 확정 취소(측정 모드), 다른 키를 누르면 그 자리로 바꿔 고정한다. 상태는 서버가 가진다.
+    # 기본은 test01 제 1 고사실 받침 배치(1=A1, 2=A2, 3=B2, 4=B1). 좌석 번호는 서버가 배치에서 seatId 로 바꾼다
+    "hotkey_seats": {"1": "A1", "2": "A2", "3": "B2", "4": "B1"},
     "record_dir": "",    # 관측 원본 JSONL 폴더. 비면 설정 파일 옆 records
     "device_key": "",    # 자동 발급용 노트북 식별값(16자리 소문자 hex, 비밀값 아님). 비면 처음 켤 때 만든다
     "summary_s": 60.0,   # 운영 로그 파일에 센서별 수신·서버 보고·관측 전송 요약을 남기는 주기
@@ -348,6 +352,16 @@ class ServiceClient:
                 return out
         raise ValueError("센서 목록 페이지가 너무 많아요")
 
+    def manual_detection(self, room_id: str, seat_label: str, token: str | None = None) -> dict:
+        """감독관이 실물을 확인한 자리의 확정을 켜고 끈다(S15P31B104-229). 서버가 확정(CONFIRMED)·바꿈(SWITCHED)·취소(CANCELLED)로 답한다.
+        누를 때마다 상태가 바뀌므로 자동 재시도는 401(처리 전 거절)일 때만 한다."""
+        q = urllib.parse.quote
+        return self.call("POST", f"/rooms/{q(str(room_id), safe='')}/manual-detections/{q(seat_label, safe='')}", token=token)
+
+    def manual_state(self, room_id: str) -> dict:
+        """고사실 진행 중 세션의 확정 상태 {sessionId, roomId, activeSeatLabel}. 진행 중 세션이 없으면 409."""
+        return self.call("GET", f"/rooms/{urllib.parse.quote(str(room_id), safe='')}/manual-detections")
+
     def gateway_credentials(self, room_id: str, device_key: str, token: str) -> dict:
         """MQTT 자격 증명 발급(S15P31B104-207). 응답에 비밀번호가 있으므로 결과를 출력하지 않는다."""
         return self.call("POST", f"/rooms/{room_id}/sensor-gateway-credentials", {"deviceKey": device_key}, token=token)
@@ -511,6 +525,12 @@ class Agent:
         self._seen: dict = {"states": {}, "server": None, "mqtt": None, "room": None}
         self._summary_prev: dict = {"rx": {}, "ok": 0, "fail": 0, "published": 0, "mono": time.monotonic()}
         self._next_summary = time.monotonic() + float(cfg.get("summary_s") or 60.0)
+        # 감독관 확인 단축키. 화면은 manual 을 읽는다. 보내는 중에는 다음 키를 받지 않는다(연타·키 반복)
+        # active: 서버가 확정 중이라고 알려 준 자리. known: 서버 상태를 한 번이라도 받았는지(창을 다시 열면 서버에 확정이 남아 있을 수 있다)
+        self.manual: dict = {"ok": None, "message": "", "active": None, "known": False}
+        self.next_manual_sync = 0.0   # monotonic. 서버 확정 상태를 sensor_sync_s 마다 다시 읽는다
+        self.manual_lock = threading.Lock()
+        self.manual_busy = False
 
     # --- 수신 ---
     def open_socket(self) -> None:
@@ -717,6 +737,97 @@ class Agent:
             self.rooms = rooms   # 0개면 배정 없음, 여럿이면 화면에서 고른다
             return False
 
+    # --- 감독관 확인 단축키 (S15P31B104-229) ---
+    def hotkey_seats(self) -> dict[str, str]:
+        """설정의 {키: 좌석 번호}. 형식이 틀린 항목은 뺀다."""
+        raw = self.cfg.get("hotkey_seats")
+        if not isinstance(raw, dict):
+            return {}
+        return {str(k): v.strip() for k, v in raw.items()
+                if isinstance(v, str) and 0 < len(v.strip()) <= 20 and len(str(k)) == 1}
+
+    def confirm_seat(self, key: str, background: bool = True) -> bool:
+        """단축키 하나를 처리한다. 매핑이 없으면 False. 보내기는 별도 스레드라 화면을 멈추지 않는다."""
+        seat = self.hotkey_seats().get(key)
+        if not seat:
+            return False
+        with self.manual_lock:
+            if self.manual_busy:
+                return True
+            self.manual_busy = True
+        self.manual = {**self.manual, "ok": None, "message": f"{seat} 키를 서버에 보내는 중…"}
+        if background:
+            threading.Thread(target=self._confirm, args=(seat,), name="manual-confirm", daemon=True).start()
+        else:
+            self._confirm(seat)
+        return True
+
+    def _confirm(self, seat: str) -> None:
+        try:
+            self.manual = self._send_confirm(seat)
+        finally:
+            with self.manual_lock:
+                self.manual_busy = False
+
+    def _send_confirm(self, seat: str) -> dict:
+        for attempt in (1, 2):   # 토큰 만료(401)면 저장된 이름·코드로 한 번 다시 로그인해 보낸다
+            try:
+                if not self.ensure_ready():
+                    return {**self.manual, "ok": False, "message": f"{seat} 처리 못 함 · " + (self.auth_error or "로그인·고사실 선택을 먼저 마쳐 주세요")}
+                room = self.cfg.get("room_id") or ""
+                res = self.client.manual_detection(room, seat)
+            except urllib.error.HTTPError as e:
+                code = e.code
+                e.close()
+                if code == 401 and attempt == 1:
+                    self.client.token = None
+                    continue
+                why = {401: "로그인이 만료됐어요", 403: "이 고사실에 알림을 보낼 권한이 없어요",
+                       404: f"고사실 배치에 {seat} 자리가 없어요", 409: "진행 중인 시험(세션)이 없어요"}.get(code, f"서버 오류 ({code})")
+                self.log(f"[경고] [확정] {seat} 실패 HTTP {code}")
+                return {**self.manual, "ok": False, "message": f"{seat} 처리 못 함 · {why}"}
+            except Exception as e:  # noqa: BLE001 — 네트워크 오류: 화면에 알리고 감독관이 다시 누른다
+                self.log(f"[경고] [확정] {seat} 실패 {e.__class__.__name__}")
+                # 응답을 못 받았으면 서버가 처리했을 수도 있다. 다시 누르기 전에 웹 화면에서 확인하게 한다
+                return {**self.manual, "ok": False, "message": f"{seat} 결과를 받지 못했어요 · 웹 화면에서 확정 여부를 확인하고 누르세요"}
+            outcome, label, prev = res.get("outcome"), res.get("seatLabel") or seat, res.get("previousSeatLabel")
+            active = res.get("activeSeatLabel")
+            self.log(f"[확정] {label} outcome={outcome} active={active} previous={prev} eventId={res.get('eventId')} "
+                     f"sessionId={res.get('sessionId')} roomId={res.get('roomId')} seatId={res.get('seatId')}")
+            at = time.strftime("%H:%M:%S")
+            if outcome == "CANCELLED":
+                return {"ok": True, "known": True, "active": None, "message": f"{label} 확정 취소 · 측정 모드로 돌아감 · {at}"}
+            if outcome == "SWITCHED":
+                return {"ok": True, "known": True, "active": active, "message": f"{prev} → {label} 자리로 바꿔 확정 · 알림 보냄 · {at}"}
+            return {"ok": True, "known": True, "active": active, "message": f"{label} 자리 확정 · 알림 보냄 · {at}"}
+        return {**self.manual, "ok": False, "message": f"{seat} 처리 못 함 · 로그인이 만료됐어요"}
+
+    def sync_manual(self, force: bool = False) -> None:
+        """서버의 확정 상태를 읽어 화면에 맞춘다(창을 다시 열었거나 다른 노트북에서 바꾼 경우). 키를 보내는 중이면 건너뛴다."""
+        room = self.cfg.get("room_id") or ""
+        if not room or self.manual_busy or (not force and time.monotonic() < self.next_manual_sync):
+            return
+        self.next_manual_sync = time.monotonic() + float(self.cfg.get("sensor_sync_s", 10.0))
+        try:
+            res = self.client.manual_state(room)
+        except urllib.error.HTTPError as e:
+            code = e.code
+            e.close()
+            if code == 409:   # 진행 중인 시험이 없으면 확정도 없다
+                self._set_manual_state(None, known=True)
+            return
+        except Exception:  # noqa: BLE001 — 다음 주기에 다시
+            return
+        self._set_manual_state(res.get("activeSeatLabel"), known=True)
+
+    def _set_manual_state(self, active, known: bool) -> None:
+        with self.manual_lock:
+            if self.manual_busy:   # 그사이 키를 눌렀으면 그 응답이 더 새롭다
+                return
+            if self.manual.get("known") and self.manual.get("active") != active:
+                self.log(f"[확정] 서버 상태 반영: {self.manual.get('active') or '측정 모드'} → {active or '측정 모드'}")
+            self.manual = {**self.manual, "active": active, "known": known}
+
     # --- 센서 목록 ---
     def sync_nodes(self) -> None:
         """서버의 고사실 "사용" 센서 목록을 따른다(웹에서 센서를 더하거나 빼면 다음 주기에 반영).
@@ -751,6 +862,7 @@ class Agent:
                 return
             if not all_offline:
                 self.sync_nodes()
+                self.sync_manual()
             body = self.tracker.report(time.monotonic(), time.time(), all_offline)
             if not body["nodes"]:   # 서버가 빈 목록을 거절(400)하므로 보내지 않는다
                 self.server = {"ok": True, "message": "서버 연결됨 · 이 고사실에 사용하는 센서가 없어요", "unknown": []}

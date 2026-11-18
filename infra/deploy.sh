@@ -109,6 +109,23 @@ d=json.load(open(sys.argv[1],encoding="utf-8"))
 sys.exit(0 if isinstance(d,dict) and all(isinstance(k,str) and k and isinstance(v,str) and v for k,v in d.items()) else 1)' \
     "$dir/glasses/config/${gp_map#/config/}" >/dev/null 2>&1
 }
+# 시연 모드(S15P31B104-230, 선택). 켰는데 안경 ID 가 없거나 형식·가중 값이 틀리면 분석기가 exit 2 이므로 미리 봅니다.
+# 값(ID)은 출력하지 않습니다. 꺼져 있으면 통과.
+gp_demo_check() {
+  case "$(env_value GLASSPIPE_DEMO_MODE | tr 'A-Z' 'a-z')" in ''|0|false|no|off) return 0 ;; 1|true|yes|on) ;; *) return 1 ;; esac
+  gp_demo_file=$(env_value GLASSPIPE_DEMO_TOKENS_FILE)
+  case "$gp_demo_file" in '') ;; /config/*) gp_demo_file="$dir/glasses/config/${gp_demo_file#/config/}" ;; *) return 1 ;; esac
+  python3 -c 'import json,re,sys
+toks=re.split(r"[\s,]+",sys.argv[1])
+if sys.argv[2]:
+    t=open(sys.argv[2],encoding="utf-8").read()
+    toks+=[str(x) for x in json.loads(t)] if t.lstrip().startswith("[") else [l.split("#",1)[0].strip() for l in t.splitlines()]
+toks=[x.strip().lower() for x in toks if x.strip()]
+r=float(sys.argv[3] or 2.0); b=float(sys.argv[4] or 5.0)
+sys.exit(0 if toks and all(re.fullmatch("[0-9a-f]{16}",x) for x in toks) and r>=0 and b>r else 1)' \
+    "$(env_value GLASSPIPE_DEMO_TOKENS)" "$gp_demo_file" "$(env_value GLASSPIPE_DEMO_THRESHOLD_RAISE)" \
+    "$(env_value GLASSPIPE_DEMO_TOKEN_BONUS)" >/dev/null 2>&1
+}
 if [ -n "$mqtt" ]; then
   gp_bundle=$(env_value GLASSPIPE_DETECT_BUNDLE_ID)
   gp_manifest="$dir/glasses/bundles/detect/$gp_bundle/bundle_manifest.json"
@@ -137,6 +154,8 @@ if [ -n "$mqtt" ]; then
     echo "경고: GLASSPIPE_CONTEXT_SOURCE 는 비우거나 api|file 이어야 합니다. 분석기 없이 배포합니다."
   elif ! gp_map_check; then
     echo "경고: GLASSPIPE_FPMAP_MAP_FILE 이 /config/ 아래 {roomId: fpmapId} JSON 파일이 아니어서 분석기 없이 배포합니다."
+  elif ! gp_demo_check; then
+    echo "경고: 시연 모드(GLASSPIPE_DEMO_MODE)를 켰지만 안경 ID·파일·가중 값이 올바르지 않아 분석기 없이 배포합니다."
   elif [ ! -f "$gp_manifest" ]; then
     echo "경고: 번들 manifest($gp_manifest)가 없어 분석기 없이 배포합니다."
   elif [ "$(sha256sum "$gp_manifest" | cut -d' ' -f1)" != "$(env_value GLASSPIPE_DETECT_BUNDLE_SHA256 | tr 'A-F' 'a-f')" ]; then

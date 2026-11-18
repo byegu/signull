@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { ExamPeriod, RoomCloud, RoomLayout } from '../../api';
 import {
-  acknowledgeEvent, eventActions, isRelay, loadHqOverview, roomCloud, roomEvents, roomView, sessionEvents, startPeriod, stopPeriod,
+  ACTION_LABEL as ACTION, acknowledgeEvent, eventActions, isRelay, loadHqOverview, roomCloud, roomEvents, roomView, sessionEvents, startPeriod, stopPeriod,
   FIELD_RESULTS, RELAY_NOTE, type FieldResult, type HqEvent, type HqEventAction, type HqOverview, type HqPeriod,
 } from '../../api/hq';
 import { fromRoom04, hasServiceToken, sensorPlacements } from '../../api/service';
@@ -70,7 +70,6 @@ export function HqViewProvider({ children }: { children: ReactNode }) {
 }
 
 const SEVERITY = { INFO: 'info', SUSPICIOUS: 'suspect', HIGH: 'high' } as const;
-const ACTION: Record<string, string> = { HQ_ACK: '시험장 본부 확인', HALLWAY_ACK: '복도 감독관 확인', PROCTOR_ACK: '고사실 감독관 확인', RELAY: '전달', FIELD_RESULT: '현장 확인 결과', CORRECTION: '정정' };
 const LIVE_PERIOD = new Set(['STARTING', 'RUNNING', 'STOPPING']);
 const NOT_STARTED = new Set(['PREPARING', 'READY']);
 const KST = 'Asia/Seoul';
