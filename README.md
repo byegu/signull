@@ -4,6 +4,12 @@ SSAFY 15기 자율 프로젝트(IoT) · 팀 B104 **안경잡이**
 
 시험 중 AI 스마트 글래스가 내보내는 무선 신호를 고사실 센서가 잡아, 어느 좌석 근처인지 추정하고 감독관·본부 화면에 바로 알립니다.
 
+### 시연 영상
+
+![signull 영상 포트폴리오](docs/media/signull%20%EC%98%81%EC%83%81%20%ED%8F%AC%ED%8A%B8%ED%8F%B4%EB%A6%AC%EC%98%A4.mp4)
+
+영상이 재생되지 않으면 [signull 영상 포트폴리오](docs/media/signull%20%EC%98%81%EC%83%81%20%ED%8F%AC%ED%8A%B8%ED%8F%B4%EB%A6%AC%EC%98%A4.mp4)를 엽니다.
+
 ## 1. 프로젝트 소개
 
 | 구분 | 내용 |
