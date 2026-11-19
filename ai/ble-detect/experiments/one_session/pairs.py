@@ -391,7 +391,10 @@ def eval_pair(cal: Calibrated, B: dict, tabB, gapsB, trB, trgB, p: AlertParams, 
 
 
 def _worker(args):
-    b_sid, cals, kn_list, delay_ms = args
+    b_sid, cals, kn_list, delay_ms, part_dir = args
+    part = Path(part_dir) / sid_file(b_sid).replace(".parquet", ".csv")
+    if part.exists():   # 중단 뒤 재실행: 이미 끝난 평가 세션은 건너뛴다(학습은 결정적이라 같은 결과)
+        return pd.read_csv(part).to_dict("records")
     infos = {d["session_id"]: d for d in sessions()}
     B = infos[b_sid]
     tabB, gapsB = load_feat(b_sid), load_gaps(b_sid)
@@ -403,6 +406,9 @@ def _worker(args):
             continue
         p = AlertParams(k=cal.k, n=cal.n)
         rows.append(eval_pair(cal, B, tabB, gapsB, trB, trgB, p, delay_ms, cache))
+    tmp = part.with_suffix(".tmp")
+    pd.DataFrame(rows).to_csv(tmp, index=False)
+    tmp.replace(part)
     return rows
 
 
@@ -452,7 +458,9 @@ def main():
     rows = []
     t = time.time()
     with ProcessPoolExecutor(a.workers) as ex:
-        for r in ex.map(_worker, [(b, cals, kn, int(a.server_delay_s * 1000)) for b in sids]):
+        part_dir = out / "parts"
+        part_dir.mkdir(exist_ok=True)
+        for r in ex.map(_worker, [(b, cals, kn, int(a.server_delay_s * 1000), str(part_dir)) for b in sids]):
             rows.extend(r)
     df = pd.DataFrame(rows)
     df.to_csv(out / "pairs.csv", index=False)
