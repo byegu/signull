@@ -144,6 +144,15 @@ def _offline(d: Path, df: pd.DataFrame, end_max: int) -> dict:
     ok = apply_gate(off["tabular"], gate)
     if gate.get("rotation"):
         ok &= ~rotation_flags(df, off["src_key"].astype(str), off["window_end"], gate["rotation"])
+    if gate.get("room"):
+        from bledetect.oneshot import room_max_before
+        src = off["src_key"].astype(str)
+        ends = off["window_end"].astype(np.int64)
+        gated = np.array([p.raw_score for p in preds]) * ok
+        for i, p in enumerate(preds):
+            if p.pred_class == GLASSES and ok[i]:
+                m = room_max_before(ends, src, gated, int(ends[i]), src[i], gate["room"]["horizon_ms"])
+                ok[i] = gated[i] > min(m, 0.999999)
     return {(p.src_key, int(p.window_end)): (p.raw_score, OTHER if (p.pred_class == GLASSES and not g) else p.pred_class)
             for p, g in zip(preds, ok)}
 
@@ -156,7 +165,8 @@ def test_realtime_matches_offline_with_gate(bundle, calib):
     det = LgbmBundleDetector.load(d, sha)
     offline = _offline(d, df, 150_000)
     checked = 0
-    for end_rel in range(20_000, 150_000, 7_000):
+    ends_all = sorted({e for (_, e) in offline})
+    for end_rel in ends_all:          # 방 적응 임계는 틱 이력을 쓰므로 모든 틱을 순서대로
         res = det.predict(RS, obs, T0 + end_rel, T0)
         assert len(res) == sum(1 for (_, e) in offline if e == end_rel)
         for r in res:
@@ -184,7 +194,26 @@ def test_gate_only_changes_pred_class(bundle, calib):
     assert len(a) == len(b)
     assert [r.raw_score for r in a] == [r.raw_score for r in b]
     assert not any(r.pred_class is PredClass.GLASSES for r in b)
-    assert det_b.describe()["stats"]["gate_suppressed"] == sum(r.pred_class is PredClass.GLASSES for r in a)
+    # b 는 점수 ≥ t_hi 인 창을 모두 막는다(a 에서는 그중 일부가 이미 방 적응 임계에 막혔을 수 있음)
+    assert det_b.describe()["stats"]["gate_suppressed"] == sum(r.raw_score >= det_a.threshold for r in a)
+
+
+def test_room_threshold_stream_equals_offline():
+    """방 적응 임계: 틱 순서 실시간 상태(RoomThreshold) == 오프라인 계산(room_max_before)."""
+    from bledetect.oneshot import RoomThreshold, room_max_before
+    rng = np.random.default_rng(4)
+    ends, srcs, gs = [], [], []
+    for e in range(0, 200_000, 1000):
+        for k in rng.choice(list("abcdefgh"), size=int(rng.integers(1, 6)), replace=False):
+            ends.append(e); srcs.append(k); gs.append(float(rng.choice([0.0, rng.random(), 0.99, 0.999])))
+    ends, srcs, gs = np.array(ends), np.array(srcs), np.array(gs)
+    rt = RoomThreshold(30_000)
+    for e in np.unique(ends):
+        m = ends == e
+        got = rt.suppress(int(e), srcs[m], gs[m])
+        exp = np.array([g <= min(room_max_before(ends, srcs, gs, int(e), k, 30_000), 0.999999)
+                        for k, g in zip(srcs[m], gs[m])])
+        np.testing.assert_array_equal(got, exp)
 
 
 def test_rotation_flags_buffer_equals_full():

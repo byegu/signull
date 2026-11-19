@@ -37,6 +37,7 @@ GATE_Q = (0.005, 0.995)
 GATE_PAD = 0.05
 RSSI_MARGIN_DB = 3.0
 RANK_OR = 0.9
+RANK_RUNTIME = 0.6
 EVIDENCE_QUIET = 0.6
 LGB_PARAMS = dict(objective="binary", learning_rate=0.05, num_leaves=15, min_data_in_leaf=20, feature_fraction=0.8,
                   bagging_fraction=0.8, bagging_freq=1, lambda_l2=1.0, max_bin=255, verbose=-1, seed=20261119,
@@ -74,7 +75,9 @@ def apply_gate(tab: pd.DataFrame, gate: dict) -> np.ndarray:
         ok &= np.isnan(v) | ((v >= lo) & (v <= hi))
     r = gate.get("rssi")
     if r:
-        rs = tab["rssi_max_rx"].to_numpy(np.float64) >= r["min_dbm"]
+        rs = np.zeros(n, bool)
+        if r.get("min_dbm") is not None:
+            rs |= tab["rssi_max_rx"].to_numpy(np.float64) >= r["min_dbm"]
         if r.get("or_rank_min") is not None:
             rs |= tab["rssi_rank"].to_numpy(np.float64) >= r["or_rank_min"]
         ok &= rs
@@ -158,10 +161,55 @@ def rotation_flags(obs: pd.DataFrame, src: np.ndarray, ends: np.ndarray, rot: di
 def gate_required_columns(gate: dict) -> list[str]:
     cols = list(gate["ranges"])
     if gate.get("rssi"):
-        cols += ["rssi_max_rx"] + (["rssi_rank"] if gate["rssi"].get("or_rank_min") is not None else [])
+        cols += (["rssi_max_rx"] if gate["rssi"].get("min_dbm") is not None else []) + \
+            (["rssi_rank"] if gate["rssi"].get("or_rank_min") is not None else [])
     if gate.get("evidence"):
         cols += ["pm_n", "time_since_last_obs_ms"]
     return sorted(set(cols))
+
+
+ROOM_DEFAULT = {"k": 1, "horizon_ms": 30_000}
+
+
+class RoomThreshold:
+    """방 적응 임계(R17 H20, 라벨 없음·인과적): 창 (X, E) 는 거르기 뒤 점수가 E 직전 horizon 안(끝 ∈ [E − h, E))
+    다른 토큰들의 거르기 뒤 점수 최댓값보다 **커야** 후보다. 그 방에서 '안경처럼 보이는' 주변 기기 수준을 따라 임계를 올린다.
+
+    실시간: 틱마다 `suppress(ends, src, gated)` 를 창 끝 순서대로 부르면 그 틱의 판정 뒤 이력을 넣는다.
+    오프라인 `room_max_before` 와 같은 값을 낸다(시험). 한계: 안경 두 대가 30 s 안에 함께 나타나면 점수가 낮은 쪽이 막힌다.
+    """
+
+    def __init__(self, horizon_ms: int = 30_000):
+        from collections import deque
+        self.h = int(horizon_ms)
+        self.hist: deque = deque()   # (end, src, gated)
+
+    def suppress(self, end: int, src: np.ndarray, gated: np.ndarray) -> np.ndarray:
+        """같은 창 끝 end 의 창들. 돌려주는 값 True = 방 임계에 막힘(gated ≤ 다른 토큰 최근 최댓값)."""
+        while self.hist and self.hist[0][0] < end - self.h:
+            self.hist.popleft()
+        best: dict = {}
+        for e, k, g in self.hist:
+            if e < end and g > best.get(k, -1.0):
+                best[k] = g
+        out = np.zeros(len(src), bool)
+        if best:
+            top = sorted(best.items(), key=lambda kv: -kv[1])[:2]
+            for i, (k, g) in enumerate(zip(src, gated)):
+                m = top[0][1] if top[0][0] != k else (top[1][1] if len(top) > 1 else -1.0)
+                out[i] = g <= min(m, 0.999999)
+        for k, g in zip(src, gated):
+            self.hist.append((int(end), str(k), float(g)))
+        return out
+
+
+def room_max_before(ends_all: np.ndarray, src_all: np.ndarray, gated_all: np.ndarray, end: int, src: str,
+                    horizon_ms: int, exclude: set | None = None) -> float:
+    """오프라인: 끝 ∈ [end − h, end) 인 다른 토큰(자기·exclude 제외) 창의 거르기 뒤 점수 최댓값(없으면 −1)."""
+    m = (ends_all >= end - horizon_ms) & (ends_all < end) & (src_all != src)
+    if exclude:
+        m &= ~np.isin(src_all, list(exclude))
+    return float(gated_all[m].max()) if m.any() else -1.0
 
 
 # ---------------------------------------------------------------- 보정
@@ -245,10 +293,11 @@ def fit_gate(pos: pd.DataFrame, pstar: float) -> dict:
         if len(v):
             ranges[c] = [float(np.quantile(v, GATE_Q[0])) - GATE_PAD, float(np.quantile(v, GATE_Q[1])) + GATE_PAD]
     rssi = pos["rssi_max_rx"].to_numpy(np.float64)
-    # R16: 단일 사건 조용함 규칙(evidence) 대신 주소 바뀜 이어짐 거르기(rotation) — 같은 정밀도에서 5 초 재현율이 높다
+    # R17(V25): 운영 판정 = 외형 범위 + 방 안 RSSI 순위 ≥ 0.6 + 방 적응 임계(30 s). 절대 RSSI 하한은 임계값 고르기에만 쓴다.
     return {"gate_schema": GATE_SCHEMA, "pstar_ms": pstar, "ranges": ranges,
-            "rssi": {"min_dbm": float(np.nanquantile(rssi, 0.005)) - RSSI_MARGIN_DB, "or_rank_min": RANK_OR},
-            "evidence": None, "rotation": dict(ROTATION_DEFAULT)}
+            "rssi": {"min_dbm": None, "or_rank_min": RANK_RUNTIME},
+            "calib_rssi_min_dbm": float(np.nanquantile(rssi, 0.005)) - RSSI_MARGIN_DB,
+            "evidence": None, "rotation": None, "room": dict(ROOM_DEFAULT)}
 
 
 def calibrate(cfg: dict, session_id: str, out_dir: Path, glasses_label: str | None = None) -> dict:
@@ -293,7 +342,9 @@ def calibrate(cfg: dict, session_id: str, out_dir: Path, glasses_label: str | No
         m = ffu == k
         sc[m] = b.predict(tab.loc[m, feats], num_threads=LGB_PARAMS["num_threads"])
     # 임계값은 실험(R16, pairs.Calibrated gate_rssi_ev)과 같이 단일 사건 조용함 규칙을 켠 거르기로 고른다(운영 판정에는 끔)
-    sc = sc * apply_gate(tab, dict(gate, evidence={"quiet_ms": EVIDENCE_QUIET * pstar}))
+    # 임계값은 실험(pairs.Calibrated, gate_rssi_ev)과 같은 거르기로 고른다: 외형 범위 + 절대 RSSI 하한 + 단일 사건 조용함
+    sc = sc * apply_gate(tab, {"ranges": gate["ranges"], "rssi": {"min_dbm": gate["calib_rssi_min_dbm"], "or_rank_min": None},
+                               "evidence": {"quiet_ms": EVIDENCE_QUIET * pstar}})
     neg = tab["y"].to_numpy() == 0
     t_other = float(sc[neg].max()) if neg.any() else 0.0
     t_hi = max(FLOOR, min(t_other, 0.999999))

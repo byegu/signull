@@ -55,8 +55,37 @@ def cusum_events(d, s, c, h) -> pd.Series:
     return cusum_first(d, s, c, h)
 
 
+def room_threshold(full: pd.DataFrame, gs_full: np.ndarray, ends: np.ndarray, selfkeys: np.ndarray, k: int,
+                   horizon_ms: int, exclude: set) -> np.ndarray:
+    """R17 H20 방 적응 임계: 창 끝 E 직전 horizon 안에서 다른 토큰들의 (거르기 뒤) 최고 점수 중 k 번째 큰 값.
+    라벨 없이 그 방에서 '안경처럼 보이는 주변 기기' 수준을 따라간다(인과적: E 이전 창만)."""
+    fe = full["window_end"].to_numpy()
+    fk = full["src_key"].to_numpy()
+    o = np.argsort(fe, kind="stable")
+    fe, fk, gs = fe[o], fk[o], gs_full[o]
+    out = np.zeros(len(ends))
+    excl_arr = np.isin(fk, list(exclude)) if exclude else np.zeros(len(fk), bool)
+    for i, (e, sk) in enumerate(zip(ends, selfkeys)):
+        lo, hi = np.searchsorted(fe, e - horizon_ms, "left"), np.searchsorted(fe, e, "left")
+        if hi <= lo:
+            continue
+        if k == 1:
+            m = (fk[lo:hi] != sk) & ~excl_arr[lo:hi]
+            if m.any():
+                out[i] = gs[lo:hi][m].max()
+            continue
+        sub = pd.Series(gs[lo:hi]).groupby(fk[lo:hi]).max()
+        sub = sub[[x for x in sub.index if x != sk and x not in exclude]]
+        if len(sub) >= k:
+            out[i] = np.sort(sub.to_numpy())[-k]
+    return out
+
+
 def eval_rule(dump: pd.DataFrame, row: pd.Series, rule: dict) -> dict:
     out = {}
+    room = rule.get("room")
+    full0 = gsf = None
+    gk0 = set()
     for kind in ("full", "trial"):
         d = dump[dump["kind"] == kind]
         s = d["raw"].to_numpy(np.float64).copy()
@@ -87,6 +116,22 @@ def eval_rule(dump: pd.DataFrame, row: pd.Series, rule: dict) -> dict:
                     sa = sa & (nrx >= rule["abs_nrx"])
                 strong |= sa
             ok &= ~one | strong
+        if rule.get("two_event"):
+            # R17 H19 주기 잠금 2사건: 광고 사건이 하나뿐인 창은(선택적으로 매우 확실한 경우 말고는) 후보가 아니고,
+            # 사건이 둘 이상이면 합친 간격의 P* 일치 비율이 match_min 이상이어야 한다(외형 범위보다 엄격)
+            pm_n = d["pm_n"].to_numpy(np.float64)
+            pmf = d["pm_match_frac"].to_numpy(np.float64)
+            two = (pm_n >= 1) & (np.nan_to_num(pmf, nan=0.0) >= rule.get("match_min", 1.0))
+            single_ok = np.zeros(len(d), bool)
+            if rule.get("single"):
+                sthr, srank = rule["single"]
+                sr = d["rssi_rank"].to_numpy(np.float64) >= srank
+                if rule.get("single_abs"):
+                    sr |= d["ok_rssi"].to_numpy(bool)
+                if rule.get("single_nrx"):
+                    sr |= d["n_receivers_seen"].to_numpy(np.float64) >= rule["single_nrx"]
+                single_ok = (pm_n < 1) & (d["raw"].to_numpy(np.float64) >= sthr) & sr
+            ok &= two | single_ok
         if rule.get("rot"):
             # R16 주소 바뀜 이어짐: 같은 서명의 앞 토큰이 막 사라진 새 토큰 창은 후보에서 뺀다
             rp = d["rot_pred"].to_numpy(bool)
@@ -106,6 +151,19 @@ def eval_rule(dump: pd.DataFrame, row: pd.Series, rule: dict) -> dict:
             ok &= okfp
         s = s * ok
         thr = max(row["thr"], rule.get("thr_min", 0.0))
+        if kind == "full":
+            # 방 적응 임계의 통계는 이 규칙과 같은 거르기를 거친 전체(실제) 창 점수로 만든다
+            full0, gsf = d, s.copy()
+            gk0 = set(d.loc[d["y"] == 1, "src_key"])
+        if room:
+            k_, hz, mg = room
+            cand = np.flatnonzero(s >= thr)
+            if len(cand):
+                excl = gk0 if kind == "trial" else set()
+                rt = room_threshold(full0, gsf, d["window_end"].to_numpy()[cand], d["src_key"].to_numpy()[cand], k_, hz,
+                                    excl)
+                s = s.copy()
+                s[cand] = np.where(s[cand] > np.minimum(rt + mg, 0.999999), s[cand], 0.0)
         if rule["alert"] == "hybrid":
             # 한 창이 매우 확실하면(≥ thr_hi) 바로, 아니면 2/3
             hi = s >= rule["thr_hi"]
@@ -212,6 +270,19 @@ RULES.update({f"V19_{r}_rot_noev_thr{t}": {"alert": "kofn", "kn": (1, 1), "rssi"
               for r in ("absorrank0.8", "absorrank0.85", "absorrank0.9", "absorrank0.95", "abs") for t in (0.5, 0.8, 0.9)})
 RULES.update({f"V20_rot{a}_noev": {"alert": "kofn", "kn": (1, 1), "rssi": "absorrank0.9", "rot": True, "ev": False,
                                     "rot_age_ms": a} for a in (5000, 10000)})
+_V20 = {"alert": "kofn", "kn": (1, 1), "rssi": "absorrank0.9", "rot": True, "ev": False, "rot_age_ms": 5000}
+RULES.update({"V21_two": dict(_V20, two_event=True), "V21_two_m.5": dict(_V20, two_event=True, match_min=0.5)})
+RULES.update({f"V21_two_single{t}_r{r}": dict(_V20, two_event=True, single=(t, r))
+              for t in (0.99, 0.999, 0.9999) for r in (0.9, 0.95, 0.98)})
+RULES.update({f"V22_s{t}_r{r}_a{int(a)}_n{n}": dict(_V20, two_event=True, single=(t, r), single_abs=a, single_nrx=n)
+              for t in (0.5, 0.9, 0.97) for r in (0.7, 0.8, 0.85) for a in (False, True) for n in (0, 3)})
+RULES.update({f"V23_room_k{k}_h{h}_m{m}": dict(_V20, room=(k, h * 1000, m))
+              for k in (1, 2, 3) for h in (300, 900) for m in (0.0, 0.002)})
+# R17: 방 적응 임계(k=1)로 정밀도 여유가 생겨 재현율을 막던 거르기를 푼다
+RULES.update({f"V24_room{h}_{r}_t{t}": dict(_V20, room=(1, h * 1000, 0.0), rssi=r, thr_min=t)
+              for h in (120, 300) for r in ("absorrank0.9", "absorrank0.8", "rank0.7", "none") for t in (0.0, 0.9)})
+RULES.update({f"V25_room{h}_{r}_rot{int(ro)}": dict(_V20, room=(1, h * 1000, 0.0), rssi=r, rot=ro)
+              for h in (30, 60, 120) for r in ("rank0.5", "rank0.6", "rank0.7", "absorrank0.7") for ro in (True, False)})
 RULES.update({f"V11_{r}_thr{t}": {"alert": "kofn", "kn": (1, 1), "rssi": r, "thr_min": t}
               for r in ("absorrank0.9", "rank0.8", "none") for t in (0.9, 0.99, 0.999)})
 

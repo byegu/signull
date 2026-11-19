@@ -301,6 +301,9 @@ def apply_gate(tab: pd.DataFrame, gate: dict) -> np.ndarray:
     return ok
 
 
+HN_CFG = {"w": int(os.environ.get("ONESHOT_HN_W", "0")), "min_score": float(os.environ.get("ONESHOT_HN_MIN", "0.5"))}
+
+
 class Calibrated:
     """세션 A 하나로 만든 탐지기(모델 + 어휘 + P* + 임계값 + 선택적 외형 범위 거르기)."""
 
@@ -349,10 +352,22 @@ class Calibrated:
             if evidence:
                 self.gate["_evidence_pstar"] = self.pstar
         sc = oof_scores(train, tab, self.feats, self.vocab, extra=extra, w_a=w_a)
-        del extra
         if self.gate:
             tg = tab if needs_period(self.feats) else add_period(tab, gaps, self.pstar, PER + PM)
             sc = sc * apply_gate(tg, self.gate)
+        if HN_CFG["w"] > 0:
+            # R17 H21 hard negative: A 의 모든 OTHER 창 중 교차 점수(거르기 뒤) ≥ min_score 인 창을 w 번 반복해 더하고 다시 학습·임계
+            negm = (tab["y"].to_numpy() == 0) & (sc >= HN_CFG["min_score"])
+            hn = tab[negm]
+            self.n_hn = int(len(hn))
+            if len(hn):
+                train = pd.concat([train] + [hn[train.columns.intersection(hn.columns)]] * int(HN_CFG["w"]),
+                                  ignore_index=True)
+                self.model = fit(train, self.feats, self.vocab, extra, w_a)
+                sc = oof_scores(train, tab, self.feats, self.vocab, extra=extra, w_a=w_a)
+                if self.gate:
+                    sc = sc * apply_gate(tg, self.gate)
+        del extra
         neg = tab["y"].to_numpy() == 0
         # A 의 모든 OTHER 창(교차 점수)에서 토큰별 경보 가능 최고 임계값
         mo = max_alert_score(tab[neg], sc[neg], k, n)
