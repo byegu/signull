@@ -81,7 +81,7 @@ class GlasspipeConfig:
     max_obs_per_source: int | None = None
     max_total_obs: int | None = None
     # ---- 내부 잠정 기본값(env 아님)
-    tick_s: float = 1.0
+    tick_s: float = 0.25                  # 메인 루프 주기(창 hop 1 s 와 별개). 1 s → 0.25 s(S15P31B104-237·236 공통)
     detect_queue_max: int = 30
     track_ttl_ms: int = 900_000           # 트랙 만료 15 분(잠정, 00-decisions)
     detect_span_s: float = 60.0           # 탐지기 describe() 에 창 길이가 없을 때 넘길 관측 범위
@@ -99,6 +99,8 @@ class GlasspipeConfig:
     sink_unready_after_failures: int = 5
     shutdown_flush_s: float = 5.0
     status_log_interval_s: float = 60.0
+    # 자리 마감 확정(S15P31B104-237): 트랙 첫 관측 뒤 이 초까지 임계 미달이면 argmax 로 확정. None = 끔(env 0·off)
+    locate_deadline_s: float | None = 7.0
     # ---- 시연 모드(S15P31B104-230). 로짓 단위, 잠정값
     demo_mode: bool = False
     demo_tokens: frozenset = field(default=frozenset(), repr=False)
@@ -140,6 +142,10 @@ class GlasspipeConfig:
             raise ConfigError("GLASSPIPE_CONTEXT_SOURCE=api 는 GLASSPIPE_API_BASE_URL 필요")
         if not self.status_log_interval_s >= 1:
             raise ConfigError("GLASSPIPE_STATUS_LOG_S ≥ 1")
+        if self.locate_deadline_s is not None and not self.locate_deadline_s > 0:
+            raise ConfigError("GLASSPIPE_LOCATE_DEADLINE_S > 0 (끄려면 0 또는 off)")
+        if not 0.05 <= self.tick_s <= 1.0:
+            raise ConfigError("GLASSPIPE_TICK_S 는 0.05~1.0")
         if not self.context_poll_s > 0:
             raise ConfigError("GLASSPIPE_CONTEXT_POLL_S > 0")
         if self.demo_mode:
@@ -261,6 +267,18 @@ class GlasspipeConfig:
                 return False
             raise ConfigError(f"{name} 는 true/false")
 
+        def deadline(name: str, default: float) -> float | None:
+            """초(> 0). 비우면 기본값, 0·off·none·false 면 끔(None)."""
+            raw = get(name)
+            if raw is None:
+                return default
+            if raw.lower() in ("0", "off", "none", "false"):
+                return None
+            try:
+                return float(raw)
+            except ValueError:
+                raise ConfigError(f"{name} 형식 오류(초 또는 off)") from None
+
         def path(name: str, default: str | None) -> Path | None:
             raw = get(name)
             raw = raw if raw is not None else default
@@ -323,6 +341,8 @@ class GlasspipeConfig:
             max_obs_per_source=num("GLASSPIPE_MAX_OBS_PER_SOURCE", None, int),
             max_total_obs=num("GLASSPIPE_MAX_TOTAL_OBS", None, int),
             status_log_interval_s=num("GLASSPIPE_STATUS_LOG_S", 60.0, float),
+            locate_deadline_s=deadline("GLASSPIPE_LOCATE_DEADLINE_S", 7.0),
+            tick_s=num("GLASSPIPE_TICK_S", 0.25, float),
             demo_mode=flag("GLASSPIPE_DEMO_MODE", False),
             demo_tokens=demo_tokens(),
             demo_threshold_raise=num("GLASSPIPE_DEMO_THRESHOLD_RAISE", 2.0, float),

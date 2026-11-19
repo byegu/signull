@@ -91,7 +91,8 @@ def burst(room, doc, seat, t_from, t_to, step=500, sensors=None):
 def loc4(tmp_path):
     doc = make_doc()
     room = room_for(doc)
-    return HmmLocator.load(write(tmp_path, doc), room), doc, room
+    # 임계 규칙 자체를 보는 시험이라 마감 확정(기본 8 s)은 끈다. 마감 확정은 아래 S15P31B104-237 절에서 본다
+    return HmmLocator.load(write(tmp_path, doc), room, config=LocatorConfig(deadline_confirm_s=None)), doc, room
 
 
 # ------------------------------------------------------------ 맵 검증
@@ -406,3 +407,81 @@ def test_build_fpmap_csv(tmp_path):
     assert fm.seats[0].layout_seat_id == "s-a" and fm.seats[1].layout_seat_id is None
     assert int(np.argmax(np.array(fm.mu)[:, 1])) == 1
     assert f"file_sha256={file_sha256(p)}" in r.stdout
+
+
+# ------------------------------------------------------------ 마감 확정(S15P31B104-237)
+
+def test_deadline_confirm_forces_argmax_after_first_obs(tmp_path):
+    d = make_doc()
+    room = room_for(d)
+    trk = track(room)
+    # P1 쪽으로 조금 기운 애매한 값: argmax P1, 최고 사후 < 0.85
+    obs = [ob(room, T0 + i * 500, d["sensors"][i % 4], -62.3 if i % 4 == 0 else -62.5) for i in range(40)]
+    off = HmmLocator.load(write(tmp_path, d), room, config=LocatorConfig(deadline_confirm_s=None))
+    assert LocatorConfig().deadline_confirm_s == 7.0
+    assert HmmLocator.load(write(tmp_path, d, "m3.json"), room).describe()["deadline_confirm_s"] == 7.0
+    r = off.decide(trk, obs, T0 + 20_000)
+    assert r.state is LocationState.HOLD and r.hold_reason is HoldReason.BELOW_THRESHOLD
+    assert max(r.seat_posterior, key=lambda s: s.p).seat.fp_seat_id == "P1" and r.seat_posterior[0].p < 0.85
+    loc = HmmLocator.load(write(tmp_path, d, "m2.json"), room, config=LocatorConfig(deadline_confirm_s=8.0))
+    assert loc.describe()["deadline_confirm_s"] == 8.0
+    early = [o for o in obs if o.t_obs_ms < T0 + 7_000]
+    r = loc.decide(trk, early, T0 + 7_000)                          # 첫 관측 + 7 s < 마감
+    assert r.state is LocationState.HOLD and r.hold_reason is HoldReason.BELOW_THRESHOLD
+    mid = [o for o in obs if o.t_obs_ms < T0 + 8_000]
+    r = loc.decide(trk, mid, T0 + 8_000)                            # 마감 도달 → argmax 확정
+    assert r.state is LocationState.CONFIRMED and r.seat.fp_seat_id == "P1"
+    assert r.seat_posterior[0].p < 0.85 and r.threshold == 0.85
+    held = r.seat_posterior
+    # 마감 뒤 다른 자리 쪽으로 애매해져도(임계 미달) 마감 확정 자리를 유지, 사후확률은 확정 당시 값
+    obs2 = obs + [ob(room, T0 + 20_000 + i * 500, d["sensors"][i % 4], -62.3 if i % 4 == 2 else -62.5) for i in range(6)]
+    r = loc.decide(trk, obs2, T0 + 23_000)
+    assert r.state is LocationState.CONFIRMED and r.seat.fp_seat_id == "P1" and r.seat_posterior == held
+    # 끊기면 연결 추정(기존 규칙 그대로)
+    r = loc.decide(trk, obs2, obs2[-1].t_obs_ms + 30_001)
+    assert r.state is LocationState.PRESUMED_CONNECTED and r.seat.fp_seat_id == "P1"
+
+
+def test_deadline_respects_sensor_rule_and_threshold_confirm(tmp_path):
+    d = make_doc()
+    room = room_for(d)
+    trk = track(room)
+    loc = HmmLocator.load(write(tmp_path, d), room, config=LocatorConfig(deadline_confirm_s=8.0))
+    one = [ob(room, T0 + i * 500, d["sensors"][0], -62) for i in range(30)]   # 센서 1개뿐
+    r = loc.decide(trk, one, T0 + 15_000)
+    assert r.state is LocationState.HOLD and r.hold_reason is HoldReason.FEW_SENSORS
+    obs = burst(room, d, 2, T0, T0 + 6_000)                         # 강한 근거 → 마감 전 임계 확정
+    r = loc.decide(trk, obs, T0 + 6_000)
+    assert r.state is LocationState.CONFIRMED and r.seat.fp_seat_id == "P3" and r.seat_posterior[2].p >= 0.85
+
+
+@pytest.mark.parametrize("bad", [0.0, -1.0])
+def test_deadline_config_validation(bad):
+    with pytest.raises(ValueError):
+        LocatorConfig(deadline_confirm_s=bad)
+
+
+def test_glasspipe_config_deadline_env():
+    from glasspipe.config import ConfigError, GlasspipeConfig
+    base = {"GLASSPIPE_ENV": "dev"}
+    assert GlasspipeConfig.from_env(base).locate_deadline_s == 7.0                      # 기본 7 s
+    assert GlasspipeConfig.from_env(dict(base, GLASSPIPE_LOCATE_DEADLINE_S="")).locate_deadline_s == 7.0
+    assert GlasspipeConfig.from_env(dict(base, GLASSPIPE_LOCATE_DEADLINE_S="5.5")).locate_deadline_s == 5.5
+    for off in ("0", "off", "none"):
+        assert GlasspipeConfig.from_env(dict(base, GLASSPIPE_LOCATE_DEADLINE_S=off)).locate_deadline_s is None
+    for bad in ("-1", "abc"):
+        with pytest.raises(ConfigError):
+            GlasspipeConfig.from_env(dict(base, GLASSPIPE_LOCATE_DEADLINE_S=bad))
+
+
+def test_glasspipe_config_tick_and_lateness_defaults():
+    """S15P31B104-237 지연 단축: 루프 0.25 s(창 hop 1 s 와 별개), ingest lateness 1 s."""
+    from glasspipe.config import ConfigError, GlasspipeConfig
+    base = {"GLASSPIPE_ENV": "dev"}
+    c = GlasspipeConfig.from_env(base)
+    assert c.tick_s == 0.25 and c.ingest_config().lateness_s == 1.0
+    assert GlasspipeConfig.from_env(dict(base, GLASSPIPE_TICK_S="1")).tick_s == 1.0
+    assert GlasspipeConfig.from_env(dict(base, GLASSPIPE_LATENESS_S="3")).ingest_config().lateness_s == 3.0
+    for bad in ("0", "2"):
+        with pytest.raises(ConfigError):
+            GlasspipeConfig.from_env(dict(base, GLASSPIPE_TICK_S=bad))

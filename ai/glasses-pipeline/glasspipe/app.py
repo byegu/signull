@@ -183,7 +183,8 @@ def _default_locator(cfg: GlasspipeConfig, room: RoomContext) -> Locator:
     from .locate.locator import HmmLocator, LocatorConfig  # I3
 
     p = cfg.fpmap_path(room.fpmap_id)
-    return HmmLocator.load(p if p is not None and p.is_file() else None, room, config=LocatorConfig(env=cfg.env))
+    lc = LocatorConfig(env=cfg.env, deadline_confirm_s=cfg.locate_deadline_s)
+    return HmmLocator.load(p if p is not None and p.is_file() else None, room, config=lc)
 
 
 def _default_sink(cfg: GlasspipeConfig) -> EventSink:
@@ -479,7 +480,7 @@ class Engine:
 
     def _hop_ms(self) -> int:
         h = getattr(self.detector, "hop_ms", None)
-        return h if isinstance(h, int) and h > 0 else int(self.cfg.tick_s * 1000)
+        return h if isinstance(h, int) and h > 0 else 1000   # 창 hop 은 탐지기 값(없으면 1 s). 루프 주기 tick_s 와 별개
 
     # ------------------------------------------------------------ 수명
 
@@ -882,6 +883,10 @@ class Engine:
         for rsid, st in self._rooms.items():
             if st.locator is not None:
                 locs[rsid] = {"ready": st.locator.ready, "reason": st.locator.not_ready_reason}
+                desc = getattr(st.locator, "describe", None)
+                if callable(desc):   # 맵 ID·hmm 값·마감 확정 초 확인용(S15P31B104-237). 토큰·관측 내용 없음
+                    d = desc() or {}
+                    locs[rsid].update({k: d.get(k) for k in ("fpmap_id", "fpmap_sha256", "hmm", "deadline_confirm_s")})
         ready, rd = self.readiness()
         alive, hd = self.health()
         return {

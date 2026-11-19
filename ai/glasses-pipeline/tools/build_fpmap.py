@@ -38,8 +38,12 @@ FIT_NOTE = ("glasspipe.locate.fit_hmm = aiglass live_classify.hmm_fit = seq_eval
             "(자리·센서별 RSSI 평균, 센서별 잔차 표준편차 max(2, std), 정렬 시각 시행 안 관측)")
 
 
-def load_aiglass_samples(root: Path, experiment: str, layout: str, stems: list[str]):
-    """~/aiglass 원 구현으로 학습 시행을 읽어 (자리 목록, 센서 목록, samples, 정보). ~/aiglass 에 아무것도 쓰지 않는다."""
+def load_aiglass_samples(root: Path, experiment: str, layout: str, stems: list[str], settle_s: float | None = None):
+    """~/aiglass 원 구현으로 학습 시행을 읽어 (자리 목록, 센서 목록, samples, 정보). ~/aiglass 에 아무것도 쓰지 않는다.
+
+    `settle_s` 를 주면 시행 시작 뒤 버리는 구간(설정 charz grid4 settle_s, 기본 5 s)을 이 값으로 바꾼다. 0 = 시행 전체.
+    1세션 지도는 0 이 15 s 안 확정 정확도가 높았다(판정이 시행 시작부터라 분포가 맞음, S15P31B104-237).
+    """
     sys.dont_write_bytecode = True
     tools = str(Path(root).expanduser().resolve() / "tools")
     if tools not in sys.path:
@@ -52,6 +56,10 @@ def load_aiglass_samples(root: Path, experiment: str, layout: str, stems: list[s
     for st in stems:
         rl.setdefault(st, layout)
     s = E.settings(cfg)
+    if settle_s is not None:
+        if settle_s < 0:
+            raise SystemExit("--settle-s 는 0 이상")
+        s["g"]["settle_s"] = float(settle_s)
     obs = s["g"]["observers"]
     if layout not in s["layouts"]:
         raise SystemExit(f"배치 {layout} 가 설정에 없습니다")
@@ -73,7 +81,8 @@ def load_aiglass_samples(root: Path, experiment: str, layout: str, stems: list[s
     per_seat = {p: sum(1 for u in units if u["position"] == p) for p in seats}
     info = {"source": "aiglass", "experiment": experiment, "layout": layout,
             "recordings": [f"{st}.jsonl" for st in stems], "n_trials": len(units), "trials_per_recording": per_rec,
-            "trials_per_seat": per_seat, "time_base": "aligned (fp_eval.load_units 정렬 시각, settle 제외)",
+            "trials_per_seat": per_seat,
+            "time_base": f"aligned (fp_eval.load_units 정렬 시각, 시행 시작 뒤 {s['g']['settle_s']:g} s 제외)",
             "loader": "aiglass.live_classify._load_units (읽기 전용 import)"}
     return seats, sensors, samples, info
 
@@ -124,6 +133,8 @@ def main(argv=None):
     ap.add_argument("--experiment", default="EXP-020-wknn-map")
     ap.add_argument("--layout")
     ap.add_argument("--recordings", nargs="+", default=[])
+    ap.add_argument("--settle-s", type=float, default=None,
+                    help="aiglass: 시행 시작 뒤 버릴 초(기본 = 설정값 5). 0 = 시행 전체(1세션 지도 권장)")
     ap.add_argument("--calib", type=Path)
     ap.add_argument("--seats", help="csv: 자리 ID 쉼표 목록(맵 순서)")
     ap.add_argument("--sensors", help="csv: 수신기 node_uid 쉼표 목록(맵 순서)")
@@ -147,7 +158,8 @@ def main(argv=None):
     if a.source == "aiglass":
         if not (a.layout and a.recordings):
             ap.error("--source aiglass 는 --layout, --recordings 가 필요합니다")
-        seats, sensors, samples, info = load_aiglass_samples(a.aiglass_root, a.experiment, a.layout, a.recordings)
+        seats, sensors, samples, info = load_aiglass_samples(a.aiglass_root, a.experiment, a.layout, a.recordings,
+                                                             settle_s=a.settle_s)
     else:
         if not (a.calib and a.seats and a.sensors):
             ap.error("--source csv 는 --calib, --seats, --sensors 가 필요합니다")

@@ -156,7 +156,7 @@ class GatewayPublisher:
     on_auth_refused() → 브로커가 지금 자격 증명을 인증 거부했을 때 발행 스레드에서 부른다. 막지 않아야 한다.
     """
 
-    def __init__(self, cfg: dict, record_dir: Path, header: dict | None = None, *, interval_s: float = 1.0,
+    def __init__(self, cfg: dict, record_dir: Path, header: dict | None = None, *, interval_s: float = 0.25,
                  max_items: int = MAX_ITEMS, max_payload: int = MAX_PAYLOAD, publish_timeout: float = 10.0,
                  reconnect_s: tuple[float, float] = (1.0, 30.0), client_factory=None, log=print,
                  gw_boot_id: str | None = None, data_kind: str = "LIVE", on_auth_refused=None):
