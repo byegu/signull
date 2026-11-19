@@ -26,6 +26,10 @@ import numpy as np
 import pandas as pd
 
 FEATURIZER_VERSION = "featurizer-1.0.0"
+FEATURIZER_VERSION_V11 = "featurizer-1.1.0"
+"""1.1.0 = 1.0.0 + 선택 특징(광고 주기 `period_pstar_ms`, 방 안 RSSI 순위 `rssi_rank`, 수신기 비율 `n_rx_installed`).
+선택 특징을 하나도 켜지 않으면 1.0.0 그대로(출력·featurizer.json 동일)."""
+FEATURIZER_VERSIONS = (FEATURIZER_VERSION, FEATURIZER_VERSION_V11)
 UNK = "__UNK__"
 NA = "__NA__"
 
@@ -51,6 +55,11 @@ NUMERIC_RSSI = ("rssi_mean_median_rx", "rssi_max_rx")
 NUMERIC_HISTORY = ("hist_age_ms", "hist_n_obs_max_rx", "hist_gap_mean_ms", "hist_gap_cv", "hist_gap_min_ms",
                    "hist_bare_frac", "hist_sig_change_rate", "hist_n_pdu_types")
 NUMERIC_RSSI_SPREAD = ("rssi_rx_spread_db",)
+# featurizer-1.1.0 선택 특징(S15P31B104-236, bledetect.period)
+NUMERIC_PERIOD = ("per_n", "per_n_match", "per_match_frac", "per_short_frac", "per_resid_mean",
+                  "pm_n", "pm_n_match", "pm_match_frac", "pm_short_frac", "pm_resid_mean")
+NUMERIC_RANK = ("rssi_rank",)
+NUMERIC_RXFRAC = ("rx_frac",)
 SEQ_COMMON = ("seq_n_obs_max_rx_log", "seq_n_receivers", "seq_content_change_frac", "seq_pdu_adv_ind_frac",
               "seq_pdu_nonconn_frac", "seq_pdu_ext_frac", "seq_obs_gap_min_log", "seq_tx_power_present_frac",
               "seq_company_present_frac")
@@ -544,6 +553,13 @@ class Featurizer:
             raise ValueError("features.rssi_spread 는 features.use_rssi=true 일 때만 쓸 수 있습니다")
         if self.history_ms and self.history_ms < self.p.window_ms:
             raise ValueError("features.history_s 는 window_s 이상이어야 합니다")
+        ps = feat_cfg.get("period_pstar_ms")
+        self.period_pstar_ms = float(ps) if ps else None
+        self.rssi_rank = bool(feat_cfg.get("rssi_rank", False))
+        nr = feat_cfg.get("n_rx_installed")
+        self.n_rx_installed = int(nr) if nr else None
+        if self.rssi_rank and not self.use_rssi:
+            raise ValueError("features.rssi_rank 는 features.use_rssi=true 일 때만 쓸 수 있습니다")
         self.min_count = int(feat_cfg.get("vocab_min_count", 20))
         self.max_size = int(feat_cfg.get("vocab_max_size", 256))
         self.vocab: dict[str, list[str]] | None = None
@@ -553,6 +569,14 @@ class Featurizer:
 
     # 목록
     @property
+    def version(self) -> str:
+        return FEATURIZER_VERSION_V11 if self.v11 else FEATURIZER_VERSION
+
+    @property
+    def v11(self) -> bool:
+        return bool(self.period_pstar_ms or self.rssi_rank or self.n_rx_installed)
+
+    @property
     def categorical_features(self) -> list[str]:
         return list(CATEGORICAL_COMMON) + (list(CATEGORICAL_DETAIL) if self.include_detail else [])
 
@@ -561,7 +585,10 @@ class Featurizer:
         return list(NUMERIC_COMMON) + (list(NUMERIC_DETAIL) if self.include_detail else []) + \
             (list(NUMERIC_RSSI) if self.use_rssi else []) + \
             (list(NUMERIC_RSSI_SPREAD) if self.rssi_spread else []) + \
-            (list(NUMERIC_HISTORY) if self.history_ms else [])
+            (list(NUMERIC_HISTORY) if self.history_ms else []) + \
+            (list(NUMERIC_PERIOD) if self.period_pstar_ms else []) + \
+            (list(NUMERIC_RANK) if self.rssi_rank else []) + \
+            (list(NUMERIC_RXFRAC) if self.n_rx_installed else [])
 
     @property
     def tabular_features(self) -> list[str]:
@@ -627,7 +654,8 @@ class Featurizer:
         if self.vocab is None:
             raise RuntimeError("Featurizer 가 fit 되지 않았습니다(TRAIN 으로만 fit)")
         win_src_code, win_end, num, cat, seq, mask, tsl, pad, cntA, _ = r
-        tab = pd.DataFrame({k: num[k].astype(np.float32) for k in self.numeric_features})
+        # 1.1.0 선택 특징(주기·순위·수신기 비율)은 _add_v11 이 나중에 붙인다
+        tab = pd.DataFrame({k: num[k].astype(np.float32) for k in self.numeric_features if k in num})
         for c, v in self._encode_cat(cat).items():
             tab[c] = v
         seqs = ((seq - self.seq_mean) / self.seq_std) * mask[..., None]
@@ -635,6 +663,32 @@ class Featurizer:
                 "seq": seqs.astype(np.float32), "mask": mask.astype(np.float32),
                 "tsl": (tsl / self.p.cap_ms).astype(np.float32), "pad": pad.astype(np.float32),
                 "n_obs": cntA.astype(np.int64), "n_receivers": num["n_receivers_seen"].astype(np.int64)}
+
+    def _add_v11(self, out: dict, df: pd.DataFrame, per_token: bool) -> dict:
+        """1.1.0 선택 특징을 out['tabular'] 에 붙인다. per_token=True 면 주기 특징만(토큰 묶음 단위), False 면 전부.
+
+        주기 특징은 토큰별 독립(바로 앞 관측만)이라 토큰 묶음마다 계산해도 같다. rssi_rank 는 같은 창 끝의 모든 토큰이
+        필요하므로 묶음을 합친 뒤(per_token=False) 계산한다.
+        """
+        tab = out["tabular"]
+        if self.period_pstar_ms and per_token:
+            from .period import gap_events, merged_gap_events, period_features
+            if "t_rx_dev_ms" not in df.columns:
+                raise ValueError("featurizer-1.1.0 주기 특징에는 관측 열 t_rx_dev_ms 가 필요합니다")
+            src = np.asarray(out["src_key"]).astype(str)
+            ends = np.asarray(out["window_end"], dtype=np.int64)
+            for prefix, ev in (("per_", gap_events(df, self.p.cap_ms)), ("pm_", merged_gap_events(df, self.p.cap_ms))):
+                for k, v in period_features(ev, src, ends, self.p.window_ms, self.period_pstar_ms).items():
+                    tab[prefix + k[len("per_"):]] = np.asarray(v, dtype=np.float32)
+        if not per_token:
+            if self.rssi_rank:
+                from .period import rssi_rank
+                tab["rssi_rank"] = rssi_rank(pd.DataFrame({"window_end": out["window_end"],
+                                                           "rssi_max_rx": tab["rssi_max_rx"].to_numpy()}))
+            if self.n_rx_installed:
+                tab["rx_frac"] = (tab["n_receivers_seen"].to_numpy(np.float64) / self.n_rx_installed).astype(np.float32)
+            out["tabular"] = tab[self.tabular_features]
+        return out
 
     def transform_session(self, df: pd.DataFrame, end_max: int | None, chunk_obs: int = 400_000) -> dict:
         """오프라인 한 세션의 모든 창. 메모리 상한을 위해 토큰(src_key) 묶음으로 나눠 계산한다.
@@ -660,8 +714,11 @@ class Featurizer:
             o = self.arrays(sub)
             out = self._finish(_compute(o, self.p, None, end_max))
             out["src_key"] = o.src_str[out["win_src_code"]] if len(out["win_src_code"]) else np.zeros(0, dtype=object)
+            if self.v11 and len(out["window_end"]):
+                out = self._add_v11(out, sub, per_token=True)
             parts.append(out)
-        return _concat_outputs(parts, self)
+        res = _concat_outputs(parts, self)
+        return self._add_v11(res, df, per_token=False) if self.v11 else res
 
     def empty_output(self) -> dict:
         T, F = self.p.T, len(self.seq_features)
@@ -677,11 +734,17 @@ class Featurizer:
         o = self.arrays(df)
         out = self._finish(_compute(o, self.p, None, None, fixed_end=int(end)))
         out["src_key"] = o.src_str[out["win_src_code"]] if len(out["win_src_code"]) else np.zeros(0, dtype=object)
+        if self.v11:
+            if len(out["window_end"]):
+                out = self._add_v11(out, df, per_token=True)
+            else:
+                out["tabular"] = self.empty_output()["tabular"]
+            out = self._add_v11(out, df, per_token=False)
         return out
 
     # 직렬화
     def to_dict(self) -> dict:
-        return {"version": FEATURIZER_VERSION, "window_cfg": self.window_cfg,
+        return {"version": self.version, "window_cfg": self.window_cfg,
                 "include_detail_features": self.include_detail, "use_rssi": self.use_rssi,
                 "vocab_min_count": self.min_count, "vocab_max_size": self.max_size, "vocab": self.vocab,
                 "seq_features": self.seq_features, "tabular_features": self.tabular_features,
@@ -689,7 +752,10 @@ class Featurizer:
                 "seq_mean": None if self.seq_mean is None else self.seq_mean.tolist(),
                 "seq_std": None if self.seq_std is None else self.seq_std.tolist(), "fit_info": self.fit_info} | \
             ({"history_s": self.history_ms / 1000.0} if self.history_ms else {}) | \
-            ({"rssi_spread": True} if self.rssi_spread else {})
+            ({"rssi_spread": True} if self.rssi_spread else {}) | \
+            ({"period_pstar_ms": self.period_pstar_ms} if self.period_pstar_ms else {}) | \
+            ({"rssi_rank": True} if self.rssi_rank else {}) | \
+            ({"n_rx_installed": self.n_rx_installed} if self.n_rx_installed else {})
 
     def save(self, path: str | Path) -> None:
         Path(path).write_text(json.dumps(self.to_dict(), ensure_ascii=False, indent=1), encoding="utf-8")
@@ -699,6 +765,8 @@ class Featurizer:
         d = json.loads(Path(path).read_text(encoding="utf-8"))
         f = cls(d["window_cfg"], {"include_detail_features": d["include_detail_features"], "use_rssi": d["use_rssi"],
                                   "history_s": d.get("history_s", 0), "rssi_spread": d.get("rssi_spread", False),
+                                  "period_pstar_ms": d.get("period_pstar_ms"), "rssi_rank": d.get("rssi_rank", False),
+                                  "n_rx_installed": d.get("n_rx_installed"),
                                   "vocab_min_count": d["vocab_min_count"], "vocab_max_size": d["vocab_max_size"]})
         f.vocab = d["vocab"]
         f.seq_mean = np.array(d["seq_mean"]) if d["seq_mean"] is not None else None

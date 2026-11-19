@@ -77,15 +77,44 @@ cd /srv/signull/dev && docker compose kill -s HUP mosquitto   # ACL(acl.server)�
 /srv/signull/<env>/glasses/
   bundles/
     detect/<bundle_id>/      bundle_manifest.json, model.txt, detector.json, featurizer.json, alert.json
+                             (+ gate.json — 1세션 보정 번들)
     fpmap/<fpmap_id>.json    (선택) 고사실 자리 맵
   config/                    (선택) 맵 매핑 fpmap-map.json, 개발·재생용 정적 문맥 파일
   src/                       deploy.sh 가 채웁니다. 손대지 않습니다
 ```
 
-- 번들은 연구 PC에서 `ai/glasses-pipeline/tools/export_bundle.py`로 만들고 사람이 복사합니다. **Git·CI에는 넣지 않습니다.**
+- 번들은 연구 PC에서 `ai/glasses-pipeline/tools/export_bundle.py`(여러 세션 학습) 또는 `tools/calibrate_room.py`(1세션 보정, 아래)로
+  만들고 사람이 복사합니다. **Git·CI에는 넣지 않습니다.**
 - 한 번 둔 번들 디렉터리는 고치지 않습니다(불변). 새 모델은 새 ID로 둡니다. 옛 번들은 롤백용으로 남깁니다.
 - 컨테이너(uid 10090)가 읽을 수 있게 디렉터리 755·파일 644로 둡니다. 소유자는 러너(`gitlab-runner`)로 둡니다.
 - 현재 연구실 모델(`lab-v0`, `data_status=lab_experiment`)과 연구실 맵은 **dev 확인용**입니다. 정확도·운영 사용은 미확정입니다.
+
+#### 1세션 보정 번들 만들기 (S15P31B104-236, 2026-11-20 운영 채택)
+
+고사실(방) 배치가 바뀌면 그 방에서 보정 녹화 1개만 하고 번들을 새로 만듭니다.
+
+1. 보정 녹화: 운영과 같은 수신기 배치에서 등록 안경 1대를 이름 패턴(x01)으로 잡히게 착용·광고하며 15 분 안팎 `make live`
+   녹화(좌석을 옮겨 다니면 범위가 넓어짐, 안경 창 ≥ 20 개 필수). 다른 기기는 평소대로 둡니다.
+2. 번들 만들기(연구 PC, 원본은 읽기 전용, 약 30 s):
+   ```sh
+   cd ai/glasses-pipeline
+   ../ble-detect/.venv/bin/python tools/calibrate_room.py \
+       --raw ~/aiglass/data/raw/<EXP>/live/<녹화>.jsonl --bundle-id <방>-v7-<날짜>
+   ```
+   출력 마지막 줄 `manifest_sha256=...` 를 `.env` 의 `GLASSPIPE_DETECT_BUNDLE_SHA256` 에, 번들 ID 를 `GLASSPIPE_DETECT_BUNDLE_ID` 에
+   둡니다(번들 지정은 기존과 같은 환경변수 하나 — 고사실별 번들 선택은 미정).
+3. 번들 내용: featurizer-1.1.0(광고 주기 P*·방 안 RSSI 순위·수신기 비율), LightGBM, `gate.json`(안경 외형 범위, RSSI 하한 또는
+   방 안 순위 ≥ 0.9, 광고 사건 하나뿐인 창은 0.6·P* 조용함), `alert.json` **1/1**, t_hi = 보정 녹화 교차 점수.
+   분석기는 1.1.0 번들을 `gate.json` 이 있을 때만 받습니다(특징기 RSSI 는 거르기 전용, 모델 입력 아님).
+4. 정확도(연구실 잠금 평가, `ai/ble-detect/docs/ONE_SESSION.md`): 경보 정밀도 약 0.83, 5 초 재현율(D = 1.7 s) 약 0.78,
+   오경보 약 1 건/h — 목표 0.9 미달 상태로 운영 채택(사용자 결정 2026-11-20).
+
+연구 PC 에 만들어 둔 연구실 번들(Git 밖, `ai/glasses-pipeline/bundles/detect/`):
+
+| 번들 ID | 보정 녹화 | 배치 | manifest sha256 |
+|---|---|---|---|
+| lab-v7-20261117-083540 | EXP-020 20261117T083540Z | 11-17 시연용 grid4(현재 연구실) | `43059042ead46aac2f5c17c93dc6b1484eb7153dbcdf9df7aa90879c4ad04bad` |
+| lab-v7-20261113-081412 | EXP-020 20261113T081412Z | 11-13 grid4(재생 비교용) | `331802ad638c88c2965e69ba3818444cf9f2017afe3e6ed516f2280e24437651` |
 
 ```sh
 # 연구 PC → 서버 임시 경로로 복사한 뒤(scp 는 기존 접속 절차대로), 서버에서
