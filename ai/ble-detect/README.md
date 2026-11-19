@@ -2,6 +2,7 @@
 
 Jira **S15P31B104-213**. 같은 데이터·분할·특징·평가로 네 탐지 모델(rule, LightGBM, GRU, TCN)을 비교하기 위한 공통 코드.
 계약: [`docs/CONTRACT.md`](docs/CONTRACT.md) · 데이터 현황·한계: [`docs/DATA_REPORT.md`](docs/DATA_REPORT.md) · 비교 결과: [`docs/RESULTS.md`](docs/RESULTS.md).
+1세션 보정(방마다 1회 측정으로 학습, S15P31B104-236): [`docs/ONE_SESSION.md`](docs/ONE_SESSION.md).
 
 > 원본(`~/aiglass/data/raw`)은 읽기 전용. 생성물 `data/`·`runs/` 에는 제3자 기기 토큰이 들어 있어 **gitignore** 이며 커밋하지 않는다.
 > 보고·문서에는 집계만 적는다. 탐지 대상은 연구실 소유 GLASSES-X01ULTRA 1대뿐이다.
