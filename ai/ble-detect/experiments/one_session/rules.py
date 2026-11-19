@@ -17,7 +17,7 @@ from bledetect.alert import AlertParams
 
 from .pairs import alerts, sid_file
 
-DS = (1.5, 2.0, 2.5, 3.0, 3.5, 4.5, 5.5)
+DS = (1.0, 1.3, 1.5, 1.7, 2.0, 2.5, 3.0, 4.5)
 
 
 def logit(p):
@@ -60,7 +60,7 @@ def eval_rule(dump: pd.DataFrame, row: pd.Series, rule: dict) -> dict:
     for kind in ("full", "trial"):
         d = dump[dump["kind"] == kind]
         s = d["raw"].to_numpy(np.float64).copy()
-        ok = d["ok_shape"].to_numpy() & d["ok_ev"].to_numpy()
+        ok = d["ok_shape"].to_numpy() & (d["ok_ev"].to_numpy() if rule.get("ev", True) else True)
         r = rule.get("rssi", "abs")
         if r == "abs":
             ok &= d["ok_rssi"].to_numpy()
@@ -71,13 +71,25 @@ def eval_rule(dump: pd.DataFrame, row: pd.Series, rule: dict) -> dict:
             ok &= d["ok_rssi"].to_numpy() | (d["rssi_rank"].to_numpy(np.float64) >= float(r[9:]))
         elif r.startswith("rank"):
             ok &= d["rssi_rank"].to_numpy(np.float64) >= float(rule["rssi"][4:])
+        if "strong" in rule:
+            # 비대칭 근거(H13): 한 사건(간격 없음) 창은 방 안 RSSI 순위 ≥ r 또는 수신기 ≥ m 대가 동시에 받았을 때만 즉시,
+            # 아니면 두 번째 광고 사건(주기 확인 — 외형 범위가 주기 일치·짧은 간격을 검사)을 기다린다.
+            r_, m_ = rule["strong"]
+            one = d["pm_n"].to_numpy(np.float64) < 1
+            nrx = d["n_receivers_seen"].to_numpy(np.float64)
+            strong = (d["rssi_rank"].to_numpy(np.float64) >= r_) | (
+                (nrx / row["n_rx"] >= m_) if m_ < 1 else (nrx >= m_))
+            if rule.get("strong_abs"):
+                strong |= d["ok_rssi"].to_numpy()
+            ok &= ~one | strong
         s = s * ok
         thr = max(row["thr"], rule.get("thr_min", 0.0))
         if rule["alert"] == "hybrid":
             # 한 창이 매우 확실하면(≥ thr_hi) 바로, 아니면 2/3
             hi = s >= rule["thr_hi"]
             e1 = alerts(d, np.where(hi, 1.0, 0.0), 0.5, AlertParams(k=1, n=1))
-            e2 = alerts(d, s, thr, AlertParams(k=2, n=3))
+            k2, n2 = rule.get("kn2", (2, 3))
+            e2 = alerts(d, s, thr, AlertParams(k=k2, n=n2))
             ev = pd.concat([e1, e2], ignore_index=True)
             first = ev.groupby("src_key")["start_ms"].min() if len(ev) else pd.Series(dtype=float)
             # 사건 수: 같은 토큰 두 규칙 사건은 10 s 안이면 하나로 본다(근사: 토큰별 시작 시각 10 s 묶음)
@@ -119,9 +131,9 @@ def summarize(res: list[dict], pairs: pd.DataFrame) -> dict:
     o["lat_p90"] = float(np.percentile(lat, 90))
     # 쌍별
     pr = [r["det"] / (r["det"] + r["fa"]) if (r["det"] + r["fa"]) else 0.0 for r in res]
-    r5 = [float(np.mean(np.where(np.isnan(r["lat"]), np.inf, r["lat"]) + 2.5 <= 5)) for r in res]
+    r5 = [float(np.mean(np.where(np.isnan(r["lat"]), np.inf, r["lat"]) + 1.7 <= 5)) for r in res]
     o["P_pair_med"], o["P_pair_min"] = float(np.median(pr)), float(np.min(pr))
-    o["R5@2.5_pair_med"], o["R5@2.5_pair_min"] = float(np.median(r5)), float(np.min(r5))
+    o["R5@1.7_pair_med"], o["R5@1.7_pair_min"] = float(np.median(r5)), float(np.min(r5))
     return o
 
 
@@ -149,6 +161,19 @@ RULES.update({f"V6_shift{x}": {"alert": "kofn", "kn": (1, 1), "rssi": f"shift{x}
 RULES.update({f"V7_absorrank{r}": {"alert": "kofn", "kn": (1, 1), "rssi": f"absorrank{r}"} for r in (0.9, 0.95)})
 RULES.update({f"V8_hybrid{t}": {"alert": "hybrid", "thr_hi": t} for t in (0.99, 0.999)})
 RULES.update({f"V9_rank0.9_hybrid{t}": {"alert": "hybrid", "thr_hi": t, "rssi": "rank0.9"} for t in (0.99, 0.999)})
+# R9: 비대칭 — 매우 확실하면 즉시, 아니면 연속 2 창(다음 광고까지만 기다림)
+RULES.update({f"V10_{r}_hyb22_{t}": {"alert": "hybrid", "thr_hi": t, "kn2": (2, 2), "rssi": r}
+              for r in ("abs", "absorrank0.9", "rank0.8") for t in (0.99, 0.999, 0.9999)})
+RULES.update({f"V12_noev_{r}_thr{t}": {"alert": "kofn", "kn": (1, 1), "rssi": r, "thr_min": t, "ev": False}
+              for r in ("abs", "absorrank0.9", "absorrank0.8", "rank0.9", "none") for t in (0.5, 0.9, 0.99)})
+RULES.update({f"V13_r{r}_m{m}_thr{t}": {"alert": "kofn", "kn": (1, 1), "rssi": "none", "thr_min": t, "ev": False,
+                                         "strong": (r, m)}
+              for r in (0.8, 0.9, 0.95) for m in (2, 3, 9) for t in (0.5, 0.9, 0.99)})
+RULES.update({f"V14_r{r}_m{m}_abs{int(sa)}_thr{t}": {"alert": "kofn", "kn": (1, 1), "rssi": "none", "thr_min": t,
+                                                     "ev": False, "strong": (r, m), "strong_abs": sa}
+              for r in (0.9, 0.93, 0.95) for m in (3, 0.5, 0.75) for sa in (False, True) for t in (0.7, 0.9)})
+RULES.update({f"V11_{r}_thr{t}": {"alert": "kofn", "kn": (1, 1), "rssi": r, "thr_min": t}
+              for r in ("absorrank0.9", "rank0.8", "none") for t in (0.9, 0.99, 0.999)})
 
 
 def main():
@@ -160,6 +185,8 @@ def main():
     root = Path("runs/oneshot") / a.tag
     pairs = pd.read_csv(root / "pairs.csv")
     lo = {t: a_rssi_lo(t) for t in pairs["train"].unique()}
+    from .pairs import n_rx
+    pairs["n_rx"] = pairs["eval"].map(n_rx)
     pairs["rssi_lo"] = pairs["train"].map(lo)
     dumps = {}
     for _, row in pairs.iterrows():

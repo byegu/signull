@@ -51,6 +51,11 @@ FEATURE_SETS = {
     "inv_pm_rssi": CONTENT + CATS + PER + PM + RSSI + ["rssi_rank"],
     "all_pm": list(NUMERIC_COMMON) + CATS + RSSI + ["rssi_rank"] + PER + PM,
     "inv_pm_norank": CONTENT + CATS + PER + PM,
+    # 사전 학습용(방 의존이 적은 상대 특징만): R9
+    "pre_a": CONTENT + CATS + PER + PM + ["rssi_rank", "rx_frac"],
+    "pre_b": CONTENT + CATS + PER + PM + ["rssi_rank", "rx_frac", "time_since_last_obs_ms", "n_obs_max_rx",
+                                          "obs_gap_min_ms"],
+    "pre_c": CONTENT + CATS + PER + PM + ["time_since_last_obs_ms", "n_obs_max_rx", "obs_gap_min_ms"],
 }
 LGB_PARAMS = dict(objective="binary", learning_rate=0.05, num_leaves=15, min_data_in_leaf=20, feature_fraction=0.8,
                   bagging_fraction=0.8, bagging_freq=1, lambda_l2=1.0, max_bin=255, verbose=-1, seed=20261119,
@@ -74,8 +79,20 @@ def date_of(sid: str) -> str:
     return f"{stem[:4]}-{stem[4:6]}-{stem[6:8]}"
 
 
+_NRX: dict = {}
+
+
+def n_rx(sid: str) -> int:
+    """설치된 수신기 수(세션 기록에 나온 수신기 수 — 운영에서는 고사실 설정의 센서 수)."""
+    if not _NRX:
+        _NRX.update({d["session_id"]: d["n_receivers"] for d in sessions()})
+    return int(_NRX[sid])
+
+
 def load_feat(sid: str) -> pd.DataFrame:
-    return pd.read_parquet(DDIR / "feat" / sid_file(sid))
+    t = pd.read_parquet(DDIR / "feat" / sid_file(sid))
+    t["rx_frac"] = (t["n_receivers_seen"] / n_rx(sid)).astype(np.float32)
+    return t
 
 
 def load_gaps(sid: str) -> dict:
@@ -91,7 +108,9 @@ def load_trials(sid: str) -> tuple[pd.DataFrame, dict]:
         return pd.DataFrame(), {}
     stem = DDIR / "trials" / Path(sid_file(sid)).stem
     mp = Path(str(stem) + ".mgaps.parquet")
-    return pd.read_parquet(p), {"rx": pd.read_parquet(str(stem) + ".gaps.parquet"),
+    t = pd.read_parquet(p)
+    t["rx_frac"] = (t["n_receivers_seen"] / n_rx(sid)).astype(np.float32)
+    return t, {"rx": pd.read_parquet(str(stem) + ".gaps.parquet"),
                                 "m": pd.read_parquet(mp) if mp.exists() else None}
 
 
@@ -152,14 +171,41 @@ def sample_train(tab: pd.DataFrame, seed: int) -> pd.DataFrame:
     return pd.concat([pos, neg.drop(columns="_r")], ignore_index=True)
 
 
-def fit(train: pd.DataFrame, feats: list[str], vocab: dict):
+def fit(train: pd.DataFrame, feats: list[str], vocab: dict, extra: pd.DataFrame | None = None, w_a: float = 1.0):
+    """train(A) 와 선택적 extra(사전 학습 표본)를 합쳐 학습. A 창에는 가중치 w_a."""
     import lightgbm as lgb
+    w = np.full(len(train), w_a)
+    if extra is not None and len(extra):
+        cols = [c for c in feats] + ["y"]
+        train = pd.concat([train[cols], extra[cols]], ignore_index=True)
+        w = np.concatenate([w, np.ones(len(extra))])
     X = encode(train, feats, vocab)
     y = train["y"].to_numpy()
     npos, nneg = int(y.sum()), int(len(y) - y.sum())
     params = dict(LGB_PARAMS, scale_pos_weight=float(np.sqrt(nneg / max(npos, 1))))
-    ds = lgb.Dataset(X, y, categorical_feature=[c for c in feats if c in CATS], free_raw_data=False)
+    ds = lgb.Dataset(X, y, weight=w, categorical_feature=[c for c in feats if c in CATS], free_raw_data=False)
     return lgb.train(params, ds, N_ROUNDS)
+
+
+PRE_DIR = DDIR / "presample"
+
+
+def pre_sample(sid: str) -> pd.DataFrame:
+    """사전 학습용 세션 표본(캐시): 그 세션 자신의 P* 로 주기 특징 + 안경 창 전부 + 시행 창 + OTHER 표본."""
+    p = PRE_DIR / sid_file(sid)
+    if p.exists():
+        return pd.read_parquet(p)
+    tab, gaps = load_feat(sid), load_gaps(sid)
+    ps = estimate_pstar(gaps, set(tab.loc[tab["y"] == 1, "src_key"]))
+    tab = add_period(tab, gaps, ps, PER + PM)
+    smp = sample_train(tab, zlib.crc32(sid.encode()))
+    tr, trg = load_trials(sid)
+    if len(tr):
+        tr = add_period(tr, trg, ps, PER + PM).drop(columns=[c for c in tr.columns if c.startswith("trial")])
+        smp = pd.concat([smp, tr[smp.columns.intersection(tr.columns)]], ignore_index=True)
+    PRE_DIR.mkdir(parents=True, exist_ok=True)
+    smp.to_parquet(p, index=False)
+    return smp
 
 
 def max_alert_score(tab: pd.DataFrame, score: np.ndarray, k: int, n: int) -> pd.Series:
@@ -193,13 +239,14 @@ def _folds(tab: pd.DataFrame, folds: int) -> np.ndarray:
     return fold
 
 
-def oof_scores(train: pd.DataFrame, full: pd.DataFrame, feats: list[str], vocab: dict, folds: int = 3) -> np.ndarray:
-    """A 안 교차 점수(A 의 모든 창): 겹 f 모델은 겹 f 가 아닌 표본으로 학습하고 겹 f 의 모든 창을 채점한다."""
+def oof_scores(train: pd.DataFrame, full: pd.DataFrame, feats: list[str], vocab: dict, folds: int = 3,
+               extra: pd.DataFrame | None = None, w_a: float = 1.0) -> np.ndarray:
+    """A 안 교차 점수(A 의 모든 창): 겹 f 모델은 겹 f 가 아닌 표본(+ 사전 학습 표본)으로 학습하고 겹 f 의 모든 창을 채점한다."""
     ftr = _folds(train, folds)
     ffu = _folds(full, folds)
     sc = np.zeros(len(full))
     for f in range(folds):
-        bst = fit(train[ftr != f], feats, vocab)
+        bst = fit(train[ftr != f], feats, vocab, extra, w_a)
         m = ffu == f
         sc[m] = bst.predict(encode(full[m], feats, vocab), num_threads=2)
     return sc
@@ -255,8 +302,10 @@ class Calibrated:
     """세션 A 하나로 만든 탐지기(모델 + 어휘 + P* + 임계값 + 선택적 외형 범위 거르기)."""
 
     def __init__(self, sid: str, fset: str, k: int, n: int, margin: float, floor: float, augment: bool = True,
-                 gate: bool = False, gate_rssi: bool = False, evidence: bool = False):
+                 gate: bool = False, gate_rssi: bool = False, evidence: bool = False,
+                 pre_sids: tuple = (), held: str | None = None, w_a: float = 1.0):
         self.evidence = evidence
+        self.pre_sids, self.held, self.w_a = tuple(pre_sids), held, w_a
         self.sid, self.fset, self.k, self.n, self.augment = sid, fset, k, n, augment
         self.use_gate, self.gate_rssi, self.floor = gate, gate_rssi, floor
         t = time.time()
@@ -276,11 +325,13 @@ class Calibrated:
                     trA = add_period(trA, trgA, self.pstar, self.feats)
                 trA = trA.drop(columns=[c for c in trA.columns if c.startswith("trial")])
                 train = pd.concat([train, trA[train.columns.intersection(trA.columns)]], ignore_index=True)
+        extra = pd.concat([pre_sample(x) for x in self.pre_sids], ignore_index=True) if self.pre_sids else None
+        voc_src = train if extra is None else pd.concat([train[CATS], extra[CATS]], ignore_index=True)
         self.vocab = {}
         for c in CATS:
-            vc = train[c].astype(str).value_counts()
+            vc = voc_src[c].astype(str).value_counts()
             self.vocab[c] = sorted(x for x, v in vc.items() if v >= VOCAB_MIN and x not in (NA, UNK))
-        self.model = fit(train, self.feats, self.vocab)
+        self.model = fit(train, self.feats, self.vocab, extra, w_a)
         self.gate = {}
         if gate:
             full = tab if not augment or not len(trA) else pd.concat([tab, trA], ignore_index=True)
@@ -294,7 +345,8 @@ class Calibrated:
                 self.gate["rssi_max_rx"] = (float(np.nanquantile(v, 0.005)) - 3.0, 1e9)
             if evidence:
                 self.gate["_evidence_pstar"] = self.pstar
-        sc = oof_scores(train, tab, self.feats, self.vocab)
+        sc = oof_scores(train, tab, self.feats, self.vocab, extra=extra, w_a=w_a)
+        del extra
         if self.gate:
             tg = tab if needs_period(self.feats) else add_period(tab, gaps, self.pstar, PER + PM)
             sc = sc * apply_gate(tg, self.gate)
@@ -454,6 +506,8 @@ def _worker(args):
     for cal in cals:
         if cal.sid == b_sid or cal.sid not in allowed:
             continue
+        if cal.held is not None and cal.held != date_of(b_sid):
+            continue   # 사전 학습은 평가 세션 날짜(방)를 뺀 모델만 쓴다
         p = AlertParams(k=cal.k, n=cal.n)
         rows.append(eval_pair(cal, B, tabB, gapsB, trB, trgB, p, delay_ms, cache))
         if dump_dir:
@@ -466,8 +520,8 @@ def _worker(args):
 
 
 def _train(args):
-    sid, fset, k, n, margin, floor, augment, gate, gate_rssi, evidence = args
-    return Calibrated(sid, fset, k, n, margin, floor, augment, gate, gate_rssi, evidence)
+    sid, fset, k, n, margin, floor, augment, gate, gate_rssi, evidence, pre, held, w_a = args
+    return Calibrated(sid, fset, k, n, margin, floor, augment, gate, gate_rssi, evidence, pre, held, w_a)
 
 
 def main():
@@ -488,6 +542,8 @@ def main():
     ap.add_argument("--subset", choices=["all", "dev", "lock"], default="all",
                     help="split_20261119.json 의 묶음 안에서만 학습·평가 쌍을 만든다")
     ap.add_argument("--dump", action="store_true", help="쌍마다 규칙 탐색용 점수 덤프(runs/oneshot/<tag>/dump)")
+    ap.add_argument("--pretrain", action="store_true", help="평가 날짜를 뺀 개발 세션으로 사전 학습 + A 보정(R9)")
+    ap.add_argument("--w-a", type=float, default=1.0, help="사전 학습과 합칠 때 A 창 가중치")
     a = ap.parse_args()
     if a.floors is None:
         a.floors = str(a.floor)
@@ -501,10 +557,21 @@ def main():
         sids = [x for x in sids if x in keep]
     kn = [tuple(int(x) for x in s.split("/")) for s in a.kn.split(",")]
     trains = [x for x in sids if not a.trains or x in a.trains]
+    # 사전 학습(R9): 개발 세션 중 평가 세션 날짜(방)와 학습 세션 A 를 뺀 것만. 잠금 세션은 어떤 경우에도 쓰지 않는다.
+    if a.pretrain:
+        from .split import load as load_split
+        dev_all = load_split()["dev"]
+        helds = sorted({date_of(x) for x in sids})
+        with ProcessPoolExecutor(a.workers) as ex:
+            list(ex.map(pre_sample, dev_all))
+        pre_for = {(s, h): tuple(x for x in dev_all if date_of(x) != h and x != s) for s in trains for h in helds}
+    else:
+        helds = [None]
+        pre_for = {}
     jobs = [(s, f, k, n, a.margin, fl, not a.no_augment, gm.startswith("gate"), gm.startswith("gate_rssi"),
-             gm.endswith("_ev"))
+             gm.endswith("_ev"), pre_for.get((s, h), ()), h, a.w_a)
             for s in trains for f in a.fsets.split(",") for (k, n) in kn
-            for fl in [float(x) for x in a.floors.split(",")] for gm in a.gates.split(",")]
+            for fl in [float(x) for x in a.floors.split(",")] for gm in a.gates.split(",") for h in helds]
     t = time.time()
     with ProcessPoolExecutor(a.workers) as ex:
         cals = list(ex.map(_train, jobs))
@@ -512,7 +579,7 @@ def main():
     out = ROOT / a.tag
     out.mkdir(parents=True, exist_ok=True)
     pd.DataFrame([{"train": c.sid, "fset": c.fset, "k": c.k, "n": c.n, "thr": c.thr, "pstar_ms": c.pstar, "augment": c.augment,
-                   "gate": gate_name(c),
+                   "gate": gate_name(c), "held": c.held, "n_pre": len(c.pre_sids),
                    "a_glasses_max": c.a_glasses_max, "a_ok": c.a_ok, "fit_s": c.fit_s} for c in cals]
                  ).to_csv(out / "calibrations.csv", index=False)
     rows = []
