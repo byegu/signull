@@ -367,24 +367,39 @@ PYTHONPATH=. $PY -m experiments.one_session.bydate t5_final --fset inv_pm_norank
 PYTHONPATH=. $PY -m pytest tests     # 88 passed (one_session 6개 포함)
 ```
 
-## 7. 설계 메모 — 운영 탐지(lab-v2 경로)를 V7 방식으로 바꾸는 방법 (적용 안 함, 사용자 결정 대기)
+## 7. 운영 반영(2026-11-20 사용자 결정으로 구현 — 서버 배포는 별도)
 
-현재 경로: `glasspipe.detect.lgbm.LgbmBundleDetector` → `Featurizer.transform_at`(featurizer-1.0.0, 34 특징) → LightGBM →
-`pred_class`(점수 ≥ t_hi) → `glasspipe.track.TrackManager`(번들 alert.json 의 k/n, `bledetect.alert.AlertTracker`).
+구현 위치
+- `bledetect/period.py`: 수신기 내·합친 광고 사건 간격, 주기 일치, 방 안 RSSI 순위(실험 `extra.py` 는 이것을 다시 내보냄).
+- `bledetect/features.py` featurizer-1.1.0: 선택 특징 `period_pstar_ms`(주기 10 열), `rssi_rank`(use_rssi 필요), `n_rx_installed`(rx_frac).
+  하나도 켜지 않으면 1.0.0 그대로(출력·featurizer.json·번들 스키마 해시 불변). 주기 특징에는 관측 열 `t_rx_dev_ms` 가 필요하다.
+- `bledetect/oneshot.py`: 보정(`calibrate`)과 거르기(`apply_gate`, `gate_required_columns`) — 보정 도구와 운영 판정 층이 같은 함수를 쓴다.
+- `glasspipe/tools/calibrate_room.py`: 보정 녹화 1개 → 번들(model.txt, detector.json, featurizer.json, alert.json 1/1, gate.json, manifest).
+- `glasspipe/detect/lgbm.py`·`schema.py`: featurizer-1.1.0 허용, 선택 파일 gate.json(manifest 해시 검사, `gate_schema` 확인),
+  1.1.0 + gate.json 일 때만 특징기 RSSI 허용(모델 입력 RSSI 는 여전히 금지), 판정 층(점수 ≥ t_hi 그리고 gate 통과일 때만 GLASSES,
+  아니면 OTHER — raw_score 그대로), keep_ms + 1 s(주기 특징 여유), describe() 에 gate 요약, stats.gate_suppressed.
+- 계약: `DetectionResult`·이벤트·contract_version 변경 없음. 번들 manifest 에 `calibration`·`calibration_recording` 키를 더했다(로더는 읽지 않음).
+- 번들 선택은 기존 환경변수 하나(GLASSPIPE_DETECT_BUNDLE_ID/SHA256). 고사실별 선택은 미정.
 
-바꿀 곳(작은 순서대로)
-1. **경보 1/1 + 임계값**: 코드 변경 없이 번들 `alert.json` 의 k=1·n=1, `detector.json` t_hi 를 보정 세션 교차 점수 규칙으로 정한 값으로
-   다시 내보내기(`tools/export_bundle.py`). 이것만으로 lab-v2 R5@1.7 0.01 → 0.45(R9). 오경보는 늘어난다 — 2·3 과 함께 넣어야 한다.
-2. **특징기 버전업 featurizer-1.1.0**: `bledetect.features` 에 주기 특징(`experiments/one_session/extra.py` 의 `gap_events`·
-   `merged_gap_events`·`period_features`, P* 는 번들 값)과 `rssi_rank`, `rx_frac` 를 추가. 계산은 이미 인과·누적합이라
-   `transform_at`(버퍼 = 창 + cap) 경로에 그대로 들어간다. `schema.SUPPORTED_FEATURIZER_VERSIONS`·`feature_schema_sha256` 대상에
-   P* 포함. 오프라인 == 실시간 비트 일치 테스트(기존 `tests/common/test_features.py` 방식) 필수.
-3. **외형 범위 거르기·증거 규칙**: 번들에 `gate.json`(열별 [lo, hi], RSSI 하한, `evidence_pstar`) 추가하고, `LgbmBundleDetector._predict_frame`
-   에서 `pred_class` 를 정할 때 점수 × 거르기 통과로 판정(`detect/demo.py` 의 DemoBoost 처럼 결과만 다시 정하는 층으로 두면
-   기존 계약 `DetectionResult` 를 바꾸지 않는다). `raw_score` 는 모델 원점수 그대로 두고 거르기 결과는 별도 로그 카운터.
-4. **1세션 보정 도구**: `tools/calibrate_room.py`(가칭) — 새 방 보정 녹화 1개 → P*·gate·LightGBM·임계값 → 번들 디렉터리 +
-   manifest sha256. 방마다 번들이 달라지므로 운영 `.env` 의 번들 id 를 고사실별로 고르는 설정(현재는 하나)이 필요하다 — 미정 사항.
-5. 서버 지연(lateness·tick·게이트웨이 발행)은 자리 확정 세션 결정(MR !202)을 그대로 쓴다.
 
-주의: 목표 미달(잠금 P 0.846·R5@1.7 0.829) 상태라 적용하면 '빨라지지만 오경보가 시간당 약 1 건' 인 탐지가 된다. 적용 여부와
-오경보 예산은 사용자 결정 사항.
+### 실시간 재생 확인(끝에서 끝, 2026-11-20)
+- 방법: 자리 확정 세션의 `~/aiglass/results/EXP-020-wknn-map/one_session/rt_replay.py` 를 읽기 전용으로 재사용(묶음 스크립트·결과는
+  `ai/ble-detect/runs/oneshot/rt/`, 요약 `experiments/one_session/rt_sum.py`). 녹화를 실시간 속도로 MQTT(LIVE)에 흘려
+  분석기 프로세스 전체(이 브랜치 코드, MR !202 지연 설정 lateness 1 s · tick 0.25 s · 게이트웨이 발행 0.25 s · 마감 7 s) → 가짜 api.
+  시행마다 안경 토큰을 바꿔 새 트랙(cold). 녹화 2개 × 20 시행. 번들: lab-v2(기존 운영) vs 1세션 보정 V7 —
+  A(11-13 041433Z 평가)는 같은 배치 11-13 081412Z 로 보정, B(11-17 040041Z 평가)는 같은 배치 11-17 083540Z 로 보정.
+
+| 녹화 | 번들 | 탐지 | 첫 경보 중앙 / 최악 s | 첫 경보 ≤ 5 s | 경보 뒤 자리 확정 중앙 / 최악 s | 자리 확정 중앙 / 최악 s | 자리 정답 | 비시행 트랙(오경보) |
+|---|---|---|---|---|---|---|---|---|
+| A 11-13 | lab-v2 | 20/20 | 8.10 / 22.22 | 0/20 | 0.00 / 4.07 | 9.95 / 22.22 | 15/20 | 0 |
+| A 11-13 | **V7** | 20/20 | **3.14 / 5.33** | **18/20** | 5.99 / 7.44 | **8.82 / 10.98** | 14/20 | 0 |
+| B 11-17 | lab-v2 | 20/20 | 6.06 / 17.09 | 6/20 | 0.00 / 4.08 | 8.76 / 17.09 | 18/20 | 0 |
+| B 11-17 | **V7** | 20/20 | **3.28 / 6.12** | **16/20** | 3.50 / 6.07 | **8.37 / 10.38** | 17/20 | 0 |
+
+- 첫 경보가 lab-v2 대비 중앙 약 3–5 s 빨라지고 최악 17–22 s → 5–6 s. 자리 확정 최악도 17–22 s → 10–11 s.
+  lab-v2 는 경보가 늦어 그 시점에 자리가 이미 확정돼 있어 '경보 뒤 확정' 이 0 이었다.
+- 각 재생 약 20 분(녹화 2개 합 약 40 분)에서 시행 밖 트랙(오경보)은 두 번들 모두 0. 잠금 평가 오경보율(약 1.2 /h)로 보면
+  이 길이에서 0–1 건이 예상 범위라 오경보가 없다는 근거로 쓰지 않는다. 정밀도는 잠금 평가(R14) 값을 인용한다.
+- 분석기 추론 p50 약 245 ms / p95 약 290 ms(4 수신기, 상태 기록).
+
+남은 일: 서버 배포·번들 복사(사람), 실제 고사실 보정 녹화, §5.2 추가 실측.
