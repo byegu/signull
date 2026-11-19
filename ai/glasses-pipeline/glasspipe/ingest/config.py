@@ -2,7 +2,7 @@
 (GLASSPIPE_* 이름, I4 소유)가 이 객체를 만든다. 비밀값은 repr 에 남기지 않는다.
 
 주요 기본값: 계정 glasses-analyzer, client id signull-glasses-analyzer-{env}, clean start 켬(backlog 재생 없음),
-큐 2000 메시지(drop_oldest), 버퍼 120 s, lateness 1.5 s(S15P31B104-237: 3 s → 1.5 s, 탐지 학습 설정과 같음), max_lag 120 s(0 이면 끔 — 기록 재생 시험용),
+큐 2000 메시지(drop_oldest), 버퍼 120 s, lateness 1 s(S15P31B104-237·236: 3 s → 1 s, 센서 묶음 초과 지연 p99 1.05 s), max_lag 120 s(0 이면 끔 — 기록 재생 시험용),
 송신원/고사실 2000, 관측/송신원 10000, 전체 관측 500000.
 """
 from __future__ import annotations
@@ -31,7 +31,7 @@ class IngestConfig:
     session_expiry_s: int = 0
     queue_max: int = 2000
     buffer_s: float = 120.0
-    lateness_s: float = 1.5
+    lateness_s: float = 1.0
     max_lag_s: float = 120.0
     max_sources_per_room: int = 2000
     max_obs_per_source: int = 10_000

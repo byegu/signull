@@ -475,11 +475,11 @@ def test_glasspipe_config_deadline_env():
 
 
 def test_glasspipe_config_tick_and_lateness_defaults():
-    """S15P31B104-237 지연 단축: 루프 0.2 s(창 hop 1 s 와 별개), ingest lateness 1.5 s."""
+    """S15P31B104-237 지연 단축: 루프 0.25 s(창 hop 1 s 와 별개), ingest lateness 1 s."""
     from glasspipe.config import ConfigError, GlasspipeConfig
     base = {"GLASSPIPE_ENV": "dev"}
     c = GlasspipeConfig.from_env(base)
-    assert c.tick_s == 0.2 and c.ingest_config().lateness_s == 1.5
+    assert c.tick_s == 0.25 and c.ingest_config().lateness_s == 1.0
     assert GlasspipeConfig.from_env(dict(base, GLASSPIPE_TICK_S="1")).tick_s == 1.0
     assert GlasspipeConfig.from_env(dict(base, GLASSPIPE_LATENESS_S="3")).ingest_config().lateness_s == 3.0
     for bad in ("0", "2"):

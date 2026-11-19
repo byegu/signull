@@ -81,7 +81,7 @@ class GlasspipeConfig:
     max_obs_per_source: int | None = None
     max_total_obs: int | None = None
     # ---- 내부 잠정 기본값(env 아님)
-    tick_s: float = 0.2                   # 메인 루프 주기(창 hop 1 s 와 별개). 1 s → 0.2 s(S15P31B104-237)
+    tick_s: float = 0.25                  # 메인 루프 주기(창 hop 1 s 와 별개). 1 s → 0.25 s(S15P31B104-237·236 공통)
     detect_queue_max: int = 30
     track_ttl_ms: int = 900_000           # 트랙 만료 15 분(잠정, 00-decisions)
     detect_span_s: float = 60.0           # 탐지기 describe() 에 창 길이가 없을 때 넘길 관측 범위
@@ -342,7 +342,7 @@ class GlasspipeConfig:
             max_total_obs=num("GLASSPIPE_MAX_TOTAL_OBS", None, int),
             status_log_interval_s=num("GLASSPIPE_STATUS_LOG_S", 60.0, float),
             locate_deadline_s=deadline("GLASSPIPE_LOCATE_DEADLINE_S", 7.0),
-            tick_s=num("GLASSPIPE_TICK_S", 0.2, float),
+            tick_s=num("GLASSPIPE_TICK_S", 0.25, float),
             demo_mode=flag("GLASSPIPE_DEMO_MODE", False),
             demo_tokens=demo_tokens(),
             demo_threshold_raise=num("GLASSPIPE_DEMO_THRESHOLD_RAISE", 2.0, float),

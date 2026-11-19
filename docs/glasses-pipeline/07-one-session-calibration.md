@@ -1,7 +1,7 @@
 # 자리 확정 1회 세션 보정 — 마감 확정과 시행 전체 지도
 
 - 작성일: 2026-11-19, 관련 이슈: S15P31B104-237
-- 상태: **적용 결정(2026-11-19 사용자)** — 마감 확정 기본 8 s(`LocatorConfig.deadline_confirm_s`, `GLASSPIPE_LOCATE_DEADLINE_S`, 0·off 로 끔),
+- 상태: **적용 결정(2026-11-19 사용자)** — 마감 확정 기본 7 s(처음 8 s, 벽시계 15 s 맞추려 7 s 로 바꿈 — 8절)(`LocatorConfig.deadline_confirm_s`, `GLASSPIPE_LOCATE_DEADLINE_S`, 0·off 로 끔),
   1세션 새 지도 `lab-grid4-20261117-1s-083540`(τ30·α1·임계 0.95, 6절). 분석서버 반영은 develop 머지·배포 뒤(7절).
 - 근거는 모두 연구실 실험 데이터(착용자 1명, 4자리, C3 센서 4대, 설정 2개)입니다. 시험장 성능이나 운영 근거로 쓰지 않습니다.
 - 실험 기록: `~/aiglass/results/EXP-020-wknn-map/one_session/README.md`(가설·설정·결과·기각 이유, 스크립트·결과 JSON).
@@ -66,13 +66,13 @@
 | 12 | 0.80 / 0.82 | 0.65 / 0.65 | 0.793 / 0.838 | 0.02 / 0.04 | 0.65 / 0.68 | 0.35 / 0.32 | 0.64 / 0.70 | 0.90 / 0.95 | 9.5 / 15.0 s | 약 20 s |
 | 15·없음 | 0.57 / 0.60 | 0.40 / 0.40 | 0.594 / 0.650 | 0.34 / 0.31 | 1.00 | 0 | - | 0.91 / 0.94 | 6.3 / 14.8 s | 약 20 s |
 
-- 7~10 s 가 평탄(합산 0.79–0.84, 차이 ±2 %p 는 잡음 범위). 7 s 가 정확도는 같고 1 s 빠르지만 차이가 작아 결정대로 **8 s** 를 씁니다.
+- 7~10 s 가 평탄(합산 0.79–0.84, 차이 ±2 %p 는 잡음 범위). 7 s 가 정확도는 같고 1 s 빠르지만 차이가 작아 처음 결정은 **8 s** 였고, 벽시계 15 s 를 맞추려 8절에서 **7 s** 로 바꿨습니다.
 - 벽시계 15 s 를 최악 시행까지 지키려면 n ≤ 4(합산 0.73–0.75)로 정확도를 내줘야 합니다.
 - 다른 설정 지도(AB / BA)는 모든 n 에서 0.36–0.64 — 지도 재사용 불가.
 
 ## 6. 적용한 것 (S15P31B104-237)
 
-- 기본값: `LocatorConfig.deadline_confirm_s = 8.0`, `GLASSPIPE_LOCATE_DEADLINE_S` 비우면 8, `0`·`off`·`none` 이면 끔.
+- 기본값: `LocatorConfig.deadline_confirm_s = 7.0`, `GLASSPIPE_LOCATE_DEADLINE_S` 비우면 7(8절), `0`·`off`·`none` 이면 끔.
   `.env.example`·`infra/compose.server.yml`(값 전달)·`infra/glasses-analyzer/README.md` 반영. `/status` 의 `rooms.locators` 에 지도 ID·hmm·마감 초 표시.
 - 새 지도 `lab-grid4-20261117-1s-083540`(Git 미포함, 연구 PC `ai/glasses-pipeline/bundles/fpmap/`, 사본 `~/aiglass/results/EXP-020-wknn-map/one_session/deploy/`):
   - 학습 = 현재 연구실 시연 배치 `grid4_20261117_demo` 의 **가장 최근 1세션 `20261117T083540Z`**(20시행, 자리당 5), `--settle-s 0`.
@@ -96,10 +96,52 @@ python tools/build_fpmap.py --source aiglass --aiglass-root ~/aiglass --experime
 1. MR 리뷰·머지 → dev 배포(deploy.sh) 완료 확인.
 2. 백업: 서버 `/srv/signull/dev/.env` 의 `GLASSPIPE_FPMAP_ID`·`GLASSPIPE_FPMAP_MAP_FILE` 값과 `/srv/signull/dev/glasses/config/fpmap-map.json`(있으면)을 날짜 붙여 복사. 옛 지도 파일은 그대로 둡니다(불변).
 3. 지도 배치: `glasses-analyzer/README.md` 2) 번들 배치 절차로 `bundles/fpmap/lab-grid4-20261117-1s-083540.json`(644) 복사 → sha256 대조.
-4. `GLASSPIPE_FPMAP_ID`(또는 매핑 파일의 해당 roomId)를 새 ID 로. 마감은 기본 8 이라 `.env` 에 넣지 않아도 됩니다.
+4. `GLASSPIPE_FPMAP_ID`(또는 매핑 파일의 해당 roomId)를 새 ID 로. 마감은 기본 7 이라 `.env` 에 넣지 않아도 됩니다.
 5. 재시작: `COMPOSE_PROFILES=mqtt,glasses docker compose up -d --no-deps glasses-analyzer`.
-6. 확인: 로그 `started` 의 `config.locate_deadline_s=8.0`, `/status` 의 `rooms.locators.<세션>.fpmap_id`·`hmm.threshold=0.95`·`deadline_confirm_s=8.0`·`ready=true`.
+6. 확인: 로그 `started` 의 `config.locate_deadline_s=7.0`·`tick_s=0.2`, `/status` 의 `rooms.locators.<세션>.fpmap_id`·`hmm.threshold=0.95`·`deadline_confirm_s=7.0`·`ready=true`.
    고사실 문맥의 room·layout_version 이 지도(21·16)와 다르면 `UNAVAILABLE` 이 됩니다 — 서버 세션의 값을 먼저 확인합니다.
 7. 롤백: 2 의 백업 값으로 `GLASSPIPE_FPMAP_ID` 를 되돌리고(옛 지도 임계 0.8) 필요하면 `GLASSPIPE_LOCATE_DEADLINE_S=off` 후 5 를 다시.
 
 마감 확정은 S15P31B104-235 첫 확정 고정과 같이 켜는 것을 전제로 평가했습니다(평가 지표가 첫 확정 기준).
+
+## 8. 벽시계 지연 단축과 마감 규칙 재검토 (2026-11-19)
+
+목표: 실제 시간 기준 최악 시행도 15 s 안 자리 확정, 정확도 0.8 유지. 기기 찾기(S15P31B104-236)와 **같은 서버 설정**을 씁니다.
+실험 기록: `~/aiglass/results/EXP-020-wknn-map/one_session/README.md` 7절(반복 8–10).
+
+### 8.1 단계별 지연
+
+| 단계 | 기존 | 바꾼 값 | 줄어든 지연(평균/최악) | 부작용·확인 |
+|---|---|---|---|---|
+| 수신기 UDP 묶음 `NETBATCH`(펌웨어 `CONFIG_AIGLASS_NET_BATCH_MS`) | 1000 ms | **그대로**(추천 250 ms, USB 명령으로 변경 가능) | 추천 시 −0.4 / −0.75 s | 데이터그램 4배·핫스팟 부하·UDP 유실 미측정(G-27 은 1 s 기준 유실 0) → 실측(`make net-check`) 뒤 적용. 녹화 기준 정렬 대비 초과 지연 중앙 0.45 s·p99 1.05 s |
+| 게이트웨이 MQTT 발행 묶음 | 1 s | **0.25 s**(`infra/sensor-forwarder` GatewayPublisher). 연구실 `~/aiglass/tools/aiglass/mqtt_out.py BATCH_S` 도 0.25 권장(이 MR 밖) | −0.4 / −0.75 s | 메시지 4/s. QoS1 PUBACK 왕복이 0.25 s 를 넘으면 묶음이 커질 뿐 유실 없음 |
+| ingest lateness | 3 s | **1 s**(`GLASSPIPE_LATENESS_S`) | −2 / −2 s | 수신기 묶음 1 s 라 하한 약 1 s. 1 s 넘게 늦은 관측(약 1 %)은 그 탐지 창에서 빠짐, 위치는 다음 판정에 반영(정확도 차 없음, 반복 8) |
+| 분석기 루프 | 1 s | **0.25 s**(`GLASSPIPE_TICK_S`, 창 hop 1 s 와 분리) | −0.4 / −0.75 s | 빈 루프 CPU 무시 수준 |
+| 계산(탐지+위치) | 추론 p50 20 ms·p95 0.2–0.6 s(분석기 4개 동시), 위치 0.2 ms | 그대로 | — | — |
+| 사건 전송 | 즉시(대기 없음) | 그대로 | — | api→화면은 범위 밖 |
+
+- 실시간 재생으로 잰 창 끝 뒤 서버 지연(D): **기존 4.5–5.0 s(최대 6.0) → 1.7 s(최대 2.0)**. 기기 찾기 세션의 4.5 s 추정과 같은 정의이며,
+  이 값에는 수신기 UDP 묶음이 들어가지 않습니다(관측 시각이 수신기 수신 시각 기준). 광고 시작 기준 지연은 여기에 UDP 묶음 평균 0.45 s·최대 약 1.2 s 가 더해집니다.
+- 기기 찾기 R5(236 측정): D 1.5 s → 0.874, 2.0 s → 0.803 → 이 설정(D 약 1.7 s)에서 약 0.84. 기존(D 4.5 s)은 0.
+
+### 8.2 실시간 재생 결과(2쌍 × 20시행)와 1세션 40쌍 모형
+
+- 확정 벽시계 중앙(A / B): 기존 13.5 / 12.9 s → 새 설정 10.0 / 8.8 s, p90 16.0 / 11.1 s. 15 s 안 정답 기존 0.45 / 0.85 → 0.60 / 0.85, 첫 확정 정답 0.75 / 0.90(같음). 최악 16–25 s 시행은 모두 **탐지 경보가 늦게 켜진 경우**(경보 = 확정 시각) — 위치 규칙으로는 못 줄이며 236 쪽 과제.
+- 탐지 경보를 빼고 위치만 본 40쌍 모형(L1·P0.25·T0.25·n7): 15 s 안 정답 AA 0.796 / BB 0.815, 위치 확정 최악 12.6 / 14.3 s.
+  AA 의 15 s 초과 약 4 % 는 녹화 043538Z 의 상향 지연 사고(패킷 17–148 s 늦게 도착) 시행입니다.
+
+### 8.3 마감 확정 정답률(약 0.70–0.75) 개선 시도
+
+| 방향 | 결과(AA / BB) | 판정 |
+|---|---|---|
+| 근거 바꾸기(τ∞ 누적·평균 사후·계층 가우시안) | 마감 정답 0.68–0.73, 교차 선택이 설정마다 뒤집힘(0.823 / 0.777) | 기각 |
+| 마감 확정만 뒤 보정(다른 자리 사후 ≥ 0.9, 2판정 연속) | 15 s 표시 정답 +1.3 %p(0.809 / 0.828), 바뀜 2 %, 맞→틀 0 % | 후보 — 235 첫 확정 고정 위에서 구현(develop 은 이미 0.95 확정이 오면 자리를 바꿈) |
+| 상위 2자리 표시 | 마감 확정 top-2 정답 포함 0.95 / 0.88 | 제안만(화면·계약 변경 없음) |
+| 1·2위 차이로 일찍 확정, 마감 n 5–11 | 악화 또는 같음, n7 이 양쪽 최선권 | n7 유지 |
+
+마감 확정 정답이 낮은 건 4센서 정보 한계(같은 시각 argmax 정확도와 같은 수준)입니다. 센서 6대 실측이 가장 큰 개선 수단입니다.
+
+### 8.4 추천 조합(이 MR 기본값)
+
+lateness 1 s · 분석기 루프 0.25 s · 게이트웨이 발행 0.25 s · 마감 7 s · τ30·α1·임계 0.95 1세션 지도(settle 0).
+다음 단계: 수신기 `NETBATCH 250` 실측 뒤 lateness 0.5 s(D 약 1.2 s 예상, 실측 필요), 235 머지 뒤 마감 확정 보정 규칙, 6대 실측.

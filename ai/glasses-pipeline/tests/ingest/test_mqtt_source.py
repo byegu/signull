@@ -129,7 +129,7 @@ def test_config_defaults_and_validation():
     assert "synthetic-test-value" not in repr(c) and c.max_lag_ms is None
     assert c.mqtt_client_id == "signull-glasses-analyzer-dev" and c.mqtt_username == "glasses-analyzer"
     d = IngestConfig(env="prod")
-    assert d.buffer_ms == 120_000 and d.lateness_ms == 1_500 and d.max_lag_ms == 120_000 and d.queue_max == 2000
+    assert d.buffer_ms == 120_000 and d.lateness_ms == 1_000 and d.max_lag_ms == 120_000 and d.queue_max == 2000
     assert not hasattr(IngestConfig, "from_env")
     for bad in (dict(env=""), dict(env="Dev!"), dict(env="dev", queue_max=0), dict(env="dev", buffer_s=0)):
         with pytest.raises(ConfigError):
