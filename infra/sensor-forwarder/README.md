@@ -134,7 +134,7 @@ docker compose logs -f --since 10m api | grep -E 'Sensor heartbeat|Gateway crede
 
 **동작 (공통)**
 - 받은 데이터그램을 `make live` 기록과 같은 줄(`src` `dgram` 머리 정보 + `node` 메시지)로 바꿔 `<gw_boot_id>.jsonl` 에 덧붙인다. 첫 줄은 `src` `session`. 발행기를 시작할 때마다 새 파일.
-- 1초마다 아직 확인 안 된 줄을 최대 2000줄(900 KiB 이하)씩 `up` 으로 보낸다(QoS 1). `seq` 는 PUBACK 을 받은 뒤에만 오르고, 끊기면 다시 연결해 같은 묶음부터 다시 보낸다.
+- 0.25초마다(S15P31B104-237, 1 s → 0.25 s: 자리 확정 벽시계 지연 단축) 아직 확인 안 된 줄을 최대 2000줄(900 KiB 이하)씩 `up` 으로 보낸다(QoS 1). `seq` 는 PUBACK 을 받은 뒤에만 오르고, 끊기면 다시 연결해 같은 묶음부터 다시 보낸다.
 - `status` 토픽: 연결되면 retained `online`, 비정상 종료 시 브로커가 Will `offline`, 창을 닫으면 `offline` 을 보내고 끊는다.
 - 금지 키(`mac` `name` `ssid` `payload` 등, `Iot/tools/aiglass/schema.py`)나 MAC 형태 값이 든 줄은 기록·발행하지 않고 건수만 센다.
 - 브로커가 없거나 느려도 서버 상태 보고(heartbeat)는 그대로 간다(기록·발행은 별도 스레드·큐).

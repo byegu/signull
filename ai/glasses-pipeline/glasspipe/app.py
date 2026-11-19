@@ -480,7 +480,7 @@ class Engine:
 
     def _hop_ms(self) -> int:
         h = getattr(self.detector, "hop_ms", None)
-        return h if isinstance(h, int) and h > 0 else int(self.cfg.tick_s * 1000)
+        return h if isinstance(h, int) and h > 0 else 1000   # 창 hop 은 탐지기 값(없으면 1 s). 루프 주기 tick_s 와 별개
 
     # ------------------------------------------------------------ 수명
 
