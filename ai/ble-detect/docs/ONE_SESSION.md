@@ -256,6 +256,20 @@ LightGBM 고정 하이퍼파라미터(잎 15, 학습률 0.05, 200 라운드, see
 - 결론: 잠금 기준 가장 가까운 설정은 **1세션만 V7**(R8 모델). 목표까지 차이: P −0.054(0.846), R5@1.7 −0.071(0.829).
   D=1.3(수신기 `NETBATCH` 250 ms 가정)이면 R5 0.882 로 차이 −0.018.
 
+### R13. 자리 지문 우도 거르기(방향 4) — 개발 쌍에서 기각 (`fpgate.py`, `t6_dev_dump`)
+- 가설 H14: 보정 세션 A 의 안경 시행으로 좌석 지문(μ 자리×수신기, σ 수신기)을 만들면, 좌석 밖(복도·옆방)의 주변 기기는 첫 관측
+  RSSI 벡터가 어느 좌석과도 맞지 않는다. 특히 11-17 오후처럼 수신기 3 대 이상이 동시에 잡은 주변 기기 오경보를 가를 것이다.
+- 구현: `glasspipe.locate.hmm.fit_hmm` 을 import 만 해서 A 의 trial 좌석 라벨로 지문을 만들고(라벨 없는 세션은 자리 1 개),
+  창 점수 fp = 좌석 최댓값(관측당 평균 로그우도 −½((r − μ)/σ)²). 관측 1 건(수신기 1 대)이면 그 한 관측으로, A 에 없는 수신기
+  관측은 버리고, 쓸 관측이 없으면 통과. 수신기 집합 일치(fp_miss: 최적 좌석에서 μ ≥ −65 dBm 인데 못 본 수신기 비율)도 계산.
+- 한 쌍 확인(11-17 032615Z → 083540Z, 같은 배치): 후보 창 fp 중앙 OTHER −5.1 vs 안경 −0.5, fp_miss 0.68 vs 0.05 — 분리가 보였다.
+- 개발 240 쌍(RSSI 거르기·임계 조합 36 개): fp ≥ τ 를 더하면 P 는 0.83–0.87 로 거의 그대로이고 R5@1.7 은 0.57–0.72 로 떨어졌다
+  (V7 0.797). 같은 배치 개발 쌍 34 개만 봐도 V7(P 0.791, R5@1.7 0.853) 대비 fp 거르기는 P 0.81–0.87 · R5@1.7 0.69–0.77,
+  증거 규칙을 빼고 τ = −3 이면 R5@1.7 0.857 · P 0.739.
+- 원인: 광고 시작 직후 첫 관측은 대개 1–2 대(먼 수신기일 때도 많음)에서만 잡혀 안경 자신도 지문과 덜 맞고, 오경보 기기 상당수는
+  좌석 근처(같은 방)에 있어 지문과 맞는다. 다른 배치 쌍에서는 A 의 지문이 B 배치와 맞지 않아 재현율이 더 깎인다.
+- 판단: 기각. 개발에서 개선이 없어 잠금 후보로 올리지 않았다(잠금 수치는 R12 의 1세션 V7 이 그대로 최종).
+
 ## 3. 최종 방식과 판정 (2026-11-20 갱신, 잠금 132 쌍 기준)
 - **가장 가까운 설정: 1세션만 V7** — 그 방 1세션 A 로 P*, 외형 범위(내용·주기 일치·짧은 간격 없음), RSSI(A 하한 또는 방 안 순위 ≥ 0.9),
   LightGBM(inv_pm_norank, 시작 직후 예 보강), 임계값(A 교차 점수)을 정하고 1/1 경보 + 한 사건 증거 규칙.
@@ -265,7 +279,7 @@ LightGBM 고정 하이퍼파라미터(잎 15, 학습률 0.05, 200 라운드, see
 - 사용한 방향과 결과: ① 사전 학습(leave-one-date-out) — 개발에서 P 를 올렸으나 잠금에서 반대(R12), ② 방 상대 RSSI(순위·수신기 비율) —
   순위 ≥ 0.9 는 P 를 올리지만 R5 를 크게 깎음(R7·R11), ⑤ 비대칭 경보·순차 누적(CUSUM) — 경계 안에서 이동만(R7·R9a·R11),
   ⑥ 오경보 기기 분류 — 원인은 근처 맨 ADV_IND 기기의 '관측 1 건 첫 창'(R4·R11·R12). ③ 광고 내용 지문(제조사 데이터·길이·AD 유형)은
-  C3 수신기가 수집하지 않아(DETAIL 은 EXP-010 C5 만) 시도 불가. ④ 자리 지도 우도는 자리 확정 세션 범위(locate)와 맞물려 이번엔 하지 않음.
+  C3 수신기가 수집하지 않아(DETAIL 은 EXP-010 C5 만) 시도 불가. ④ 자리 지도 우도 — 개발에서 P 개선 없이 R5 하락으로 기각(R13).
 - 남은 차이를 메울 데이터(구체):
   1. **C3 수신기 DETAIL 필드 수집**(광고 길이·AD 유형·flags, 이름 AD 유무 — 이름 원문 없이): 첫 관측 1 건에서 '맨 ADV_IND' 근처 기기와
      안경을 가르는 유일한 남은 정보원. 펌웨어 변경 후 같은 연구실에서 15 분 × 3 세션이면 오프라인 재평가 가능.
@@ -336,3 +350,25 @@ PYTHONPATH=. $PY -m experiments.one_session.summarize t5_final --delay-s 1.7
 PYTHONPATH=. $PY -m experiments.one_session.bydate t5_final --fset inv_pm_norank --kn 1/1 --delay-s 1.7
 PYTHONPATH=. $PY -m pytest tests     # 88 passed (one_session 6개 포함)
 ```
+
+## 7. 설계 메모 — 운영 탐지(lab-v2 경로)를 V7 방식으로 바꾸는 방법 (적용 안 함, 사용자 결정 대기)
+
+현재 경로: `glasspipe.detect.lgbm.LgbmBundleDetector` → `Featurizer.transform_at`(featurizer-1.0.0, 34 특징) → LightGBM →
+`pred_class`(점수 ≥ t_hi) → `glasspipe.track.TrackManager`(번들 alert.json 의 k/n, `bledetect.alert.AlertTracker`).
+
+바꿀 곳(작은 순서대로)
+1. **경보 1/1 + 임계값**: 코드 변경 없이 번들 `alert.json` 의 k=1·n=1, `detector.json` t_hi 를 보정 세션 교차 점수 규칙으로 정한 값으로
+   다시 내보내기(`tools/export_bundle.py`). 이것만으로 lab-v2 R5@1.7 0.01 → 0.45(R9). 오경보는 늘어난다 — 2·3 과 함께 넣어야 한다.
+2. **특징기 버전업 featurizer-1.1.0**: `bledetect.features` 에 주기 특징(`experiments/one_session/extra.py` 의 `gap_events`·
+   `merged_gap_events`·`period_features`, P* 는 번들 값)과 `rssi_rank`, `rx_frac` 를 추가. 계산은 이미 인과·누적합이라
+   `transform_at`(버퍼 = 창 + cap) 경로에 그대로 들어간다. `schema.SUPPORTED_FEATURIZER_VERSIONS`·`feature_schema_sha256` 대상에
+   P* 포함. 오프라인 == 실시간 비트 일치 테스트(기존 `tests/common/test_features.py` 방식) 필수.
+3. **외형 범위 거르기·증거 규칙**: 번들에 `gate.json`(열별 [lo, hi], RSSI 하한, `evidence_pstar`) 추가하고, `LgbmBundleDetector._predict_frame`
+   에서 `pred_class` 를 정할 때 점수 × 거르기 통과로 판정(`detect/demo.py` 의 DemoBoost 처럼 결과만 다시 정하는 층으로 두면
+   기존 계약 `DetectionResult` 를 바꾸지 않는다). `raw_score` 는 모델 원점수 그대로 두고 거르기 결과는 별도 로그 카운터.
+4. **1세션 보정 도구**: `tools/calibrate_room.py`(가칭) — 새 방 보정 녹화 1개 → P*·gate·LightGBM·임계값 → 번들 디렉터리 +
+   manifest sha256. 방마다 번들이 달라지므로 운영 `.env` 의 번들 id 를 고사실별로 고르는 설정(현재는 하나)이 필요하다 — 미정 사항.
+5. 서버 지연(lateness·tick·게이트웨이 발행)은 자리 확정 세션 결정(MR !202)을 그대로 쓴다.
+
+주의: 목표 미달(잠금 P 0.846·R5@1.7 0.829) 상태라 적용하면 '빨라지지만 오경보가 시간당 약 1 건' 인 탐지가 된다. 적용 여부와
+오경보 예산은 사용자 결정 사항.

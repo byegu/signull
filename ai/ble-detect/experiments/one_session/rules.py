@@ -87,6 +87,16 @@ def eval_rule(dump: pd.DataFrame, row: pd.Series, rule: dict) -> dict:
                     sa = sa & (nrx >= rule["abs_nrx"])
                 strong |= sa
             ok &= ~one | strong
+        if "fp" in rule:
+            # R13 자리 지문 우도: 창 관측의 좌석 지문 적합도 fp ≥ τ (NaN = 근거 없음 → fp_nan 규칙)
+            fp = d["fp"].to_numpy(np.float64)
+            okfp = fp >= rule["fp"]
+            if rule.get("fp_nan", "pass") == "pass":
+                okfp |= np.isnan(fp)
+            if rule.get("fp_only_one"):
+                # 광고 사건이 하나뿐인(근거가 적은) 창에만 적용
+                okfp |= d["pm_n"].to_numpy(np.float64) >= 1
+            ok &= okfp
         s = s * ok
         thr = max(row["thr"], rule.get("thr_min", 0.0))
         if rule["alert"] == "hybrid":
@@ -182,6 +192,11 @@ RULES.update({f"V15_absrank{q}_thr{t}": {"alert": "kofn", "kn": (1, 1), "rssi": 
               for q in (0.6, 0.7, 0.8, 0.85) for t in (0.9, 0.97)})
 RULES.update({f"V15_absnrx2_thr{t}": {"alert": "kofn", "kn": (1, 1), "rssi": "none", "thr_min": t, "ev": False,
                                      "strong": (0.95, 3), "strong_abs": True, "abs_nrx": 2} for t in (0.9, 0.97)})
+# R13 자리 지문 우도 거르기 — RSSI 절대 하한 대신(none) 또는 함께(abs / absorrank)
+RULES.update({f"V16_{r}_fp{tau}_thr{t}": {"alert": "kofn", "kn": (1, 1), "rssi": r, "thr_min": t, "fp": tau}
+              for r in ("none", "abs", "absorrank0.9") for tau in (-1.5, -2.0, -3.0, -4.5) for t in (0.5, 0.9)})
+RULES.update({f"V17_{r}_fp{tau}_noev_thr{t}": {"alert": "kofn", "kn": (1, 1), "rssi": r, "thr_min": t, "fp": tau, "ev": False}
+              for r in ("none", "absorrank0.9") for tau in (-1.5, -2.0, -3.0) for t in (0.5, 0.9)})
 RULES.update({f"V11_{r}_thr{t}": {"alert": "kofn", "kn": (1, 1), "rssi": r, "thr_min": t}
               for r in ("absorrank0.9", "rank0.8", "none") for t in (0.9, 0.99, 0.999)})
 
@@ -191,9 +206,12 @@ def main():
     ap.add_argument("tag")
     ap.add_argument("--rules", default=",".join(RULES))
     ap.add_argument("--out", default=None)
+    ap.add_argument("--scope", choices=["all", "same_date", "cross_date"], default="all")
     a = ap.parse_args()
     root = Path("runs/oneshot") / a.tag
     pairs = pd.read_csv(root / "pairs.csv")
+    if a.scope != "all":
+        pairs = pairs[pairs["same_date"] == (a.scope == "same_date")].reset_index(drop=True)
     lo = {t: a_rssi_lo(t) for t in pairs["train"].unique()}
     from .pairs import n_rx
     pairs["n_rx"] = pairs["eval"].map(n_rx)
@@ -202,7 +220,11 @@ def main():
     for _, row in pairs.iterrows():
         name = (f"{sid_file(row['train'])[:-8]}__TO__{sid_file(row['eval'])[:-8]}__{row['fset']}_{row['gate']}_"
                 f"{row['k']}{row['n']}.parquet")
-        dumps[(row["train"], row["eval"])] = (pd.read_parquet(root / "dump" / name), row)
+        dd = pd.read_parquet(root / "dump" / name)
+        fpp = root / "dump_fp" / name
+        if fpp.exists():
+            dd = pd.concat([dd, pd.read_parquet(fpp)], axis=1)
+        dumps[(row["train"], row["eval"])] = (dd, row)
     rows = []
     for rn in a.rules.split(","):
         res = [eval_rule(d, r, RULES[rn]) for d, r in dumps.values()]
