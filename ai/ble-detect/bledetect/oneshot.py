@@ -172,25 +172,31 @@ ROOM_DEFAULT = {"k": 1, "horizon_ms": 30_000}
 
 
 class RoomThreshold:
-    """방 적응 임계(R17 H20, 라벨 없음·인과적): 창 (X, E) 는 거르기 뒤 점수가 E 직전 horizon 안(끝 ∈ [E − h, E))
+    """**기각(R18) — 운영 기본값에서 끔.** 수집 녹화에서는 안경이 기록 내내 광고해 그 점수가 방 통계를 지배하는 인공물 때문에
+    정밀도가 부풀려졌고, 안경을 통계에서 빼면 효과가 없었다. 아래는 그 설명을 위해 남긴 구현이다.
+
+    방 적응 임계(R17 H20, 라벨 없음·인과적): 창 (X, E) 는 거르기 뒤 점수가 E 직전 horizon 안(끝 ∈ [E − h, E))
     다른 토큰들의 거르기 뒤 점수 최댓값보다 **커야** 후보다. 그 방에서 '안경처럼 보이는' 주변 기기 수준을 따라 임계를 올린다.
 
-    실시간: 틱마다 `suppress(ends, src, gated)` 를 창 끝 순서대로 부르면 그 틱의 판정 뒤 이력을 넣는다.
-    오프라인 `room_max_before` 와 같은 값을 낸다(시험). 한계: 안경 두 대가 30 s 안에 함께 나타나면 점수가 낮은 쪽이 막힌다.
+    R18: 한 번 후보로 받아들인(경보 후보가 된) 토큰은 그 뒤 이력에서 뺀다 — 이미 의심 기기로 잡힌 기기(같은 안경이 주소를
+    바꿔 다시 나타난 경우, 다른 안경 등)가 새 후보를 막지 않게.
+    실시간: 틱마다 `suppress(end, src, gated, cand)` 를 창 끝 순서대로 부른다. 오프라인 `room_max_before` 와 같은 값(시험).
     """
 
     def __init__(self, horizon_ms: int = 30_000):
         from collections import deque
         self.h = int(horizon_ms)
         self.hist: deque = deque()   # (end, src, gated)
+        self.accepted: set = set()
 
-    def suppress(self, end: int, src: np.ndarray, gated: np.ndarray) -> np.ndarray:
-        """같은 창 끝 end 의 창들. 돌려주는 값 True = 방 임계에 막힘(gated ≤ 다른 토큰 최근 최댓값)."""
+    def suppress(self, end: int, src: np.ndarray, gated: np.ndarray, cand: np.ndarray | None = None) -> np.ndarray:
+        """같은 창 끝 end 의 창들. True = 방 임계에 막힘(gated ≤ 받아들이지 않은 다른 토큰의 최근 최댓값).
+        cand: 이 틱의 후보 여부(점수 ≥ t_hi 그리고 거르기 통과). 막히지 않은 후보 토큰은 '받아들임' 으로 표시한다."""
         while self.hist and self.hist[0][0] < end - self.h:
             self.hist.popleft()
         best: dict = {}
         for e, k, g in self.hist:
-            if e < end and g > best.get(k, -1.0):
+            if e < end and k not in self.accepted and g > best.get(k, -1.0):
                 best[k] = g
         out = np.zeros(len(src), bool)
         if best:
@@ -198,17 +204,26 @@ class RoomThreshold:
             for i, (k, g) in enumerate(zip(src, gated)):
                 m = top[0][1] if top[0][0] != k else (top[1][1] if len(top) > 1 else -1.0)
                 out[i] = g <= min(m, 0.999999)
+        if cand is not None:
+            for k, c, o in zip(src, cand, out):
+                if c and not o:
+                    self.accepted.add(str(k))
         for k, g in zip(src, gated):
-            self.hist.append((int(end), str(k), float(g)))
+            if str(k) not in self.accepted:
+                self.hist.append((int(end), str(k), float(g)))
         return out
 
 
 def room_max_before(ends_all: np.ndarray, src_all: np.ndarray, gated_all: np.ndarray, end: int, src: str,
-                    horizon_ms: int, exclude: set | None = None) -> float:
-    """오프라인: 끝 ∈ [end − h, end) 인 다른 토큰(자기·exclude 제외) 창의 거르기 뒤 점수 최댓값(없으면 −1)."""
+                    horizon_ms: int, exclude: set | None = None, accepted_at: dict | None = None) -> float:
+    """오프라인: 끝 ∈ [end − h, end) 인 다른 토큰(자기·exclude 제외, end 이전에 받아들여진 토큰 제외) 창의 거르기 뒤 점수 최댓값."""
     m = (ends_all >= end - horizon_ms) & (ends_all < end) & (src_all != src)
     if exclude:
         m &= ~np.isin(src_all, list(exclude))
+    if accepted_at:
+        gone = [k for k, t in accepted_at.items() if t < end]
+        if gone:
+            m &= ~np.isin(src_all, gone)
     return float(gated_all[m].max()) if m.any() else -1.0
 
 
@@ -293,11 +308,13 @@ def fit_gate(pos: pd.DataFrame, pstar: float) -> dict:
         if len(v):
             ranges[c] = [float(np.quantile(v, GATE_Q[0])) - GATE_PAD, float(np.quantile(v, GATE_Q[1])) + GATE_PAD]
     rssi = pos["rssi_max_rx"].to_numpy(np.float64)
-    # R17(V25): 운영 판정 = 외형 범위 + 방 안 RSSI 순위 ≥ 0.6 + 방 적응 임계(30 s). 절대 RSSI 하한은 임계값 고르기에만 쓴다.
+    # 운영 판정(V20, R16): 외형 범위 + (절대 RSSI 하한 또는 방 안 순위 ≥ 0.9) + 주소 바뀜 이어짐 거르기.
+    # 방 적응 임계(`room`)는 R18 에서 평가 인공물로 기각 — 코드만 남기고 기본은 끈다(None).
+    calib = float(np.nanquantile(rssi, 0.005)) - RSSI_MARGIN_DB
     return {"gate_schema": GATE_SCHEMA, "pstar_ms": pstar, "ranges": ranges,
-            "rssi": {"min_dbm": None, "or_rank_min": RANK_RUNTIME},
-            "calib_rssi_min_dbm": float(np.nanquantile(rssi, 0.005)) - RSSI_MARGIN_DB,
-            "evidence": None, "rotation": None, "room": dict(ROOM_DEFAULT)}
+            "rssi": {"min_dbm": calib, "or_rank_min": RANK_OR},
+            "calib_rssi_min_dbm": calib,
+            "evidence": None, "rotation": dict(ROTATION_DEFAULT), "room": None}
 
 
 def calibrate(cfg: dict, session_id: str, out_dir: Path, glasses_label: str | None = None) -> dict:

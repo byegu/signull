@@ -85,6 +85,7 @@ def eval_rule(dump: pd.DataFrame, row: pd.Series, rule: dict) -> dict:
     out = {}
     room = rule.get("room")
     full0 = gsf = None
+    accepted_full: dict = {}
     gk0 = set()
     for kind in ("full", "trial"):
         d = dump[dump["kind"] == kind]
@@ -155,11 +156,47 @@ def eval_rule(dump: pd.DataFrame, row: pd.Series, rule: dict) -> dict:
             # 방 적응 임계의 통계는 이 규칙과 같은 거르기를 거친 전체(실제) 창 점수로 만든다
             full0, gsf = d, s.copy()
             gk0 = set(d.loc[d["y"] == 1, "src_key"])
-        if room:
+        if room and rule.get("room_accept"):
+            # R18: 운영 RoomThreshold 와 같은 계산(받아들인 토큰은 그 뒤 이력에서 뺌). 전체 창은 창 끝 순서대로 처리하고,
+            # 시행 창은 전체 처리에서 받아들여진 시각(accepted_at)과 실제 안경 토큰 제외를 쓴다.
+            from bledetect.oneshot import room_max_before
+            hz = room[1]
+            cand = np.flatnonzero(s >= thr)
+            if len(cand):
+                fe = full0["window_end"].to_numpy().astype(np.int64)
+                fk = full0["src_key"].to_numpy().astype(str)
+                ends = d["window_end"].to_numpy().astype(np.int64)
+                srcs = d["src_key"].to_numpy().astype(str)
+                s = s.copy()
+                if kind == "full":
+                    acc = {}
+                    for e in np.unique(ends[cand]):
+                        idx = cand[ends[cand] == e]
+                        keep = []
+                        for i in idx:
+                            m = room_max_before(fe, fk, gsf, int(e), srcs[i], hz, accepted_at=acc)
+                            keep.append(s[i] > min(m, 0.999999))
+                        for i, kp in zip(idx, keep):
+                            if kp:
+                                acc.setdefault(srcs[i], int(e))
+                            else:
+                                s[i] = 0.0
+                    accepted_full = acc
+                else:
+                    for i in cand:
+                        m = room_max_before(fe, fk, gsf, int(ends[i]), srcs[i], hz, exclude=gk0,
+                                            accepted_at=accepted_full)
+                        if not s[i] > min(m, 0.999999):
+                            s[i] = 0.0
+            elif kind == "full":
+                accepted_full = {}
+        elif room:
             k_, hz, mg = room
             cand = np.flatnonzero(s >= thr)
             if len(cand):
-                excl = gk0 if kind == "trial" else set()
+                # room_noglass: 오경보 계산에서도 실제 안경 토큰을 방 통계에서 뺀다(안경이 없던 방을 흉내 — 수집 데이터는
+                # 안경이 기록 내내 광고해 그 높은 점수가 주변 기기를 막는 인공물이 생긴다, R18)
+                excl = gk0 if (kind == "trial" or rule.get("room_noglass")) else set()
                 rt = room_threshold(full0, gsf, d["window_end"].to_numpy()[cand], d["src_key"].to_numpy()[cand], k_, hz,
                                     excl)
                 s = s.copy()
@@ -283,6 +320,10 @@ RULES.update({f"V24_room{h}_{r}_t{t}": dict(_V20, room=(1, h * 1000, 0.0), rssi=
               for h in (120, 300) for r in ("absorrank0.9", "absorrank0.8", "rank0.7", "none") for t in (0.0, 0.9)})
 RULES.update({f"V25_room{h}_{r}_rot{int(ro)}": dict(_V20, room=(1, h * 1000, 0.0), rssi=r, rot=ro)
               for h in (30, 60, 120) for r in ("rank0.5", "rank0.6", "rank0.7", "absorrank0.7") for ro in (True, False)})
+RULES.update({f"V27_noglass_room{h}_{r}": dict(_V20, room=(1, h * 1000, 0.0), rssi=r, rot=False, room_noglass=True)
+              for h in (30, 300) for r in ("rank0.6", "absorrank0.9")})
+RULES.update({f"V26_room{h}_{r}": dict(_V20, room=(1, h * 1000, 0.0), rssi=r, rot=False, room_accept=True)
+              for h in (30, 60) for r in ("rank0.5", "rank0.6", "rank0.7")})
 RULES.update({f"V11_{r}_thr{t}": {"alert": "kofn", "kn": (1, 1), "rssi": r, "thr_min": t}
               for r in ("absorrank0.9", "rank0.8", "none") for t in (0.9, 0.99, 0.999)})
 
