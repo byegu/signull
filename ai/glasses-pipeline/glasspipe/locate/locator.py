@@ -11,6 +11,12 @@
    최근 horizon 안 관측 센서 수 < min_sensors → `HOLD(few_sensors)`;
    최고 사후 ≥ 임계 → `CONFIRMED`(argmax, 동률이면 맵 seats 앞쪽); 아니면 `HOLD(below_threshold)`.
    HOLD 에도 계산한 사후확률은 담는다(사건 seatCandidates 는 상태로 정해지므로 HOLD 는 []).
+4. 마감 확정(`deadline_confirm_s`, 기본 끔, S15P31B104-237): 3 에서 임계 미달이고 센서 조건을 만족하며 트랙 첫 관측
+   (`track.first_obs_ms`, 없으면 쓸 관측 중 가장 이른 것) 뒤 `deadline_confirm_s` 초가 지났으면
+   - 아직 확정한 적 없는 트랙 → 지금 사후 argmax 를 `CONFIRMED` 로 낸다(사후확률은 지금 값).
+   - 이미 확정한 트랙 → 마지막 확정 자리를 `CONFIRMED` 로 유지(사후확률은 그 확정 당시 값).
+   근거: 1세션 지도로는 초반 확신이 낮아도 시간이 지나면 argmax 가 대개 맞고, 미확정은 감독관에게 자리를 못 주므로
+   마감 시점에 가장 그럴듯한 자리를 확정한다(~/aiglass results/EXP-020-wknn-map/one_session). 확정 정밀도는 임계 확정보다 낮다.
 
 1~3 의 판정·확률은 원 구현(live_classify.Classifier.tick + decide_hmm, 지연 보류 W3 제외)과 같다.
 2(연결 추정)는 원 구현에 없는 01 문서 규칙이다. `clock_unaligned` 사유는 판정 규칙이 정해지지 않아 내지 않는다.
@@ -37,17 +43,21 @@ class LocatorConfig:
     - `gap_release_s`: 마지막 관측 뒤 이 시간을 넘게 끊기면 광고 멈춤으로 본다(01 §4.7·AlertTracker gap 30 s, 잠정).
     - `min_sensors`: None 이면 맵 값. 최소 센서 수는 팀 미정이라 설정으로 바꿀 수 있게 둔다.
     - `env`: "prod" 이면 `data_status != real` 맵을 거부(UNAVAILABLE).
+    - `deadline_confirm_s`: None 이면 끔. 트랙 첫 관측 뒤 이 시간까지 임계 미달이면 argmax 로 확정(모듈 설명 4).
     """
 
     gap_release_s: float = 30.0
     min_sensors: int | None = None
     env: str | None = None
+    deadline_confirm_s: float | None = None
 
     def __post_init__(self):
         if not (self.gap_release_s > 0):
             raise ValueError("gap_release_s 는 양수")
         if self.min_sensors is not None and (isinstance(self.min_sensors, bool) or self.min_sensors < 1):
             raise ValueError("min_sensors 는 1 이상")
+        if self.deadline_confirm_s is not None and not (self.deadline_confirm_s > 0):
+            raise ValueError("deadline_confirm_s 는 양수 또는 None")
 
 
 @dataclass
@@ -121,7 +131,8 @@ class HmmLocator:
                 "fpmap_sha256": fm.sha256 if fm else None, "n_seats": fm.n_seats if fm else None,
                 "sensors": list(fm.sensors) if fm else None,
                 "hmm": vars(fm.hmm) if fm else None, "min_sensors": self._min_sensors if fm else None,
-                "gap_release_s": self.config.gap_release_s, "tracks": len(self._states)}
+                "gap_release_s": self.config.gap_release_s, "deadline_confirm_s": self.config.deadline_confirm_s,
+                "tracks": len(self._states)}
 
     def forget(self, track_id: str) -> None:
         self._states.pop(track_id, None)
@@ -170,5 +181,14 @@ class HmmLocator:
         if float(q[i]) >= h.threshold:
             self._states[track.track_id] = _TrackState(seat_idx=i, posterior=post, confirmed_ms=t)
             return LocationResult(state=LocationState.CONFIRMED, seat=fm.seats[i], seat_posterior=post, **common)
+        dl = self.config.deadline_confirm_s
+        if dl is not None:
+            first = track.first_obs_ms if track.first_obs_ms is not None else min(o.t_obs_ms for o in rel)
+            if t - first >= dl * 1000.0:
+                if st is not None:
+                    return LocationResult(state=LocationState.CONFIRMED, seat=fm.seats[st.seat_idx],
+                                          seat_posterior=st.posterior, **common)
+                self._states[track.track_id] = _TrackState(seat_idx=i, posterior=post, confirmed_ms=t)
+                return LocationResult(state=LocationState.CONFIRMED, seat=fm.seats[i], seat_posterior=post, **common)
         return LocationResult(state=LocationState.HOLD, hold_reason=HoldReason.BELOW_THRESHOLD, seat_posterior=post,
                               **common)

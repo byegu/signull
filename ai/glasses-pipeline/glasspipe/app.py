@@ -183,7 +183,8 @@ def _default_locator(cfg: GlasspipeConfig, room: RoomContext) -> Locator:
     from .locate.locator import HmmLocator, LocatorConfig  # I3
 
     p = cfg.fpmap_path(room.fpmap_id)
-    return HmmLocator.load(p if p is not None and p.is_file() else None, room, config=LocatorConfig(env=cfg.env))
+    lc = LocatorConfig(env=cfg.env, deadline_confirm_s=cfg.locate_deadline_s)
+    return HmmLocator.load(p if p is not None and p.is_file() else None, room, config=lc)
 
 
 def _default_sink(cfg: GlasspipeConfig) -> EventSink:

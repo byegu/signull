@@ -99,6 +99,8 @@ class GlasspipeConfig:
     sink_unready_after_failures: int = 5
     shutdown_flush_s: float = 5.0
     status_log_interval_s: float = 60.0
+    # 자리 마감 확정(S15P31B104-237): 트랙 첫 관측 뒤 이 초까지 임계 미달이면 argmax 로 확정. None = 끔(기존 동작)
+    locate_deadline_s: float | None = None
     # ---- 시연 모드(S15P31B104-230). 로짓 단위, 잠정값
     demo_mode: bool = False
     demo_tokens: frozenset = field(default=frozenset(), repr=False)
@@ -140,6 +142,8 @@ class GlasspipeConfig:
             raise ConfigError("GLASSPIPE_CONTEXT_SOURCE=api 는 GLASSPIPE_API_BASE_URL 필요")
         if not self.status_log_interval_s >= 1:
             raise ConfigError("GLASSPIPE_STATUS_LOG_S ≥ 1")
+        if self.locate_deadline_s is not None and not self.locate_deadline_s > 0:
+            raise ConfigError("GLASSPIPE_LOCATE_DEADLINE_S > 0 (끄려면 비움)")
         if not self.context_poll_s > 0:
             raise ConfigError("GLASSPIPE_CONTEXT_POLL_S > 0")
         if self.demo_mode:
@@ -323,6 +327,7 @@ class GlasspipeConfig:
             max_obs_per_source=num("GLASSPIPE_MAX_OBS_PER_SOURCE", None, int),
             max_total_obs=num("GLASSPIPE_MAX_TOTAL_OBS", None, int),
             status_log_interval_s=num("GLASSPIPE_STATUS_LOG_S", 60.0, float),
+            locate_deadline_s=num("GLASSPIPE_LOCATE_DEADLINE_S", None, float),
             demo_mode=flag("GLASSPIPE_DEMO_MODE", False),
             demo_tokens=demo_tokens(),
             demo_threshold_raise=num("GLASSPIPE_DEMO_THRESHOLD_RAISE", 2.0, float),
