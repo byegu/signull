@@ -80,7 +80,12 @@ def eval_rule(dump: pd.DataFrame, row: pd.Series, rule: dict) -> dict:
             strong = (d["rssi_rank"].to_numpy(np.float64) >= r_) | (
                 (nrx / row["n_rx"] >= m_) if m_ < 1 else (nrx >= m_))
             if rule.get("strong_abs"):
-                strong |= d["ok_rssi"].to_numpy()
+                sa = d["ok_rssi"].to_numpy()
+                if "abs_rank" in rule:
+                    sa = sa & (d["rssi_rank"].to_numpy(np.float64) >= rule["abs_rank"])
+                if "abs_nrx" in rule:
+                    sa = sa & (nrx >= rule["abs_nrx"])
+                strong |= sa
             ok &= ~one | strong
         s = s * ok
         thr = max(row["thr"], rule.get("thr_min", 0.0))
@@ -172,6 +177,11 @@ RULES.update({f"V13_r{r}_m{m}_thr{t}": {"alert": "kofn", "kn": (1, 1), "rssi": "
 RULES.update({f"V14_r{r}_m{m}_abs{int(sa)}_thr{t}": {"alert": "kofn", "kn": (1, 1), "rssi": "none", "thr_min": t,
                                                      "ev": False, "strong": (r, m), "strong_abs": sa}
               for r in (0.9, 0.93, 0.95) for m in (3, 0.5, 0.75) for sa in (False, True) for t in (0.7, 0.9)})
+RULES.update({f"V15_absrank{q}_thr{t}": {"alert": "kofn", "kn": (1, 1), "rssi": "none", "thr_min": t, "ev": False,
+                                         "strong": (0.95, 3), "strong_abs": True, "abs_rank": q}
+              for q in (0.6, 0.7, 0.8, 0.85) for t in (0.9, 0.97)})
+RULES.update({f"V15_absnrx2_thr{t}": {"alert": "kofn", "kn": (1, 1), "rssi": "none", "thr_min": t, "ev": False,
+                                     "strong": (0.95, 3), "strong_abs": True, "abs_nrx": 2} for t in (0.9, 0.97)})
 RULES.update({f"V11_{r}_thr{t}": {"alert": "kofn", "kn": (1, 1), "rssi": r, "thr_min": t}
               for r in ("absorrank0.9", "rank0.8", "none") for t in (0.9, 0.99, 0.999)})
 
