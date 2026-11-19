@@ -1,0 +1,178 @@
+"""경보 규칙 탐색(재학습 없음): pairs.py --dump 덤프로 후보 점수·거르기·경보 규칙을 바꿔 R5·P 를 다시 계산한다.
+
+- 덤프에는 B 에서 (RSSI 를 뺀) 거르기 뒤 점수 ≥ 0.01 인 창이 있는 토큰의 모든 창과 모든 시행 창이 있다. 여기 없는 토큰은
+  어떤 규칙에서도(점수 ≥ 0.01 이 필요) 경보를 낼 수 없으므로 FA 계산이 정확하다(RSSI 를 끄는 규칙 포함).
+- 규칙 모수는 개발 쌍에서만 고른다(split_20261119.json). 쌍별 임계값 thr 은 A 에서 정한 값(pairs.csv)을 그대로 쓴다.
+"""
+from __future__ import annotations
+
+import argparse
+import itertools
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from bledetect.alert import AlertParams
+
+from .pairs import alerts, sid_file
+
+DS = (1.5, 2.0, 2.5, 3.0, 3.5, 4.5, 5.5)
+
+
+def logit(p):
+    p = np.clip(p, 1e-6, 1 - 1e-6)
+    return np.log(p / (1 - p))
+
+
+def cusum_first(d: pd.DataFrame, s: np.ndarray, c: float, h: float) -> pd.Series:
+    """토큰별 S_t = max(0, S_{t-1} + logit(s_t) − c), S ≥ h 인 첫 창 끝. 창 공백 > 30 s 면 S=0.
+    거르기 실패(s=0)는 logit 하한(−13.8)이라 S 가 사실상 0 으로 돌아간다."""
+    out = {}
+    order = np.lexsort((d["window_end"].to_numpy(), d["src_key"].to_numpy()))
+    src = d["src_key"].to_numpy()[order]
+    e = d["window_end"].to_numpy()[order]
+    z = logit(s[order]) - c
+    S, prev, last_e = 0.0, None, None
+    for i in range(len(src)):
+        if src[i] != prev:
+            S, prev, last_e = 0.0, src[i], None
+            done = False
+        if done:
+            continue
+        if last_e is not None and e[i] - last_e > 31_000:
+            S = 0.0
+        S = max(0.0, S + z[i])
+        last_e = e[i]
+        if S >= h:
+            out[src[i]] = e[i]
+            done = True
+    return pd.Series(out, dtype=float)
+
+
+def cusum_events(d, s, c, h) -> pd.Series:
+    """FA 용: 토큰별 첫 경보 하나만 센다(사건 수 = 경보 토큰 수 — 1/1 사건 병합과 비슷한 보수적 근사가 아님에 주의)."""
+    return cusum_first(d, s, c, h)
+
+
+def eval_rule(dump: pd.DataFrame, row: pd.Series, rule: dict) -> dict:
+    out = {}
+    for kind in ("full", "trial"):
+        d = dump[dump["kind"] == kind]
+        s = d["raw"].to_numpy(np.float64).copy()
+        ok = d["ok_shape"].to_numpy() & d["ok_ev"].to_numpy()
+        r = rule.get("rssi", "abs")
+        if r == "abs":
+            ok &= d["ok_rssi"].to_numpy()
+        elif r.startswith("shift"):
+            # A 하한을 x dB 낮춘다: A 하한 = 덤프에 없으므로 row["rssi_lo"](a_bounds 로 계산)
+            ok &= d["rssi_max_rx"].to_numpy(np.float64) >= row["rssi_lo"] - float(r[5:])
+        elif r.startswith("absorrank"):
+            ok &= d["ok_rssi"].to_numpy() | (d["rssi_rank"].to_numpy(np.float64) >= float(r[9:]))
+        elif r.startswith("rank"):
+            ok &= d["rssi_rank"].to_numpy(np.float64) >= float(rule["rssi"][4:])
+        s = s * ok
+        thr = max(row["thr"], rule.get("thr_min", 0.0))
+        if rule["alert"] == "hybrid":
+            # 한 창이 매우 확실하면(≥ thr_hi) 바로, 아니면 2/3
+            hi = s >= rule["thr_hi"]
+            e1 = alerts(d, np.where(hi, 1.0, 0.0), 0.5, AlertParams(k=1, n=1))
+            e2 = alerts(d, s, thr, AlertParams(k=2, n=3))
+            ev = pd.concat([e1, e2], ignore_index=True)
+            first = ev.groupby("src_key")["start_ms"].min() if len(ev) else pd.Series(dtype=float)
+            # 사건 수: 같은 토큰 두 규칙 사건은 10 s 안이면 하나로 본다(근사: 토큰별 시작 시각 10 s 묶음)
+            if len(ev):
+                ev = ev.sort_values(["src_key", "start_ms"])
+                newe = (ev["src_key"] != ev["src_key"].shift()) | (ev["start_ms"] - ev.groupby("src_key")["end_ms"].shift().fillna(-1e18) >= 10_000)
+                n_events = ev[newe.to_numpy()].groupby("src_key").size()
+            else:
+                n_events = pd.Series(dtype=float)
+        elif rule["alert"] == "kofn":
+            k, n = rule["kn"]
+            ev = alerts(d, s, thr, AlertParams(k=k, n=n))
+            first = ev.groupby("src_key")["start_ms"].min() if len(ev) else pd.Series(dtype=float)
+            n_events = ev.groupby("src_key").size() if len(ev) else pd.Series(dtype=float)
+        else:
+            first = cusum_first(d, s, rule["c"], rule["h"])
+            n_events = pd.Series(1, index=first.index)
+        if kind == "full":
+            gk = set(d.loc[d["y"] == 1, "src_key"])
+            out["det"] = int(any(k in first.index for k in gk))
+            out["fa"] = int(n_events[[k for k in n_events.index if k not in gk]].sum()) if len(n_events) else 0
+        else:
+            tri = d.groupby("src_key")["trial_start_ms"].first()
+            out["lat"] = ((first.reindex(tri.index).astype(float) - tri.astype(float)) / 1000.0).to_numpy(np.float64)
+    return out
+
+
+def summarize(res: list[dict], pairs: pd.DataFrame) -> dict:
+    det = sum(r["det"] for r in res)
+    fa = sum(r["fa"] for r in res)
+    lat = np.concatenate([r["lat"] for r in res])
+    lat = np.where(np.isnan(lat), np.inf, lat)
+    o = {"pairs": len(res), "P": det / max(det + fa, 1), "FA_h": fa / pairs["hours"].sum(),
+         "det_frac": det / len(res)}
+    for D in DS:
+        o[f"R5@{D}"] = float(np.mean(lat + D <= 5.0))
+    f = lat[np.isfinite(lat)]
+    o["lat_p50"] = float(np.median(f)) if len(f) else np.nan
+    o["lat_p90"] = float(np.percentile(lat, 90))
+    # 쌍별
+    pr = [r["det"] / (r["det"] + r["fa"]) if (r["det"] + r["fa"]) else 0.0 for r in res]
+    r5 = [float(np.mean(np.where(np.isnan(r["lat"]), np.inf, r["lat"]) + 2.5 <= 5)) for r in res]
+    o["P_pair_med"], o["P_pair_min"] = float(np.median(pr)), float(np.min(pr))
+    o["R5@2.5_pair_med"], o["R5@2.5_pair_min"] = float(np.median(r5)), float(np.min(r5))
+    return o
+
+
+RULES = {
+    "V0_abs_1of1": {"alert": "kofn", "kn": (1, 1)},
+    "V1_norssi_1of1": {"alert": "kofn", "kn": (1, 1), "rssi": "none"},
+    **{f"V2_rank{r}_1of1": {"alert": "kofn", "kn": (1, 1), "rssi": f"rank{r}"} for r in (0.7, 0.8, 0.9, 0.95)},
+    **{f"V3_abs_thr{t}": {"alert": "kofn", "kn": (1, 1), "thr_min": t} for t in (0.9, 0.99, 0.999)},
+    **{f"V4_abs_cusum_c{c}_h{h}": {"alert": "cusum", "c": c, "h": h} for c, h in itertools.product((0.0, 2.0, 4.0), (2.0, 5.0, 8.0))},
+    "V5_abs_2of3": {"alert": "kofn", "kn": (2, 3)},
+}
+
+
+def a_rssi_lo(train: str) -> float:
+    """Calibrated 와 같은 규칙의 A RSSI 하한(0.5 % 분위 − 3 dB, 실제 + 시행 안경 창)."""
+    from .pairs import load_feat, load_trials
+    t = load_feat(train)
+    tr, _ = load_trials(train)
+    v = np.concatenate([t.loc[t["y"] == 1, "rssi_max_rx"].to_numpy(np.float64),
+                        tr["rssi_max_rx"].to_numpy(np.float64) if len(tr) else np.zeros(0)])
+    return float(np.nanquantile(v, 0.005)) - 3.0
+
+
+RULES.update({f"V6_shift{x}": {"alert": "kofn", "kn": (1, 1), "rssi": f"shift{x}"} for x in (3, 6, 9)})
+RULES.update({f"V7_absorrank{r}": {"alert": "kofn", "kn": (1, 1), "rssi": f"absorrank{r}"} for r in (0.9, 0.95)})
+RULES.update({f"V8_hybrid{t}": {"alert": "hybrid", "thr_hi": t} for t in (0.99, 0.999)})
+RULES.update({f"V9_rank0.9_hybrid{t}": {"alert": "hybrid", "thr_hi": t, "rssi": "rank0.9"} for t in (0.99, 0.999)})
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("tag")
+    ap.add_argument("--rules", default=",".join(RULES))
+    ap.add_argument("--out", default=None)
+    a = ap.parse_args()
+    root = Path("runs/oneshot") / a.tag
+    pairs = pd.read_csv(root / "pairs.csv")
+    lo = {t: a_rssi_lo(t) for t in pairs["train"].unique()}
+    pairs["rssi_lo"] = pairs["train"].map(lo)
+    dumps = {}
+    for _, row in pairs.iterrows():
+        name = (f"{sid_file(row['train'])[:-8]}__TO__{sid_file(row['eval'])[:-8]}__{row['fset']}_{row['gate']}_"
+                f"{row['k']}{row['n']}.parquet")
+        dumps[(row["train"], row["eval"])] = (pd.read_parquet(root / "dump" / name), row)
+    rows = []
+    for rn in a.rules.split(","):
+        res = [eval_rule(d, r, RULES[rn]) for d, r in dumps.values()]
+        rows.append({"rule": rn, **summarize(res, pairs)})
+        print({k: (round(v, 3) if isinstance(v, float) else v) for k, v in rows[-1].items()}, flush=True)
+        pd.DataFrame(rows).to_csv(a.out or root / "rules.csv", index=False)   # 규칙마다 저장(중단 대비)
+
+
+if __name__ == "__main__":
+    main()

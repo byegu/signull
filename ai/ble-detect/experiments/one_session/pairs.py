@@ -309,6 +309,16 @@ class Calibrated:
         self.fit_s = time.time() - t
 
     def score(self, tab: pd.DataFrame, gaps: dict, cache: dict | None = None) -> np.ndarray:
+        raw, parts, _ = self.parts(tab, gaps, cache)
+        if not self.gate:
+            return raw
+        ok = np.ones(len(raw), bool)
+        for v in parts.values():
+            ok &= v
+        return raw * ok
+
+    def parts(self, tab: pd.DataFrame, gaps: dict, cache: dict | None = None):
+        """(모델 원점수, 거르기 항목별 통과 여부 dict, 주기 특징을 붙인 표). 진단·덤프용."""
         if needs_period(self.feats):
             key = (id(tab), round(self.pstar, 1))
             if cache is not None and key in cache:
@@ -318,13 +328,19 @@ class Calibrated:
                 if cache is not None:
                     cache[key] = tab
         if len(tab) == 0:
-            return np.zeros(0)
+            return np.zeros(0), {}, tab
         if self.gate and not needs_period(self.feats):
             tab = add_period(tab, gaps, self.pstar, PER + PM)
-        sc = self.model.predict(encode(tab, self.feats, self.vocab), num_threads=2)
+        raw = self.model.predict(encode(tab, self.feats, self.vocab), num_threads=2)
+        parts = {}
         if self.gate:
-            sc = sc * apply_gate(tab, self.gate)
-        return sc
+            g = {k: v for k, v in self.gate.items() if not k.startswith("_") and k != "rssi_max_rx"}
+            parts["shape"] = apply_gate(tab, g)
+            if "rssi_max_rx" in self.gate:
+                parts["rssi"] = apply_gate(tab, {"rssi_max_rx": self.gate["rssi_max_rx"]})
+            if "_evidence_pstar" in self.gate:
+                parts["ev"] = apply_gate(tab, {"_evidence_pstar": self.gate["_evidence_pstar"]})
+        return raw, parts, tab
 
 
 def gate_name(c: "Calibrated") -> str:
@@ -355,6 +371,39 @@ def alerts(tab: pd.DataFrame, score: np.ndarray, thr: float, p: AlertParams) -> 
         return pd.DataFrame(columns=["src_key", "start_ms", "end_ms"])
     _, ev = run_alerts(d, p)
     return ev
+
+
+DUMP_COLS = ["n_obs_max_rx", "n_receivers_seen", "rssi_max_rx", "rssi_rank", "rssi_rx_spread_db",
+             "time_since_last_obs_ms", "pm_n", "per_n", "pm_match_frac", "pm_short_frac"]
+
+
+def dump_pair(cal: "Calibrated", tabB, gapsB, trB, trgB, cache, path: Path) -> None:
+    """규칙 탐색용 덤프: B 에서 거르기 뒤 점수 ≥ 0.01 인 창이 하나라도 있는 토큰의 모든 창 + 모든 시행 창."""
+    out = []
+    for kind, tab, gaps in (("full", tabB, gapsB), ("trial", trB, trgB)):
+        if not len(tab):
+            continue
+        raw, parts, tp = cal.parts(tab, gaps, cache)
+        d = pd.DataFrame({"src_key": tab["src_key"].to_numpy(), "window_end": tab["window_end"].to_numpy(),
+                          "y": tab["y"].to_numpy(), "raw": raw.astype(np.float32)})
+        for k, v in parts.items():
+            d["ok_" + k] = v
+        for c in DUMP_COLS:
+            if c in tp.columns:
+                d[c] = tp[c].to_numpy()
+        if kind == "trial":
+            d["trial_start_ms"] = tab["trial_start_ms"].to_numpy()
+        else:
+            ok = np.ones(len(d), bool)
+            for k in parts:
+                if k != "rssi":   # RSSI 거르기 대안을 덤프로 시험할 수 있게 RSSI 는 빼고 고른다
+                    ok &= d["ok_" + k].to_numpy()
+            keep = set(d.loc[(d["raw"] * ok >= 0.01) | (d["y"] == 1), "src_key"])
+            d = d[d["src_key"].isin(keep)]
+        d["kind"] = kind
+        out.append(d)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    pd.concat(out, ignore_index=True).to_parquet(path, index=False)
 
 
 def eval_pair(cal: Calibrated, B: dict, tabB, gapsB, trB, trgB, p: AlertParams, delay_ms: int,
@@ -391,7 +440,7 @@ def eval_pair(cal: Calibrated, B: dict, tabB, gapsB, trB, trgB, p: AlertParams, 
 
 
 def _worker(args):
-    b_sid, cals, kn_list, delay_ms, part_dir = args
+    b_sid, cals, kn_list, delay_ms, part_dir, dump_dir = args
     part = Path(part_dir) / sid_file(b_sid).replace(".parquet", ".csv")
     if part.exists():   # 중단 뒤 재실행: 이미 끝난 평가 세션은 건너뛴다(학습은 결정적이라 같은 결과)
         return pd.read_csv(part).to_dict("records")
@@ -401,11 +450,15 @@ def _worker(args):
     trB, trgB = load_trials(b_sid)
     rows = []
     cache: dict = {}
+    allowed = {c.sid for c in cals}
     for cal in cals:
-        if cal.sid == b_sid:
+        if cal.sid == b_sid or cal.sid not in allowed:
             continue
         p = AlertParams(k=cal.k, n=cal.n)
         rows.append(eval_pair(cal, B, tabB, gapsB, trB, trgB, p, delay_ms, cache))
+        if dump_dir:
+            name = f"{sid_file(cal.sid)[:-8]}__TO__{sid_file(b_sid)[:-8]}__{cal.fset}_{gate_name(cal)}_{cal.k}{cal.n}.parquet"
+            dump_pair(cal, tabB, gapsB, trB, trgB, cache, Path(dump_dir) / name)
     tmp = part.with_suffix(".tmp")
     pd.DataFrame(rows).to_csv(tmp, index=False)
     tmp.replace(part)
@@ -432,6 +485,9 @@ def main():
     ap.add_argument("--floors", default=None, help="임계값 하한 목록(쉼표). 없으면 --floor")
     ap.add_argument("--gates", default="none", help="none,gate,gate_rssi,gate_ev,gate_rssi_ev 중 쉼표 목록")
     ap.add_argument("--trains", nargs="*", help="학습 세션 부분집합(개발용). 평가는 항상 전체")
+    ap.add_argument("--subset", choices=["all", "dev", "lock"], default="all",
+                    help="split_20261119.json 의 묶음 안에서만 학습·평가 쌍을 만든다")
+    ap.add_argument("--dump", action="store_true", help="쌍마다 규칙 탐색용 점수 덤프(runs/oneshot/<tag>/dump)")
     a = ap.parse_args()
     if a.floors is None:
         a.floors = str(a.floor)
@@ -439,6 +495,10 @@ def main():
     sel = [d for d in infos if d["n_glasses_windows"] >= a.min_glasses_windows
            and (a.hw == "all" or not d["session_id"].startswith("EXP-010"))]
     sids = [d["session_id"] for d in sel]
+    if a.subset != "all":
+        from .split import load as load_split
+        keep = set(load_split()[a.subset])
+        sids = [x for x in sids if x in keep]
     kn = [tuple(int(x) for x in s.split("/")) for s in a.kn.split(",")]
     trains = [x for x in sids if not a.trains or x in a.trains]
     jobs = [(s, f, k, n, a.margin, fl, not a.no_augment, gm.startswith("gate"), gm.startswith("gate_rssi"),
@@ -460,7 +520,8 @@ def main():
     with ProcessPoolExecutor(a.workers) as ex:
         part_dir = out / "parts"
         part_dir.mkdir(exist_ok=True)
-        for r in ex.map(_worker, [(b, cals, kn, int(a.server_delay_s * 1000), str(part_dir)) for b in sids]):
+        for r in ex.map(_worker, [(b, cals, kn, int(a.server_delay_s * 1000), str(part_dir),
+                                       str(out / "dump") if a.dump else None) for b in sids]):
             rows.extend(r)
     df = pd.DataFrame(rows)
     df.to_csv(out / "pairs.csv", index=False)
