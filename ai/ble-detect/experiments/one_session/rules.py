@@ -87,6 +87,13 @@ def eval_rule(dump: pd.DataFrame, row: pd.Series, rule: dict) -> dict:
                     sa = sa & (nrx >= rule["abs_nrx"])
                 strong |= sa
             ok &= ~one | strong
+        if rule.get("rot"):
+            # R16 주소 바뀜 이어짐: 같은 서명의 앞 토큰이 막 사라진 새 토큰 창은 후보에서 뺀다
+            rp = d["rot_pred"].to_numpy(bool)
+            if rule.get("rot_age_ms") and "rot_age_ms" in d.columns:   # R16 최종 덤프는 5 s 제한이 이미 들어 있음
+                # 운영 버퍼(21 s) 안에서 계산할 수 있게 새 토큰 첫 관측 뒤 rot_age_ms 까지만 적용
+                rp = rp & (d["rot_age_ms"].to_numpy(np.float64) <= rule["rot_age_ms"])
+            ok &= ~rp
         if "fp" in rule:
             # R13 자리 지문 우도: 창 관측의 좌석 지문 적합도 fp ≥ τ (NaN = 근거 없음 → fp_nan 규칙)
             fp = d["fp"].to_numpy(np.float64)
@@ -197,6 +204,14 @@ RULES.update({f"V16_{r}_fp{tau}_thr{t}": {"alert": "kofn", "kn": (1, 1), "rssi":
               for r in ("none", "abs", "absorrank0.9") for tau in (-1.5, -2.0, -3.0, -4.5) for t in (0.5, 0.9)})
 RULES.update({f"V17_{r}_fp{tau}_noev_thr{t}": {"alert": "kofn", "kn": (1, 1), "rssi": r, "thr_min": t, "fp": tau, "ev": False}
               for r in ("none", "absorrank0.9") for tau in (-1.5, -2.0, -3.0) for t in (0.5, 0.9)})
+RULES.update({"V18_V7_rot": {"alert": "kofn", "kn": (1, 1), "rssi": "absorrank0.9", "rot": True},
+              "V18_none_rot": {"alert": "kofn", "kn": (1, 1), "rssi": "none", "rot": True},
+              "V18_abs_rot": {"alert": "kofn", "kn": (1, 1), "rssi": "abs", "rot": True},
+              "V18_V7_rot_noev": {"alert": "kofn", "kn": (1, 1), "rssi": "absorrank0.9", "rot": True, "ev": False}})
+RULES.update({f"V19_{r}_rot_noev_thr{t}": {"alert": "kofn", "kn": (1, 1), "rssi": r, "rot": True, "ev": False, "thr_min": t}
+              for r in ("absorrank0.8", "absorrank0.85", "absorrank0.9", "absorrank0.95", "abs") for t in (0.5, 0.8, 0.9)})
+RULES.update({f"V20_rot{a}_noev": {"alert": "kofn", "kn": (1, 1), "rssi": "absorrank0.9", "rot": True, "ev": False,
+                                    "rot_age_ms": a} for a in (5000, 10000)})
 RULES.update({f"V11_{r}_thr{t}": {"alert": "kofn", "kn": (1, 1), "rssi": r, "thr_min": t}
               for r in ("absorrank0.9", "rank0.8", "none") for t in (0.9, 0.99, 0.999)})
 
@@ -221,9 +236,10 @@ def main():
         name = (f"{sid_file(row['train'])[:-8]}__TO__{sid_file(row['eval'])[:-8]}__{row['fset']}_{row['gate']}_"
                 f"{row['k']}{row['n']}.parquet")
         dd = pd.read_parquet(root / "dump" / name)
-        fpp = root / "dump_fp" / name
-        if fpp.exists():
-            dd = pd.concat([dd, pd.read_parquet(fpp)], axis=1)
+        for side in ("dump_fp", "dump_rot"):
+            fpp = root / side / name
+            if fpp.exists():
+                dd = pd.concat([dd, pd.read_parquet(fpp)], axis=1)
         dumps[(row["train"], row["eval"])] = (dd, row)
     rows = []
     for rn in a.rules.split(","):

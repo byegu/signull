@@ -25,9 +25,12 @@ from bledetect.windows import load_session_obs, session_end_ms
 
 from . import extra
 
-CFG = load_config()
+import os
+
+_HOP = os.environ.get("ONESHOT_HOP_S")   # R16: 창 이동 간격 실험(기본 설정 1 s)
+CFG = load_config(overrides={"window": {"hop_s": float(_HOP), "bin_s": float(_HOP)}} if _HOP else None)
 DDIR = Path(CFG["paths"]["data_dir"])
-OUT = DDIR / "oneshot"
+OUT = DDIR / os.environ.get("ONESHOT_DIR", "oneshot")
 GLASSES_LABEL = CFG["ingest"]["glasses_label"]
 
 

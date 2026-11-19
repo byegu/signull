@@ -36,6 +36,10 @@ def main(sid: str, n_ticks: int = 120) -> int:
         eq = (a == b) | (np.isnan(a) & np.isnan(b))
         bad += int((~eq).sum())
         n += a.size
+        if (~eq).any():
+            ii, jj = np.nonzero(~eq)
+            for i, j in list(zip(ii, jj))[:5]:
+                print("  불일치", int(e), cols[j], "실시간", a[i, j], "오프라인", b[i, j])
     print("실시간 vs 오프라인 칸", n, "불일치", bad)
     from . import pairs as P
     tab = P.add_period(P.load_feat(sid), P.load_gaps(sid), 1005.0, P.PER + P.PM)

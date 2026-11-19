@@ -87,13 +87,20 @@ def test_period_columns_equal_direct_functions(syn):
                                   (off["tabular"]["n_receivers_seen"].to_numpy(np.float64) / 4).astype(np.float32))
 
 
-def test_merged_gap_uses_only_previous_observation():
-    """빠른 기기의 긴 묶음: 버퍼 시작을 잘라도 남은 간격 값이 같다(바로 앞 관측만 본다)."""
-    t = [0, 30, 60, 90, 400, 430, 1500]
-    df = pd.DataFrame({"src_key": "a", "t_aligned_ms": t})
-    full = merged_gap_events(df, 10_000)
-    cut = merged_gap_events(df[df["t_aligned_ms"] >= 60], 10_000)
-    assert list(full["g"]) == [310, 1070] and list(cut["g"]) == [310, 1070]
+def test_merged_gap_buffer_cut_consistent():
+    """빠른 기기의 긴 묶음(50 ms 안 관측 연쇄)이 섞여도, 버퍼 시작 c 이후 cap + 1 s 뒤의 간격은 잘라도 같다(R15 증명의 시험)."""
+    rng = np.random.default_rng(3)
+    cap = 2_000
+    for _ in range(200):
+        t = np.cumsum(rng.choice([5, 20, 45, 60, 300, 1005, 2500], size=80)).astype(np.int64)
+        df = pd.DataFrame({"src_key": "a", "t_aligned_ms": t})
+        full = merged_gap_events(df, cap)
+        c = int(rng.integers(0, int(t[-1])))
+        cut = merged_gap_events(df[df["t_aligned_ms"] > c], cap)
+        lim = c + cap + 1000
+        a = full[full["t"] > lim].reset_index(drop=True)
+        b = cut[cut["t"] > lim].reset_index(drop=True)
+        pd.testing.assert_frame_equal(a, b)
 
 
 def test_v11_requires_dev_clock_and_rssi_for_rank(syn):

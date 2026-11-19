@@ -25,6 +25,8 @@ import math
 from pathlib import Path
 from typing import Sequence
 
+import numpy as np
+
 from glasspipe.contract import (BUF_COLUMNS, SCORE_TYPE_LGBM, BundleValidationError, DetectionResult, NotReadyError,
                                 Observation, PredClass)
 
@@ -274,12 +276,24 @@ class LgbmBundleDetector:
         self.stats["windows"] += len(res)
         return res
 
-    def _apply_gate(self, preds, tab):
-        """판정 층: gate 를 통과하지 못한 GLASSES 창을 OTHER 로(점수·다른 판정은 그대로)."""
+    def _apply_gate(self, preds, tab, df=None, src=None, ends=None):
+        """판정 층: gate 를 통과하지 못한 GLASSES 창을 OTHER 로(점수·다른 판정은 그대로).
+
+        gate.json 에 `rotation` 이 있으면 주소 바뀜 이어짐(새 토큰이 같은 서명의 막 사라진 토큰을 잇는 경우)도 거른다 —
+        버퍼 관측(df)이 필요하다(`bledetect.oneshot.rotation_flags`, 오프라인 평가와 같은 함수).
+        """
         import dataclasses
-        from bledetect.oneshot import apply_gate
+        from bledetect.oneshot import apply_gate, rotation_flags
         from bledetect.schema import GLASSES, OTHER
         ok = apply_gate(tab, self._gate)
+        rot = self._gate.get("rotation")
+        if rot and df is not None:
+            cand = np.array([p.pred_class == GLASSES for p in preds], bool) & ok
+            if cand.any():
+                flags = np.zeros(len(preds), bool)
+                ci = np.flatnonzero(cand)
+                flags[ci] = rotation_flags(df, np.asarray(src)[ci], np.asarray(ends)[ci], rot)
+                ok &= ~flags
         out = []
         for p, g in zip(preds, ok):
             if p.pred_class == GLASSES and not g:
@@ -303,7 +317,7 @@ class LgbmBundleDetector:
         batch = WindowBatch(meta, out["tabular"], out["seq"], out["mask"], out["tsl"], out["pad"], f.seq_features)
         preds = self._det.predict(batch)
         if self._gate is not None:
-            preds = self._apply_gate(preds, out["tabular"])
+            preds = self._apply_gate(preds, out["tabular"], df, out["src_key"], out["window_end"])
         m = self._manifest
         res = []
         for i, p in enumerate(preds):

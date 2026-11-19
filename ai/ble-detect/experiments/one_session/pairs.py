@@ -31,8 +31,11 @@ from bledetect.schema import GLASSES, OTHER
 
 from . import extra
 
-CFG = load_config()
-DDIR = Path(CFG["paths"]["data_dir"]) / "oneshot"
+import os
+
+_HOP = os.environ.get("ONESHOT_HOP_S")
+CFG = load_config(overrides={"window": {"hop_s": float(_HOP), "bin_s": float(_HOP)}} if _HOP else None)
+DDIR = Path(CFG["paths"]["data_dir"]) / os.environ.get("ONESHOT_DIR", "oneshot")
 ROOT = Path(CFG["paths"]["runs_dir"]) / "oneshot"
 CATS = ["cat_company_id", "cat_service_uuid_set", "cat_pdu_type_last"]
 RSSI = ["rssi_mean_median_rx", "rssi_max_rx", "rssi_rx_spread_db"]
