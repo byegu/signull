@@ -106,8 +106,9 @@ cd /srv/signull/dev && docker compose kill -s HUP mosquitto   # ACL(acl.server)�
 3. 번들 내용: featurizer-1.1.0(광고 주기 P*·방 안 RSSI 순위·수신기 비율), LightGBM, `gate.json`(안경 외형 범위, RSSI 하한 또는
    방 안 순위 ≥ 0.9, 광고 사건 하나뿐인 창은 0.6·P* 조용함), `alert.json` **1/1**, t_hi = 보정 녹화 교차 점수.
    분석기는 1.1.0 번들을 `gate.json` 이 있을 때만 받습니다(특징기 RSSI 는 거르기 전용, 모델 입력 아님).
-4. 정확도(연구실 잠금 평가, `ai/ble-detect/docs/ONE_SESSION.md`): 경보 정밀도 약 0.83, 5 초 재현율(D = 1.7 s) 약 0.78,
-   오경보 약 1 건/h — 목표 0.9 미달 상태로 운영 채택(사용자 결정 2026-11-20).
+4. 정확도(연구실 잠금 평가, `ai/ble-detect/docs/ONE_SESSION.md` R16, V20): 경보 정밀도 0.846, 5 초 재현율(D = 1.7 s) 0.880,
+   오경보 약 1 건/h — 목표 0.9 미달 상태로 운영 채택(사용자 결정 2026-11-20). gate.json 의 `rotation`(주소 바뀜 이어짐 거르기)은
+   v8 번들부터 들어간다.
 
 연구 PC 에 만들어 둔 연구실 번들(Git 밖, `ai/glasses-pipeline/bundles/detect/`):
 
@@ -115,6 +116,8 @@ cd /srv/signull/dev && docker compose kill -s HUP mosquitto   # ACL(acl.server)�
 |---|---|---|---|
 | lab-v7-20261117-083540 | EXP-020 20261117T083540Z | 11-17 시연용 grid4(현재 연구실) | `43059042ead46aac2f5c17c93dc6b1484eb7153dbcdf9df7aa90879c4ad04bad` |
 | lab-v7-20261113-081412 | EXP-020 20261113T081412Z | 11-13 grid4(재생 비교용) | `331802ad638c88c2965e69ba3818444cf9f2017afe3e6ed516f2280e24437651` |
+| **lab-v8-20261117-083540** | EXP-020 20261117T083540Z | 11-17 시연용 grid4(현재 연구실, V20: 주소 바뀜 거르기) | `29f5f69bd8f61d702bd2106d2007a3ed2e0c6b8fe060bf87e47119057cfe38fb` |
+| lab-v8-20261113-081412 | EXP-020 20261113T081412Z | 11-13 grid4(재생 비교용, V20) | `1d6cb61cf2bd163b422d102c974358c3085239e03de6b190437a60774fc74b1c` |
 
 ```sh
 # 연구 PC → 서버 임시 경로로 복사한 뒤(scp 는 기존 접속 절차대로), 서버에서
