@@ -883,6 +883,10 @@ class Engine:
         for rsid, st in self._rooms.items():
             if st.locator is not None:
                 locs[rsid] = {"ready": st.locator.ready, "reason": st.locator.not_ready_reason}
+                desc = getattr(st.locator, "describe", None)
+                if callable(desc):   # 맵 ID·hmm 값·마감 확정 초 확인용(S15P31B104-237). 토큰·관측 내용 없음
+                    d = desc() or {}
+                    locs[rsid].update({k: d.get(k) for k in ("fpmap_id", "fpmap_sha256", "hmm", "deadline_confirm_s")})
         ready, rd = self.readiness()
         alive, hd = self.health()
         return {

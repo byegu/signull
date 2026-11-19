@@ -119,8 +119,11 @@ GLASSES_ANALYZER_MQTT_PASSWORD=<1)의 hex 값>
 #            GLASSPIPE_MQTT_CLEAN_START GLASSPIPE_MQTT_SESSION_EXPIRY_S
 # 지연·상한: GLASSPIPE_LATENESS_S GLASSPIPE_MAX_LAG_S(재생 입력은 0) GLASSPIPE_MAX_SOURCES_PER_ROOM
 #            GLASSPIPE_MAX_OBS_PER_SOURCE GLASSPIPE_MAX_TOTAL_OBS GLASSPIPE_STATUS_LOG_S(요약 로그 주기, 기본 60)
-# 자리 마감 확정: GLASSPIPE_LOCATE_DEADLINE_S(비우면 끔). 트랙 첫 관측 뒤 이 초까지 임계 미달이면 사후 최고 자리로 확정
-#            (1세션 지도 연구실 근거 8 s, S15P31B104-237 — 시험장 성능 아님)
+# 자리 마감 확정: GLASSPIPE_LOCATE_DEADLINE_S(비우면 8, 0·off 면 끔). 트랙 첫 관측 뒤 이 초까지 임계 미달이면 사후 최고
+#            자리로 확정. 1세션 지도(τ30·α1·임계 0.95)와 짝(S15P31B104-237, 연구실 근거 — 시험장 성능 아님)
+# 1세션 지도 반영(코드가 develop 에 머지·배포된 뒤): 2) 번들 배치처럼 fpmap/<id>.json 을 두고 GLASSPIPE_FPMAP_ID(또는 매핑 파일)를
+#            새 ID 로 바꾼 뒤 아래 "켜기"의 up -d. 옛 지도 파일은 지우지 않고 남겨 ID 만 되돌리면 롤백됩니다.
+#            /status 의 locator describe(fpmap_id·hmm·deadline_confirm_s)로 확인
 # 비밀 파일 변형: GLASSPIPE_MQTT_PASSWORD_FILE·GLASSPIPE_API_TOKEN_FILE=/config/<파일> (설정 시 위 비밀 대신 사용)
 ```
 

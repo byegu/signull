@@ -1,7 +1,8 @@
 # 자리 확정 1회 세션 보정 — 마감 확정과 시행 전체 지도
 
 - 작성일: 2026-11-19, 관련 이슈: S15P31B104-237
-- 상태: **마감 확정 구현(기본 끔)**, `build_fpmap --settle-s` 추가. 서버 지도·배포 `.env` 값은 바꾸지 않았습니다.
+- 상태: **적용 결정(2026-11-19 사용자)** — 마감 확정 기본 8 s(`LocatorConfig.deadline_confirm_s`, `GLASSPIPE_LOCATE_DEADLINE_S`, 0·off 로 끔),
+  1세션 새 지도 `lab-grid4-20261117-1s-083540`(τ30·α1·임계 0.95, 6절). 분석서버 반영은 develop 머지·배포 뒤(7절).
 - 근거는 모두 연구실 실험 데이터(착용자 1명, 4자리, C3 센서 4대, 설정 2개)입니다. 시험장 성능이나 운영 근거로 쓰지 않습니다.
 - 실험 기록: `~/aiglass/results/EXP-020-wknn-map/one_session/README.md`(가설·설정·결과·기각 이유, 스크립트·결과 JSON).
 
@@ -46,15 +47,59 @@
 - 센서 1대를 빼면 10 s 정확도가 8–12 %p 떨어집니다. 사용자 기준(0.8 미달 시 C3 6대)에 비추어 6대 실측을 권합니다.
 - 추가 실측 계획: 6대 배치 2세션(자리 순서 무작위화), 같은 배치 다른 날 1세션, 착용자 2명 이상, 다른 자리에서 걸어와 앉는 warm 시나리오, 서버 벽시계 지연 기록.
 
-## 5. 적용 방법(사용자 결정 후)
+## 5. 마감 n 초 비교 (같은 설정 AA / BB, τ30·α1·임계 0.95, 지도 = 학습 녹화 1개 settle 0)
+
+`~/aiglass/results/EXP-020-wknn-map/one_session/it7_deadline_sweep.py`. n = 8 은 서버 코드 재생(3절)과 숫자가 같습니다.
+벽시계 최대 = 데이터 시각 최대 + 5 s(lateness 3 s·tick·센서 묶음, 추정). n = 15·없음은 시행 시작 기준 15 s 안에 마감이 오지 않아 같습니다.
+
+| n | 15 s 정답 쌍 중앙 | 쌍 최저 | 합산 | 미확정 | 임계 확정 비중 | 마감 확정 비중 | 마감 확정 정답률 | 임계 확정 정답률 | 지연 중앙 / 최대 | 벽시계 최대 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 0 | 0.65 / 0.60 | 0.40 / 0.35 | 0.640 / 0.610 | 0 / 0.01 | 0.09 / 0.06 | 0.91 / 0.94 | 0.61 / 0.59 | 0.97 / 1.00 | 1.8 / 6.9 s | 약 12 s |
+| 2 | 0.75 / 0.70 | 0.45 / 0.55 | 0.715 / 0.708 | 0 / 0.01 | 0.21 / 0.15 | 0.79 / 0.85 | 0.64 / 0.67 | 0.99 / 0.98 | 3.2 / 7.7 s | 약 13 s |
+| 3 | 0.72 / 0.75 | 0.55 / 0.55 | 0.731 / 0.728 | 0 / 0.01 | 0.29 / 0.23 | 0.71 / 0.77 | 0.63 / 0.66 | 0.98 / 0.98 | 4.2 / 8.7 s | 약 14 s |
+| 4 | 0.75 / 0.75 | 0.65 / 0.55 | 0.753 / 0.730 | 0 / 0.01 | 0.33 / 0.31 | 0.67 / 0.69 | 0.65 / 0.64 | 0.96 / 0.95 | 5.0 / 9.7 s | 약 15 s |
+| 5 | 0.85 / 0.78 | 0.65 / 0.55 | 0.804 / 0.755 | 0 / 0.01 | 0.38 / 0.38 | 0.62 / 0.62 | 0.73 / 0.64 | 0.92 / 0.96 | 6.0 / 10.7 s | 약 16 s |
+| 6 | 0.80 / 0.82 | 0.65 / 0.60 | 0.790 / 0.802 | 0 / 0.01 | 0.42 / 0.43 | 0.58 / 0.57 | 0.69 / 0.69 | 0.92 / 0.96 | 6.9 / 11.7 s | 약 17 s |
+| 7 | 0.85 / 0.85 | 0.60 / 0.65 | 0.815 / 0.818 | 0 / 0.01 | 0.46 / 0.49 | 0.54 / 0.51 | 0.72 / 0.70 | 0.93 / 0.96 | 7.9 / 12.7 s | 약 18 s |
+| **8** | 0.82 / 0.82 | 0.65 / 0.70 | 0.804 / 0.815 | 0 / 0.01 | 0.50 / 0.53 | 0.50 / 0.47 | 0.68 / 0.69 | 0.93 / 0.95 | 8.7 / 13.7 s | 약 19 s |
+| 10 | 0.77 / 0.80 | 0.65 / 0.70 | 0.790 / 0.815 | 0 / 0.02 | 0.57 / 0.61 | 0.43 / 0.39 | 0.63 / 0.66 | 0.91 / 0.94 | 9.8 / 14.0 s | 약 19 s |
+| 12 | 0.80 / 0.82 | 0.65 / 0.65 | 0.793 / 0.838 | 0.02 / 0.04 | 0.65 / 0.68 | 0.35 / 0.32 | 0.64 / 0.70 | 0.90 / 0.95 | 9.5 / 15.0 s | 약 20 s |
+| 15·없음 | 0.57 / 0.60 | 0.40 / 0.40 | 0.594 / 0.650 | 0.34 / 0.31 | 1.00 | 0 | - | 0.91 / 0.94 | 6.3 / 14.8 s | 약 20 s |
+
+- 7~10 s 가 평탄(합산 0.79–0.84, 차이 ±2 %p 는 잡음 범위). 7 s 가 정확도는 같고 1 s 빠르지만 차이가 작아 결정대로 **8 s** 를 씁니다.
+- 벽시계 15 s 를 최악 시행까지 지키려면 n ≤ 4(합산 0.73–0.75)로 정확도를 내줘야 합니다.
+- 다른 설정 지도(AB / BA)는 모든 n 에서 0.36–0.64 — 지도 재사용 불가.
+
+## 6. 적용한 것 (S15P31B104-237)
+
+- 기본값: `LocatorConfig.deadline_confirm_s = 8.0`, `GLASSPIPE_LOCATE_DEADLINE_S` 비우면 8, `0`·`off`·`none` 이면 끔.
+  `.env.example`·`infra/compose.server.yml`(값 전달)·`infra/glasses-analyzer/README.md` 반영. `/status` 의 `rooms.locators` 에 지도 ID·hmm·마감 초 표시.
+- 새 지도 `lab-grid4-20261117-1s-083540`(Git 미포함, 연구 PC `ai/glasses-pipeline/bundles/fpmap/`, 사본 `~/aiglass/results/EXP-020-wknn-map/one_session/deploy/`):
+  - 학습 = 현재 연구실 시연 배치 `grid4_20261117_demo` 의 **가장 최근 1세션 `20261117T083540Z`**(20시행, 자리당 5), `--settle-s 0`.
+  - hmm: τ30·α1·임계 0.95, lookback 120 s, horizon 20 s, 최소 센서 2. room_id `21`, layout_version `16`, 자리 매핑은 이전 dev 지도 `lab-grid4-20261117-r21-v16` 과 같음.
+  - file sha256 `03b825de09716e579f3baa7411a6a97deb68d7106043a9f013f868a2ee0f9a6a`. 이 세션으로 학습한 지도의 다른 세션 평가(BB 4쌍) = 0.75·0.75·0.85·0.75(설정 B 평균 0.815 보다 약간 낮음).
 
 ```bash
 python tools/build_fpmap.py --source aiglass --aiglass-root ~/aiglass --experiment EXP-020-wknn-map \
-  --layout <배치> --recordings <그 방 1세션 녹화> --settle-s 0 \
-  --tau-s 30 --alpha 1 --threshold 0.95 --threshold-basis "S15P31B104-237 one_session(연구실, 시험장 성능 아님)" \
-  --fpmap-id <id> --room-id <id> --layout-version <n> --data-status lab_experiment
-# 분석기 .env
-GLASSPIPE_LOCATE_DEADLINE_S=8
+  --layout grid4_20261117_demo --recordings 20261117T083540Z --settle-s 0 --tau-s 30 --alpha 1 --threshold 0.95 \
+  --threshold-basis "<근거>" --seat-map <r21-v16 자리 매핑 JSON> \
+  --fpmap-id lab-grid4-20261117-1s-083540 --room-id 21 --layout-version 16 --data-status lab_experiment
 ```
+
+방이 바뀌면 그 방 1세션 녹화로 같은 명령을 다시 돌려 새 ID 로 만듭니다. 마감 확정을 끄면(0·off) 이 지도는 미확정이 30 % 넘게 생깁니다(5절 '없음').
+
+## 7. 분석서버 반영 (아직 안 함)
+
+마감 확정 코드는 분석기 이미지에 들어가야 하고, 이미지는 develop 머지 뒤 deploy.sh 가 소스를 복사해 빌드합니다.
+새 지도(임계 0.95)만 먼저 올리면 마감 없이 판정해 미확정이 늘어나므로 **MR 머지·배포 뒤 함께** 반영합니다.
+
+1. MR 리뷰·머지 → dev 배포(deploy.sh) 완료 확인.
+2. 백업: 서버 `/srv/signull/dev/.env` 의 `GLASSPIPE_FPMAP_ID`·`GLASSPIPE_FPMAP_MAP_FILE` 값과 `/srv/signull/dev/glasses/config/fpmap-map.json`(있으면)을 날짜 붙여 복사. 옛 지도 파일은 그대로 둡니다(불변).
+3. 지도 배치: `glasses-analyzer/README.md` 2) 번들 배치 절차로 `bundles/fpmap/lab-grid4-20261117-1s-083540.json`(644) 복사 → sha256 대조.
+4. `GLASSPIPE_FPMAP_ID`(또는 매핑 파일의 해당 roomId)를 새 ID 로. 마감은 기본 8 이라 `.env` 에 넣지 않아도 됩니다.
+5. 재시작: `COMPOSE_PROFILES=mqtt,glasses docker compose up -d --no-deps glasses-analyzer`.
+6. 확인: 로그 `started` 의 `config.locate_deadline_s=8.0`, `/status` 의 `rooms.locators.<세션>.fpmap_id`·`hmm.threshold=0.95`·`deadline_confirm_s=8.0`·`ready=true`.
+   고사실 문맥의 room·layout_version 이 지도(21·16)와 다르면 `UNAVAILABLE` 이 됩니다 — 서버 세션의 값을 먼저 확인합니다.
+7. 롤백: 2 의 백업 값으로 `GLASSPIPE_FPMAP_ID` 를 되돌리고(옛 지도 임계 0.8) 필요하면 `GLASSPIPE_LOCATE_DEADLINE_S=off` 후 5 를 다시.
 
 마감 확정은 S15P31B104-235 첫 확정 고정과 같이 켜는 것을 전제로 평가했습니다(평가 지표가 첫 확정 기준).

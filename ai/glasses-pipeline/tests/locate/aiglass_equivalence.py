@@ -79,7 +79,8 @@ def run(aiglass_root: Path, fpmap_path: Path, gap_release_s: float = 30.0) -> di
                                data_kind=DataKind.REPLAY, rssi_dbm=r, session_id="eq", room_id=fm.room_id)
                    for te, k, r in events]
         ts = [o.t_obs_ms for o in obs_all]
-        loc = HmmLocator.load(fpmap_path, room, config=LocatorConfig(gap_release_s=gap_release_s))
+        loc = HmmLocator.load(fpmap_path, room,
+                              config=LocatorConfig(gap_release_s=gap_release_s, deadline_confirm_s=None))
         assert loc.ready, loc.not_ready_reason
         trk = Track(track_id="trk-eq-" + rec, room_session_id=room.room_session_id, src_key=SRC_KEY, session_id="eq",
                     room_id=fm.room_id, created_ms=ts[0], first_obs_ms=ts[0], last_obs_ms=ts[-1],

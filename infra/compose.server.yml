@@ -147,6 +147,8 @@ services:
       GLASSPIPE_MAX_TOTAL_OBS:
       # 상태·게이트웨이별 요약 로그 주기(초, 기본 60). 실험실 실측 때 .env 에 15 등으로 줄여 진행을 빨리 본다.
       GLASSPIPE_STATUS_LOG_S:
+      # 자리 마감 확정 초(S15P31B104-237). 비우면 분석기 기본 8, 0·off 면 끔.
+      GLASSPIPE_LOCATE_DEADLINE_S:
       # 시연 모드(S15P31B104-230). 기본 꺼짐. 켜면 등록 안경 ID 는 더 빨리, 다른 송신원은 더 엄격하게 판정.
       # 안경 ID 는 .env 의 GLASSPIPE_DEMO_TOKENS 또는 /config 아래 파일(GLASSPIPE_DEMO_TOKENS_FILE=/config/demo-tokens.txt).
       GLASSPIPE_DEMO_MODE:

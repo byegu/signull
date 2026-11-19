@@ -11,7 +11,7 @@
    최근 horizon 안 관측 센서 수 < min_sensors → `HOLD(few_sensors)`;
    최고 사후 ≥ 임계 → `CONFIRMED`(argmax, 동률이면 맵 seats 앞쪽); 아니면 `HOLD(below_threshold)`.
    HOLD 에도 계산한 사후확률은 담는다(사건 seatCandidates 는 상태로 정해지므로 HOLD 는 []).
-4. 마감 확정(`deadline_confirm_s`, 기본 끔, S15P31B104-237): 3 에서 임계 미달이고 센서 조건을 만족하며 트랙 첫 관측
+4. 마감 확정(`deadline_confirm_s`, 기본 8 s, None 이면 끔, S15P31B104-237): 3 에서 임계 미달이고 센서 조건을 만족하며 트랙 첫 관측
    (`track.first_obs_ms`, 없으면 쓸 관측 중 가장 이른 것) 뒤 `deadline_confirm_s` 초가 지났으면
    - 아직 확정한 적 없는 트랙 → 지금 사후 argmax 를 `CONFIRMED` 로 낸다(사후확률은 지금 값).
    - 이미 확정한 트랙 → 마지막 확정 자리를 `CONFIRMED` 로 유지(사후확률은 그 확정 당시 값).
@@ -43,13 +43,14 @@ class LocatorConfig:
     - `gap_release_s`: 마지막 관측 뒤 이 시간을 넘게 끊기면 광고 멈춤으로 본다(01 §4.7·AlertTracker gap 30 s, 잠정).
     - `min_sensors`: None 이면 맵 값. 최소 센서 수는 팀 미정이라 설정으로 바꿀 수 있게 둔다.
     - `env`: "prod" 이면 `data_status != real` 맵을 거부(UNAVAILABLE).
-    - `deadline_confirm_s`: None 이면 끔. 트랙 첫 관측 뒤 이 시간까지 임계 미달이면 argmax 로 확정(모듈 설명 4).
+    - `deadline_confirm_s`: 기본 8 s(1세션 지도 연구실 근거, S15P31B104-237), None 이면 끔. 트랙 첫 관측 뒤 이 시간까지
+      임계 미달이면 argmax 로 확정(모듈 설명 4).
     """
 
     gap_release_s: float = 30.0
     min_sensors: int | None = None
     env: str | None = None
-    deadline_confirm_s: float | None = None
+    deadline_confirm_s: float | None = 8.0
 
     def __post_init__(self):
         if not (self.gap_release_s > 0):
