@@ -1,7 +1,8 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { ACTION_LABEL, FIELD_RESULTS, eventActions, proctorAcknowledgeEvent, recordFieldResult, roomEvents, type FieldResult, type HqEvent, type HqEventAction } from '../api/hq';
 import type { Seat } from '../api/types';
 import { EVENT_RECEIVED } from '../app/proctorAlerts';
+import { EVENTS_CLEARED, afterCleared, clearShortcut, readClearedAt, writeClearedAt } from '../lib/eventsCleared';
 import { seatHits, seatLevels } from '../lib/seatMarks';
 import { usePolling } from '../lib/usePolling';
 import type { FloorHit } from './FloorPlan';
@@ -42,12 +43,35 @@ async function withAcks(events: HqEvent[], signal: AbortSignal): Promise<RoomEve
   }));
 }
 
-/** 고사실에 저장된 사건을 5초마다, 실시간 알림(SSE)이 오면 바로 다시 읽는다. 감독관 접속·시험 선택과 상관없이 DB에서 읽는다. roomId 가 없으면 읽지 않는다 */
+/**
+ * 고사실에 저장된 사건을 5초마다, 실시간 알림(SSE)이 오면 바로 다시 읽는다. 감독관 접속·시험 선택과 상관없이 DB에서 읽는다. roomId 가 없으면 읽지 않는다.
+ * 숨김 단축키(Ctrl+Shift+X)를 누른 뒤에는 그 뒤에 처음 관측된 사건만 돌려준다. 목록·평면도 표시가 같은 기준을 쓴다 (S15P31B104-243)
+ */
 export function useRoomEvents(roomId: string | null): EventsQuery {
   const query = usePolling(`events:${roomId}`, async s => roomId ? withAcks(await roomEvents(roomId, s), s) : []);
   const refresh = query.refresh;
   useEffect(() => { window.addEventListener(EVENT_RECEIVED, refresh); return () => window.removeEventListener(EVENT_RECEIVED, refresh); }, [refresh]);
-  return query;
+  const [cleared, setCleared] = useState(() => ({ roomId, at: readClearedAt(roomId) }));
+  const clearedAt = cleared.roomId === roomId ? cleared.at : readClearedAt(roomId);
+  useEffect(() => {
+    if (!roomId) return;
+    const onCleared = (ev: Event) => {
+      const d = (ev as CustomEvent<{ roomId: string; at: string | null }>).detail;
+      if (d?.roomId === roomId) setCleared({ roomId, at: d.at });
+    };
+    const onKey = (ev: KeyboardEvent) => {
+      const action = clearShortcut(ev);
+      if (!action) return;
+      ev.preventDefault();
+      // 같은 화면에 이 훅이 여럿이면 각자 저장하지만 같은 고사실·같은 동작이라 결과가 같다
+      writeClearedAt(roomId, action === 'clear' ? new Date().toISOString() : null);
+    };
+    window.addEventListener(EVENTS_CLEARED, onCleared);
+    window.addEventListener('keydown', onKey);
+    return () => { window.removeEventListener(EVENTS_CLEARED, onCleared); window.removeEventListener('keydown', onKey); };
+  }, [roomId]);
+  const data = useMemo(() => query.data && afterCleared(query.data, clearedAt), [query.data, clearedAt]);
+  return useMemo(() => ({ ...query, data }), [query, data]);
 }
 
 type Candidate = NonNullable<HqEvent['seatCandidates']>[number];
