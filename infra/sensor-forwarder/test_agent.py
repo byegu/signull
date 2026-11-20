@@ -46,6 +46,15 @@ class HeaderTest(unittest.TestCase):
         self.assertIsNone(parse_header(bytes(bad_ver)))
         self.assertIsNone(parse_header(datagram("OBS-B01")[:HEADER.size + 3]))
 
+    def test_accepts_every_decoder_version(self):
+        """0.5.8-net 상세 확장(ver 3) 센서도 받아야 한다 — 머리말 버전 표가 net_decode 와 같은지."""
+        import agent
+        import net_decode
+        self.assertEqual(agent.VERSIONS, net_decode.VERSIONS)
+        for ver in net_decode.VERSIONS:
+            d = bytearray(datagram("OBS-B01", 9, 42)); d[2] = ver
+            self.assertEqual(parse_header(bytes(d)), ("OBS-B01", 9, 42))
+
 
 class TrackerTest(unittest.TestCase):
     def test_states_by_age_and_restart_detection(self):
