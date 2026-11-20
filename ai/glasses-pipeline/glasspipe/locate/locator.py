@@ -17,6 +17,10 @@
    - 이미 확정한 트랙 → 마지막 확정 자리를 `CONFIRMED` 로 유지(사후확률은 그 확정 당시 값).
    근거: 1세션 지도로는 초반 확신이 낮아도 시간이 지나면 argmax 가 대개 맞고, 미확정은 감독관에게 자리를 못 주므로
    마감 시점에 가장 그럴듯한 자리를 확정한다(~/aiglass results/EXP-020-wknn-map/one_session). 확정 정밀도는 임계 확정보다 낮다.
+5. 대상 안경 첫 확정 고정(`lock_target_patterns`, S15P31B104-242, S15P31B104-235 고정 규칙을 대상에만): 트랙 관측 중
+   `name_pattern_id` 가 이 패턴인 것이 있고(대상 안경) 그 트랙이 한 번 `CONFIRMED` 면, 신호가 이어지는 동안 3·4 대신 그
+   자리를 `CONFIRMED` 로 낸다(사후확률은 확정 당시 값, 품질 근거는 현재 값). 고정은 `forget`(트랙 만료)까지 — 대상 안경이
+   끊겼다 다시 나타나면 트랙 관리자가 새 트랙을 만들어 자리를 새로 정한다. 비대상 송신원은 1~4 그대로.
 
 1~3 의 판정·확률은 원 구현(live_classify.Classifier.tick + decide_hmm, 지연 보류 W3 제외)과 같다.
 2(연결 추정)는 원 구현에 없는 01 문서 규칙이다. `clock_unaligned` 사유는 판정 규칙이 정해지지 않아 내지 않는다.
@@ -51,6 +55,7 @@ class LocatorConfig:
     min_sensors: int | None = None
     env: str | None = None
     deadline_confirm_s: float | None = 7.0
+    lock_target_patterns: tuple = ()
 
     def __post_init__(self):
         if not (self.gap_release_s > 0):
@@ -133,6 +138,7 @@ class HmmLocator:
                 "sensors": list(fm.sensors) if fm else None,
                 "hmm": vars(fm.hmm) if fm else None, "min_sensors": self._min_sensors if fm else None,
                 "gap_release_s": self.config.gap_release_s, "deadline_confirm_s": self.config.deadline_confirm_s,
+                "lock_target_patterns": list(self.config.lock_target_patterns),
                 "tracks": len(self._states)}
 
     def forget(self, track_id: str) -> None:
@@ -175,6 +181,11 @@ class HmmLocator:
                                       seat_posterior=st.posterior, **common)
             return LocationResult(state=LocationState.HOLD, hold_reason=HoldReason.SIGNAL_LOST_UNCONFIRMED,
                                   seat_posterior=post, **common)
+        if st is not None and self.config.lock_target_patterns and any(
+                o.name_pattern_id in self.config.lock_target_patterns for o in rel):
+            # 대상 안경: 첫 확정 자리를 이 트랙 동안 고정(자리 바뀜·반복 알림 방지)
+            return LocationResult(state=LocationState.CONFIRMED, seat=fm.seats[st.seat_idx],
+                                  seat_posterior=st.posterior, **common)
         if n_sens < self._min_sensors:
             return LocationResult(state=LocationState.HOLD, hold_reason=HoldReason.FEW_SENSORS, seat_posterior=post,
                                   **common)

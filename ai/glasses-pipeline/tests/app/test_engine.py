@@ -484,3 +484,84 @@ def test_live_tracks_and_room_counters_after_session_end(tmp_path):
         assert p["rooms_started"] == 1 and p["rooms_ended"] == 1
     finally:
         eng.shutdown()
+
+
+@pytest.mark.parametrize("target", [True, False])
+def test_target_glasses_off_then_on_elsewhere_new_event_and_seat(tmp_path, target):
+    """S15P31B104-242 시연 흐름: 자리 A 확정 → 안경 끔(35 s) → 자리 B 에서 켬.
+
+    대상(이름 패턴 ?P1)이면 새 사건(source_event_id)·revision 1·자리 B. 비대상이면 같은 사건·첫 확정 자리 유지.
+    """
+    import dataclasses
+
+    from bledetect.alert import AlertParams
+
+    from glasspipe.contract import LocationResult, SeatPosterior, SeatRef
+    from glasspipe.track import TrackManager
+
+    class LockLocator(FakeLocator):
+        """트랙마다 첫 판정 때 트랙 첫 관측(first_obs) 이후 마지막 관측 수신기로 자리를 정하고 고정(첫 확정 고정 흉내)."""
+
+        def __init__(self, room):
+            super().__init__(room)
+            self.locked = {}
+
+        def decide(self, track, observations, t_ms):
+            rel = [o for o in observations if track.first_obs_ms <= o.t_obs_ms < t_ms]
+            if track.track_id not in self.locked:
+                if not rel:
+                    from glasspipe.contract import HoldReason
+                    return LocationResult(track.track_id, t_ms, LocationState.HOLD,
+                                          hold_reason=HoldReason.BELOW_THRESHOLD)
+                self.locked[track.track_id] = rel[-1].receiver_id
+            a = self.locked.get(track.track_id) == "OBS-B01"
+            seat = SeatRef("P1", "seat-1", "1") if a else SeatRef("P2", "seat-2", "2")
+            return LocationResult(track.track_id, t_ms, LocationState.CONFIRMED, last_obs_ms=track.last_obs_ms,
+                                  seat=seat, seat_posterior=(SeatPosterior(seat, 0.9),), n_sensors_recent=2,
+                                  fpmap_id="fp-1", threshold=0.85)
+
+        def forget(self, track_id):
+            self.locked.pop(track_id, None)
+            super().forget(track_id)
+
+    locs = []
+    trk = TrackManager(AlertParams(k=1, n=1), target_gap_ms=30_000)   # 운영 번들 alert.json 과 같은 k1 n1
+    eng, src, _, _, sink = make_engine(tmp_path, tracker=trk,
+                                       locator=lambda r: locs.append(LockLocator(r)) or locs[-1])
+    pat = "?P1" if target else None
+    t = T0
+    eng.start()
+    try:
+        def second(glass_rx):
+            nonlocal t
+            for u in range(t, t + 1000, 200):
+                if glass_rx:
+                    src.feed(dataclasses.replace(obs(GLASS, u, rx=glass_rx), name_pattern_id=pat))
+                src.feed(obs(OTHER, u + 50))
+            t += 1000
+            eng.tick()
+            assert wait_for(lambda: len(eng._jobs) == 0 and eng._job_started is None)
+
+        for _ in range(6):
+            second("OBS-B01")          # 자리 A
+        for _ in range(35):
+            second(None)               # 안경 끔
+        for _ in range(6):
+            second("OBS-B02")          # 자리 B
+        ids = list(dict.fromkeys(e.source_event_id for e in sink.events))
+        last = sink.events[-1]
+        if target:
+            assert len(ids) == 2, ids
+            new_evs = [e for e in sink.events if e.source_event_id == ids[1]]
+            assert new_evs[0].revision == 1                     # 새 사건(백엔드 CREATED → FE 새 알림)
+            seated = [e for e in new_evs if e.seat_candidates]
+            assert seated and seated[0].seat_candidates[0].seat_id == "seat-2"   # 자리 새로 판정
+            assert last.seat_candidates[0].seat_id == "seat-2"
+            assert ids[0] in locs[0].forgotten
+            assert eng.counters["track_expired"] == 1 and eng.counters["track_created"] == 2
+        else:
+            assert len(ids) == 1, ids
+            assert last.seat_candidates[0].seat_id == "seat-1"
+            assert eng.counters["track_created"] == 1
+    finally:
+        eng.shutdown()

@@ -20,6 +20,11 @@
 - 서버 1세션 보정(S15P31B104-240, `glasspipe.calibrate`, 08 문서): GLASSPIPE_CALIB_ENABLED(false)
   GLASSPIPE_CALIB_TOKEN(비밀, 켜면 필수 — 보정 HTTP 요청 Bearer, `_FILE` 변형) GLASSPIPE_CALIB_DIR(<STATE_DIR>/calibration)
   GLASSPIPE_CALIB_TARGET_PATTERNS(?P1, 쉼표 구분 name_pattern_id) GLASSPIPE_CALIB_AUTO_ACTIVATE(true, 게이트 통과 시 바로 활성).
+- 대상 안경 재등장 = 새 트랙(S15P31B104-242, `glasspipe.track.manager`): GLASSPIPE_TARGET_EPISODE_GAP_S(30, 초.
+  0·off 면 끔) — 대상 안경 광고가 이 시간 이상 끊겼다가 다시 오면 옛 트랙을 만료하고 새 트랙(새 사건·자리 재판정)으로 시작.
+  GLASSPIPE_TARGET_NAME_PATTERNS(?P1, 쉼표·공백 구분 name_pattern_id) — 대상 판별(수신기 NAMEPAT 1번 x01 이 헤더 없는
+  실시간에서 ?P1). 다른 송신원은 기존 규칙(TTL 전까지 같은 트랙).
+  GLASSPIPE_TARGET_LOCK_SEAT(true) — 대상 안경 트랙은 첫 확정 자리를 트랙 동안 고정(자리 바뀜·반복 알림 방지).
 
 규칙
 - 빈 문자열은 설정 안 함과 같다(compose 가 선택값을 빈 값으로 넘길 수 있음).
@@ -115,6 +120,10 @@ class GlasspipeConfig:
     calib_dir: Path | None = None             # None = <state_dir>/calibration
     calib_target_patterns: tuple = ("?P1",)   # 대상(안경) name_pattern_id. 수신기 이름 패턴 1번(x01)이 헤더 없는 실시간에서 ?P1
     calib_auto_activate: bool = True
+    # ---- 대상 안경 재등장 = 새 트랙(S15P31B104-242). None = 끔
+    target_episode_gap_s: float | None = 30.0
+    target_name_patterns: tuple = ("?P1",)
+    target_lock_seat: bool = True
 
     def __post_init__(self):
         if not self.context_source:
@@ -153,6 +162,8 @@ class GlasspipeConfig:
             raise ConfigError("GLASSPIPE_STATUS_LOG_S ≥ 1")
         if self.locate_deadline_s is not None and not self.locate_deadline_s > 0:
             raise ConfigError("GLASSPIPE_LOCATE_DEADLINE_S > 0 (끄려면 0 또는 off)")
+        if self.target_episode_gap_s is not None and not self.target_episode_gap_s > 0:
+            raise ConfigError("GLASSPIPE_TARGET_EPISODE_GAP_S > 0 (끄려면 0 또는 off)")
         if not 0.05 <= self.tick_s <= 1.0:
             raise ConfigError("GLASSPIPE_TICK_S 는 0.05~1.0")
         if not self.context_poll_s > 0:
@@ -378,4 +389,7 @@ class GlasspipeConfig:
             calib_target_patterns=tuple(x for x in re.split(r"[\s,]+", get("GLASSPIPE_CALIB_TARGET_PATTERNS") or "?P1")
                                         if x),
             calib_auto_activate=flag("GLASSPIPE_CALIB_AUTO_ACTIVATE", True),
+            target_episode_gap_s=deadline("GLASSPIPE_TARGET_EPISODE_GAP_S", 30.0),
+            target_lock_seat=flag("GLASSPIPE_TARGET_LOCK_SEAT", True),
+            target_name_patterns=tuple(x for x in re.split(r"[\s,]+", get("GLASSPIPE_TARGET_NAME_PATTERNS") or "?P1") if x),
         )

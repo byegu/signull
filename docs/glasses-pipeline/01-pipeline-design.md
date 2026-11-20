@@ -233,6 +233,7 @@ MQTT 수신 스레드 → up 파싱·검증 → 줄 정규화(obs_row 호환) �
 | 갱신 | 같은 키의 경보가 다시 켜지면 같은 트랙(병합 간격 제한 없음, 만료 전까지). 위치 계산은 트랙 생성 시점 이전 버퍼 관측(최대 120 s)까지 쓴다(기준 문서 §2) |
 | 경보 해제 | `AlertTracker` 해제(연속 비후보 5 또는 공백 30 s). 트랙은 남고 위치 상태는 `PRESUMED_CONNECTED` 또는 `HOLD` |
 | 만료 | 트랙 마지막 관측 후 `track_ttl`(시작값 15 분 [제안, 근거 없음]) 또는 세션 STOP/종료. 만료 뒤 같은 토큰이 다시 오면 **새 트랙** |
+| 대상 안경 에피소드(S15P31B104-242) | 이름 패턴 대상(`name_pattern_id` ?P1, 수신기 NAMEPAT x01) 송신원만: 관측이 `GLASSPIPE_TARGET_EPISODE_GAP_S`(기본 30 s, 경보 gap_release 와 별개) 이상 끊겼다가 다시 오면 경보 상태와 관계없이 옛 트랙을 만료하고 **새 트랙**(새 사건·자리 재판정, first_obs = 재등장). 주소가 그대로여도 적용(실측 안경은 고정 PUBLIC 주소). 대상 트랙은 첫 확정 자리를 트랙 동안 고정(`GLASSPIPE_TARGET_LOCK_SEAT`). 감독관 종결(CLOSED)로 새 트랙을 강제하는 것은 API→분석기 상태가 필요해 후속 |
 | 주소(토큰) 변경 | v1 은 **잇지 않는다**(기준 문서 §4 "애매하면 합치지 않음"). 새 토큰 = 새 트랙 = 새 사건. 연결 후보 표시(같은 자리·시간 인접)는 v2 에서 `analysis.linkCandidates` 로만 제안, 자동 병합 금지 |
 | 재시작 | SQLite 에 `(room_session_id, src_key) → track_id, revision, last_confirmed_seat, state` 저장. 재시작 뒤 같은 키면 같은 track_id 를 다시 쓴다(사건 중복 방지) |
 | 허용 기기 | `allowedSignals`(세션 등록 기기)와의 대조는 signalKey 생성 규칙이 정해질 때까지 하지 않는다 [미정] |
