@@ -12,6 +12,8 @@
 // - UDP: 데이터그램 = 머리말 + 내용(줄들, '\n' 구분). 한 데이터그램 ≤ 1400 B(IP 조각 방지).
 //   머리말(리틀 엔디언): 'A''G', ver=1, flags(b0 deflate, b1 짧은 형식), boot_id u32, seq u32, 줄 수 u16,
 //   압축 전 길이 u16, observer_id 길이 u8 + 문자열. ver 2 = 이진 고정 형식(flags b2, NETFMT BIN, bin_fmt.h). 호스트는 (observer_id, boot_id, seq) 로 유실·중복을 센다.
+//   ver 3 = 이진 + 광고 상세 확장(flags b2|b3, NETDETAIL ON, 0.5.8). ver 2 만 아는 수신기는 ver 3 을 '모르는 버전'으로 버리므로
+//   기본은 OFF(ver 2, 0.5.7 과 같은 바이트). 상세는 USB DETAIL 설정과 무관하고 NVS "det" 에 저장된다(USB 로만 바꿈).
 //   호스트 → 보드 명령은 같은 소켓으로 받은 데이터그램(줄 단위 텍스트).
 // - 짧은 형식(NETFMT SHORT, UDP 만): obs 줄의 키를 짧게 바꾸고 type·observer_id·modality·빈 값을 뺀다.
 //   표는 tools/aiglass/net_udp.py 와 같아야 한다. USB 출력과 obs 아닌 줄(hb, hello, ack …)은 그대로.
@@ -53,6 +55,7 @@ static uint16_t s_batch_ms = CONFIG_AIGLASS_NET_BATCH_MS;
 enum { FMT_FULL = 0, FMT_SHORT = 1, FMT_BIN = 2 };
 static uint8_t s_fmt = FMT_BIN;  // FULL·SHORT 는 줄(텍스트), BIN 은 고정 레코드 (UDP 만)
 static bool s_z;
+static volatile bool s_det;  // NETDETAIL: 이진 업링크에 광고 상세 확장(ver 3)
 static EventGroupHandle_t s_ev;
 static volatile int s_sock = -1;
 static volatile bool s_reconnect;
@@ -111,6 +114,7 @@ static void load(void)
     v = PROTO_UDP; nvs_get_u8(h, "proto", &v); s_proto = v ? PROTO_UDP : PROTO_TCP;  // 저장값 없으면 UDP
     v = FMT_BIN; nvs_get_u8(h, "short", &v); s_fmt = v <= FMT_BIN ? v : FMT_BIN;  // 키 이름은 0.4.0 과 호환, 저장값 없으면 BIN
     v = 0; nvs_get_u8(h, "z", &v); s_z = v;
+    v = 0; nvs_get_u8(h, "det", &v); s_det = v;
     uint16_t b = 0;
     if (nvs_get_u16(h, "batch", &b) == ESP_OK && b >= 20 && b <= 5000) s_batch_ms = b;
     nvs_close(h);
@@ -128,6 +132,7 @@ static bool save(void)
     if (e == ESP_OK) e = nvs_set_u8(h, "proto", s_proto);
     if (e == ESP_OK) e = nvs_set_u8(h, "short", s_fmt);
     if (e == ESP_OK) e = nvs_set_u8(h, "z", s_z ? 1 : 0);
+    if (e == ESP_OK) e = nvs_set_u8(h, "det", s_det ? 1 : 0);
     if (e == ESP_OK) e = nvs_set_u16(h, "batch", s_batch_ms);
     if (e == ESP_OK) e = nvs_commit(h);
     nvs_close(h);
@@ -238,7 +243,7 @@ static void sink(const char *line)
 static size_t dg_header(uint8_t *h, uint8_t flags, uint16_t nlines, uint16_t raw_len)
 {
     size_t oid_n = strnlen(g_ag.observer_id, 31);
-    h[0] = 'A'; h[1] = 'G'; h[2] = (flags & 4) ? 2 : 1; h[3] = flags;
+    h[0] = 'A'; h[1] = 'G'; h[2] = (flags & 4) ? ((flags & 8) ? 3 : 2) : 1; h[3] = flags;
     memcpy(h + 4, &s_boot_id, 4);
     memcpy(h + 8, &s_seq, 4);
     memcpy(h + 12, &nlines, 2);
@@ -313,7 +318,7 @@ void net_obs(const bf_obs_t *o)
     bool kick = false;
     taskENTER_CRITICAL(&s_bat_mux);
     size_t *len = &s_bat_n[s_bat_cur];
-    size_t w = bf_stage_obs(STAGE(s_bat_cur) + *len, BIN_STAGE - *len, o);
+    size_t w = bf_stage_obs(STAGE(s_bat_cur) + *len, BIN_STAGE - *len, o, s_det);
     if (w) { *len += w; s_bat_lines[s_bat_cur]++; kick = *len >= BIN_KICK; } else s_n_drop++;
     taskEXIT_CRITICAL(&s_bat_mux);
     if (kick && s_flush_task) xTaskNotifyGive(s_flush_task);
@@ -352,11 +357,11 @@ static void q_send(int s)
 }
 
 // 부호화한 내용 하나를 데이터그램으로 만들어 대기열에 넣는다. 자리가 없으면 먼저 보낸다(n_early).
-static void q_put(int s, size_t plen, uint16_t nrec, bool z)
+static void q_put(int s, size_t plen, uint16_t nrec, bool z, bool det)
 {
     if (s_q_n + 2 + DG_MAX > Q_CAP) { q_send(s); s_n_early++; }
     uint8_t *dg = s_q + s_q_n + 2;
-    size_t hn = dg_header(dg, (uint8_t)(4 | (z ? 1 : 0)), nrec, (uint16_t)plen);
+    size_t hn = dg_header(dg, (uint8_t)(4 | (z ? 1 : 0) | (det ? 8 : 0)), nrec, (uint16_t)plen);
     size_t body;
     if (z) {
         body = df_compress(s_payload, plen, dg + hn, DG_MAX - hn);
@@ -377,19 +382,20 @@ static void q_put(int s, size_t plen, uint16_t nrec, bool z)
 static void bin_encode_to_q(int s, const uint8_t *buf, size_t n)
 {
     size_t off = 0;
-    const size_t raw_lim = DG_MAX - 48;
+    const size_t raw_lim = DG_MAX - 48;  // 머리말(≤ 48 B) 포함 데이터그램 ≤ DG_MAX 1400 B (ver 3 도 같은 한도)
+    const bool det = s_det;  // 한 버퍼는 한 형식으로(부호화 중 명령이 와도 머리말과 내용이 어긋나지 않게)
     while (off < n) {
         size_t limit = s_z ? DF_MAX_IN : raw_lim;
         for (;;) {
             size_t o2 = off;
             uint16_t nrec;
-            size_t plen = bf_encode(buf, n, &o2, s_payload, limit, &nrec);
+            size_t plen = bf_encode(buf, n, &o2, s_payload, limit, &nrec, det);
             if (!nrec) { s_n_drop++; off = bf_skip(buf, n, off); break; }  // 레코드 하나가 한도보다 큼
-            if (!s_z) { q_put(s, plen, nrec, false); off = o2; break; }
+            if (!s_z) { q_put(s, plen, nrec, false, det); off = o2; break; }
             static uint8_t probe[DG_MAX];
-            if (df_compress(s_payload, plen, probe, DG_MAX - 48)) { q_put(s, plen, nrec, true); off = o2; break; }
+            if (df_compress(s_payload, plen, probe, DG_MAX - 48)) { q_put(s, plen, nrec, true, det); off = o2; break; }
             s_n_zfail++;
-            if (limit <= raw_lim) { q_put(s, plen, nrec, false); off = o2; break; }  // 압축 안 해도 들어감
+            if (limit <= raw_lim) { q_put(s, plen, nrec, false, det); off = o2; break; }  // 압축 안 해도 들어감
             limit = plen / 2 > raw_lim ? plen / 2 : raw_lim;
         }
     }
@@ -576,11 +582,13 @@ void net_init(void)
 // ---- 명령 (USB 전용) ----
 // NETSSID <ssid> / NETPASS <비밀번호> / NETHOST <IPv4> <포트> / NET ON|OFF / NETINFO
 // NETPROTO TCP|UDP / NETBATCH <20..5000 ms> / NETFMT FULL|SHORT|BIN (UDP 만) / NETZ ON|OFF (UDP 만)
+// NETDETAIL ON|OFF (BIN 만, 0.5.8): 광고 상세 확장 → 데이터그램 ver 3. 수신 쪽 파서가 ver 3 을 알아야 켠다
 bool net_cmd(const char *cmd, const char *arg)
 {
     bool ours = !strcmp(cmd, "NETSSID") || !strcmp(cmd, "NETPASS") || !strcmp(cmd, "NETHOST") ||
                 !strcmp(cmd, "NET") || !strcmp(cmd, "NETINFO") || !strcmp(cmd, "NETPROTO") ||
-                !strcmp(cmd, "NETBATCH") || !strcmp(cmd, "NETFMT") || !strcmp(cmd, "NETZ");
+                !strcmp(cmd, "NETBATCH") || !strcmp(cmd, "NETFMT") || !strcmp(cmd, "NETZ") ||
+                !strcmp(cmd, "NETDETAIL");
     if (!ours) return false;
     if (ag_cmd_is_remote() && strcmp(cmd, "NETINFO")) { ag_err(cmd, "USB only"); return true; }
     bool reconnect = false;
@@ -630,17 +638,21 @@ bool net_cmd(const char *cmd, const char *arg)
         if (!strcasecmp(arg, "OFF")) s_z = false;
         else if (!strcasecmp(arg, "ON")) s_z = true;
         else { ag_err(cmd, "ON or OFF"); return true; }
+    } else if (!strcmp(cmd, "NETDETAIL")) {
+        if (!strcasecmp(arg, "OFF")) s_det = false;
+        else if (!strcasecmp(arg, "ON")) s_det = true;
+        else { ag_err(cmd, "ON or OFF"); return true; }
     } else {  // NETINFO
         esp_netif_ip_info_t ip = {0};
         esp_netif_t *nf = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
         if (nf) esp_netif_get_ip_info(nf, &ip);
         ag_emitf("{\"type\":\"net\",\"on\":%s,\"ssid_set\":%s,\"pass_set\":%s,\"host\":\"%s\",\"port\":%u,\"state\":%d,"
                  "\"ip\":\"" IPSTR "\",\"n_conn\":%lu,\"n_net_drop\":%lu,\"proto\":\"%s\",\"batch_ms\":%u,\"fmt\":\"%s\","
-                 "\"z\":%s,\"heap_free\":%u,\"heap_min\":%u,\"heap_largest\":%u,\"n_sfail\":%lu,\"last_errno\":%d,\"boot_id\":%lu,\"seq\":%lu,\"n_zfail\":%lu}",
+                 "\"z\":%s,\"detail\":%s,\"heap_free\":%u,\"heap_min\":%u,\"heap_largest\":%u,\"n_sfail\":%lu,\"last_errno\":%d,\"boot_id\":%lu,\"seq\":%lu,\"n_zfail\":%lu}",
                  s_on ? "true" : "false", s_ssid[0] ? "true" : "false", s_pass[0] ? "true" : "false", s_host, s_port,
                  s_state, IP2STR(&ip.ip), (unsigned long)s_n_conn, (unsigned long)s_n_drop,
                  s_proto == PROTO_UDP ? "udp" : "tcp", s_batch_ms, s_fmt == FMT_BIN ? "bin" : s_fmt == FMT_SHORT ? "short" : "full",
-                 s_z ? "true" : "false",
+                 s_z ? "true" : "false", s_det ? "true" : "false",
                  (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT), (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT),
                  (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT), (unsigned long)s_n_sfail, s_last_errno,
                  (unsigned long)s_boot_id,
@@ -664,9 +676,10 @@ void net_status(char *buf, size_t n)
     // net: off | wifi | ip | tcp | udp (3 = 연결됨/준비됨). net_proto: tcp | udp[+s][+z] (s 짧은 형식, z 압축)
     static const char *st[] = {"off", "wifi", "ip", "tcp"};
     const char *now = (s_state & 3) == 3 && s_proto == PROTO_UDP ? "udp" : st[s_state & 3];
-    char proto[12];
-    snprintf(proto, sizeof proto, "%s%s%s", s_proto == PROTO_UDP ? "udp" : "tcp",
-             s_proto == PROTO_UDP ? (s_fmt == FMT_BIN ? "+b" : s_fmt == FMT_SHORT ? "+s" : "") : "", s_proto == PROTO_UDP && s_z ? "+z" : "");
+    char proto[16];
+    snprintf(proto, sizeof proto, "%s%s%s%s", s_proto == PROTO_UDP ? "udp" : "tcp",
+             s_proto == PROTO_UDP ? (s_fmt == FMT_BIN ? "+b" : s_fmt == FMT_SHORT ? "+s" : "") : "", s_proto == PROTO_UDP && s_z ? "+z" : "",
+             s_proto == PROTO_UDP && s_fmt == FMT_BIN && s_det ? "+d" : "");
     snprintf(buf, n, ",\"net\":\"%s\",\"net_proto\":\"%s\",\"n_net_drop\":%lu,\"n_net_flush\":%lu,\"net_batch_ms\":%u,"
              "\"n_usb_drop\":%lu,\"n_dgram\":%lu,\"b_raw\":%lu,\"b_tx\":%lu,\"n_early\":%lu,\"n_retry\":%lu",
              now, proto,

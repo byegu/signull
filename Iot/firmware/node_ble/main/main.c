@@ -63,6 +63,15 @@ static node_mode_t s_mode = MODE_SCAN;
 // (기준 비컨을 노트북 없이 전원만으로 구역 중앙에 둘 때). MODE SCAN + MODESAVE 로 해제.
 #define BLE_NVS_NS "ag_ble"
 static bool s_beacon_auto;
+// 채널 고정 (0.5.7, 2026-11-06). 0 = 기본(37·38·39 모두), 37/38/39 = 그 채널만. 저장 안 함(재부팅하면 0).
+// ADVCH: 비컨 광고 채널(NimBLE channel_map, 표준 HCI). SCANCH: 스캔 채널 — XIAO C3 전용, 헤더 없는 컨트롤러 함수
+// esp_ble_scan_channel_setting(0|1|2|3) 사용(인자는 역어셈블로 추정, knowledge/esp32c3_ble_scan_channel_fix.md).
+// 실제로 고정되는지는 make scanch-test 로 확인한다.
+static uint8_t s_adv_ch;
+static uint8_t s_scan_ch;
+#if CONFIG_IDF_TARGET_ESP32C3
+extern int esp_ble_scan_channel_setting(uint8_t ch_idx);  // libbtdm_app.a (arch_main.o), 0 = 기본, 1–3 = 37–39
+#endif
 static bool s_filter_all = true;
 static uint16_t s_cids[MAX_CIDS];
 static int s_n_cids;
@@ -91,6 +100,9 @@ static void enqueue(adv_rec_t *r, const ble_addr_t *a, int8_t rssi, const uint8_
 static bool start_scan(void)
 {
     int rc;
+#if CONFIG_IDF_TARGET_ESP32C3
+    if (esp_ble_scan_channel_setting(s_scan_ch ? (uint8_t)(s_scan_ch - 36) : 0) != 0) return false;
+#endif
 #if CONFIG_BT_NIMBLE_EXT_ADV
     struct ble_gap_ext_disc_params up = {
         .itvl = BLE_GAP_SCAN_ITVL_MS(CONFIG_AIGLASS_SCAN_ITVL_MS),
@@ -134,6 +146,7 @@ static bool start_beacon(void)
     p.itvl_max = BLE_GAP_ADV_ITVL_MS(CONFIG_AIGLASS_BEACON_ITVL_MS);
     p.tx_power = 127;  // 컨트롤러 기본값
     p.sid = 0;
+    p.channel_map = s_adv_ch ? (uint8_t)(1u << (s_adv_ch - 37)) : 0;  // 0 = 컨트롤러 기본(37·38·39)
     if (ble_gap_ext_adv_configure(0, &p, NULL, gap_cb, NULL) != 0) return false;
     struct os_mbuf *m = os_msys_get_pkthdr(sizeof BEACON_ADV, 0);
     if (!m || os_mbuf_append(m, BEACON_ADV, sizeof BEACON_ADV) != 0) return false;
@@ -145,6 +158,7 @@ static bool start_beacon(void)
         .disc_mode = BLE_GAP_DISC_MODE_GEN,
         .itvl_min = BLE_GAP_ADV_ITVL_MS(CONFIG_AIGLASS_BEACON_ITVL_MS),
         .itvl_max = BLE_GAP_ADV_ITVL_MS(CONFIG_AIGLASS_BEACON_ITVL_MS),
+        .channel_map = s_adv_ch ? (uint8_t)(1u << (s_adv_ch - 37)) : 0,
     };
     if (ble_gap_adv_set_data(BEACON_ADV, sizeof BEACON_ADV) != 0) return false;
     return ble_gap_adv_start(s_own_addr_type, NULL, BLE_HS_FOREVER, &p, gap_cb, NULL) == 0;
@@ -244,6 +258,33 @@ static const char *addr_kind(const adv_rec_t *r)
     }
 }
 
+#if CONFIG_AIGLASS_NET_UPLINK
+// addr_kind 와 같은 분류의 번호 (bin_fmt.h BF_AK_*)
+static uint8_t addr_kind_code(const adv_rec_t *r)
+{
+    if (r->addr_type == BLE_ADDR_PUBLIC || r->addr_type == BLE_ADDR_PUBLIC_ID) return BF_AK_PUBLIC;
+    switch (r->addr[0] >> 6) {
+    case 3: return BF_AK_RANDOM_STATIC;
+    case 1: return BF_AK_RPA;
+    case 0: return BF_AK_NRPA;
+    default: return BF_AK_RANDOM_RESERVED;
+    }
+}
+
+// 이진 업링크 상세(ver 3): AD 타입 번호를 나온 순서대로(최대 BF_AD_MAX)와 Flags 값. 값 원문은 꺼내지 않는다.
+static void ad_scan(const uint8_t *d, uint8_t n, bf_obs_t *o)
+{
+    o->n_ad = 0;
+    for (int i = 0; i + 1 < n;) {
+        uint8_t l = d[i];
+        if (l == 0 || i + 1 + l > n) break;
+        if (o->n_ad < BF_AD_MAX) o->ad[o->n_ad++] = d[i + 1];
+        if (d[i + 1] == 0x01 && l >= 2 && !(o->dx & BF_DX_FLAGS)) { o->dx |= BF_DX_FLAGS; o->flags = d[i + 2]; }
+        i += 1 + l;
+    }
+}
+#endif
+
 static const char *phy_name(uint8_t phy)
 {
     switch (phy) {
@@ -294,6 +335,9 @@ static void writer_task(void *arg)
         char tok[AG_TOKEN_HEX_LEN + 1];
         bool have_tok = ag_token(r.addr, tok);
         const char *akind = addr_kind(&r);
+#if CONFIG_AIGLASS_NET_UPLINK
+        uint8_t akc = addr_kind_code(&r);
+#endif
         memset(r.addr, 0, sizeof r.addr);
         if (!have_tok) { s_n_drop++; continue; }
 
@@ -348,6 +392,13 @@ static void writer_task(void *arg)
             if (npat[0] == 'P' && npat[1] >= '1' && npat[1] <= '4') o.pflags |= (uint8_t)((npat[1] - '0') << BF_PF_NPAT_SHIFT);
             size_t ul = strlen(uuids);
             if (ul) { o.pflags |= BF_PF_UUID; o.uuids = uuids; o.uuid_len = (uint8_t)(ul < BF_UUID_MAX ? ul : BF_UUID_MAX); }
+            // 상세(NETDETAIL ON 일 때만 전송, 버퍼에는 늘 쌓음): 주소 종류, 데이터 길이, AD 타입 순서, Flags, 이름·제조사 길이
+            o.dx = akc;
+            o.dlen = r.len;
+            if (r.data_status != 0) o.dx |= BF_DX_TRUNC;
+            if (f.name && f.name_len) { o.dx |= BF_DX_NAME; o.name_len = f.name_len; }  // 이름은 길이만
+            if (f.mfg_data) { o.dx |= BF_DX_MFG; o.mfg_len = f.mfg_data_len; }
+            ad_scan(r.data, r.len, &o);
             net_obs(&o);
         }
 #endif
@@ -365,14 +416,16 @@ static void writer_task(void *arg)
             if (flags >= 0) snprintf(flg, sizeof flg, "0x%02X", (unsigned)(flags & 0xFF));
             if (r.hdr_tx_power != 127) snprintf(hdr_txp, sizeof hdr_txp, "%d", r.hdr_tx_power);
             if (!r.legacy) snprintf(sid, sizeof sid, "%u", r.sid);
+            char nlen[8] = "";  // 이름 AD(08/09) 길이, 없으면 빈 값. 이름 원문은 내보내지 않는다
+            if (f.name && f.name_len) snprintf(nlen, sizeof nlen, "%u", (unsigned)f.name_len);
             n += snprintf(line + n, sizeof line - n,
                  ",\"ble_addr_kind\":\"%s\",\"ble_adv_props\":\"0x%02X\",\"ble_primary_phy\":\"%s\","
                  "\"ble_secondary_phy\":\"%s\",\"ble_adv_sid\":\"%s\",\"ble_periodic_itvl\":%u,"
                  "\"ble_data_status\":%u,\"ble_data_len\":%u,\"ble_ad_types\":\"%s\",\"ble_flags\":\"%s\","
-                 "\"ble_mfg_len\":%u,\"ble_hdr_tx_power_dbm\":\"%s\"",
+                 "\"ble_mfg_len\":%u,\"ble_hdr_tx_power_dbm\":\"%s\",\"ble_name_len\":\"%s\"",
                  akind, r.props, phy_name(r.prim_phy), phy_name(r.sec_phy),
                  sid,
-                 r.periodic_itvl, r.data_status, r.len, types, flg, f.mfg_data ? f.mfg_data_len : 0, hdr_txp);
+                 r.periodic_itvl, r.data_status, r.len, types, flg, f.mfg_data ? f.mfg_data_len : 0, hdr_txp, nlen);
 #if CONFIG_AIGLASS_CHAN_PROBE
             if (n > 0 && n < (int)sizeof line) {
                 char rc[4] = "", rh[2 * CP_HDR_LEN + 1] = "";
@@ -396,7 +449,8 @@ static void writer_task(void *arg)
 }
 
 // ---- 명령 ----
-// MODE SCAN|BEACON, FILTER ALL | FILTER CID 05D6,FFFF, DETAIL ON|OFF, NAMEPAT <a,b,...> | NAMEPAT (비움)
+// MODE SCAN|BEACON, FILTER ALL | FILTER CID 05D6,FFFF, DETAIL ON|OFF, NAMEPAT <a,b,...> | NAMEPAT (비움),
+// ADVCH 0|37|38|39 (비컨 광고 채널), SCANCH 0|37|38|39 (스캔 채널, C3 전용)
 static bool on_cmd(const char *cmd, const char *arg)
 {
 #if CONFIG_AIGLASS_NET_UPLINK
@@ -430,6 +484,19 @@ static bool on_cmd(const char *cmd, const char *arg)
         if (!strcasecmp(arg, "SCAN")) s_mode = MODE_SCAN;
         else if (!strcasecmp(arg, "BEACON")) s_mode = MODE_BEACON;
         else { ag_err(cmd, "SCAN or BEACON"); return true; }
+        ag_ack(cmd);
+        return true;
+    }
+    if (!strcmp(cmd, "ADVCH") || !strcmp(cmd, "SCANCH")) {
+        if (g_ag.started) { ag_err(cmd, "stop first"); return true; }
+        char *end;
+        long c = strtol(arg, &end, 10);
+        if (*arg == '\0' || *end != '\0' || !(c == 0 || (c >= 37 && c <= 39))) { ag_err(cmd, "0, 37, 38 or 39"); return true; }
+#if !CONFIG_IDF_TARGET_ESP32C3
+        if (!strcmp(cmd, "SCANCH") && c != 0) { ag_err(cmd, "scan channel fix: ESP32-C3 only"); return true; }
+#endif
+        if (!strcmp(cmd, "ADVCH")) s_adv_ch = (uint8_t)c;
+        else s_scan_ch = (uint8_t)c;
         ag_ack(cmd);
         return true;
     }
@@ -491,10 +558,10 @@ static void on_stop(void)
 static void status_json(char *buf, size_t n)
 {
     snprintf(buf, n, "\"mode\":\"%s\",\"filter\":\"%s\",\"detail\":%s,\"n_rx\":%lu,\"n_out\":%lu,\"n_drop\":%lu,"
-             "\"n_filtered\":%lu,\"n_trunc\":%lu,\"q_free\":%u",
+             "\"n_filtered\":%lu,\"n_trunc\":%lu,\"q_free\":%u,\"adv_ch\":%u,\"scan_ch\":%u",
              s_mode == MODE_SCAN ? "scan" : "beacon", s_filter_all ? "all" : "cid", s_detail ? "true" : "false",
              (unsigned long)s_n_rx, (unsigned long)s_n_out, (unsigned long)s_n_drop, (unsigned long)s_n_filtered,
-             (unsigned long)s_n_trunc, (unsigned)uxQueueSpacesAvailable(s_q));
+             (unsigned long)s_n_trunc, (unsigned)uxQueueSpacesAvailable(s_q), (unsigned)s_adv_ch, (unsigned)s_scan_ch);
 #if CONFIG_AIGLASS_CHAN_PROBE
     size_t used = strlen(buf);
     if (used < n) cp_stats_json(buf + used, n - used);
