@@ -5,6 +5,9 @@
   줄 수(u16), 압축 전 길이(u16), observer_id 길이(u8) + observer_id
   내용: 줄들('\n' 구분). flags b0 이면 raw deflate(zlib 헤더 없음) → zlib.decompress(data, -15).
 이진 고정 형식(b2, ver 2, 펌웨어 0.5.0-net bin_fmt.c): 레코드 = 텍스트 줄 또는 사전 부호화한 관측 → decode_bin.
+상세 확장(ver 3, flags b2|b3, 펌웨어 0.5.8-net NETDETAIL ON): 속성 묶음 끝에 광고 상세(주소 종류·데이터 길이·AD 타입 순서·
+  Flags·이름 길이·제조사 데이터 길이·잘림)가 붙는다 → USB DETAIL ON 과 같은 키(ble_addr_kind, ble_data_len, ble_ad_types,
+  ble_flags, ble_mfg_len, ble_name_len) + ble_data_trunc. 이름·페이로드 원문은 없다. ver 2 는 예전과 똑같이 푼다.
 짧은 형식(b1): obs 줄만 키가 짧고 type·observer_id·modality·빈 값이 빠져 있다 → 원래 키로 되돌린다.
   표 SHORT_KEYS 는 펌웨어 K_LONG/K_SHORT 와 같아야 한다.
 
@@ -23,6 +26,12 @@ HEADER = struct.Struct("<2sBBIIHHB")  # magic, ver, flags, boot_id, seq, n_lines
 FLAG_DEFLATE = 1
 FLAG_SHORT = 2
 FLAG_BIN = 4
+FLAG_DETAIL = 8  # ver 3: 이진 + 광고 상세 확장
+VERSIONS = (1, 2, 3)
+
+# 상세 확장 dx 비트 — 펌웨어 bin_fmt.h BF_AK_* / BF_DX_* 와 같게
+ADDR_KINDS = ("public", "random_static", "rpa", "nrpa", "random_reserved")
+DX_FLAGS, DX_NAME, DX_MFG, DX_TRUNC = 0x08, 0x10, 0x20, 0x40
 
 # 이진 형식의 미리 정한 사전 — 펌웨어 bin_fmt.h BF_PDU_* 와 같은 순서
 PDU_NAMES = ("ADV_IND", "ADV_DIRECT_IND", "ADV_SCAN_IND", "ADV_NONCONN_IND", "SCAN_RSP", "LEGACY_OTHER",
@@ -74,8 +83,8 @@ def parse(data: bytes) -> Datagram:
     if len(data) < HEADER.size or data[:2] != MAGIC:
         raise DatagramError("머리말 없음(AG 아님) — node_ble 0.4.0-net UDP 가 아닌 데이터그램")
     magic, ver, flags, boot_id, seq, n_lines, raw_len, oid_len = HEADER.unpack_from(data)
-    if ver not in (1, 2):
-        raise DatagramError(f"모르는 버전 {ver} (지원: 1, 2)")
+    if ver not in VERSIONS:
+        raise DatagramError(f"모르는 버전 {ver} (지원: 1, 2, 3)")
     off = HEADER.size
     if len(data) < off + oid_len:
         raise DatagramError("observer_id 가 잘림")
@@ -90,7 +99,7 @@ def parse(data: bytes) -> Datagram:
         raise DatagramError(f"내용 길이 {len(body)} ≠ 머리말 {raw_len}")
     dg = Datagram(oid, boot_id, seq, flags, n_lines, raw_len, len(data))
     if flags & FLAG_BIN:
-        dg.messages, dg.bad_lines = decode_bin(body, oid)
+        dg.messages, dg.bad_lines = decode_bin(body, oid, detail=ver >= 3 and bool(flags & FLAG_DETAIL))
         return dg
     for ln in body.split(b"\n"):
         if not ln.strip():
@@ -156,8 +165,36 @@ def _varint(b: bytes, i: int) -> tuple[int, int]:
         shift += 7
 
 
-def decode_bin(body: bytes, oid: str) -> tuple[list[dict], int]:
-    """이진 고정 형식 내용 → 메시지(dict) 목록. 관측은 전체 형식과 같은 키로 복원한다."""
+def _detail(body: bytes, i: int) -> tuple[dict, int]:
+    """속성 묶음 끝의 상세 확장(ver 3) → USB DETAIL 과 같은 키."""
+    dx, dlen = body[i], body[i + 1]
+    i += 2
+    ak = dx & 0x07
+    # 주소 종류 7 = 모름(NETDETAIL 을 켠 직후 상세 없이 쌓였던 관측) → 빈 값
+    out = {"ble_addr_kind": ADDR_KINDS[ak] if ak < len(ADDR_KINDS) else "", "ble_data_len": dlen,
+           "ble_ad_types": "", "ble_flags": "", "ble_mfg_len": 0, "ble_name_len": "",
+           "ble_data_trunc": 1 if dx & DX_TRUNC else 0}
+    if dx & DX_FLAGS:
+        out["ble_flags"] = "0x%02X" % body[i]
+        i += 1
+    if dx & DX_NAME:
+        out["ble_name_len"] = str(body[i])
+        i += 1
+    if dx & DX_MFG:
+        out["ble_mfg_len"] = body[i]
+        i += 1
+    n = body[i]
+    if i + 1 + n > len(body):
+        raise DatagramError("상세 AD 타입 목록이 잘림")
+    out["ble_ad_types"] = ";".join("%02X" % t for t in body[i + 1:i + 1 + n])
+    return out, i + 1 + n
+
+
+def decode_bin(body: bytes, oid: str, detail: bool = False) -> tuple[list[dict], int]:
+    """이진 고정 형식 내용 → 메시지(dict) 목록. 관측은 전체 형식과 같은 키로 복원한다.
+
+    detail=True(ver 3) 이면 속성 묶음마다 상세 확장을 읽어 붙인다. ver 2 는 False(기본, 예전과 같음).
+    """
     out: list[dict] = []
     toks: list[str] = []
     profs: list[dict] = []
@@ -209,6 +246,9 @@ def decode_bin(body: bytes, oid: str) -> tuple[list[dict], int]:
                 i += 1 + n
             if (pf >> 3) & 0x07:
                 prof["ble_name_pattern"] = "P%d" % ((pf >> 3) & 0x07)
+            if detail:
+                d, i = _detail(body, i)
+                prof.update(d)
             profs.append(prof)
         else:
             prof = profs[body[i]]
