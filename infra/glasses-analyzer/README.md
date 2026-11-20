@@ -153,6 +153,11 @@ GLASSES_ANALYZER_MQTT_PASSWORD=<1)의 hex 값>
 #            GLASSPIPE_MAX_OBS_PER_SOURCE GLASSPIPE_MAX_TOTAL_OBS GLASSPIPE_STATUS_LOG_S(요약 로그 주기, 기본 60)
 # 자리 마감 확정: GLASSPIPE_LOCATE_DEADLINE_S(비우면 7, 0·off 면 끔). 트랙 첫 관측 뒤 이 초까지 임계 미달이면 사후 최고
 #            자리로 확정. 1세션 지도(τ30·α1·임계 0.95)와 짝(S15P31B104-237, 연구실 근거 — 시험장 성능 아님)
+# 대상 안경 에피소드(S15P31B104-242): GLASSPIPE_TARGET_EPISODE_GAP_S(비우면 30, 0·off 면 끔) — 이름 패턴 대상 안경 광고가
+#            이 초 이상 끊겼다가 다시 오면 옛 트랙을 만료하고 새 트랙(새 사건·새 알림·자리 재판정). 주소가 같아도 적용.
+#            gap_release_s(경보 해제 30 s)와 별개 값. GLASSPIPE_TARGET_NAME_PATTERNS(비우면 ?P1, 쉼표 구분)
+#            GLASSPIPE_TARGET_LOCK_SEAT(비우면 true) — 대상 트랙은 첫 확정 자리를 트랙 동안 고정(자리 바뀜·반복 알림 방지).
+#            비대상 송신원은 기존 규칙(15 분 TTL 전까지 같은 트랙, 매 판정 자리 재계산).
 # 1세션 지도 반영(코드가 develop 에 머지·배포된 뒤): 2) 번들 배치처럼 fpmap/<id>.json 을 두고 GLASSPIPE_FPMAP_ID(또는 매핑 파일)를
 #            새 ID 로 바꾼 뒤 아래 "켜기"의 up -d. 옛 지도 파일은 지우지 않고 남겨 ID 만 되돌리면 롤백됩니다.
 #            /status 의 locator describe(fpmap_id·hmm·deadline_confirm_s)로 확인

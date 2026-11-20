@@ -93,7 +93,7 @@ class TrackerLike(Protocol):
     """I2 `glasspipe.track.TrackManager` 모양(엔진 추론 스레드 하나에서만 부른다)."""
 
     def update_many(self, room: RoomContext, results: Sequence[DetectionResult],
-                    first_obs: dict | None = None, last_obs: dict | None = None,
+                    first_obs: dict | None = None, last_obs: dict | None = None, run_start: dict | None = None,
                     ) -> tuple[list[DetectionResult], list[TrackEvent]]: ...
 
     def tick(self, now_ms: int, room_session_id: str | None = None) -> list[TrackEvent]: ...
@@ -176,14 +176,17 @@ def _default_tracker(cfg: GlasspipeConfig, detector: Detector) -> TrackerLike:
         return _Unready("detector_not_ready")
     if getattr(type(detector), "alert_params", None) is None and not hasattr(detector, "alert_params"):
         return _Unready("detector_missing_alert_params")  # gp-1.1 Detector.alert_params 필요
-    return TrackManager(detector.alert_params, state_dir=_writable_dir(cfg.state_dir), ttl_ms=cfg.track_ttl_ms)
+    gap = cfg.target_episode_gap_s
+    return TrackManager(detector.alert_params, state_dir=_writable_dir(cfg.state_dir), ttl_ms=cfg.track_ttl_ms,
+                        target_gap_ms=None if gap is None else int(round(gap * 1000)))
 
 
 def _default_locator(cfg: GlasspipeConfig, room: RoomContext) -> Locator:
     from .locate.locator import HmmLocator, LocatorConfig  # I3
 
     p = cfg.fpmap_path(room.fpmap_id)
-    lc = LocatorConfig(env=cfg.env, deadline_confirm_s=cfg.locate_deadline_s)
+    lc = LocatorConfig(env=cfg.env, deadline_confirm_s=cfg.locate_deadline_s,
+                       lock_target_patterns=tuple(cfg.target_name_patterns) if cfg.target_lock_seat else ())
     return HmmLocator.load(p if p is not None and p.is_file() else None, room, config=lc)
 
 
@@ -719,11 +722,18 @@ class Engine:
                     first_obs[o.src_key] = o.t_obs_ms
                 if o.src_key not in last_obs or o.t_obs_ms > last_obs[o.src_key]:
                     last_obs[o.src_key] = o.t_obs_ms
+        extra = {}
+        if self.cfg.target_episode_gap_s is not None:  # 대상 안경 재등장 = 새 트랙(S15P31B104-242)
+            from .track.manager import target_run_starts
+            rs = target_run_starts(job.observations, job.end_ms, self.cfg.target_name_patterns,
+                                   int(round(self.cfg.target_episode_gap_s * 1000)))
+            if rs:
+                extra["run_start"] = rs
         with _stage("track"):
             # 시간 경과(미관측 해제·TTL 만료)를 먼저 반영한 뒤 이번 창 결과를 넣는다. 반대 순서면 TTL 을 넘겨 다시 나타난
             # 송신원(재시작·밀림으로 중간 틱이 없을 때)이 만료되지 않고 옛 트랙에 붙는다(01 §5 "만료 뒤 = 새 트랙").
             tevents = list(self.tracker.tick(job.end_ms, rsid) or [])
-            _, upd = self.tracker.update_many(room, results, first_obs=first_obs, last_obs=last_obs)
+            _, upd = self.tracker.update_many(room, results, first_obs=first_obs, last_obs=last_obs, **extra)
             tevents += list(upd or [])
             tracks = [t for t in self.tracker.live_tracks(rsid) if not t.expired]
         for te in tevents:

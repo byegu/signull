@@ -120,7 +120,7 @@ class FakeTracker:
         self.tracks: dict[tuple[str, str], Track] = {}
         self.ended: list[str] = []
 
-    def update_many(self, room: RoomContext, results, first_obs=None, last_obs=None):
+    def update_many(self, room: RoomContext, results, first_obs=None, last_obs=None, run_start=None):
         evs = []
         for r in results:
             k = (r.room_session_id, r.src_key)

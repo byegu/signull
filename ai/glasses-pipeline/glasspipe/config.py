@@ -17,6 +17,11 @@
 - 시연 모드(S15P31B104-230, `glasspipe.detect.demo`): GLASSPIPE_DEMO_MODE(false)
   GLASSPIPE_DEMO_TOKENS(등록 안경 device_token, 쉼표·공백 구분) GLASSPIPE_DEMO_TOKENS_FILE(같은 값, 줄마다 하나 또는 JSON 배열, # 주석)
   GLASSPIPE_DEMO_THRESHOLD_RAISE(2.0, 로짓) GLASSPIPE_DEMO_TOKEN_BONUS(5.0, 로짓, 상승량보다 커야 함). 두 값은 잠정이다.
+- 대상 안경 재등장 = 새 트랙(S15P31B104-242, `glasspipe.track.manager`): GLASSPIPE_TARGET_EPISODE_GAP_S(30, 초.
+  0·off 면 끔) — 대상 안경 광고가 이 시간 이상 끊겼다가 다시 오면 옛 트랙을 만료하고 새 트랙(새 사건·자리 재판정)으로 시작.
+  GLASSPIPE_TARGET_NAME_PATTERNS(?P1, 쉼표·공백 구분 name_pattern_id) — 대상 판별(수신기 NAMEPAT 1번 x01 이 헤더 없는
+  실시간에서 ?P1). 다른 송신원은 기존 규칙(TTL 전까지 같은 트랙).
+  GLASSPIPE_TARGET_LOCK_SEAT(true) — 대상 안경 트랙은 첫 확정 자리를 트랙 동안 고정(자리 바뀜·반복 알림 방지).
 
 규칙
 - 빈 문자열은 설정 안 함과 같다(compose 가 선택값을 빈 값으로 넘길 수 있음).
@@ -106,6 +111,10 @@ class GlasspipeConfig:
     demo_tokens: frozenset = field(default=frozenset(), repr=False)
     demo_threshold_raise: float = 2.0
     demo_token_bonus: float = 5.0
+    # ---- 대상 안경 재등장 = 새 트랙(S15P31B104-242). None = 끔
+    target_episode_gap_s: float | None = 30.0
+    target_name_patterns: tuple = ("?P1",)
+    target_lock_seat: bool = True
 
     def __post_init__(self):
         if not self.context_source:
@@ -144,6 +153,8 @@ class GlasspipeConfig:
             raise ConfigError("GLASSPIPE_STATUS_LOG_S ≥ 1")
         if self.locate_deadline_s is not None and not self.locate_deadline_s > 0:
             raise ConfigError("GLASSPIPE_LOCATE_DEADLINE_S > 0 (끄려면 0 또는 off)")
+        if self.target_episode_gap_s is not None and not self.target_episode_gap_s > 0:
+            raise ConfigError("GLASSPIPE_TARGET_EPISODE_GAP_S > 0 (끄려면 0 또는 off)")
         if not 0.05 <= self.tick_s <= 1.0:
             raise ConfigError("GLASSPIPE_TICK_S 는 0.05~1.0")
         if not self.context_poll_s > 0:
@@ -347,4 +358,7 @@ class GlasspipeConfig:
             demo_tokens=demo_tokens(),
             demo_threshold_raise=num("GLASSPIPE_DEMO_THRESHOLD_RAISE", 2.0, float),
             demo_token_bonus=num("GLASSPIPE_DEMO_TOKEN_BONUS", 5.0, float),
+            target_episode_gap_s=deadline("GLASSPIPE_TARGET_EPISODE_GAP_S", 30.0),
+            target_lock_seat=flag("GLASSPIPE_TARGET_LOCK_SEAT", True),
+            target_name_patterns=tuple(x for x in re.split(r"[\s,]+", get("GLASSPIPE_TARGET_NAME_PATTERNS") or "?P1") if x),
         )

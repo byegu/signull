@@ -485,3 +485,30 @@ def test_glasspipe_config_tick_and_lateness_defaults():
     for bad in ("0", "2"):
         with pytest.raises(ConfigError):
             GlasspipeConfig.from_env(dict(base, GLASSPIPE_TICK_S=bad))
+
+
+@pytest.mark.parametrize("target", [True, False])
+def test_target_glasses_lock_first_confirm(tmp_path, target):
+    """S15P31B104-242: 대상 안경(이름 패턴 ?P1) 트랙은 첫 확정 자리를 고정, 비대상은 매 판정 다시 정함."""
+    import dataclasses
+    d = make_doc()
+    room = room_for(d)
+    loc = HmmLocator.load(write(tmp_path, d), room,
+                          config=LocatorConfig(deadline_confirm_s=None, lock_target_patterns=("?P1",)))
+    pat = "?P1" if target else None
+    trk = track(room)
+    obs = [dataclasses.replace(o, name_pattern_id=pat) for o in burst(room, d, 1, T0, T0 + 20_000)]
+    r = loc.decide(trk, obs, T0 + 20_000)
+    assert r.state is LocationState.CONFIRMED and r.seat.fp_seat_id == "P2"
+    first_post = r.seat_posterior
+    # 끊김 없이 다른 자리(P4) 근거가 이어짐
+    obs2 = obs + [dataclasses.replace(o, name_pattern_id=pat) for o in burst(room, d, 3, T0 + 20_000, T0 + 160_000)]
+    r = loc.decide(trk, obs2, T0 + 160_000)
+    assert r.state is LocationState.CONFIRMED
+    if target:
+        assert r.seat.fp_seat_id == "P2" and r.seat_posterior == first_post   # 자리·후보 고정 → 사건 자리 안 바뀜
+    else:
+        assert r.seat.fp_seat_id == "P4"
+    loc.forget(trk.track_id)          # 트랙 만료(재등장 = 새 트랙) 뒤에는 새로 판정
+    r = loc.decide(track(room, tid="trk-2"), obs2, T0 + 160_000)
+    assert r.state is LocationState.CONFIRMED and r.seat.fp_seat_id == "P4"
