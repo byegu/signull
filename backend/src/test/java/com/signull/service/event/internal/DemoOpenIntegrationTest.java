@@ -77,6 +77,40 @@ class DemoOpenIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM detection_event WHERE session_id=12",Integer.class)).isEqualTo(1);
     }
 
+    /**
+     * 진행 중 세션도, 지금 교시 시간 안의 세션도 없는 고사실에서 분석기 문맥(active-rooms)과 고사실 사건 목록이 같은 세션을 고르는지 확인합니다(S15P31B104-241).
+     * dev 고사실 21 재현: 어제 교시의 PREPARING 세션 넷(예전 분석기 규칙은 가장 앞 교시 22, 목록은 40을 골라 사건이 화면에 안 보였음).
+     * 대체 순서(끝난 세션 → session_id 큰 세션)는 고사실 31로 고정해 둡니다. 이 순서는 팀 확인이 필요한 항목입니다.
+     */
+    @Test void analyzerContextAndRoomEventListPickSameSessionWithoutRunningSession() throws Exception {
+        jdbc.execute("INSERT INTO exam(exam_id,organization_id,name,exam_date,status) VALUES (2,1,'어제 시험',CURRENT_DATE-1,'PREPARING')");
+        for(int no=1;no<=4;no++) jdbc.update("INSERT INTO exam_period(period_id,exam_id,period_no,name,scheduled_start,scheduled_end,status) VALUES (?,2,?,?,"
+                +"now()-interval '1 day'+make_interval(hours=>?),now()-interval '1 day'+make_interval(hours=>?)+interval '50 minutes','PREPARING')",no+2,no,no+"교시",no,no);
+        for(long id:List.of(30L,31L)) jdbc.update("INSERT INTO exam_room(exam_room_id,organization_id,name,layout_json,layout_version) VALUES (?,1,?,CAST(? AS jsonb),1)",id,id+"호",layout());
+        // 30: 모두 PREPARING(어제 교시). 31: 이틀 전에 끝난 세션 + 어제 교시 PREPARING
+        jdbc.execute("""
+                INSERT INTO exam_room_session(session_id,period_id,exam_room_id,state,data_kind,config_snapshot,started_at,ended_at) VALUES
+                (22,3,30,'PREPARING','LIVE',NULL,NULL,NULL),(28,4,30,'PREPARING','LIVE',NULL,NULL,NULL),
+                (34,5,30,'PREPARING','LIVE',NULL,NULL,NULL),(40,6,30,'PREPARING','LIVE',NULL,NULL,NULL),
+                (41,3,31,'ENDED','LIVE','{}',now()-interval '3 days',now()-interval '2 days'),(42,4,31,'PREPARING','LIVE',NULL,NULL,NULL)""");
+
+        var rooms=call(HttpMethod.GET,"/internal/v1/analysis/active-rooms",null,KEY);
+        code(rooms,200);
+        var picked=new java.util.HashMap<String,String>();
+        rooms.getBody().path("data").path("rooms").forEach(r->picked.put(r.path("roomId").asText(),r.path("sessionId").asText()));
+        assertThat(picked).containsEntry("30","40").containsEntry("31","41");
+
+        for(String room:List.of("30","31")) {
+            String session=picked.get(room);
+            var put=call(HttpMethod.PUT,"/internal/v1/sessions/"+session+"/events/trk-pick-"+room,event(room),KEY);
+            code(put,200);
+            var listed=call(HttpMethod.GET,"/api/v1/rooms/"+room+"/events",null,token("ORG",1));
+            code(listed,200);
+            assertThat(listed.getBody().path("data").findValuesAsText("sessionId")).as("고사실 %s 화면 목록은 분석기가 쓴 세션 %s의 사건을 보여 줌",room,session)
+                    .isNotEmpty().containsOnly(session);
+        }
+    }
+
     @Test void seatsAndSensorsCanBeChangedDuringExam() {
         // 기관: 진행 중 세션이 있는 고사실의 좌석 배치·센서 위치
         code(call(HttpMethod.PUT,"/api/v1/rooms/29/layout",Map.of("expectedVersion",1,"layout",read(layout()),"confirmed",true),token("ORG",1)),200);

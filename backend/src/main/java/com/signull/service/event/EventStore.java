@@ -37,13 +37,6 @@ public class EventStore {
     static final String CURRENT_SESSION_ORDER = "ORDER BY s.state IN ('STARTING','RUNNING','STOPPING') DESC, "
             + "(s.state <> 'ENDED' AND EXISTS(SELECT 1 FROM exam_period cp WHERE cp.period_id=s.period_id AND CAST(:now AS timestamptz) >= cp.scheduled_start AND CAST(:now AS timestamptz) < cp.scheduled_end)) DESC, "
             + "(s.state <> 'ENDED') DESC, s.session_id DESC";
-    /**
-     * 고사실 사건 목록이 보여 줄 세션 순서. 저장 순서와 같되, 지금 교시가 없으면 가장 최근에 끝난 세션을 먼저 보여 줍니다.
-     * 교시가 끝난 뒤(6시간 안) 다음 교시 전까지 미처리 사건에 현장 결과를 남길 수 있게 합니다. 다음 교시가 시작되면 그 교시를 보여 줍니다.
-     */
-    static final String LISTED_SESSION_ORDER = "ORDER BY s.state IN ('STARTING','RUNNING','STOPPING') DESC, "
-            + "(s.state <> 'ENDED' AND EXISTS(SELECT 1 FROM exam_period cp WHERE cp.period_id=s.period_id AND CAST(:now AS timestamptz) >= cp.scheduled_start AND CAST(:now AS timestamptz) < cp.scheduled_end)) DESC, "
-            + "(s.ended_at > CAST(:now AS timestamptz) - interval '6 hours') DESC NULLS LAST, s.ended_at DESC NULLS LAST, s.session_id DESC";
     private static final Set<String> SEVERITY = Set.of("INFO", "SUSPICIOUS", "HIGH");
     private static final Set<String> STATUS = Set.of("OPEN", "REVIEWING", "RELAYED", "CLOSED");
     private final JdbcClient jdbc;
