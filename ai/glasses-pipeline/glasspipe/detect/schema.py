@@ -18,7 +18,10 @@ from typing import Any, Iterable
 BUNDLE_SCHEMA = "gp-detect-bundle-1"
 MANIFEST_NAME = "bundle_manifest.json"
 MODEL_FILES = ("model.txt", "detector.json", "featurizer.json", "alert.json")
-SUPPORTED_FEATURIZER_VERSIONS = ("featurizer-1.0.0",)
+OPTIONAL_FILES = ("gate.json",)
+"""선택 파일. manifest files 에 있으면 해시를 검사하고 쓴다. gate.json = 1세션 보정 외형 범위 거르기(S15P31B104-236)."""
+SUPPORTED_FEATURIZER_VERSIONS = ("featurizer-1.0.0", "featurizer-1.1.0")
+GATE_SCHEMA = "gp-detect-gate-1"
 DATA_STATUS_VALUES = ("real", "lab_experiment")
 """manifest `data_status` 허용값. lab_experiment = 연구실 실험 데이터로 학습(정확도 미확정, 00-decisions)."""
 
@@ -48,14 +51,19 @@ def canonical_json(obj: Any) -> bytes:
 
 def feature_schema_sha256(detector_json: dict, featurizer_json: dict) -> str:
     """학습/운영 특징 일치 해시(01 문서 §4.5 (2))."""
-    return sha256_bytes(canonical_json({
+    doc = {
         "features": list(detector_json["features"]),
         "categorical_features": list(featurizer_json["categorical_features"]),
         "vocab": featurizer_json["vocab"],
         "window_cfg": featurizer_json["window_cfg"],
         "include_detail_features": bool(featurizer_json["include_detail_features"]),
         "use_rssi": bool(featurizer_json["use_rssi"]),
-    }))
+    }
+    # featurizer-1.1.0 선택 특징은 있을 때만 넣는다(1.0.0 번들 해시 불변)
+    for k in ("period_pstar_ms", "rssi_rank", "n_rx_installed"):
+        if featurizer_json.get(k):
+            doc[k] = featurizer_json[k]
+    return sha256_bytes(canonical_json(doc))
 
 
 def _walk(obj: Any, path: str = "$") -> Iterable[tuple[str, str, bool]]:

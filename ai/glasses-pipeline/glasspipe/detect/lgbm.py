@@ -6,6 +6,13 @@
 - 버퍼 보관 길이·창 선택은 `bledetect.stream.StreamEngine` 규칙과 같다:
   `end − (max(window, history) + tsl_cap) < t_aligned ≤ end`. stream 모듈은 torch 를 끌어오므로 import 하지 않는다.
 
+1세션 보정 번들(featurizer-1.1.0 + gate.json, S15P31B104-236)
+- 특징기 1.1.0 은 광고 주기(번들 P*)·방 안 RSSI 순위·수신기 비율을 더한다. 모델 입력에는 RSSI 가 없고, RSSI 는 gate 에서만 쓴다
+  (그래서 1.1.0 + gate.json 일 때만 featurizer use_rssi 를 허용).
+- 판정 층: 창 점수 ≥ t_hi **그리고** gate 통과일 때만 GLASSES. gate 에 걸린 GLASSES 창은 OTHER 로 바꾼다(raw_score 는 그대로).
+  `DetectionResult` 계약·이벤트는 바꾸지 않는다. 거르기 계산은 `bledetect.oneshot.apply_gate`(보정 도구와 같은 함수).
+- 주기 특징은 '바로 앞 관측'만 보므로 버퍼 (E − 창 − cap, E] 로 충분하지만, 수신기 시계와 정렬 시각의 ms 단위 차를 위해 1 s 여유를 더 둔다.
+
 검증 실패(파일 없음·해시 불일치·스키마 해시 불일치·금지 특징·버전·시험 예측 실패)는 예외로 프로세스를 멈추지 않고
 `ready=False` + `not_ready_reason` 으로 남긴다. 미준비 탐지기의 `predict` 는 `NotReadyError`.
 대체 규칙으로 몰래 넘어가지 않는다(개발용 대체는 `detect/dev.py`, 명시적으로만 생성).
@@ -49,7 +56,8 @@ class LgbmBundleDetector:
         self._alert: dict | None = None
         self._keep_ms = 0
         self._hop_ms = 0
-        self.stats = {"predict_calls": 0, "windows": 0, "foreign_obs_skipped": 0}
+        self._gate: dict | None = None
+        self.stats = {"predict_calls": 0, "windows": 0, "foreign_obs_skipped": 0, "gate_suppressed": 0}
 
     # ------------------------------------------------------------ 로딩
     @classmethod
@@ -106,14 +114,26 @@ class LgbmBundleDetector:
             if S.sha256_file(p) != files[name]:
                 raise BundleValidationError(f"{name} sha256 mismatch")
 
+        gate = None
+        for name in S.OPTIONAL_FILES:
+            if name in files:
+                p = d / name
+                if not p.is_file():
+                    raise BundleValidationError(f"{name} missing")
+                if S.sha256_file(p) != files[name]:
+                    raise BundleValidationError(f"{name} sha256 mismatch")
+        if "gate.json" in files:
+            gate = json.loads((d / "gate.json").read_text(encoding="utf-8"))
+            if gate.get("gate_schema") != S.GATE_SCHEMA:
+                raise BundleValidationError("unsupported gate_schema")
         detj = json.loads((d / "detector.json").read_text(encoding="utf-8"))
         fj = json.loads((d / "featurizer.json").read_text(encoding="utf-8"))
         alert = json.loads((d / "alert.json").read_text(encoding="utf-8"))
 
-        from bledetect.features import FEATURIZER_VERSION, NA, UNK, Featurizer
+        from bledetect.features import FEATURIZER_VERSIONS, NA, UNK, Featurizer
         from bledetect.schema import check_feature_names
 
-        if fj.get("version") not in S.SUPPORTED_FEATURIZER_VERSIONS or fj.get("version") != FEATURIZER_VERSION:
+        if fj.get("version") not in S.SUPPORTED_FEATURIZER_VERSIONS or fj.get("version") not in FEATURIZER_VERSIONS:
             raise BundleValidationError("unsupported featurizer version")
         if m.get("featurizer_version") != fj.get("version"):
             raise BundleValidationError("featurizer version differs from manifest")
@@ -124,7 +144,9 @@ class LgbmBundleDetector:
         if detj.get("score_type", SCORE_TYPE_LGBM) != SCORE_TYPE_LGBM:
             raise BundleValidationError("unsupported score_type")
         bad = check_feature_names(detj["features"], use_rssi=bool(detj.get("cfg", {}).get("allow_rssi", False)))
-        if bad or fj.get("use_rssi"):
+        # RSSI 는 모델 입력 금지. 1.1.0 + gate.json 이면 특징기 RSSI 는 거르기 전용으로 허용한다.
+        rssi_for_gate_only = fj.get("version") == "featurizer-1.1.0" and gate is not None
+        if bad or (fj.get("use_rssi") and not rssi_for_gate_only):
             raise BundleValidationError("forbidden feature in model")
         missing = [k for k in S.ALERT_KEYS if k not in alert]
         if missing:
@@ -141,12 +163,17 @@ class LgbmBundleDetector:
         if f.p.hop_ms != 1000:
             raise BundleValidationError("hop_s must be 1 s (1 s tick)")
 
+        if gate is not None:
+            from bledetect.oneshot import gate_required_columns
+            if not set(gate_required_columns(gate)) <= set(f.tabular_features):
+                raise BundleValidationError("gate columns not produced by featurizer")
         from bledetect.models.lgbm.detector import Detector as BleLgbm
         det = BleLgbm.load(d)
         if n_threads:
             det.n_jobs = int(n_threads)
-        self._featurizer, self._det, self._alert = f, det, alert
-        self._keep_ms = max(f.p.window_ms, getattr(f, "history_ms", 0)) + f.p.cap_ms
+        self._featurizer, self._det, self._alert, self._gate = f, det, alert, gate
+        self._keep_ms = max(f.p.window_ms, getattr(f, "history_ms", 0)) + f.p.cap_ms + \
+            (1000 if getattr(f, "period_pstar_ms", None) else 0)
         self._hop_ms = f.p.hop_ms
 
         # 시험 예측 1회(합성 창 — 정확도와 무관, 경로 동작 확인용)
@@ -211,7 +238,11 @@ class LgbmBundleDetector:
                "feature_schema_sha256": m.get("feature_schema_sha256"), "data_version": m.get("data_version"),
                "data_status": m.get("data_status"), "manifest_sha256": self._manifest_sha,
                "manifest_sha256_pinned": self._pinned, "thresholds": m.get("thresholds"),
-               "score_type": SCORE_TYPE_LGBM, "alert": self._alert, "dev": False}
+               "score_type": SCORE_TYPE_LGBM, "alert": self._alert, "dev": False,
+               "gate": None if self._gate is None else {"pstar_ms": self._gate.get("pstar_ms"),
+                                                         "n_ranges": len(self._gate.get("ranges", {})),
+                                                         "rssi": self._gate.get("rssi"),
+                                                         "evidence": self._gate.get("evidence")}}
         if self._featurizer is not None:
             out["window_cfg"] = dict(self._featurizer.window_cfg)
             out["keep_ms"] = self._keep_ms
@@ -243,6 +274,20 @@ class LgbmBundleDetector:
         self.stats["windows"] += len(res)
         return res
 
+    def _apply_gate(self, preds, tab):
+        """판정 층: gate 를 통과하지 못한 GLASSES 창을 OTHER 로(점수·다른 판정은 그대로)."""
+        import dataclasses
+        from bledetect.oneshot import apply_gate
+        from bledetect.schema import GLASSES, OTHER
+        ok = apply_gate(tab, self._gate)
+        out = []
+        for p, g in zip(preds, ok):
+            if p.pred_class == GLASSES and not g:
+                p = dataclasses.replace(p, pred_class=OTHER)
+                self.stats["gate_suppressed"] += 1
+            out.append(p)
+        return out
+
     def _predict_frame(self, room_session_id: str, df, end_rel: int, t0_ms: int) -> list[DetectionResult]:
         import pandas as pd
         from bledetect.interface import WindowBatch
@@ -257,6 +302,8 @@ class LgbmBundleDetector:
                              "n_obs": out["n_obs"], "n_receivers": out["n_receivers"]})
         batch = WindowBatch(meta, out["tabular"], out["seq"], out["mask"], out["tsl"], out["pad"], f.seq_features)
         preds = self._det.predict(batch)
+        if self._gate is not None:
+            preds = self._apply_gate(preds, out["tabular"])
         m = self._manifest
         res = []
         for i, p in enumerate(preds):
