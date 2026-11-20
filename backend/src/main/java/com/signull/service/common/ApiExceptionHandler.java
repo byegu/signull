@@ -10,6 +10,7 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
 import org.springframework.web.ErrorResponse;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
@@ -62,6 +63,14 @@ public class ApiExceptionHandler {
         String code=exception.getStatusCode().value()==400 ? "INVALID_REQUEST" : "REQUEST_FAILED";
         return ResponseEntity.status(exception.getStatusCode()).body(ApiError.of(code, "요청을 처리할 수 없습니다.", request));
     }
+
+    /**
+     * 클라이언트가 연결을 끊어 더 쓸 수 없는 비동기 응답(SSE 등)입니다. 이미 {@code text/event-stream}으로 커밋된 응답에
+     * 오류 본문을 쓰려 하면 변환기가 없어 경고만 남으므로, 본문 없이 처리를 끝냅니다(Spring 기본 처리와 같음).
+     * @param exception 끊긴 연결 예외. 정상적인 연결 종료라 오류 로그를 남기지 않습니다
+     */
+    @ExceptionHandler(AsyncRequestNotUsableException.class)
+    void clientGone(AsyncRequestNotUsableException exception) { }
 
     @ExceptionHandler(Exception.class)
     ResponseEntity<ApiError> unexpected(Exception exception, HttpServletRequest request) {

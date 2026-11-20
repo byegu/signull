@@ -3,8 +3,10 @@ package com.signull.service.event.internal;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.signull.service.event.RoomCurrentSession;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
@@ -20,6 +22,8 @@ import org.springframework.transaction.annotation.Transactional;
  * 분석기가 관측의 센서 ID(observer_id)를 고사실·진행 중 세션에 붙이도록 활성 고사실 목록(계약 {@code ar-1})을 만듭니다.
  * <p>대상은 {@code exam_room_session.state IN (STARTING, RUNNING, STOPPING)}이며, 사건 콜백({@link AnalysisEventCallbackService})이
  * 받는 세션 집합과 같습니다. 읽기만 하고 상태를 바꾸지 않습니다.
+ * <p>시연 모드에서는 고사실마다 세션 하나를 {@link RoomCurrentSession} 규칙으로 고릅니다. 이 규칙은 감독관·본부 화면의 고사실 사건 목록과
+ * 같아서, 분석기가 사건을 쓰는 세션과 화면이 읽는 세션이 어긋나지 않습니다(S15P31B104-241).
  * <p>센서는 세션 구성 스냅샷({@code config_snapshot.sensors}, READY 진입 때 {@code PreparationEvidenceService}가 저장)을 우선 쓰고,
  * 스냅샷에 센서 배열이 없을 때만 현재 {@code sensor_node}의 고사실 배치로 대신합니다.
  * <p>배치 버전도 같은 규칙입니다. 스냅샷의 {@code layoutVersion}(READY 시점에 고정된 값)을 우선 쓰고, 스냅샷에 정수 값이 없으면
@@ -32,18 +36,20 @@ public class ActiveRoomsService {
     private final JdbcClient jdbc;
     private final ObjectMapper json;
     private final Clock clock;
-    /** 시연 모드(signull.demo.open, 기본 꺼짐. 서버 .env 의 SIGNULL_DEMO_OPEN=true). 켜면 시험 진행과 상관없이 세션이 있는 고사실마다 세션 하나를 돌려줍니다:
-     * 진행 중 세션 → 끝나지 않은 세션 → 시험일이 오늘에 가까운 시험 → 앞 교시 순. 운영에서는 켜지 않습니다(S15P31B104-221). */
+    /** 시연 모드(signull.demo.open, 기본 꺼짐. 서버 .env 의 SIGNULL_DEMO_OPEN=true). 켜면 시험 진행과 상관없이 세션이 있는 고사실마다 세션 하나를 돌려줍니다.
+     * 고르는 규칙은 고사실 사건 목록과 같은 {@link RoomCurrentSession}입니다(S15P31B104-241). 운영에서는 켜지 않습니다(S15P31B104-221). */
     @Value("${signull.demo.open:false}") boolean demoOpen;
 
-    /** 시연 모드의 고사실별 세션 하나. 결과는 기본과 같이 sessionId 오름차순 */
+    /**
+     * 시연 모드의 고사실별 세션 하나. {@code DISTINCT ON}이 고사실마다 {@link RoomCurrentSession} 순서의 첫 행을 남기므로
+     * 고사실 사건 목록({@code GET /api/v1/rooms/{roomId}/events})이 고르는 세션과 같습니다. 결과는 기본과 같이 sessionId 오름차순.
+     * 지금 시각은 서버 Clock 값을 {@code :now}로 넘깁니다.
+     */
     private static final String DEMO_SESSIONS = """
             SELECT * FROM (SELECT DISTINCT ON (s.exam_room_id) s.session_id, s.exam_room_id, s.state, s.data_kind,
                    s.config_snapshot::text AS snapshot, s.started_at, r.layout_version AS room_layout_version
             FROM exam_room_session s JOIN exam_room r ON r.exam_room_id=s.exam_room_id
-                 JOIN exam_period ep ON ep.period_id=s.period_id JOIN exam e ON e.exam_id=ep.exam_id
-            ORDER BY s.exam_room_id, s.state IN ('STARTING','RUNNING','STOPPING') DESC, s.state<>'ENDED' DESC,
-                     abs(e.exam_date - CURRENT_DATE), ep.period_no, s.session_id) picked ORDER BY session_id""";
+            ORDER BY s.exam_room_id, %s) picked ORDER BY session_id""".formatted(RoomCurrentSession.ORDER_KEYS);
 
     ActiveRoomsService(JdbcClient jdbc, ObjectMapper json, Clock clock) { this.jdbc = jdbc; this.json = json; this.clock = clock; }
 
@@ -80,11 +86,12 @@ public class ActiveRoomsService {
      */
     @Transactional(readOnly = true)
     public ActiveRooms list() {
-        var rows = jdbc.sql(demoOpen ? DEMO_SESSIONS : """
+        var query = demoOpen ? jdbc.sql(DEMO_SESSIONS).param("now", Timestamp.from(clock.instant())) : jdbc.sql("""
                 SELECT s.session_id, s.exam_room_id, s.state, s.data_kind, s.config_snapshot::text AS snapshot, s.started_at,
                        r.layout_version AS room_layout_version
                 FROM exam_room_session s JOIN exam_room r ON r.exam_room_id=s.exam_room_id
-                WHERE s.state IN ('STARTING','RUNNING','STOPPING') ORDER BY s.session_id""")
+                WHERE s.state IN ('STARTING','RUNNING','STOPPING') ORDER BY s.session_id""");
+        var rows = query
                 .query((r, n) -> new Row(r.getLong("session_id"), r.getLong("exam_room_id"), r.getString("state"), r.getString("data_kind"),
                         r.getString("snapshot"), r.getObject("started_at", OffsetDateTime.class), r.getInt("room_layout_version")))
                 .list();

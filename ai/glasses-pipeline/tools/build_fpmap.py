@@ -23,7 +23,6 @@ from __future__ import annotations
 import argparse
 import copy
 import csv
-import datetime as dt
 import json
 import sys
 from pathlib import Path
@@ -32,10 +31,9 @@ _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from glasspipe.locate import FPMAP_SCHEMA, dump_doc, file_sha256, finalize_doc, fit_hmm  # noqa: E402
-
-FIT_NOTE = ("glasspipe.locate.fit_hmm = aiglass live_classify.hmm_fit = seq_eval HMM.fit "
-            "(자리·센서별 RSSI 평균, 센서별 잔차 표준편차 max(2, std), 정렬 시각 시행 안 관측)")
+from glasspipe.locate import dump_doc, file_sha256  # noqa: E402
+# 맵 문서 만들기는 서버 1세션 보정(glasspipe.calibrate, S15P31B104-240)과 같은 함수를 쓴다.
+from glasspipe.locate.build import FIT_NOTE, build_doc  # noqa: E402,F401
 
 
 def load_aiglass_samples(root: Path, experiment: str, layout: str, stems: list[str], settle_s: float | None = None):
@@ -104,26 +102,6 @@ def load_csv_samples(path: Path, seats: list[str], sensors: list[str]):
             samples.append((si[row["seat_id"]], ki[row["receiver_id"]], float(row["rssi_dbm"])))
     info = {"source": "csv", "recordings": [Path(path).name], "n_rows": len(samples)}
     return samples, info
-
-
-def build_doc(*, fpmap_id, room_id, layout_version, data_status, seats, sensors, samples, seat_map, hmm, basis):
-    mu, sig, n_obs = fit_hmm(samples, len(seats), len(sensors))
-    seat_objs = []
-    for s in seats:
-        m = seat_map.get(s, {})
-        seat_objs.append({"fp_seat_id": s, "layout_seat_id": m.get("layout_seat_id"), "label": m.get("label", s)})
-    per = [[0] * len(sensors) for _ in seats]
-    for si, k, _ in samples:
-        per[si][k] += 1
-    empty = [f"{seats[a]}/{sensors[b]}" for a in range(len(seats)) for b in range(len(sensors)) if per[a][b] == 0]
-    basis = dict(basis, fit=FIT_NOTE, n_obs=n_obs, empty_cells_filled=empty,
-                 n_obs_per_seat=[sum(r) for r in per])
-    doc = {"schema": FPMAP_SCHEMA, "fpmap_id": fpmap_id, "room_id": room_id, "layout_version": layout_version,
-           "data_status": data_status,
-           "created_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
-           "seats": seat_objs, "sensors": list(sensors), "mu": mu.tolist(), "sigma": sig.tolist(), "hmm": hmm,
-           "basis": basis}
-    return finalize_doc(doc)
 
 
 def main(argv=None):

@@ -52,6 +52,9 @@ from forward import iso
 
 MAGIC = b"AG"
 HEADER = struct.Struct("<2sBBIIHHB")  # magic, ver, flags, boot_id, seq, n_lines, raw_len, oid_len (실험실 net_udp.py 와 같음)
+# 받는 데이터그램 버전 — net_decode.VERSIONS 와 같아야 한다(test_agent 가 확인). 3 = 펌웨어 0.5.8-net NETDETAIL ON 상세 확장.
+# 여기서 빠지면 그 버전을 보내는 센서는 머리말에서 통째로 버려져 OFFLINE rx=0 으로만 보인다(S15P31B104-239, 2026-11-20).
+VERSIONS = (1, 2, 3)
 # 알려진 안경 이름 패턴. 펌웨어가 Local Name 에 이 문자열(소문자, 부분 일치)이 든 광고에 "P<번호>" 만 붙이고 이름 원문은 지운다.
 # x01 = X01 Ultra (실험실 EXP-010 귀속 71/71, EXP-018~021 의 live.watch.name_patterns 와 같음). 펌웨어는 최대 4개·23자.
 NAME_PATTERN = re.compile(r"[0-9a-z_-]{1,23}")
@@ -240,7 +243,7 @@ def parse_header(data: bytes) -> tuple[str, int, int] | None:
     if len(data) < HEADER.size or data[:2] != MAGIC:
         return None
     _, ver, _, boot_id, seq, _, _, oid_len = HEADER.unpack_from(data)
-    if ver not in (1, 2) or len(data) < HEADER.size + oid_len or oid_len == 0:
+    if ver not in VERSIONS or len(data) < HEADER.size + oid_len or oid_len == 0:
         return None
     oid = data[HEADER.size:HEADER.size + oid_len].decode("ascii", "replace")
     return oid, boot_id, seq
