@@ -8,6 +8,9 @@
 - /healthz = 메인 루프 하트비트(멈추면 503, 오래 멈추면 프로세스 종료). /readyz = 탐지 번들 검증 + MQTT + sink.
   관측 없음·문맥 없음·맵 없음은 ready 에 영향 없음(맵 없음 → 위치 UNAVAILABLE).
 - 로그는 구조적 JSON 한 줄. src_key·토큰·비밀값은 남기지 않는다.
+- 서버 1세션 보정(S15P31B104-240, 기본 꺼짐): `Engine.calib`(glasspipe.calibrate)이 켜지면 메인 루프가 보정 중 고사실 관측을
+  기록하고(그 고사실 사건 전송은 멈춤), 활성 보정 맵이 있는 (고사실, 배치버전)의 문맥 fpmap_id 를 그 맵으로 바꾼다 —
+  문맥이 바뀌면 기존 'reconfigure' 경로로 맵을 다시 읽어 재시작 없이 교체된다. 보정 HTTP 는 `POST /calibration/...`(Bearer).
 
 revision 정책(01 §4.8·§4.9, V1 D-05)
 - revision 은 트랙 관리자(I2, SQLite)가 소유한다. 엔진은 **실제로 보낼 사건 내용이 바뀌었을 때만** `bump_revision` 을 부른다
@@ -24,6 +27,7 @@ I4 는 사건 내용이 바뀔 때만 올려 보낸다.
 from __future__ import annotations
 
 import collections
+import hmac
 import json
 import logging
 import math
@@ -183,6 +187,9 @@ def _default_locator(cfg: GlasspipeConfig, room: RoomContext) -> Locator:
     from .locate.locator import HmmLocator, LocatorConfig  # I3
 
     p = cfg.fpmap_path(room.fpmap_id)
+    if (p is None or not p.is_file()) and cfg.calib_enabled and cfg.calib_root is not None and p is not None:
+        q = cfg.calib_root / "fpmap" / p.name   # 서버 보정 맵(S15P31B104-240). 배포 번들 폴더가 우선
+        p = q if q.is_file() else p
     lc = LocatorConfig(env=cfg.env, deadline_confirm_s=cfg.locate_deadline_s)
     return HmmLocator.load(p if p is not None and p.is_file() else None, room, config=lc)
 
@@ -434,6 +441,17 @@ class Engine:
         self._last_event_wall_ms: int | None = None
         self._live_tracks = 0
         self._closed = False
+        self.calib = None
+        self._calib_reason: str | None = None
+        if cfg.calib_enabled:
+            try:
+                from .calibrate import CalibrationManager
+                self.calib = CalibrationManager(cfg.calib_root, target_patterns=cfg.calib_target_patterns,
+                                                auto_activate=cfg.calib_auto_activate,
+                                                deadline_s=cfg.locate_deadline_s, env=cfg.env, wall_ms=wall_ms)
+            except Exception as e:  # noqa: BLE001 — 보정 저장소 문제로 분석기 전체를 멈추지 않는다
+                self._calib_reason = f"calibration_init_failed:{e.__class__.__name__}"
+                jlog(logging.ERROR, "calibration_init_failed", reason=e.__class__.__name__)
 
     # ------------------------------------------------------------ 정보
 
@@ -560,7 +578,16 @@ class Engine:
             reload = getattr(self.context, "maybe_reload", None)
             if callable(reload):
                 reload()
-        active = {r.room_session_id: r for r in self.context.rooms()}
+        rooms = self.context.rooms()
+        if self.calib is not None:
+            rooms = [self.calib.resolve_room(r) for r in rooms]
+        active = {r.room_session_id: r for r in rooms}
+        if self.calib is not None:
+            try:
+                self.calib.drain(self.source, set(active))
+            except Exception as e:  # noqa: BLE001
+                self.counters["calibration_errors"] += 1
+                jlog(logging.WARNING, "calibration_drain_error", reason=e.__class__.__name__)
         for rsid in list(self._rooms):
             if rsid not in active:            # 목록에서 빠짐(세션 종료). 세션 교체는 rsid 가 달라 여기로 온다
                 self._drop_room(rsid)
@@ -739,6 +766,9 @@ class Engine:
         self._live_tracks = len([t for t in self.tracker.live_tracks() if not t.expired])  # 전체 고사실 합
         if not tracks:
             return
+        if self.calib is not None and self.calib.suppress_events(rsid):
+            self.counters["events_suppressed_calibration"] += len(tracks)
+            return
         if st is not None and st.locator is None:
             with _stage("locate_load"):
                 self._load_locator(st, raise_errors=True)
@@ -879,6 +909,8 @@ class Engine:
         last_obs = ing.get("last_obs_ms")
         ctx = self.context.status() if hasattr(self.context, "status") else {}
         rooms = self.context.rooms()
+        if self.calib is not None:   # 활성 보정 맵을 반영한 실제 문맥(S15P31B104-240)
+            rooms = [self.calib.resolve_room(r) for r in rooms]
         locs = {}
         for rsid, st in self._rooms.items():
             if st.locator is not None:
@@ -900,6 +932,7 @@ class Engine:
             "detector": self._safe_detector_summary() | {"ready": self.detector.ready,
                                                          "not_ready_reason": self.detector.not_ready_reason},
             "demo": self.demo_status(),
+            "calibration": self.calibration_status(),
             "fpmap_id_default": self.cfg.fpmap_id,
             "rooms": {"count": len(rooms), "active": [r.room_session_id for r in rooms],
                       "fpmap": {r.room_session_id: r.fpmap_id or self.cfg.fpmap_id for r in rooms},
@@ -923,6 +956,7 @@ class Engine:
                 "rooms_started": self.counters["rooms_started"], "rooms_ended": self.counters["rooms_ended"],
                 "rooms_reconfigured": self.counters["rooms_reconfigured"],
                 "events_built": self.counters["events_built"], "events_unchanged": self.counters["events_unchanged"],
+                "events_suppressed_calibration": self.counters["events_suppressed_calibration"],
                 "seat_unmapped": self.counters["seat_unmapped"],
                 "track_events": {k[6:]: v for k, v in self.counters.items() if k.startswith("track_")},
                 "last_event_ms": self._last_event_wall_ms,
@@ -930,6 +964,67 @@ class Engine:
             "sink": _sink_stats(self.sink),
             "state": {"dir_writable": self.state_dir is not None, "revisions_persistent": self.revisions.persistent},
         }
+
+
+    # ------------------------------------------------------------ 서버 1세션 보정(S15P31B104-240)
+
+    def calibration_status(self) -> dict:
+        if self.calib is None:
+            return {"enabled": self.cfg.calib_enabled, "reason": self._calib_reason}
+        return self.calib.status()
+
+    def calibration_request(self, method: str, path: str, body: dict, auth: str | None) -> tuple[int, dict]:
+        """`/calibration...` HTTP 요청 처리 → (상태 코드, 본문). 토큰 비교는 상수 시간."""
+        from .calibrate import CalibrationRequestError
+
+        if self.calib is None:
+            return 404, {"error": "calibration_disabled", "reason": self._calib_reason}
+        tok = self.cfg.calib_token or ""
+        given = auth[7:] if isinstance(auth, str) and auth.startswith("Bearer ") else ""
+        if not tok or not hmac.compare_digest(given.encode(), tok.encode()):
+            return 401, {"error": "unauthorized"}
+        parts = [p for p in path.split("/") if p][1:]   # "calibration" 뒤
+        c = self.calib
+        try:
+            if method == "GET" and not parts:
+                return 200, c.status()
+            if method == "GET" and len(parts) == 2 and parts[0] == "sessions":
+                return 200, c.get(parts[1])
+            if method != "POST":
+                return 405, {"error": "method_not_allowed"}
+            if parts == ["sessions"]:
+                sid, rid = body.get("sessionId"), body.get("roomId")
+                rsid = f"{sid}/{rid}"
+                room = next((r for r in self.context.rooms() if r.room_session_id == rsid), None)
+                if room is None:
+                    return 404, {"error": "room_session_not_active", "roomSessionId": rsid}
+                return 201, c.start(room, body.get("seats"), body.get("dataStatus"))
+            if len(parts) == 3 and parts[0] == "sessions":
+                cid, op = parts[1], parts[2]
+                if op == "trials":
+                    if isinstance(body.get("trials"), list):
+                        return 200, {"added": c.add_trials(cid, body["trials"], body.get("clock") or "obs")}
+                    return 200, c.trial(cid, body.get("action") or "", body.get("seat"), body.get("tMs"),
+                                        body.get("clock") or "server", body.get("trialId"))
+                if op == "finish":
+                    act = body.get("activate")
+                    return 202, c.finish(cid, act if isinstance(act, bool) else None)
+                if op == "abort":
+                    return 200, c.abort(cid)
+            if len(parts) == 5 and parts[0] == "rooms" and parts[2] == "layouts" and parts[4] in ("activate", "rollback"):
+                try:
+                    lv = int(parts[3])
+                except ValueError:
+                    return 400, {"error": "layoutVersion 은 정수"}
+                if parts[4] == "activate":
+                    fid = body.get("fpmapId")
+                    if not isinstance(fid, str):
+                        return 400, {"error": "fpmapId 필요"}
+                    return 200, {"active": c.activate(parts[1], lv, fid)}
+                return 200, {"active": c.rollback(parts[1], lv)}
+            return 404, {"error": "not_found"}
+        except CalibrationRequestError as e:
+            return e.status, {"error": str(e)}
 
 
 class _stage:
@@ -999,10 +1094,39 @@ def make_http_server(engine: Engine, port: int, host: str = "0.0.0.0") -> Thread
                     self._send(200 if ok else 503, body)
                 elif path == "/status":
                     self._send(200, engine.status())
+                elif path == "/calibration" or path.startswith("/calibration/"):
+                    self._calibration("GET")
+                    return
                 else:
                     self._send(404, {"error": "not_found"})
             except Exception as e:  # noqa: BLE001
                 self._send(500, {"error": e.__class__.__name__})
+
+        def _calibration(self, method: str):
+            path = self.path.split("?", 1)[0]
+            try:
+                body = {}
+                if method == "POST":
+                    from .calibrate.manager import CalibrationRequestError, parse_json_body
+                    n = int(self.headers.get("Content-Length") or 0)
+                    if n > 1024 * 1024:
+                        self._send(413, {"error": "too_large"})
+                        return
+                    try:
+                        body = parse_json_body(self.rfile.read(n) if n > 0 else b"")
+                    except CalibrationRequestError as e:
+                        self._send(400, {"error": str(e)})
+                        return
+                code, out = engine.calibration_request(method, path, body, self.headers.get("Authorization"))
+                self._send(code, out)
+            except Exception as e:  # noqa: BLE001
+                self._send(500, {"error": e.__class__.__name__})
+
+        def do_POST(self):  # noqa: N802
+            if self.path.split("?", 1)[0].startswith("/calibration"):
+                self._calibration("POST")
+            else:
+                self._send(404, {"error": "not_found"})
 
         def log_message(self, *_a):  # 요청 로그는 남기지 않는다(헬스체크 15 s 마다)
             pass

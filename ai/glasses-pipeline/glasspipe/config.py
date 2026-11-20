@@ -17,6 +17,9 @@
 - 시연 모드(S15P31B104-230, `glasspipe.detect.demo`): GLASSPIPE_DEMO_MODE(false)
   GLASSPIPE_DEMO_TOKENS(등록 안경 device_token, 쉼표·공백 구분) GLASSPIPE_DEMO_TOKENS_FILE(같은 값, 줄마다 하나 또는 JSON 배열, # 주석)
   GLASSPIPE_DEMO_THRESHOLD_RAISE(2.0, 로짓) GLASSPIPE_DEMO_TOKEN_BONUS(5.0, 로짓, 상승량보다 커야 함). 두 값은 잠정이다.
+- 서버 1세션 보정(S15P31B104-240, `glasspipe.calibrate`, 08 문서): GLASSPIPE_CALIB_ENABLED(false)
+  GLASSPIPE_CALIB_TOKEN(비밀, 켜면 필수 — 보정 HTTP 요청 Bearer, `_FILE` 변형) GLASSPIPE_CALIB_DIR(<STATE_DIR>/calibration)
+  GLASSPIPE_CALIB_TARGET_PATTERNS(?P1, 쉼표 구분 name_pattern_id) GLASSPIPE_CALIB_AUTO_ACTIVATE(true, 게이트 통과 시 바로 활성).
 
 규칙
 - 빈 문자열은 설정 안 함과 같다(compose 가 선택값을 빈 값으로 넘길 수 있음).
@@ -39,7 +42,7 @@ _TOPIC_RE = re.compile(r"^signull/([a-z0-9_-]{1,16})/v1/gw/\+/up$")
 _SHA_RE = re.compile(r"^[0-9a-f]{64}$")
 _ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
 _LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
-SECRET_FIELDS = ("mqtt_password", "api_token")
+SECRET_FIELDS = ("mqtt_password", "api_token", "calib_token")
 COUNT_FIELDS = ("demo_tokens",)  # 로그·/status 에 개수만
 
 
@@ -106,6 +109,12 @@ class GlasspipeConfig:
     demo_tokens: frozenset = field(default=frozenset(), repr=False)
     demo_threshold_raise: float = 2.0
     demo_token_bonus: float = 5.0
+    # ---- 서버 1세션 보정(S15P31B104-240). 기본 꺼짐
+    calib_enabled: bool = False
+    calib_token: str | None = field(default=None, repr=False)
+    calib_dir: Path | None = None             # None = <state_dir>/calibration
+    calib_target_patterns: tuple = ("?P1",)   # 대상(안경) name_pattern_id. 수신기 이름 패턴 1번(x01)이 헤더 없는 실시간에서 ?P1
+    calib_auto_activate: bool = True
 
     def __post_init__(self):
         if not self.context_source:
@@ -155,6 +164,13 @@ class GlasspipeConfig:
                 raise ConfigError("GLASSPIPE_DEMO_THRESHOLD_RAISE ≥ 0")
             if not self.demo_token_bonus > self.demo_threshold_raise:
                 raise ConfigError("GLASSPIPE_DEMO_TOKEN_BONUS 는 GLASSPIPE_DEMO_THRESHOLD_RAISE 보다 커야 합니다")
+        if self.calib_enabled:
+            if not self.calib_token or len(self.calib_token) < 16:
+                raise ConfigError("GLASSPIPE_CALIB_ENABLED=true 는 GLASSPIPE_CALIB_TOKEN(16자 이상)이 필요합니다")
+            if self.calib_root is None:
+                raise ConfigError("GLASSPIPE_CALIB_ENABLED=true 는 GLASSPIPE_CALIB_DIR 또는 GLASSPIPE_STATE_DIR 이 필요합니다")
+            if not self.calib_target_patterns or not all(isinstance(x, str) and x for x in self.calib_target_patterns):
+                raise ConfigError("GLASSPIPE_CALIB_TARGET_PATTERNS 가 비었습니다")
         if self.log_level not in _LOG_LEVELS:
             raise ConfigError("GLASSPIPE_LOG_LEVEL 은 DEBUG|INFO|WARNING|ERROR|CRITICAL")
         if self.env == "prod":
@@ -186,6 +202,13 @@ class GlasspipeConfig:
             return None
         return self.bundle_root / "fpmap" / f"{fid}.json"
 
+    @property
+    def calib_root(self) -> Path | None:
+        """보정 저장소 폴더(쓰기 가능해야 함). GLASSPIPE_CALIB_DIR, 없으면 <state_dir>/calibration."""
+        if self.calib_dir is not None:
+            return self.calib_dir
+        return self.state_dir / "calibration" if self.state_dir is not None else None
+
     def ingest_config(self):
         """수집부(I1) `IngestConfig` 를 GLASSPIPE_* 값으로 만든다. 수집부 env 이름의 단일 기준은 이 파일이다."""
         from .ingest.config import IngestConfig
@@ -214,6 +237,8 @@ class GlasspipeConfig:
                 out[f.name] = "***" if v else None
             elif f.name in COUNT_FIELDS:
                 out[f.name] = len(v)
+            elif isinstance(v, tuple):
+                out[f.name] = list(v)
             elif isinstance(v, Path):
                 out[f.name] = str(v)
             else:
@@ -347,4 +372,10 @@ class GlasspipeConfig:
             demo_tokens=demo_tokens(),
             demo_threshold_raise=num("GLASSPIPE_DEMO_THRESHOLD_RAISE", 2.0, float),
             demo_token_bonus=num("GLASSPIPE_DEMO_TOKEN_BONUS", 5.0, float),
+            calib_enabled=flag("GLASSPIPE_CALIB_ENABLED", False),
+            calib_token=secret("GLASSPIPE_CALIB_TOKEN"),
+            calib_dir=path("GLASSPIPE_CALIB_DIR", None),
+            calib_target_patterns=tuple(x for x in re.split(r"[\s,]+", get("GLASSPIPE_CALIB_TARGET_PATTERNS") or "?P1")
+                                        if x),
+            calib_auto_activate=flag("GLASSPIPE_CALIB_AUTO_ACTIVATE", True),
         )
