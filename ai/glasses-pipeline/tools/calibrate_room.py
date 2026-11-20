@@ -103,7 +103,7 @@ def build_calibrated_bundle(raw: Path, out_root: Path, bundle_id: str, exp: str 
         "calibration": {k: rep[k] for k in ("pstar_ms", "n_receivers", "t_other_oof_max", "glasses_oof_max",
                                              "glasses_detectable_in_calibration", "n_windows", "n_glasses_windows",
                                              "n_trial_windows")},
-        "notes": notes or ("1세션 보정 V7(S15P31B104-236). 잠금 평가 P 약 0.83·5초 재현율(D=1.7) 약 0.78, 오경보 약 1 건/h — "
+        "notes": notes or ("1세션 보정 V20(S15P31B104-236). 잠금 평가 P 0.846·5초 재현율(D=1.7) 0.880, 오경보 약 1 건/h — "
                            "목표(0.9) 미달 상태로 사용자 결정에 따라 운영. raw_score 는 보정 전 점수."),
     }
     if S.scan_tokens_json({k: v for k, v in manifest.items() if k not in ("files", "feature_schema_sha256")}):

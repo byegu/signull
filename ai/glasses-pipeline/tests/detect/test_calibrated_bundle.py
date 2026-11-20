@@ -129,7 +129,7 @@ def _offline(d: Path, df: pd.DataFrame, end_max: int) -> dict:
     from bledetect.features import Featurizer
     from bledetect.interface import WindowBatch
     from bledetect.models.lgbm.detector import Detector as BleLgbm
-    from bledetect.oneshot import apply_gate
+    from bledetect.oneshot import apply_gate, rotation_flags
     from bledetect.schema import GLASSES, OTHER
 
     f = Featurizer.load(d / "featurizer.json")
@@ -140,7 +140,19 @@ def _offline(d: Path, df: pd.DataFrame, end_max: int) -> dict:
                          "n_obs": off["n_obs"], "n_receivers": off["n_receivers"]})
     preds = ble.predict(WindowBatch(meta, off["tabular"], off["seq"], off["mask"], off["tsl"], off["pad"],
                                     f.seq_features))
-    ok = apply_gate(off["tabular"], json.loads((d / "gate.json").read_text()))
+    gate = json.loads((d / "gate.json").read_text())
+    ok = apply_gate(off["tabular"], gate)
+    if gate.get("rotation"):
+        ok &= ~rotation_flags(df, off["src_key"].astype(str), off["window_end"], gate["rotation"])
+    if gate.get("room"):
+        from bledetect.oneshot import room_max_before
+        src = off["src_key"].astype(str)
+        ends = off["window_end"].astype(np.int64)
+        gated = np.array([p.raw_score for p in preds]) * ok
+        for i, p in enumerate(preds):
+            if p.pred_class == GLASSES and ok[i]:
+                m = room_max_before(ends, src, gated, int(ends[i]), src[i], gate["room"]["horizon_ms"])
+                ok[i] = gated[i] > min(m, 0.999999)
     return {(p.src_key, int(p.window_end)): (p.raw_score, OTHER if (p.pred_class == GLASSES and not g) else p.pred_class)
             for p, g in zip(preds, ok)}
 
@@ -153,7 +165,8 @@ def test_realtime_matches_offline_with_gate(bundle, calib):
     det = LgbmBundleDetector.load(d, sha)
     offline = _offline(d, df, 150_000)
     checked = 0
-    for end_rel in range(20_000, 150_000, 7_000):
+    ends_all = sorted({e for (_, e) in offline})
+    for end_rel in ends_all:          # 방 적응 임계는 틱 이력을 쓰므로 모든 틱을 순서대로
         res = det.predict(RS, obs, T0 + end_rel, T0)
         assert len(res) == sum(1 for (_, e) in offline if e == end_rel)
         for r in res:
@@ -181,7 +194,51 @@ def test_gate_only_changes_pred_class(bundle, calib):
     assert len(a) == len(b)
     assert [r.raw_score for r in a] == [r.raw_score for r in b]
     assert not any(r.pred_class is PredClass.GLASSES for r in b)
-    assert det_b.describe()["stats"]["gate_suppressed"] == sum(r.pred_class is PredClass.GLASSES for r in a)
+    # b 는 점수 ≥ t_hi 인 창을 모두 막는다(a 에서는 그중 일부가 이미 방 적응 임계에 막혔을 수 있음)
+    assert det_b.describe()["stats"]["gate_suppressed"] == sum(r.raw_score >= det_a.threshold for r in a)
+
+
+def test_room_threshold_stream_equals_offline():
+    """방 적응 임계: 틱 순서 실시간 상태(RoomThreshold) == 오프라인 계산(room_max_before)."""
+    from bledetect.oneshot import RoomThreshold, room_max_before
+    rng = np.random.default_rng(4)
+    ends, srcs, gs = [], [], []
+    for e in range(0, 200_000, 1000):
+        for k in rng.choice(list("abcdefgh"), size=int(rng.integers(1, 6)), replace=False):
+            ends.append(e); srcs.append(k); gs.append(float(rng.choice([0.0, rng.random(), 0.99, 0.999])))
+    ends, srcs, gs = np.array(ends), np.array(srcs), np.array(gs)
+    rt = RoomThreshold(30_000)
+    for e in np.unique(ends):
+        m = ends == e
+        got = rt.suppress(int(e), srcs[m], gs[m])
+        exp = np.array([g <= min(room_max_before(ends, srcs, gs, int(e), k, 30_000), 0.999999)
+                        for k, g in zip(srcs[m], gs[m])])
+        np.testing.assert_array_equal(got, exp)
+
+
+def test_rotation_flags_buffer_equals_full():
+    """주소 바뀜 이어짐 거르기: 세션 전체로 계산한 값 == 운영 버퍼(E − 21 s, E] 로 계산한 값."""
+    from bledetect.oneshot import ROTATION_DEFAULT, rotation_flags
+    rng = np.random.default_rng(1)
+    rows = []
+    t = 0
+    for i in range(40):                       # 300 ms 주기로 3–8 s 마다 주소를 바꾸는 기기
+        life = int(rng.integers(3_000, 8_000))
+        for k in range(0, life, 300):
+            rows.append((f"r{i:02d}", t + k, -50 + int(rng.integers(-3, 3))))
+        t += life + int(rng.integers(50, 400))
+    for k in range(0, t, 1005):               # 고정 주소 기기
+        rows.append(("glas", k + 500, -55))
+    df = pd.DataFrame(rows, columns=["src_key", "t_aligned_ms", "rssi_dbm"]).assign(
+        pdu_type="ADV_IND", company_id=None, service_uuids=None, tx_power_dbm=None).sort_values("t_aligned_ms")
+    src = df["src_key"].to_numpy()
+    ends = (df["t_aligned_ms"].to_numpy() // 1000 + 1) * 1000
+    full = rotation_flags(df, src, ends, ROTATION_DEFAULT)
+    t_al = df["t_aligned_ms"].to_numpy()
+    buf = np.array([rotation_flags(df[(t_al > e - 21_000) & (t_al <= e)], np.array([s]), np.array([e]), ROTATION_DEFAULT)[0]
+                    for s, e in zip(src, ends)])
+    np.testing.assert_array_equal(full, buf)
+    assert full[src != "glas"].mean() > 0.5 and not full[src == "glas"].any()
 
 
 def test_calibration_report_sane(calib):

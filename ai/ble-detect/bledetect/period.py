@@ -4,9 +4,8 @@
 
 1. 수신기 내 간격(gap_events): 같은 토큰, 같은 수신기의 연속 관측 간격 g(수신기 시계 t_rx_dev_ms). 0 < g <= cap 만.
 2. 합친 광고 사건 간격(merged_gap_events): 같은 토큰의 모든 수신기 관측을 정렬 시각으로 놓고, 바로 앞 관측과
-   50 ms 넘게 떨어진 관측을 새 광고 사건의 시작으로 본다. 그 간격 g = 이 관측 - 바로 앞 관측(0 < g <= cap).
-   여러 수신기가 같은 광고를 받은 묶음(수 ms) 안에서는 사건이 생기지 않는다. 정의가 바로 앞 관측에만 기대므로
-   빠른 기기의 긴 묶음에서도 버퍼 경계와 무관하다(실험 초기 정의 - 사건 시작 사이 간격 - 와 다름, ONE_SESSION R14).
+   50 ms 넘게 떨어진 관측을 새 광고 사건의 시작으로 본다. g = 사건 시작 - 바로 앞 사건 시작(0 < g <= cap).
+   (실험 초기 정의와 같다. R14 에서 잠시 '바로 앞 관측과의 간격'으로 바꿨다가 R15 에서 버퍼 일치를 증명하고 되돌림.)
 3. 주기 일치(period_features): g 를 대상 주기 P*(보정 세션 값)로 나눠 k = round(g/P*), 잔차 |g - k P*| <= 4 + 6k ms 면 일치.
    BLE 광고 간격 = advInterval + advDelay(0-10 ms 무작위, Core Spec Vol 6 Part B 4.4.2.2.1). g < 0.9 P* 는 짧은 간격.
    창 = (E - W, E], 간격은 뒤쪽 관측 시각으로 넣는다.
@@ -59,7 +58,8 @@ def period_features(ev: pd.DataFrame, src: np.ndarray, ends: np.ndarray, window_
     es = ev["src_key"].to_numpy()[order]
     et = ev["t"].to_numpy()[order]
     cm = np.concatenate([[0], np.cumsum(match[order])])
-    cr = np.concatenate([[0.0], np.cumsum(np.minimum(rnorm[order], 200.0))])
+    # 잔차는 µs 정수로 누적한다: 부동소수 누적합은 앞 이력 길이(오프라인 세션 전체 vs 실시간 버퍼)에 따라 끝자리가 달라진다(R15)
+    cr = np.concatenate([[0], np.cumsum(np.rint(np.minimum(rnorm[order], 200.0) * 1000.0).astype(np.int64))])
     cs = np.concatenate([[0], np.cumsum(short[order])])
     ukeys, first = np.unique(es, return_index=True)
     last = np.append(first[1:], len(es))
@@ -85,7 +85,7 @@ def period_features(ev: pd.DataFrame, src: np.ndarray, ends: np.ndarray, window_
             out["per_match_frac"][idx] = np.where(cnt > 0, nm / cnt, np.nan)
             out["per_short_frac"][idx] = np.where(cnt > 0, ns / cnt, np.nan)
         with np.errstate(invalid="ignore", divide="ignore"):
-            out["per_resid_mean"][idx] = np.where(cnt > 0, (cr[hi] - cr[lo]) / cnt, np.nan)
+            out["per_resid_mean"][idx] = np.where(cnt > 0, (cr[hi] - cr[lo]) / 1000.0 / cnt, np.nan)
     return out
 
 
@@ -96,7 +96,13 @@ def rssi_rank(tab: pd.DataFrame) -> np.ndarray:
 
 
 def merged_gap_events(df: pd.DataFrame, cap_ms: int, cluster_ms: int = 50) -> pd.DataFrame:
-    """합친 광고 사건 간격(모듈 설명 2). 출력 형식은 gap_events 와 같다(t = 새 사건 첫 관측의 정렬 시각)."""
+    """합친 광고 사건 간격(모듈 설명 2): 사건 시작 = 같은 토큰 바로 앞 관측과 cluster_ms 넘게 떨어진 관측(토큰 첫 관측 포함),
+    g = 사건 시작 − 바로 앞 사건 시작(0 < g ≤ cap). 출력 형식은 gap_events 와 같다(t = 사건 시작의 정렬 시각).
+
+    실시간 버퍼 (E − W − cap − 1 s, E] 와 같은 값인 이유(R15): 창에 들어가는 간격은 t > E − W 이고 g ≤ cap 이라 앞 사건 시작이
+    E − W − cap 이후 → 버퍼 시작보다 1 s 뒤라 그 관측의 '사건 시작' 판정(바로 앞 관측)이 버퍼 안에서 정해진다. 앞 사건 시작이
+    더 이르면(오프라인 g > cap) 실시간에서는 버퍼 첫 관측이 시작으로 잡혀도 역시 g > cap 이라 둘 다 빠진다.
+    """
     d = df
     if "is_exact_dup" in d.columns:
         d = d[~d["is_exact_dup"].fillna(False).astype(bool)]
@@ -108,5 +114,11 @@ def merged_gap_events(df: pd.DataFrame, cap_ms: int, cluster_ms: int = 50) -> pd
     same[1:] = src[1:] == src[:-1]
     dt = np.zeros(len(d), np.int64)
     dt[1:] = t[1:] - t[:-1]
-    ok = same & (dt > cluster_ms) & (dt <= cap_ms)
-    return pd.DataFrame({"src_key": src[ok], "t": t[ok], "g": dt[ok].astype(np.int32)})
+    new_ev = ~same | (dt > cluster_ms)
+    es, et = src[new_ev], t[new_ev]
+    same_e = np.zeros(len(es), bool)
+    same_e[1:] = es[1:] == es[:-1]
+    g = np.zeros(len(es), np.int64)
+    g[1:] = et[1:] - et[:-1]
+    ok = same_e & (g > 0) & (g <= cap_ms)
+    return pd.DataFrame({"src_key": es[ok], "t": et[ok], "g": g[ok].astype(np.int32)})

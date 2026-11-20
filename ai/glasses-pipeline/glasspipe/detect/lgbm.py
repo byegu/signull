@@ -25,6 +25,8 @@ import math
 from pathlib import Path
 from typing import Sequence
 
+import numpy as np
+
 from glasspipe.contract import (BUF_COLUMNS, SCORE_TYPE_LGBM, BundleValidationError, DetectionResult, NotReadyError,
                                 Observation, PredClass)
 
@@ -57,6 +59,8 @@ class LgbmBundleDetector:
         self._keep_ms = 0
         self._hop_ms = 0
         self._gate: dict | None = None
+        self._room: dict = {}   # room_session_id → RoomThreshold(방 적응 임계 상태)
+        self._room_last: dict = {}
         self.stats = {"predict_calls": 0, "windows": 0, "foreign_obs_skipped": 0, "gate_suppressed": 0}
 
     # ------------------------------------------------------------ 로딩
@@ -274,12 +278,42 @@ class LgbmBundleDetector:
         self.stats["windows"] += len(res)
         return res
 
-    def _apply_gate(self, preds, tab):
-        """판정 층: gate 를 통과하지 못한 GLASSES 창을 OTHER 로(점수·다른 판정은 그대로)."""
+    def _apply_gate(self, preds, tab, df=None, src=None, ends=None, room_session_id: str | None = None):
+        """판정 층: gate 를 통과하지 못한 GLASSES 창을 OTHER 로(점수·다른 판정은 그대로).
+
+        gate.json 에 `rotation` 이 있으면 주소 바뀜 이어짐(새 토큰이 같은 서명의 막 사라진 토큰을 잇는 경우)도 거른다 —
+        버퍼 관측(df)이 필요하다(`bledetect.oneshot.rotation_flags`, 오프라인 평가와 같은 함수).
+        `room` 이 있으면 방 적응 임계(`bledetect.oneshot.RoomThreshold`, 고사실별 상태): 거르기 뒤 점수가 직전 30 s 다른
+        토큰 최댓값보다 커야 GLASSES. 틱(창 끝)은 순서대로 들어온다고 가정한다(엔진 catch-up 으로 건너뛴 틱은 이력에 없다).
+        """
         import dataclasses
-        from bledetect.oneshot import apply_gate
+        from bledetect.oneshot import apply_gate, rotation_flags
         from bledetect.schema import GLASSES, OTHER
         ok = apply_gate(tab, self._gate)
+        rot = self._gate.get("rotation")
+        if rot and df is not None:
+            cand = np.array([p.pred_class == GLASSES for p in preds], bool) & ok
+            if cand.any():
+                flags = np.zeros(len(preds), bool)
+                ci = np.flatnonzero(cand)
+                flags[ci] = rotation_flags(df, np.asarray(src)[ci], np.asarray(ends)[ci], rot)
+                ok &= ~flags
+        room = self._gate.get("room")
+        if room and room_session_id is not None and len(preds):
+            from bledetect.oneshot import RoomThreshold
+            rt = self._room.get(room_session_id)
+            if rt is None:
+                rt = self._room[room_session_id] = RoomThreshold(int(room["horizon_ms"]))
+            # 끝난 고사실 상태 정리: 10 분 넘게 갱신이 없는 다른 방 상태는 버린다(방마다 창 끝 기준이 달라 단조 시계로 잰다)
+            import time as _time
+            now = _time.monotonic()
+            self._room_last[room_session_id] = now
+            for k in [k for k, v in self._room_last.items() if k != room_session_id and v < now - 600.0]:
+                self._room.pop(k, None)
+                self._room_last.pop(k, None)
+            gated = np.array([p.raw_score for p in preds], np.float64) * ok
+            blocked = rt.suppress(int(np.asarray(ends)[0]), np.asarray(src).astype(str), gated)
+            ok &= ~blocked
         out = []
         for p, g in zip(preds, ok):
             if p.pred_class == GLASSES and not g:
@@ -303,7 +337,7 @@ class LgbmBundleDetector:
         batch = WindowBatch(meta, out["tabular"], out["seq"], out["mask"], out["tsl"], out["pad"], f.seq_features)
         preds = self._det.predict(batch)
         if self._gate is not None:
-            preds = self._apply_gate(preds, out["tabular"])
+            preds = self._apply_gate(preds, out["tabular"], df, out["src_key"], out["window_end"], room_session_id)
         m = self._manifest
         res = []
         for i, p in enumerate(preds):
