@@ -22,12 +22,16 @@ PUT /api/v1/rooms/{roomId}/sensor-heartbeats 로 올라간다(서버 전용 키�
   host 가 있으면 예전처럼 설정 파일 값으로 켜는 **수동 모드**(실험실·로컬용)다.
   발급 호출은 별도 스레드(CredentialKeeper)라 서버가 느리거나 실패해도 서버 보고(heartbeat)는 그대로 간다.
   발행도 별도 스레드·큐라 브로커가 없거나 느려도 마찬가지다.
+- 수집 화면 복사(S15P31B104-238): 설정 "mirror_to"(예 "127.0.0.1:17777")가 있으면 받은 데이터그램을 **고치지 않고**
+  같은 노트북의 수집 화면(`make live PORT=udp:17777`)으로도 보낸다(Mirror). 분석 경로(기록·발행)에 넣은 뒤 복사하므로
+  분석 지연은 늘지 않는다. 수집 화면이 보내는 명령은 센서로 넘기지 않고(SYNC 만 예외) 그 SYNC 답은 분석 경로에서 뺀다.
 Python 표준 라이브러리만 쓴다.
 """
 from __future__ import annotations
 
 import json
 import logging
+import select
 import logging.handlers
 import os
 import re
@@ -37,6 +41,7 @@ import struct
 import threading
 import time
 import urllib.error
+from collections import deque
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
@@ -88,6 +93,9 @@ DEFAULTS = {
     "record_dir": "",    # 관측 원본 JSONL 폴더. 비면 설정 파일 옆 records
     "device_key": "",    # 자동 발급용 노트북 식별값(16자리 소문자 hex, 비밀값 아님). 비면 처음 켤 때 만든다
     "summary_s": 60.0,   # 운영 로그 파일에 센서별 수신·서버 보고·관측 전송 요약을 남기는 주기
+    # 수집 화면 복사(S15P31B104-238, 실험실 실측용). 비면 끔. "127.0.0.1:17777" 이면 받은 데이터그램을 그대로 그 포트로도 보낸다
+    # (WSL mirrored 모드면 WSL 의 make live PORT=udp:17777 이 받는다). 관측을 망 밖으로 보내지 않게 루프백 주소만 받는다
+    "mirror_to": "",
 }
 SETUP_COMMANDS = setup_commands(DEFAULTS["name_patterns"])  # 기본 설정의 명령(시험·문서용)
 MQTT_ENVS = ("local", "dev", "prod")
@@ -236,6 +244,139 @@ def parse_header(data: bytes) -> tuple[str, int, int] | None:
         return None
     oid = data[HEADER.size:HEADER.size + oid_len].decode("ascii", "replace")
     return oid, boot_id, seq
+
+
+MIRROR_HOSTS = ("127.0.0.1", "localhost")
+
+
+def mirror_target(value) -> tuple[str, int] | None:
+    """설정 mirror_to → (주소, 포트). 비면 None. 루프백(127.0.0.1·localhost)이 아니거나 형식이 틀리면 ValueError."""
+    v = str(value or "").strip()
+    if not v:
+        return None
+    host, sep, port = v.rpartition(":")
+    if not sep or host not in MIRROR_HOSTS or not port.isdigit() or not 0 < int(port) < 65536:
+        raise ValueError(f"mirror_to 는 127.0.0.1:<포트> 형식(루프백만): {v!r}")
+    return ("127.0.0.1", int(port))
+
+
+class Mirror:
+    """받은 데이터그램을 수집 화면(실험실 make live PORT=udp:<포트>)으로 그대로 복사한다 (S15P31B104-238).
+
+    - 센서(observer_id)마다 소켓 하나를 두어(실험실 win_relay 와 같은 방식) 수집 화면이 그 소켓으로 보낸 명령이 어느 센서
+      것인지 안다. 수집 화면은 센서마다 설정 명령(STOP·FILTER·START …)을 보내지만 센서 설정은 이 프로그램이 맡으므로
+      **SYNC 만** 그 센서로 넘기고 나머지는 세기만 한다(dropped_cmds).
+    - SYNC 답(sync 줄, t_ref_ms = 수집 화면 시계)은 데이터그램 안에 섞여 오므로 분석 경로에 넣기 전에 뺀다(filter).
+      복사본은 원본 그대로라 수집 화면은 자기 SYNC 답을 받아 시각을 맞춘다. 분석 경로가 받는 줄은 복사를 켜기 전과 같다.
+    - 보내기는 막지 않는 소켓 send 한 번이다. 수집 화면이 없으면(Windows 는 ICMP 로 연결 재설정) 실패만 센다.
+    - WSL2 mirrored 모드의 루프백은 1472 B(IP 조각 없는 UDP 최대)보다 큰 데이터그램을 버리는 것을 봤다(2026-11-20, 이 저장소
+      WSL 에서 1473 B 부터 수신 0). 펌웨어 데이터그램은 1400 B 이하(net_uplink.c DG_MAX)라 해당 없지만, 넘는 것은 oversize 로 센다.
+    """
+
+    SYNC_KEEP = 64   # 센서마다 기억하는 최근 SYNC 기준 시각 수(sync_s 5 s 면 5분 남짓)
+    LOOPBACK_SAFE = 1472
+
+    def __init__(self, target: tuple[str, int], send_to_board, log=print):
+        self.target = target
+        self.send_to_board = send_to_board     # (observer_id, bytes) → None
+        self.log = log
+        self.lock = threading.Lock()
+        self.socks: dict[str, socket.socket] = {}
+        self.owner: dict[socket.socket, str] = {}
+        self.refs: dict[str, deque] = {}
+        self.sent = self.send_errors = self.sync_cmds = self.dropped_cmds = self.sync_filtered = self.oversize = 0
+        self.stop_event = threading.Event()
+        self.thread = threading.Thread(target=self._back_loop, daemon=True)
+
+    def start(self) -> None:
+        self.thread.start()
+
+    def copy(self, oid: str, data: bytes) -> None:
+        """수신 스레드에서만 부른다."""
+        s = self.socks.get(oid)
+        if s is None:
+            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            s.setblocking(False)
+            try:
+                s.connect(self.target)
+            except OSError:
+                s.close()
+                self.send_errors += 1
+                return
+            with self.lock:
+                self.socks[oid], self.owner[s] = s, oid
+        if len(data) > self.LOOPBACK_SAFE:
+            self.oversize += 1
+        try:
+            s.send(data)
+            self.sent += 1
+        except OSError:   # 수집 화면이 아직 없음(연결 거부·재설정) 또는 버퍼 가득
+            self.send_errors += 1
+
+    def _back_loop(self) -> None:
+        while not self.stop_event.is_set():
+            with self.lock:
+                socks = list(self.owner)
+            if not socks:
+                self.stop_event.wait(0.2)
+                continue
+            try:
+                ready, _, _ = select.select(socks, [], [], 0.5)
+            except (OSError, ValueError):   # 닫는 중
+                self.stop_event.wait(0.1)
+                continue
+            for s in ready:
+                try:
+                    data = s.recv(65535)
+                except OSError:   # Windows: 수집 화면이 꺼져 있을 때의 연결 재설정
+                    continue
+                oid = self.owner.get(s)
+                if oid is None:
+                    continue
+                for ln in data.decode("ascii", "replace").splitlines():
+                    self.on_command(oid, ln.strip())
+
+    def on_command(self, oid: str, cmd: str) -> None:
+        if not cmd:
+            return
+        parts = cmd.split()
+        if parts[0].upper() == "SYNC" and len(parts) >= 2 and parts[1].isdigit():
+            with self.lock:
+                self.refs.setdefault(oid, deque(maxlen=self.SYNC_KEEP)).append(int(parts[1]))
+            self.sync_cmds += 1
+            self.send_to_board(oid, (cmd + "\n").encode("ascii", "replace"))
+        else:
+            self.dropped_cmds += 1
+
+    def filter(self, oid: str, messages: list) -> list:
+        """분석 경로에 넣을 메시지 목록. 수집 화면이 보낸 SYNC 의 답(같은 센서·같은 t_ref_ms)만 뺀다."""
+        with self.lock:
+            refs = self.refs.get(oid)
+            if not refs:
+                return messages
+            refs = set(refs)
+        out = []
+        for m in messages:
+            if isinstance(m, dict) and m.get("type") == "sync" and m.get("t_ref_ms") in refs:
+                self.sync_filtered += 1
+                continue
+            out.append(m)
+        return out
+
+    def stats(self) -> dict:
+        return {"target": f"{self.target[0]}:{self.target[1]}", "sensors": len(self.socks), "sent": self.sent,
+                "send_errors": self.send_errors, "sync_cmds": self.sync_cmds, "dropped_cmds": self.dropped_cmds,
+                "sync_filtered": self.sync_filtered, "oversize": self.oversize}
+
+    def close(self) -> None:
+        self.stop_event.set()
+        if self.thread.is_alive():
+            self.thread.join(timeout=2)
+        with self.lock:
+            for s in self.owner:
+                s.close()
+            self.socks.clear()
+            self.owner.clear()
 
 
 @dataclass
@@ -531,6 +672,7 @@ class Agent:
         self.next_manual_sync = 0.0   # monotonic. 서버 확정 상태를 sensor_sync_s 마다 다시 읽는다
         self.manual_lock = threading.Lock()
         self.manual_busy = False
+        self.mirror: Mirror | None = None   # 수집 화면 복사(mirror_to 설정 때만)
 
     # --- 수신 ---
     def open_socket(self) -> None:
@@ -607,6 +749,32 @@ class Agent:
             gw = self.gateway
             if gw is not None:
                 self.forward(data, gw)
+            mirror = self.mirror
+            if mirror is not None:   # 분석 경로(기록·발행 큐)에 넣은 뒤 복사 — 분석 지연에 끼지 않는다
+                mirror.copy(oid, data)
+
+    def start_mirror(self) -> None:
+        """설정 mirror_to 가 있으면 수집 화면 복사를 켠다. 잘못된 값이면 끄고 이유만 남긴다(나머지 동작은 그대로)."""
+        try:
+            target = mirror_target(self.cfg.get("mirror_to"))
+        except ValueError as e:
+            self.log(f"[경고] 수집 화면 복사를 켜지 않았어요: {e}")
+            return
+        if target is None:
+            return
+        self.mirror = Mirror(target, self.send_to_board, log=self.log)
+        self.mirror.start()
+
+    def send_to_board(self, oid: str, data: bytes) -> None:
+        """수집 화면이 보낸 SYNC 를 그 센서의 최근 주소로."""
+        with self.tracker.lock:
+            b = self.tracker.boards.get(oid)
+            addr = b.addr if b else None
+        if addr is not None and self.sock is not None:
+            try:
+                self.sock.sendto(data, addr)
+            except OSError:
+                pass
 
     # --- MQTT 관측 전송 (켰을 때만) ---
     def start_gateway(self) -> None:
@@ -666,6 +834,8 @@ class Agent:
         nd, gw = self.net_decode, gw or self.gateway
         try:
             dg = nd.parse(data)
+            if self.mirror is not None:
+                dg.messages = self.mirror.filter(dg.observer_id, dg.messages)
             gw.add_lines(nd.datagram_lines(dg, nd.port_name(self.cfg["listen_port"], dg.observer_id),
                                            int(time.time() * 1000)))
         except Exception:  # noqa: BLE001 — 해석 못 한 데이터그램은 세기만 한다(내용은 출력하지 않음)
@@ -978,6 +1148,11 @@ class Agent:
             self.log(f"{head} 관측 전송 꺼짐: {st.get('error')}")
         else:
             self.log(f"{head} 관측 전송: {self.mqtt_line()[1] or '사용 안 함'}")
+        if self.mirror is not None:
+            m = self.mirror.stats()
+            self.log(f"{head} 수집 화면 복사 → {m['target']} · 보냄 {m['sent']} 실패 {m['send_errors']}"
+                     f" · 받은 명령 SYNC {m['sync_cmds']} 버림 {m['dropped_cmds']} · 분석에서 뺀 sync {m['sync_filtered']}"
+                     + (f" · 1472 B 초과 {m['oversize']}(WSL 루프백에서 버려질 수 있음)" if m["oversize"] else ""))
 
     def start(self) -> None:
         self.open_socket()
@@ -986,8 +1161,10 @@ class Agent:
                  f"관측 전송={'수동 ' + str(m.get('host')) if mqtt_manual(self.cfg) else '자동 발급'} "
                  f"센서={','.join(f'{v}({k})' for k, v in self.tracker.nodes.items()) or '없음'} "
                  f"NAMEPAT={','.join(self.cfg.get('name_patterns') or []) or '-'} "
-                 f"판정 {self.cfg['stale_s']}s/{self.cfg['offline_s']}s 기록={record_dir(self.cfg)}")
+                 f"판정 {self.cfg['stale_s']}s/{self.cfg['offline_s']}s 기록={record_dir(self.cfg)} "
+                 f"수집화면복사={self.cfg.get('mirror_to') or '끔'}")
         self.start_gateway()
+        self.start_mirror()
         if self.keeper is not None:
             self.device_key = ensure_device_key(self.cfg, self.config_file)
             self.keeper.start()
@@ -1021,6 +1198,8 @@ class Agent:
                 gw.stop(timeout=3)
             except Exception:  # noqa: BLE001
                 pass
+        if self.mirror is not None:
+            self.mirror.close()
         if self.sock:
             self.sock.close()
         self.log("[종료] 센서 STOP·서버 OFFLINE 보고·관측 전송 정리 끝")
