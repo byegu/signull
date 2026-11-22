@@ -15,10 +15,11 @@ const incident = (incidentId: string, roomId: string, status: HqIncident['status
 
 let incidents: HqIncident[] = [];
 let resettable = false;
+let periodSessions: { sessionId: string; roomId: string }[] = [];
 vi.mock('./hqView', () => ({
   useHqView: () => ({
     incidents, rooms, ended: false, error: null, loading: false, exams: [], examLabel: '시험', pills: [],
-    periodSessionIds: [], activeLabel: '1교시', activeTime: '', periodStartsAt: null, live: true, startable: false, resettable, examId: '19',
+    periodSessions, activeLabel: '1교시', activeTime: '', periodStartsAt: null, live: true, startable: false, resettable, examId: '19',
     summaryLink: '/hq/summary/1', refresh: () => {}, selectExam: () => {}, deliver: async () => {}, redeliver: async () => {},
     loadPlan: () => new Promise(() => {}),
     room: (id: string) => rooms.find((r) => r.roomId === id)!,
@@ -64,5 +65,17 @@ describe('본부 실시간 탐지 화면 구성 (S15P31B104-225)', () => {
     resettable = true;
     expect(render('/hq/live')).toContain('시험 시작 전으로 되돌리기');
     resettable = false;
+  });
+
+  it('지금 교시에 그 고사실 세션이 있을 때만 개발 서버용 신호 지우기 버튼을 둔다 (S15P31B104-218)', () => {
+    incidents = [];
+    periodSessions = [];
+    expect(render('/hq/live?room=A')).not.toContain('현재 교시 신호 다 지우기');
+    // 다른 고사실(B)의 세션만 있으면 A 화면에는 두지 않는다
+    periodSessions = [{ sessionId: '77', roomId: 'B' }];
+    expect(render('/hq/live?room=A')).not.toContain('현재 교시 신호 다 지우기');
+    periodSessions = [{ sessionId: '77', roomId: 'B' }, { sessionId: '88', roomId: 'A' }];
+    expect(render('/hq/live?room=A')).toContain('현재 교시 신호 다 지우기');
+    periodSessions = [];
   });
 });

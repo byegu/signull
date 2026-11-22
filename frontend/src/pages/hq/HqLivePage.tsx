@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { ClearSessionEventsButton } from '../../components/PreparationGate';
 import { EmptyState, ErrorState, LevelBadge } from '../../components/ui';
 import {
   RESULT_LABEL, STATUS_LABEL, candidateLevel, isOpen, locationText, nextToCheck, signalName,
@@ -72,6 +73,12 @@ export function HqLivePage() {
               ))}
             </nav>
             {ended && <p className="hq-live-ended" role="status">교시가 끝났어요. 남은 사건은 감독관이 현장 결과를 보내면 리포트에 반영돼요.</p>}
+            {/* 개발 서버 시험용: 지금 교시의 이 고사실 사건만 지운다. 원본 신호와 보고서는 남는다 */}
+            <ClearSessionEventsButton
+              sessionId={view.periodSessions.find((s) => s.roomId === room.roomId)?.sessionId ?? null}
+              roomName={room.label}
+              onDone={view.refresh}
+            />
             <div className="hq-live-grid">
               <PlanPanel key={room.roomId} roomId={room.roomId} incident={incident} />
               <div className="hq-live-stack">

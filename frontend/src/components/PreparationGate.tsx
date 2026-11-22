@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Link, Outlet } from 'react-router-dom';
+import { clearSessionEvents } from '../api/hq';
 import { preparationClosed, resetExamStart, type PreparationClosed } from '../api/proctorHome';
 import { isServerProctor } from '../api/service';
 import { useAuth } from '../app/authContext';
@@ -69,5 +70,40 @@ export function ResetExamStartButton({ examId, onDone }: { examId: string; onDon
       </button>
       {error && <p className="error-text" role="alert">{error}</p>}
     </>
+  );
+}
+
+/**
+ * 개발 서버 시험용 버튼. 지금 보고 있는 교시·고사실의 탐지 사건을 모두 지운다(BE DevSessionEventsController).
+ * 실측 중에 같은 신호가 몇 분마다 다시 쌓여 화면을 한 번 비우고 다시 볼 때 쓴다.
+ * 센서가 올린 원본 신호와 종료 보고서는 남고, 지운 사건은 되살릴 수 없다.
+ * 개발용 감독관 로그인을 켠 서버에서만 API가 열리고, 그 밖의 서버는 거절한다.
+ * sessionId 가 없으면(지울 사건이 아직 없거나 세션이 안 잡혔으면) 아무것도 그리지 않는다
+ */
+export function ClearSessionEventsButton({ sessionId, roomName, onDone }: { sessionId: string | null; roomName?: string; onDone: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (!sessionId) return null;
+  const clear = async () => {
+    const where = roomName ? `${roomName}의 ` : '';
+    if (!window.confirm(`현재 교시 ${where}신호를 모두 지울까요? 되돌릴 수 없어요. 개발 서버 시험용 기능이에요.`)) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await clearSessionEvents(sessionId);
+      onDone();
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="room-tools">
+      <button type="button" className="btn" disabled={busy} onClick={() => void clear()}>
+        {busy ? '지우는 중…' : '테스트: 현재 교시 신호 다 지우기'}
+      </button>
+      {error && <p className="error-text" role="alert">{error}</p>}
+    </div>
   );
 }

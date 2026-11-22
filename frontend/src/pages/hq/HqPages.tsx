@@ -67,7 +67,7 @@ export function HqHeader({ title, room, dashboard = false, live = false }: { tit
   const [startError, setStartError] = useState<string | null>(null);
   const navigate = useNavigate();
   // 종료할 교시의 미처리만 센다. 앞 교시에 남은 사건은 그 교시 보고서에 이미 들어가 있다
-  const pending = view.incidents.filter((incident) => isOpen(incident) && (!incident.sessionId || view.periodSessionIds.includes(incident.sessionId)));
+  const pending = view.incidents.filter((incident) => isOpen(incident) && (!incident.sessionId || view.periodSessions.some((s) => s.sessionId === incident.sessionId)));
   const { activeLabel, activeTime } = view;
   // 시작하지 않은 교시는 예정 시작 전이면 끝낼 수 없다(서버도 PERIOD_NOT_STARTED로 막는다). 본부가 시작한 교시는 예정 시각과 상관없이 끝낼 수 있다
   const [now, setNow] = useState(Date.now);
