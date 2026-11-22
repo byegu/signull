@@ -134,6 +134,27 @@ section.halo { background: radial-gradient(circle, #F4F4FA 52%, #C7D1E3); }
 .tmap{border-radius:999px;background:rgba(62,76,126,.1);display:flex;align-items:center;justify-content:center}
 .tmap-t{font-size:26px;font-weight:700;margin:0;color:var(--navy)}
 .tmap-t b{color:var(--blue);margin-right:10px}
+/* cinematic (기획 의도) */
+#stage>section.cine{--navy:#E9ECF4;--muted:#8F98B2;--indigo:#AEB8D6;--card:#121A2C;--line:#29334F;--lav:#38425E;--red:#E5483A;
+  background:radial-gradient(ellipse 75% 70% at 50% 46%,#141C30 0%,#0B1020 62%,#05070D 100%);color:var(--navy);transition:opacity 1.1s ease}
+#stage>section.cine::before{content:"";position:absolute;inset:0;z-index:20;pointer-events:none;
+  background:linear-gradient(#000 0 92px,transparent 92px calc(100% - 92px),#000 calc(100% - 92px)),radial-gradient(ellipse at center,transparent 55%,rgba(0,0,0,.55) 100%)}
+#stage>section.cine::after{content:"";position:absolute;inset:-120px;z-index:19;pointer-events:none;opacity:.07;
+  background:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='240' height='240'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 .9 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");animation:grain 1.2s steps(6) infinite}
+@keyframes grain{0%{transform:translate(0,0)}20%{transform:translate(-40px,30px)}40%{transform:translate(30px,-50px)}60%{transform:translate(-60px,-20px)}80%{transform:translate(50px,40px)}100%{transform:translate(0,0)}}
+.cine [data-mid="hd"],.cine [data-mid="hd-rule"],.cine [data-mid="bb"]{display:none}
+.cine:not(.accent) svg.k,.cine:not(.accent) .k svg:not(.phone svg):not(.circ svg){filter:invert(1) hue-rotate(180deg) saturate(.85)}
+.cine .noti-b{color:#112344}
+.cine .t-xl,.cine .t-l{letter-spacing:0;font-weight:700}
+.cine .q-m3{color:var(--navy)}
+.cine .phone{border-color:#3A4870;box-shadow:0 30px 90px rgba(0,0,0,.6)}
+.cine .circ{box-shadow:0 0 80px rgba(229,72,58,.25)}
+.cine .a{animation:cineIn 1.7s cubic-bezier(.22,.61,.36,1) both;animation-delay:calc(var(--i,0) * 280ms + 250ms)}
+.cine .pp{animation:cineFade 1.8s cubic-bezier(.22,.61,.36,1) both;animation-delay:calc(var(--i,0) * 280ms + 150ms)}
+.cine:not(.accent) svg.pp{animation-name:cineFadeInv}
+@keyframes cineIn{from{opacity:0;filter:blur(12px);transform:translateY(18px);letter-spacing:.08em}}
+@keyframes cineFade{from{opacity:0;filter:blur(10px);transform:scale(1.05)}}
+@keyframes cineFadeInv{from{opacity:0;filter:invert(1) hue-rotate(180deg) saturate(.85) blur(10px);transform:scale(1.05)}}
 /* pills */
 .pill { display: flex; align-items: center; justify-content: center; gap: 16px; background: var(--card); border: 2px solid var(--line); border-radius: 999px; padding: 18px 32px; }
 .pill-t { font-size: 36px; font-weight: 700; margin: 0; color: var(--navy); }
@@ -179,23 +200,7 @@ section.halo { background: radial-gradient(circle, #F4F4FA 52%, #C7D1E3); }
 <p data-mid="c-who" class="k t-s ctr a" style="--i:4;left:128px;top:812px;width:1664px">김태은, 강병구, 김민석, 양해미, 이가영, 장민식</p>
 <aside>안녕하십니까. B104 안경잡이 팀의 발표를 맡은 [이름]입니다. 반갑습니다.</aside>
 </section>
-<section data-mid="p03" class="halo" data-transition="fade">
-<p data-mid="dv-n" class="k dv-num lft a" style="--i:0;left:128px;top:250px;width:900px">01</p>
-<p data-mid="dv-t" class="k t-xl lft a" style="--i:1;left:128px;top:480px;width:1000px">기획 의도</p>
-<div data-mid="dv-r" class="k ring teal pp" style="--i:2;left:1220px;top:250px;width:440px;height:440px"></div>
-<svg data-mid="dv-ic" class="k pp" style="--i:3;left:1320px;top:350px;width:240px;height:240px" aria-label="eye" viewBox="0 0 24 24" width="240" height="240"><g fill="none" stroke="#3E4C7E" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.8-7 10-7 10 7 10 7-3.8 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></g></svg>
-<div data-mid="st0" class="k stp on" style="left:128px;top:900px;width:172px;height:56px"><p class="stp-t">기획 의도</p></div>
-<div data-mid="st1" class="k stp" style="left:314px;top:900px;width:172px;height:56px"><p class="stp-t">서비스 소개</p></div>
-<div data-mid="st2" class="k stp" style="left:501px;top:900px;width:172px;height:56px"><p class="stp-t">커머셜</p></div>
-<div data-mid="st3" class="k stp" style="left:687px;top:900px;width:172px;height:56px"><p class="stp-t">핵심 기능</p></div>
-<div data-mid="st4" class="k stp" style="left:874px;top:900px;width:172px;height:56px"><p class="stp-t">라이브 시연</p></div>
-<div data-mid="st5" class="k stp" style="left:1060px;top:900px;width:172px;height:56px"><p class="stp-t">핵심 기술</p></div>
-<div data-mid="st6" class="k stp" style="left:1247px;top:900px;width:172px;height:56px"><p class="stp-t">결과 · 한계</p></div>
-<div data-mid="st7" class="k stp" style="left:1433px;top:900px;width:172px;height:56px"><p class="stp-t">기대 효과</p></div>
-<div data-mid="st8" class="k stp" style="left:1620px;top:900px;width:172px;height:56px"><p class="stp-t">질의응답</p></div>
-<aside>먼저 기획 의도입니다.</aside>
-</section>
-<section data-mid="p04" class="" data-transition="magic">
+<section data-mid="p04" class="cine" data-transition="magic">
 <div data-mid="bb" class="k bband pp" style="--i:0;left:0px;top:1064px;width:1920px;height:16px"></div>
 <p data-mid="hd" class="k hdr lft a" style="--i:1;left:128px;top:50px;width:1100px">기획 의도</p>
 <div data-mid="hd-rule" class="k hrule pp" style="--i:2;left:128px;top:134px;width:1664px;height:3px"></div>
@@ -204,14 +209,14 @@ section.halo { background: radial-gradient(circle, #F4F4FA 52%, #C7D1E3); }
 <p data-mid="w-q" class="k t-m or ctr a" style="--i:5;left:128px;top:760px;width:1664px">삐—</p>
 <aside>[재난문자 알림음 2초 재생] (잠시 멈추고 휴대전화를 확인하며) 어? 방금 이게 무슨 소리죠?</aside>
 </section>
-<section data-mid="p05" class="" data-transition="magic">
+<section data-mid="p05" class="cine" data-transition="magic">
 <div data-mid="bb" class="k bband" style="left:0px;top:1064px;width:1920px;height:16px"></div>
 <p data-mid="hd" class="k hdr lft" style="left:128px;top:50px;width:1100px">기획 의도</p>
 <div data-mid="hd-rule" class="k hrule" style="left:128px;top:134px;width:1664px;height:3px"></div>
 <div data-mid="g-phone" class="k phone pp" style="--i:0;left:750px;top:160px;width:420px;height:760px"><div class="notch"></div><div class="noti"><div class="noti-h"><svg aria-label="경고" viewBox="0 0 24 24" width="48" height="48"><g fill="none" stroke="#D93525" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5 22 20.5H2z"/><path d="M12 10v4.8M12 17.6h.01"/></g></svg><p class="noti-t">위급재난문자</p></div><p class="noti-b">[실제 문자 문구 입력]</p></div><div class="noti2"><div class="bar"></div></div></div>
 <aside>네, 여러분. 이 문자 기억하시나요?</aside>
 </section>
-<section data-mid="p06" class="" data-transition="magic">
+<section data-mid="p06" class="cine" data-transition="magic">
 <div data-mid="bb" class="k bband" style="left:0px;top:1064px;width:1920px;height:16px"></div>
 <p data-mid="hd" class="k hdr lft" style="left:128px;top:50px;width:1100px">기획 의도</p>
 <div data-mid="hd-rule" class="k hrule" style="left:128px;top:134px;width:1664px;height:3px"></div>
@@ -219,7 +224,7 @@ section.halo { background: radial-gradient(circle, #F4F4FA 52%, #C7D1E3); }
 <p data-mid="a-v" class="k t-l lft a" style="--i:0;left:840px;top:450px;width:960px">수능 당일,<br>재난문자를 보낸다고?</p>
 <aside>수능 당일, 위급재난문자가 발송될 예정이라고 미리 안내한 문자입니다.</aside>
 </section>
-<section data-mid="p07" class="" data-transition="magic">
+<section data-mid="p07" class="cine" data-transition="magic">
 <div data-mid="bb" class="k bband" style="left:0px;top:1064px;width:1920px;height:16px"></div>
 <p data-mid="hd" class="k hdr lft" style="left:128px;top:50px;width:1100px">기획 의도</p>
 <div data-mid="hd-rule" class="k hrule" style="left:128px;top:134px;width:1664px;height:3px"></div>
@@ -227,7 +232,7 @@ section.halo { background: radial-gradient(circle, #F4F4FA 52%, #C7D1E3); }
 <p data-mid="a-v2" class="k t-l lft a" style="--i:0;left:840px;top:450px;width:960px">전 국민의<br>휴대전화로 발송</p>
 <aside>그리고 실제 수능 날, 전 국민의 휴대전화에 재난문자가 발송됐습니다.</aside>
 </section>
-<section data-mid="p08" class="" data-transition="magic">
+<section data-mid="p08" class="cine" data-transition="magic">
 <div data-mid="bb" class="k bband" style="left:0px;top:1064px;width:1920px;height:16px"></div>
 <p data-mid="hd" class="k hdr lft" style="left:128px;top:50px;width:1100px">기획 의도</p>
 <div data-mid="hd-rule" class="k hrule" style="left:128px;top:134px;width:1664px;height:3px"></div>
@@ -235,7 +240,7 @@ section.halo { background: radial-gradient(circle, #F4F4FA 52%, #C7D1E3); }
 <p data-mid="g-q" class="k q-xl or ctr a" style="--i:1;left:128px;top:330px;width:1664px">?</p>
 <aside>그런데 시험을 치르는 날,</aside>
 </section>
-<section data-mid="p09" class="" data-transition="magic">
+<section data-mid="p09" class="cine" data-transition="magic">
 <div data-mid="bb" class="k bband" style="left:0px;top:1064px;width:1920px;height:16px"></div>
 <p data-mid="hd" class="k hdr lft" style="left:128px;top:50px;width:1100px">기획 의도</p>
 <div data-mid="hd-rule" class="k hrule" style="left:128px;top:134px;width:1664px;height:3px"></div>
@@ -255,7 +260,7 @@ section.halo { background: radial-gradient(circle, #F4F4FA 52%, #C7D1E3); }
 <p data-mid="y-t" class="k t-xl ctr a" style="--i:1;left:900px;top:430px;width:900px;font-size:96px">시험 날,<br>왜 재난문자까지?</p>
 <aside>왜 재난문자까지 보내야 했을까요?</aside>
 </section>
-<section data-mid="p10" class="light" data-transition="magic">
+<section data-mid="p10" class="light cine" data-transition="magic">
 <div data-mid="bb" class="k bband" style="left:0px;top:1064px;width:1920px;height:16px"></div>
 <p data-mid="hd" class="k hdr lft" style="left:128px;top:50px;width:1100px">기획 의도</p>
 <div data-mid="hd-rule" class="k hrule" style="left:128px;top:134px;width:1664px;height:3px"></div>
@@ -264,7 +269,7 @@ section.halo { background: radial-gradient(circle, #F4F4FA 52%, #C7D1E3); }
 <p data-mid="p-t" class="k t-l ctr a" style="--i:2;left:128px;top:690px;width:1664px">제출하지 않은 스마트폰</p>
 <aside>바로 시험장에 제출하지 않은 스마트폰을 확인하기 위해서였습니다.</aside>
 </section>
-<section data-mid="p11" class="light" data-transition="magic">
+<section data-mid="p11" class="light cine" data-transition="magic">
 <div data-mid="bb" class="k bband" style="left:0px;top:1064px;width:1920px;height:16px"></div>
 <p data-mid="hd" class="k hdr lft" style="left:128px;top:50px;width:1100px">기획 의도</p>
 <div data-mid="hd-rule" class="k hrule" style="left:128px;top:134px;width:1664px;height:3px"></div>
@@ -275,7 +280,7 @@ section.halo { background: radial-gradient(circle, #F4F4FA 52%, #C7D1E3); }
 <p data-mid="p-s" class="k t-s lft a" style="--i:4;left:160px;top:780px;width:900px">출처: 교육부 [기사 날짜]</p>
 <aside>실제로 교육부는 재난문자 발송을 통해 미제출 스마트폰 22대를 확인했다고 밝혔습니다.</aside>
 </section>
-<section data-mid="p12" class="" data-transition="magic">
+<section data-mid="p12" class="cine" data-transition="magic">
 <div data-mid="bb" class="k bband" style="left:0px;top:1064px;width:1920px;height:16px"></div>
 <p data-mid="hd" class="k hdr lft" style="left:128px;top:50px;width:1100px">기획 의도</p>
 <div data-mid="hd-rule" class="k hrule" style="left:128px;top:134px;width:1664px;height:3px"></div>
@@ -283,7 +288,7 @@ section.halo { background: radial-gradient(circle, #F4F4FA 52%, #C7D1E3); }
 <p data-mid="s-t" class="k t-l ctr a" style="--i:1;left:128px;top:680px;width:1664px">그런데,<br>스마트폰만이 아닙니다</p>
 <aside>그런데 기술이 발전하면서 우리가 살펴봐야 할 기기는 스마트폰만이 아니게 됐습니다.</aside>
 </section>
-<section data-mid="p13" class="" data-transition="magic">
+<section data-mid="p13" class="cine" data-transition="magic">
 <div data-mid="bb" class="k bband" style="left:0px;top:1064px;width:1920px;height:16px"></div>
 <p data-mid="hd" class="k hdr lft" style="left:128px;top:50px;width:1100px">기획 의도</p>
 <div data-mid="hd-rule" class="k hrule" style="left:128px;top:134px;width:1664px;height:3px"></div>
@@ -293,7 +298,7 @@ section.halo { background: radial-gradient(circle, #F4F4FA 52%, #C7D1E3); }
 <p data-mid="s-l" class="k t-m ctr a" style="--i:2;left:128px;top:760px;width:1664px">일반 안경처럼 보이는 스마트 안경</p>
 <aside>일반 안경처럼 보이지만,</aside>
 </section>
-<section data-mid="p14" class="" data-transition="magic">
+<section data-mid="p14" class="cine" data-transition="magic">
 <div data-mid="bb" class="k bband" style="left:0px;top:1064px;width:1920px;height:16px"></div>
 <p data-mid="hd" class="k hdr lft" style="left:128px;top:50px;width:1100px">기획 의도</p>
 <div data-mid="hd-rule" class="k hrule" style="left:128px;top:134px;width:1664px;height:3px"></div>
@@ -302,7 +307,7 @@ section.halo { background: radial-gradient(circle, #F4F4FA 52%, #C7D1E3); }
 <div data-mid="s-c2" class="k pill pp" style="--i:1;left:1000px;top:700px;width:320px"><svg aria-label="chip" viewBox="0 0 24 24" width="56" height="56"><g fill="none" stroke="#3E4C7E" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="12" height="12" rx="2.2"/><path d="M9.5 2.5v3.5M14.5 2.5v3.5M9.5 18v3.5M14.5 18v3.5M2.5 9.5H6M2.5 14.5H6M18 9.5h3.5M18 14.5h3.5M10 10h4v4h-4z"/></g></svg><p class="pill-t">AI 기능</p></div>
 <aside>촬영하거나 AI 기능을 사용할 수 있는 스마트 안경도 등장했기 때문입니다.</aside>
 </section>
-<section data-mid="p15" class="light" data-transition="magic">
+<section data-mid="p15" class="light cine" data-transition="magic">
 <div data-mid="bb" class="k bband" style="left:0px;top:1064px;width:1920px;height:16px"></div>
 <p data-mid="hd" class="k hdr lft" style="left:128px;top:50px;width:1100px">기획 의도</p>
 <div data-mid="hd-rule" class="k hrule" style="left:128px;top:134px;width:1664px;height:3px"></div>
@@ -321,7 +326,7 @@ section.halo { background: radial-gradient(circle, #F4F4FA 52%, #C7D1E3); }
 <aside>실제로 세무사 시험에서는 AI 안경을 이용한 부정행위 의혹도 제기됐습니다.
 (토익 적발, 중·고교 내신 4건 적발 기사도 함께 보여줌 · 기사 날짜 확인)</aside>
 </section>
-<section data-mid="p16" class="light" data-transition="magic">
+<section data-mid="p16" class="light cine" data-transition="magic">
 <div data-mid="bb" class="k bband" style="left:0px;top:1064px;width:1920px;height:16px"></div>
 <p data-mid="hd" class="k hdr lft" style="left:128px;top:50px;width:1100px">기획 의도</p>
 <div data-mid="hd-rule" class="k hrule" style="left:128px;top:134px;width:1664px;height:3px"></div>
@@ -334,7 +339,7 @@ section.halo { background: radial-gradient(circle, #F4F4FA 52%, #C7D1E3); }
 <div data-mid="dv5" class="k pp" style="--i:6;left:1240px;top:630px;width:480px;height:220px;background:var(--card);border:2px solid var(--line);border-radius:28px;display:flex;align-items:center;gap:28px;padding:0 40px;box-shadow:0 10px 28px rgba(17,35,68,.08)"><svg viewBox="0 0 24 24" width="88" height="88" aria-label="watch"><g fill="none" stroke="#3E4C7E" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="12" height="12" rx="3"/><path d="M9 6V2.5h6V6M9 18v3.5h6V18M12 9.5V12l1.8 1.2"/></g></svg><p class="pill-t" style="font-size:40px">스마트워치</p></div>
 <aside>그리고 부정행위에 쓰이는 기기는 안경만이 아닙니다. 초소형 카메라, 옷 단추로 위장한 카메라, 옷 속에 숨긴 스크린, 계산기처럼 생긴 기기, 귀 안에 들어가는 초소형 이어폰, 스마트워치까지. 부정행위 기기는 점점 작아지고, 숨기기 쉬워지고 있습니다.</aside>
 </section>
-<section data-mid="p17" class="accent" data-transition="magic">
+<section data-mid="p17" class="accent cine" data-transition="magic">
 <div data-mid="bb" class="k bband" style="left:0px;top:1064px;width:1920px;height:16px"></div>
 <svg data-mid="st-il" class="k pp" style="--i:0;left:810px;top:130px;width:300px;height:300px" viewBox="0 0 24 24" aria-label="뚫린 방패">
 <path d="M12 2.5 4 5.5v6c0 5 3.4 8.6 8 10 4.6-1.4 8-5 8-10v-6z" fill="none" stroke="#8FB0FF" stroke-width="1" stroke-dasharray="1.6 1.1" stroke-linejoin="round"/>
@@ -343,7 +348,7 @@ section.halo { background: radial-gradient(circle, #F4F4FA 52%, #C7D1E3); }
 <p data-mid="st-t" class="k t-xl ctr a" style="--i:1;left:128px;top:500px;width:1664px">시험장의 AI 부정행위,<br>막을 기술은 아직 없습니다</p>
 <aside>하지만 시험장에서 이런 AI 부정행위를 막을 기술은 아직 없습니다.</aside>
 </section>
-<section data-mid="p18" class="light" data-transition="magic">
+<section data-mid="p18" class="light cine" data-transition="magic">
 <div data-mid="bb" class="k bband" style="left:0px;top:1064px;width:1920px;height:16px"></div>
 <p data-mid="hd" class="k hdr lft a" style="--i:0;left:128px;top:50px;width:1100px">기획 의도</p>
 <div data-mid="hd-rule" class="k hrule pp" style="--i:1;left:128px;top:134px;width:1664px;height:3px"></div>
@@ -351,7 +356,7 @@ section.halo { background: radial-gradient(circle, #F4F4FA 52%, #C7D1E3); }
 <p data-mid="e-t" class="k t-l ctr a" style="--i:3;left:128px;top:640px;width:1664px">감독관은 어떻게<br>구분할 수 있을까요?</p>
 <aside>그렇다면 감독관은 시험장에서 이런 안경을 어떻게 구분할 수 있을까요?</aside>
 </section>
-<section data-mid="p19" class="light" data-transition="magic">
+<section data-mid="p19" class="light cine" data-transition="magic">
 <div data-mid="bb" class="k bband" style="left:0px;top:1064px;width:1920px;height:16px"></div>
 <p data-mid="hd" class="k hdr lft" style="left:128px;top:50px;width:1100px">기획 의도</p>
 <div data-mid="hd-rule" class="k hrule" style="left:128px;top:134px;width:1664px;height:3px"></div>
@@ -361,7 +366,7 @@ section.halo { background: radial-gradient(circle, #F4F4FA 52%, #C7D1E3); }
 <p data-mid="e-b" class="k t-m ctr a" style="--i:3;left:128px;top:720px;width:1664px">겉모습만으로는 구분하기 어렵고</p>
 <aside>겉모습만 보면 일반 안경과 구분하기 어렵고,</aside>
 </section>
-<section data-mid="p20" class="light" data-transition="magic">
+<section data-mid="p20" class="light cine" data-transition="magic">
 <div data-mid="bb" class="k bband" style="left:0px;top:1064px;width:1920px;height:16px"></div>
 <p data-mid="hd" class="k hdr lft" style="left:128px;top:50px;width:1100px">기획 의도</p>
 <div data-mid="hd-rule" class="k hrule" style="left:128px;top:134px;width:1664px;height:3px"></div>
@@ -369,7 +374,7 @@ section.halo { background: radial-gradient(circle, #F4F4FA 52%, #C7D1E3); }
 <p data-mid="e-c" class="k t-m ctr a" style="--i:1;left:128px;top:790px;width:1664px">의심이 가도, <span class="red">어느 자리인지</span> 찾기 어렵습니다</p>
 <aside>의심이 가더라도 시험장 안에서 어느 자리인지 찾기 어렵습니다.</aside>
 </section>
-<section data-mid="p21" class="light" data-transition="magic">
+<section data-mid="p21" class="light cine" data-transition="magic">
 <div data-mid="bb" class="k bband" style="left:0px;top:1064px;width:1920px;height:16px"></div>
 <p data-mid="hd" class="k hdr lft" style="left:128px;top:50px;width:1100px">기획 의도</p>
 <div data-mid="hd-rule" class="k hrule" style="left:128px;top:134px;width:1664px;height:3px"></div>
@@ -379,13 +384,13 @@ section.halo { background: radial-gradient(circle, #F4F4FA 52%, #C7D1E3); }
 <div data-mid="pc2" class="k circ red pp" style="--i:5;left:1270px;top:420px;width:340px;height:340px;flex-direction:column;gap:18px"><svg viewBox="0 0 24 24" width="104" height="104" aria-hidden="true"><g fill="none" stroke="#FCFCFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9.5 2.5h5M12 2.5V5"/></g></svg><p class="circ-t" style="font-size:46px">실시간 대응</p></div>
 <aside>정리하면, 육안으로 식별하기 어렵고, 의심 좌석을 특정하기 어렵고, 실시간으로 대응하기 어렵습니다.</aside>
 </section>
-<section data-mid="p22" class="accent" data-transition="magic">
+<section data-mid="p22" class="accent cine" data-transition="magic">
 <div data-mid="bb" class="k bband" style="left:0px;top:1064px;width:1920px;height:16px"></div>
 <svg data-mid="g-eye" class="k pp" style="--i:0;left:810px;top:230px;width:300px;height:300px" aria-label="eye" viewBox="0 0 24 24" width="300" height="300"><g fill="none" stroke="#F4F4FA" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.8-7 10-7 10 7 10 7-3.8 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></g></svg>
 <p data-mid="i-t" class="k t-l ctr a" style="--i:1;left:128px;top:640px;width:1664px">눈으로 구분하기 어렵다면,</p>
 <aside>그래서 저희는 이렇게 생각했습니다. 눈으로 구분하기 어렵다면, 다른 방법으로 찾아낼 수는 없을까?</aside>
 </section>
-<section data-mid="p23" class="accent" data-transition="fade">
+<section data-mid="p23" class="accent cine" data-transition="fade">
 <div data-mid="bb" class="k bband" style="left:0px;top:1064px;width:1920px;height:16px"></div>
 <svg data-mid="g-wifi" class="k pp" style="--i:0;left:750px;top:190px;width:420px;height:420px" aria-label="wifi" viewBox="0 0 24 24" width="420" height="420"><g fill="none" stroke="#F4F4FA" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 9.2a14.5 14.5 0 0 1 20 0M5.3 12.7a9.6 9.6 0 0 1 13.4 0M8.7 16.1a4.8 4.8 0 0 1 6.6 0"/><circle cx="12" cy="19.6" r="1.1"/></g></svg>
 <p data-mid="i-s" class="k t-xl ctr a" style="--i:1;left:128px;top:680px;width:1664px">신호로 찾는다.</p>
@@ -456,22 +461,6 @@ section.halo { background: radial-gradient(circle, #F4F4FA 52%, #C7D1E3); }
 <p data-mid="g-tag2" class="k t-xl tl ctr a" style="--i:0;left:128px;top:470px;width:1664px">공정한 시험을 지키다.</p>
 <aside>공정한 시험을 지키다.</aside>
 </section>
-<section data-mid="p32" class="halo" data-transition="fade">
-<p data-mid="dv-n" class="k dv-num lft a" style="--i:0;left:128px;top:250px;width:900px">03</p>
-<p data-mid="dv-t" class="k t-xl lft a" style="--i:1;left:128px;top:480px;width:1000px">커머셜</p>
-<div data-mid="dv-r" class="k ring teal pp" style="--i:2;left:1220px;top:250px;width:440px;height:440px"></div>
-<svg data-mid="dv-ic" class="k pp" style="--i:3;left:1320px;top:350px;width:240px;height:240px" aria-label="play" viewBox="0 0 24 24" width="240" height="240"><g fill="none" stroke="#3E4C7E" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14l11-7z"/></g></svg>
-<div data-mid="st0" class="k stp done pp" style="--i:4;left:128px;top:900px;width:172px;height:56px"><p class="stp-t">기획 의도</p></div>
-<div data-mid="st1" class="k stp done pp" style="--i:5;left:314px;top:900px;width:172px;height:56px"><p class="stp-t">서비스 소개</p></div>
-<div data-mid="st2" class="k stp on pp" style="--i:6;left:501px;top:900px;width:172px;height:56px"><p class="stp-t">커머셜</p></div>
-<div data-mid="st3" class="k stp pp" style="--i:7;left:687px;top:900px;width:172px;height:56px"><p class="stp-t">핵심 기능</p></div>
-<div data-mid="st4" class="k stp pp" style="--i:8;left:874px;top:900px;width:172px;height:56px"><p class="stp-t">라이브 시연</p></div>
-<div data-mid="st5" class="k stp pp" style="--i:9;left:1060px;top:900px;width:172px;height:56px"><p class="stp-t">핵심 기술</p></div>
-<div data-mid="st6" class="k stp pp" style="--i:10;left:1247px;top:900px;width:172px;height:56px"><p class="stp-t">결과 · 한계</p></div>
-<div data-mid="st7" class="k stp pp" style="--i:11;left:1433px;top:900px;width:172px;height:56px"><p class="stp-t">기대 효과</p></div>
-<div data-mid="st8" class="k stp pp" style="--i:12;left:1620px;top:900px;width:172px;height:56px"><p class="stp-t">질의응답</p></div>
-<aside>커머셜 영상입니다.</aside>
-</section>
 <section data-mid="p33" class="" data-transition="magic">
 <div data-mid="bb" class="k bband pp" style="--i:0;left:0px;top:1064px;width:1920px;height:16px"></div>
 <p data-mid="hd" class="k hdr lft a" style="--i:1;left:128px;top:50px;width:1100px">커머셜</p>
@@ -491,35 +480,32 @@ section.halo { background: radial-gradient(circle, #F4F4FA 52%, #C7D1E3); }
 <aside>네, 방금 보신 것처럼 Signull은 시험장 안에서 확인이 필요한 위치를 감독관에게 알려주는 서비스입니다.
 그렇다면 이 과정을 어떻게 도와주는지, 시험 전·중·후 세 가지 기능으로 살펴보겠습니다.</aside>
 </section>
-<section data-mid="p35" class="halo" data-transition="fade">
-<p data-mid="dv-n" class="k dv-num lft a" style="--i:0;left:128px;top:250px;width:900px">04</p>
-<p data-mid="dv-t" class="k t-xl lft a" style="--i:1;left:128px;top:480px;width:1000px">핵심 기능</p>
-<div data-mid="dv-r" class="k ring teal pp" style="--i:2;left:1220px;top:250px;width:440px;height:440px"></div>
-<svg data-mid="dv-ic" class="k pp" style="--i:3;left:1320px;top:350px;width:240px;height:240px" aria-label="cube" viewBox="0 0 24 24" width="240" height="240"><g fill="none" stroke="#3E4C7E" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.2 21 7.2v9.6l-9 5-9-5V7.2z"/><path d="M3 7.2l9 5 9-5M12 12.2v9.6"/></g></svg>
-<div data-mid="st0" class="k stp done pp" style="--i:4;left:128px;top:900px;width:172px;height:56px"><p class="stp-t">기획 의도</p></div>
-<div data-mid="st1" class="k stp done pp" style="--i:5;left:314px;top:900px;width:172px;height:56px"><p class="stp-t">서비스 소개</p></div>
-<div data-mid="st2" class="k stp done pp" style="--i:6;left:501px;top:900px;width:172px;height:56px"><p class="stp-t">커머셜</p></div>
-<div data-mid="st3" class="k stp on pp" style="--i:7;left:687px;top:900px;width:172px;height:56px"><p class="stp-t">핵심 기능</p></div>
-<div data-mid="st4" class="k stp pp" style="--i:8;left:874px;top:900px;width:172px;height:56px"><p class="stp-t">라이브 시연</p></div>
-<div data-mid="st5" class="k stp pp" style="--i:9;left:1060px;top:900px;width:172px;height:56px"><p class="stp-t">핵심 기술</p></div>
-<div data-mid="st6" class="k stp pp" style="--i:10;left:1247px;top:900px;width:172px;height:56px"><p class="stp-t">결과 · 한계</p></div>
-<div data-mid="st7" class="k stp pp" style="--i:11;left:1433px;top:900px;width:172px;height:56px"><p class="stp-t">기대 효과</p></div>
-<div data-mid="st8" class="k stp pp" style="--i:12;left:1620px;top:900px;width:172px;height:56px"><p class="stp-t">질의응답</p></div>
-<aside>핵심 기능입니다.</aside>
-</section>
 <section data-mid="p36" class="light" data-transition="magic">
-<div data-mid="bb" class="k bband pp" style="--i:0;left:0px;top:1064px;width:1920px;height:16px"></div>
-<p data-mid="hd" class="k hdr lft a" style="--i:1;left:128px;top:50px;width:1100px">핵심 기능</p>
-<div data-mid="hd-rule" class="k hrule pp" style="--i:2;left:128px;top:134px;width:1664px;height:3px"></div>
-<div data-mid="ft-line" class="k pp" style="--i:3;left:560px;top:330px;width:800px;height:4px;background:#CBCEDC;border-radius:2px"></div>
-<div data-mid="fk0" class="k tk  pp" style="--i:3;left:460px;top:302px;width:200px;height:60px"><p class="tk-t">시험 전</p></div>
-<div data-mid="fk1" class="k tk  pp" style="--i:4;left:860px;top:302px;width:200px;height:60px"><p class="tk-t">시험 중</p></div>
-<div data-mid="fk2" class="k tk  pp" style="--i:5;left:1260px;top:302px;width:200px;height:60px"><p class="tk-t">시험 후</p></div>
-<div data-mid="fc0" class="k circ on pp" style="--i:6;left:410px;top:420px;width:300px;height:300px"><p class="circ-t">시험장<br>공간 구현</p></div>
-<div data-mid="fc1" class="k circ on pp" style="--i:7;left:810px;top:420px;width:300px;height:300px"><p class="circ-t">의심 위치<br>실시간 알림</p></div>
-<div data-mid="fc2" class="k circ on pp" style="--i:8;left:1210px;top:420px;width:300px;height:300px"><p class="circ-t">탐지<br>리포트</p></div>
-<aside>Signull의 기능은 시험 전, 시험 중, 시험 후 세 단계로 나뉩니다.
-시험 전에는 시험장 공간을 만들고, 시험 중에는 의심 위치를 실시간으로 알리고, 시험 후에는 탐지 내역을 리포트로 남깁니다.</aside>
+<div data-mid="bb" class="k bband" style="left:0px;top:1064px;width:1920px;height:16px"></div>
+<p data-mid="hd" class="k hdr lft" style="left:128px;top:50px;width:1100px">핵심 기능</p>
+<div data-mid="hd-rule" class="k hrule" style="left:128px;top:134px;width:1664px;height:3px"></div>
+<p data-mid="overview-title" class="k t-l ctr a" style="--i:0;left:128px;top:190px;width:1664px">시험 전부터 끝난 뒤까지</p>
+<div data-mid="overview-card0" class="k pp" style="--i:1;left:128px;top:330px;width:480px;height:540px;background:var(--card);border:2px solid var(--line);border-radius:28px"></div>
+<div data-mid="fk0" class="k tk a" style="--i:1;left:268px;top:365px;width:200px;height:60px"><p class="tk-t">시험 전</p></div>
+<div data-mid="overview-image0" class="k fsimg a" style="--i:1;left:176px;top:450px;width:384px;height:240px"><svg viewBox="0 0 480 300" width="384" height="240" aria-label="배치도"><rect x="20" y="16" width="440" height="268" rx="16" fill="#EDEFF6"/><rect x="70" y="52" width="72" height="50" rx="7" fill="#CBCEDC"/><rect x="164" y="52" width="72" height="50" rx="7" fill="#CBCEDC"/><rect x="258" y="52" width="72" height="50" rx="7" fill="#CBCEDC"/><rect x="352" y="52" width="72" height="50" rx="7" fill="#CBCEDC"/><rect x="70" y="124" width="72" height="50" rx="7" fill="#CBCEDC"/><rect x="164" y="124" width="72" height="50" rx="7" fill="#DCE6FA" stroke="#2F6FDB" stroke-width="3"/><rect x="258" y="124" width="72" height="50" rx="7" fill="#CBCEDC"/><rect x="352" y="124" width="72" height="50" rx="7" fill="#CBCEDC"/><rect x="70" y="196" width="72" height="50" rx="7" fill="#CBCEDC"/><rect x="164" y="196" width="72" height="50" rx="7" fill="#CBCEDC"/><rect x="258" y="196" width="72" height="50" rx="7" fill="#CBCEDC"/><rect x="352" y="196" width="72" height="50" rx="7" fill="#CBCEDC"/><rect x="27" y="26" width="22" height="16" rx="4" fill="#3E4C7E"/><g fill="none" stroke="#3E4C7E" stroke-width="2.4" stroke-linecap="round"><path d="M30 20a11 11 0 0 1 16 0"/><path d="M24 14a19 19 0 0 1 28 0"/></g><rect x="431" y="26" width="22" height="16" rx="4" fill="#3E4C7E"/><g fill="none" stroke="#3E4C7E" stroke-width="2.4" stroke-linecap="round"><path d="M434 20a11 11 0 0 1 16 0"/><path d="M428 14a19 19 0 0 1 28 0"/></g><rect x="27" y="260" width="22" height="16" rx="4" fill="#3E4C7E"/><g fill="none" stroke="#3E4C7E" stroke-width="2.4" stroke-linecap="round"><path d="M30 254a11 11 0 0 1 16 0"/><path d="M24 248a19 19 0 0 1 28 0"/></g><rect x="431" y="260" width="22" height="16" rx="4" fill="#3E4C7E"/><g fill="none" stroke="#3E4C7E" stroke-width="2.4" stroke-linecap="round"><path d="M434 254a11 11 0 0 1 16 0"/><path d="M428 248a19 19 0 0 1 28 0"/></g><g transform="translate(214 98) scale(1.7)" fill="#FCFCFF" stroke="#2F6FDB" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4.2L19.4 8.8l-4.2-4.2L4 15.8z"/><path d="m13.4 6.4 4.2 4.2"/></g></svg></div>
+<p data-mid="overview-label0" class="k t-m ctr a" style="--i:1;left:144px;top:720px;width:448px;font-size:42px;font-weight:800">좌석 배치 만들기</p>
+<p data-mid="overview-desc0" class="k t-s ctr a" style="--i:1;left:138px;top:790px;width:460px;font-size:26px">교실 영상으로 배치도를 만듭니다</p>
+<div data-mid="overview-arrow0" class="k a" style="--i:2;left:632px;top:558px;width:64px;height:44px"><x-shape kind="arrow-right" class="arr dk" style="width:64px;height:44px;opacity:.55"></x-shape></div>
+<div data-mid="overview-card1" class="k pp" style="--i:2;left:720px;top:330px;width:480px;height:540px;background:var(--card);border:2px solid var(--line);border-radius:28px"></div>
+<div data-mid="fk1" class="k tk a" style="--i:2;left:860px;top:365px;width:200px;height:60px"><p class="tk-t">시험 중</p></div>
+<div data-mid="overview-image1" class="k fsimg a" style="--i:2;left:768px;top:450px;width:384px;height:240px"><svg viewBox="0 0 480 300" width="384" height="240" aria-label="자리 알림"><rect x="20" y="16" width="440" height="268" rx="16" fill="#EDEFF6"/><rect x="70" y="52" width="72" height="50" rx="7" fill="#CBCEDC"/><rect x="164" y="52" width="72" height="50" rx="7" fill="#CBCEDC"/><rect x="258" y="52" width="72" height="50" rx="7" fill="#CBCEDC"/><rect x="352" y="52" width="72" height="50" rx="7" fill="#CBCEDC"/><rect x="70" y="124" width="72" height="50" rx="7" fill="#CBCEDC"/><rect x="164" y="124" width="72" height="50" rx="7" fill="#CBCEDC"/><rect x="258" y="124" width="72" height="50" rx="7" fill="#D93525"/><rect x="352" y="124" width="72" height="50" rx="7" fill="#CBCEDC"/><rect x="70" y="196" width="72" height="50" rx="7" fill="#CBCEDC"/><rect x="164" y="196" width="72" height="50" rx="7" fill="#CBCEDC"/><rect x="258" y="196" width="72" height="50" rx="7" fill="#CBCEDC"/><rect x="352" y="196" width="72" height="50" rx="7" fill="#CBCEDC"/><circle cx="294" cy="149" r="50" fill="none" stroke="#D93525" stroke-width="3" opacity=".45"/><circle cx="294" cy="149" r="72" fill="none" stroke="#D93525" stroke-width="2" opacity=".2"/></svg></div>
+<p data-mid="overview-label1" class="k t-m ctr a" style="--i:2;left:736px;top:720px;width:448px;font-size:42px;font-weight:800">의심 위치 알림</p>
+<p data-mid="overview-desc1" class="k t-s ctr a" style="--i:2;left:730px;top:790px;width:460px;font-size:26px">확인이 필요한 자리를 알려줍니다</p>
+<div data-mid="overview-arrow1" class="k a" style="--i:3;left:1224px;top:558px;width:64px;height:44px"><x-shape kind="arrow-right" class="arr dk" style="width:64px;height:44px;opacity:.55"></x-shape></div>
+<div data-mid="overview-card2" class="k pp" style="--i:3;left:1312px;top:330px;width:480px;height:540px;background:var(--card);border:2px solid var(--line);border-radius:28px"></div>
+<div data-mid="fk2" class="k tk a" style="--i:3;left:1452px;top:365px;width:200px;height:60px"><p class="tk-t">시험 후</p></div>
+<div data-mid="overview-image2" class="k fsimg a" style="--i:3;left:1360px;top:450px;width:384px;height:240px"><svg viewBox="0 0 480 300" width="384" height="240" aria-label="리포트"><path d="M122 14h196l52 52v222H122z" fill="#FCFCFF" stroke="#112344" stroke-width="5" stroke-linejoin="round"/><path d="M318 14v52h52" fill="none" stroke="#112344" stroke-width="5" stroke-linejoin="round"/><rect x="150" y="44" width="120" height="16" rx="8" fill="#112344"/><circle cx="160" cy="116" r="8" fill="#D93525"/><rect x="180" y="109" width="150" height="14" rx="7" fill="#CBCEDC"/><circle cx="160" cy="164" r="8" fill="#D93525"/><rect x="180" y="157" width="120" height="14" rx="7" fill="#CBCEDC"/><rect x="150" y="205" width="180" height="14" rx="7" fill="#E3E6F1"/><rect x="150" y="245" width="140" height="14" rx="7" fill="#E3E6F1"/></svg></div>
+<p data-mid="overview-label2" class="k t-m ctr a" style="--i:3;left:1328px;top:720px;width:448px;font-size:42px;font-weight:800">탐지 기록 확인</p>
+<p data-mid="overview-desc2" class="k t-s ctr a" style="--i:3;left:1322px;top:790px;width:460px;font-size:26px">언제, 어디서 탐지됐는지 살펴봅니다</p>
+<aside>Signull은 시험 전부터 끝난 뒤까지 세 단계로 감독관을 돕습니다.
+시험 전에는 교실 영상으로 좌석 배치도를 만들고, 시험 중에는 확인이 필요한 의심 위치를 알려줍니다.
+시험 후에는 언제, 어디서 신호가 탐지됐는지 기록을 다시 살펴볼 수 있습니다.
+먼저 시험 전, 좌석 배치를 만드는 과정부터 보여드리겠습니다.</aside>
 </section>
 <section data-mid="pf0" class="light" data-transition="magic">
 <div data-mid="bb" class="k bband" style="left:0px;top:1064px;width:1920px;height:16px"></div>
@@ -593,24 +579,9 @@ section.halo { background: radial-gradient(circle, #F4F4FA 52%, #C7D1E3); }
 <p data-mid="h-t" class="k t-l ctr a" style="--i:6;left:128px;top:650px;width:1664px">알리는 건 Signull,<br>판단은 사람이.</p>
 <aside>Signull은 확인이 필요한 곳을 알려줄 뿐이고, 감독관이 직접 그 자리로 가서 실제 상황을 확인합니다.
 최종 판단은 사람이 합니다.
-그럼 지금부터 이 세 가지 기능을 실제 화면으로 보여드리겠습니다.</aside>
-</section>
-<section data-mid="p40" class="halo" data-transition="fade">
-<p data-mid="dv-n" class="k dv-num lft a" style="--i:0;left:128px;top:250px;width:900px">05</p>
-<p data-mid="dv-t" class="k t-xl lft a" style="--i:1;left:128px;top:480px;width:1000px">라이브 시연</p>
-<p data-mid="dv-s" class="k t-s lft a" style="--i:2;left:136px;top:640px;width:1000px"><span class="gro" style="color:#D93525">LIVE DEMO</span> · 약 5분</p>
-<div data-mid="dv-r" class="k ring orange pp" style="--i:3;left:1220px;top:250px;width:440px;height:440px"></div>
-<div data-mid="d-dot" class="k dot pp" style="--i:4;left:1380px;top:410px;width:120px;height:120px"></div>
-<div data-mid="st0" class="k stp done pp" style="--i:5;left:128px;top:900px;width:172px;height:56px"><p class="stp-t">기획 의도</p></div>
-<div data-mid="st1" class="k stp done pp" style="--i:6;left:314px;top:900px;width:172px;height:56px"><p class="stp-t">서비스 소개</p></div>
-<div data-mid="st2" class="k stp done pp" style="--i:7;left:501px;top:900px;width:172px;height:56px"><p class="stp-t">커머셜</p></div>
-<div data-mid="st3" class="k stp done pp" style="--i:8;left:687px;top:900px;width:172px;height:56px"><p class="stp-t">핵심 기능</p></div>
-<div data-mid="st4" class="k stp on pp" style="--i:9;left:874px;top:900px;width:172px;height:56px"><p class="stp-t">라이브 시연</p></div>
-<div data-mid="st5" class="k stp  pp" style="--i:10;left:1060px;top:900px;width:172px;height:56px"><p class="stp-t">핵심 기술</p></div>
-<div data-mid="st6" class="k stp  pp" style="--i:11;left:1247px;top:900px;width:172px;height:56px"><p class="stp-t">결과 · 한계</p></div>
-<div data-mid="st7" class="k stp  pp" style="--i:12;left:1433px;top:900px;width:172px;height:56px"><p class="stp-t">기대 효과</p></div>
-<div data-mid="st8" class="k stp  pp" style="--i:13;left:1620px;top:900px;width:172px;height:56px"><p class="stp-t">질의응답</p></div>
-<aside>[라이브 시연 · 약 5분] 이 장을 띄운 채 서비스 화면으로 전환합니다.
+그럼 지금부터 이 세 가지 기능을 실제 화면으로 보여드리겠습니다.
+
+[라이브 시연 · 약 5분] 이 장을 띄운 채 서비스 화면으로 전환합니다.
 역할: 발표자는 감독관, 팀원은 안경 전원·이동 담당.
 
 ── 시험 전 · 시험장 공간 구현 ──
@@ -631,22 +602,6 @@ section.halo { background: radial-gradient(circle, #F4F4FA 52%, #C7D1E3); }
 ⑥ 리포트: 시험이 끝난 뒤에는 그날의 탐지 내역을 리포트로 확인할 수 있습니다. 언제, 어느 위치에서 의심 신호가 탐지됐는지 다시 살펴볼 수 있습니다.
 
 마무리: 감독관은 표시된 위치로 직접 가서 실제 상황을 확인합니다. 지금까지 Signull의 시연이었습니다.</aside>
-</section>
-<section data-mid="p49" class="halo" data-transition="fade">
-<p data-mid="dv-n" class="k dv-num lft a" style="--i:0;left:128px;top:250px;width:900px">06</p>
-<p data-mid="dv-t" class="k t-xl lft a" style="--i:1;left:128px;top:480px;width:1000px">핵심 기술</p>
-<div data-mid="dv-r" class="k ring teal pp" style="--i:2;left:1220px;top:250px;width:440px;height:440px"></div>
-<svg data-mid="dv-ic" class="k pp" style="--i:3;left:1320px;top:350px;width:240px;height:240px" aria-label="tool" viewBox="0 0 24 24" width="240" height="240"><g fill="none" stroke="#3E4C7E" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/></g></svg>
-<div data-mid="st0" class="k stp done pp" style="--i:4;left:128px;top:900px;width:172px;height:56px"><p class="stp-t">기획 의도</p></div>
-<div data-mid="st1" class="k stp done pp" style="--i:5;left:314px;top:900px;width:172px;height:56px"><p class="stp-t">서비스 소개</p></div>
-<div data-mid="st2" class="k stp done pp" style="--i:6;left:501px;top:900px;width:172px;height:56px"><p class="stp-t">커머셜</p></div>
-<div data-mid="st3" class="k stp done pp" style="--i:7;left:687px;top:900px;width:172px;height:56px"><p class="stp-t">핵심 기능</p></div>
-<div data-mid="st4" class="k stp done pp" style="--i:8;left:874px;top:900px;width:172px;height:56px"><p class="stp-t">라이브 시연</p></div>
-<div data-mid="st5" class="k stp on pp" style="--i:9;left:1060px;top:900px;width:172px;height:56px"><p class="stp-t">핵심 기술</p></div>
-<div data-mid="st6" class="k stp pp" style="--i:10;left:1247px;top:900px;width:172px;height:56px"><p class="stp-t">결과 · 한계</p></div>
-<div data-mid="st7" class="k stp pp" style="--i:11;left:1433px;top:900px;width:172px;height:56px"><p class="stp-t">기대 효과</p></div>
-<div data-mid="st8" class="k stp pp" style="--i:12;left:1620px;top:900px;width:172px;height:56px"><p class="stp-t">질의응답</p></div>
-<aside>핵심 기술입니다.</aside>
 </section>
 <section data-mid="p50" class="" data-transition="magic">
 <div data-mid="bb" class="k bband pp" style="--i:0;left:0px;top:1064px;width:1920px;height:16px"></div>
@@ -1123,22 +1078,6 @@ section.halo { background: radial-gradient(circle, #F4F4FA 52%, #C7D1E3); }
 <p data-mid="mo2" class="k t-xl ctr a" style="--i:1;left:128px;top:640px;width:1664px">감독관은 <span class="tl">확인합니다</span>.</p>
 <aside>감독관은 확인합니다.</aside>
 </section>
-<section data-mid="p83" class="halo" data-transition="fade">
-<p data-mid="dv-n" class="k dv-num lft a" style="--i:0;left:128px;top:250px;width:900px">07</p>
-<p data-mid="dv-t" class="k t-xl lft a" style="--i:1;left:128px;top:480px;width:1000px">결과 · 한계</p>
-<div data-mid="dv-r" class="k ring teal pp" style="--i:2;left:1220px;top:250px;width:440px;height:440px"></div>
-<svg data-mid="dv-ic" class="k pp" style="--i:3;left:1320px;top:350px;width:240px;height:240px" aria-label="lab" viewBox="0 0 24 24" width="240" height="240"><g fill="none" stroke="#3E4C7E" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2.5h6M10 2.5v6.5L4.5 19a1.8 1.8 0 0 0 1.6 2.6h11.8a1.8 1.8 0 0 0 1.6-2.6L14 9V2.5M7 15h10"/></g></svg>
-<div data-mid="st0" class="k stp done pp" style="--i:4;left:128px;top:900px;width:172px;height:56px"><p class="stp-t">기획 의도</p></div>
-<div data-mid="st1" class="k stp done pp" style="--i:5;left:314px;top:900px;width:172px;height:56px"><p class="stp-t">서비스 소개</p></div>
-<div data-mid="st2" class="k stp done pp" style="--i:6;left:501px;top:900px;width:172px;height:56px"><p class="stp-t">커머셜</p></div>
-<div data-mid="st3" class="k stp done pp" style="--i:7;left:687px;top:900px;width:172px;height:56px"><p class="stp-t">핵심 기능</p></div>
-<div data-mid="st4" class="k stp done pp" style="--i:8;left:874px;top:900px;width:172px;height:56px"><p class="stp-t">라이브 시연</p></div>
-<div data-mid="st5" class="k stp done pp" style="--i:9;left:1060px;top:900px;width:172px;height:56px"><p class="stp-t">핵심 기술</p></div>
-<div data-mid="st6" class="k stp on pp" style="--i:10;left:1247px;top:900px;width:172px;height:56px"><p class="stp-t">결과 · 한계</p></div>
-<div data-mid="st7" class="k stp pp" style="--i:11;left:1433px;top:900px;width:172px;height:56px"><p class="stp-t">기대 효과</p></div>
-<div data-mid="st8" class="k stp pp" style="--i:12;left:1620px;top:900px;width:172px;height:56px"><p class="stp-t">질의응답</p></div>
-<aside>실험 결과와 한계입니다.</aside>
-</section>
 <section data-mid="p84" class="light" data-transition="magic">
 <div data-mid="bb" class="k bband pp" style="--i:0;left:0px;top:1064px;width:1920px;height:16px"></div>
 <p data-mid="hd" class="k hdr lft a" style="--i:1;left:128px;top:50px;width:1100px">실험 결과 · 한계</p>
@@ -1260,22 +1199,6 @@ section.halo { background: radial-gradient(circle, #F4F4FA 52%, #C7D1E3); }
 <p data-mid="nx2t" class="k t-m ctr a" style="--i:4;left:980px;top:640px;width:600px">실제 시험장 검증</p>
 <p data-mid="nx2s" class="k t-s ctr a" style="--i:5;left:980px;top:720px;width:600px">탐지 성능 · 오탐률</p>
 <aside>따라서 앞으로는 더 다양한 기기의 데이터를 확보하고, 실제 시험장에 가까운 환경에서 탐지 성능과 오탐률을 검증해 나가겠습니다.</aside>
-</section>
-<section data-mid="p93" class="halo" data-transition="fade">
-<p data-mid="dv-n" class="k dv-num lft a" style="--i:0;left:128px;top:250px;width:900px">08</p>
-<p data-mid="dv-t" class="k t-xl lft a" style="--i:1;left:128px;top:480px;width:1000px">기대 효과</p>
-<div data-mid="dv-r" class="k ring teal pp" style="--i:2;left:1220px;top:250px;width:440px;height:440px"></div>
-<svg data-mid="dv-ic" class="k pp" style="--i:3;left:1320px;top:350px;width:240px;height:240px" aria-label="people" viewBox="0 0 24 24" width="240" height="240"><g fill="none" stroke="#3E4C7E" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.4"/><path d="M2.5 20.5a6.5 6.5 0 0 1 13 0"/><circle cx="17" cy="9" r="2.6"/><path d="M16.5 14.2a5.4 5.4 0 0 1 6 5.6"/></g></svg>
-<div data-mid="st0" class="k stp done pp" style="--i:4;left:128px;top:900px;width:172px;height:56px"><p class="stp-t">기획 의도</p></div>
-<div data-mid="st1" class="k stp done pp" style="--i:5;left:314px;top:900px;width:172px;height:56px"><p class="stp-t">서비스 소개</p></div>
-<div data-mid="st2" class="k stp done pp" style="--i:6;left:501px;top:900px;width:172px;height:56px"><p class="stp-t">커머셜</p></div>
-<div data-mid="st3" class="k stp done pp" style="--i:7;left:687px;top:900px;width:172px;height:56px"><p class="stp-t">핵심 기능</p></div>
-<div data-mid="st4" class="k stp done pp" style="--i:8;left:874px;top:900px;width:172px;height:56px"><p class="stp-t">라이브 시연</p></div>
-<div data-mid="st5" class="k stp done pp" style="--i:9;left:1060px;top:900px;width:172px;height:56px"><p class="stp-t">핵심 기술</p></div>
-<div data-mid="st6" class="k stp done pp" style="--i:10;left:1247px;top:900px;width:172px;height:56px"><p class="stp-t">결과 · 한계</p></div>
-<div data-mid="st7" class="k stp on pp" style="--i:11;left:1433px;top:900px;width:172px;height:56px"><p class="stp-t">기대 효과</p></div>
-<div data-mid="st8" class="k stp pp" style="--i:12;left:1620px;top:900px;width:172px;height:56px"><p class="stp-t">질의응답</p></div>
-<aside>마지막으로 기대 효과입니다.</aside>
 </section>
 <section data-mid="p94" class="light" data-transition="magic">
 <div data-mid="bb" class="k bband pp" style="--i:0;left:0px;top:1064px;width:1920px;height:16px"></div>
@@ -1400,7 +1323,7 @@ function go(n){
     requestAnimationFrame(()=>{a.style.transition='';b.style.transition='';});
   } else {
     a.classList.add('leaving');a.classList.remove('cur');b.classList.add('cur');restart(b,shared);
-    clearTimeout(a._lt);a._lt=setTimeout(()=>a.classList.remove('leaving'),500);
+    clearTimeout(a._lt);a._lt=setTimeout(()=>a.classList.remove('leaving'),1150);
     if(tr==='push'){b.classList.remove('push-in');b.offsetWidth;b.classList.add('push-in');}
   }
   const back=n<i;i=n;update();
@@ -1425,7 +1348,7 @@ function logoIntro(sec,instant){
   if(instant||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
   const A=(el,kf,o)=>{const a=el.animate(kf,Object.assign({fill:'backwards',easing:'cubic-bezier(.2,.7,.2,1)'},o));sec._an.push(a);return a;};
   const q=m=>sec.querySelector('[data-mid="'+m+'"]'),wifi=q('li-wifi'),cap=q('li-cap'),logo=q('g-logo'),tag=q('sv-tag');
-  A(sec,[{backgroundColor:'#112344'},{backgroundColor:'#F4F4FA'}],{delay:450,duration:1000,easing:'ease-in-out'});
+  A(sec,[{backgroundColor:'#0B1020'},{backgroundColor:'#F4F4FA'}],{delay:450,duration:1000,easing:'ease-in-out'});
   ['hd','hd-rule'].forEach(m=>{const e=q(m);if(e)A(e,[{opacity:0},{opacity:1}],{delay:1300,duration:600});});
   A(cap,[{opacity:1,transform:'none'},{opacity:0,transform:'translateY(-30px)'}],{duration:500,fill:'both'});
   A(wifi,[{opacity:1,color:'#F4F4FA',transform:'none'},{opacity:1,color:'#D93525',transform:'scale(1.04)',offset:.75},{opacity:0,color:'#D93525',transform:'scale(1.08)'}],{delay:150,duration:850,fill:'both',easing:'ease-out'});
