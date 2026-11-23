@@ -39,6 +39,9 @@ export function HqLivePage() {
   const next = room ? nextToCheck(incidents, incident ?? { incidentId: '', roomId: room.roomId }) : undefined;
   const openList = roomIncidents.filter(isOpen);
   const doneList = roomIncidents.filter((item) => !isOpen(item));
+  // 개발 서버 시험용 "신호 다 지우기"가 지울 세션. 이 화면은 끝난 교시의 사건도 함께 보여 주므로
+  // 지금 교시가 아니라 보이는 사건의 세션을 지운다(지금 교시 세션만 지우면 화면이 그대로 남는다)
+  const sessionIds = [...new Set(roomIncidents.flatMap((item) => item.sessionId ?? []))];
   const incidentRow = (item: HqIncident) => (
     <Link key={item.incidentId} to={liveLink(item)} aria-current={item.incidentId === incident?.incidentId ? 'true' : undefined}>
       <LevelBadge level={item.kind} />
@@ -73,12 +76,6 @@ export function HqLivePage() {
               ))}
             </nav>
             {ended && <p className="hq-live-ended" role="status">교시가 끝났어요. 남은 사건은 감독관이 현장 결과를 보내면 리포트에 반영돼요.</p>}
-            {/* 개발 서버 시험용: 지금 교시의 이 고사실 사건만 지운다. 원본 신호와 보고서는 남는다 */}
-            <ClearSessionEventsButton
-              sessionId={view.periodSessions.find((s) => s.roomId === room.roomId)?.sessionId ?? null}
-              roomName={room.label}
-              onDone={view.refresh}
-            />
             <div className="hq-live-grid">
               <PlanPanel key={room.roomId} roomId={room.roomId} incident={incident} />
               <div className="hq-live-stack">
@@ -113,6 +110,8 @@ export function HqLivePage() {
                 )}
               </div>
             </div>
+            {/* 개발 서버 시험용: 이 고사실 화면에 보이는 사건을 지운다. 원본 신호와 보고서는 남는다. 화면 맨 아래 */}
+            <ClearSessionEventsButton sessionIds={sessionIds} roomName={room.label} onDone={view.refresh} />
           </>
         )}
       </main>
