@@ -32,8 +32,8 @@ function LiveRoom({ wanted }: { wanted: string | null }) {
   const sensors = useLiveSensors(loaded?.roomId ?? null);
   const room = loaded ? withLiveSensors(loaded, sensors.data) : null;
   const [view3d, setView3d] = useState(false);
-  // 개발 서버 시험용 "신호 다 지우기"가 쓸 세션. 목록은 서버가 고른 현재 세션 하나라 어느 사건에서 꺼내도 같다
-  const sessionId = events.data?.[0]?.sessionId ?? null;
+  // 개발 서버 시험용 "신호 다 지우기"가 지울 세션. 목록에 보이는 사건의 세션을 그대로 쓴다
+  const sessionIds = [...new Set((events.data ?? []).flatMap((event) => event.sessionId ?? []))];
 
   if (error) return <Page crumbs={['감독관', '실시간 탐지']}><ErrorState message={error} /></Page>;
   if (!room) return <Page crumbs={['감독관', '실시간 탐지']}><p className="muted">불러오는 중…</p></Page>;
@@ -58,8 +58,6 @@ function LiveRoom({ wanted }: { wanted: string | null }) {
             </p>
           )}
         </div>
-        {/* 개발 서버 시험용: 지금 교시·이 고사실의 사건을 모두 지운다. 원본 신호는 남는다 */}
-        <ClearSessionEventsButton sessionId={sessionId} roomName={room.name} onDone={events.refresh} />
       </div>
       <div className="home-grid">
         <section className="card room-card">
@@ -89,6 +87,8 @@ function LiveRoom({ wanted }: { wanted: string | null }) {
           <RoomEvents query={events} ackAs={user?.subjectId} />
         </section>
       </div>
+      {/* 개발 서버 시험용: 목록에 보이는 사건을 모두 지운다. 원본 신호는 남는다. 화면 맨 아래 */}
+      <ClearSessionEventsButton sessionIds={sessionIds} roomName={room.name} onDone={events.refresh} />
     </Page>
   );
 }
