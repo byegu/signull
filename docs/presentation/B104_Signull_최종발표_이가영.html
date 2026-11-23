@@ -1787,4 +1787,50 @@ const h=parseInt(location.hash.slice(1));i=(h>0&&h<=S.length)?h-1:0;S[i].classLi
     new MutationObserver(function(){var on=box.classList.contains('ov-on');if(on&&!v.__ovOn){v.__ovOn=true;try{v.currentTime=0}catch(e){}var p=v.play();if(p&&p.catch)p.catch(function(){});}if(!on&&!box.classList.contains('ov-x'))v.__ovOn=false;}).observe(box,{attributes:true,attributeFilter:['class']});});
 })();
 </script>
+<style id="end-focus-style">
+#stage .ef-ov{position:absolute;pointer-events:none;z-index:20}
+#stage .ef-corner{position:absolute;width:var(--arm);height:var(--arm);border:0 solid #1E2A3B}
+#stage .ef-corner.tl{left:0;top:0;border-left-width:var(--sw);border-top-width:var(--sw);border-top-left-radius:6px}
+#stage .ef-corner.tr{right:0;top:0;border-right-width:var(--sw);border-top-width:var(--sw);border-top-right-radius:6px}
+#stage .ef-corner.bl{left:0;bottom:0;border-left-width:var(--sw);border-bottom-width:var(--sw);border-bottom-left-radius:6px}
+#stage .ef-corner.br{right:0;bottom:0;border-right-width:var(--sw);border-bottom-width:var(--sw);border-bottom-right-radius:6px}
+</style>
+<script id="end-focus">
+/* 52→53장: 카메라 모서리 [ ]가 문구를 포착한 뒤 로고 오른쪽 렌즈로 좁혀지며 로고가 나타남 (1.5초) */
+(function(){
+  var E='cubic-bezier(.65,0,.25,1)';
+  function clean(sec){
+    if(!sec)return;(sec._ef||[]).forEach(function(a){try{a.cancel()}catch(e){}});sec._ef=[];
+    [].forEach.call(sec.querySelectorAll('.ef-ov'),function(e){e.remove()});
+    var logo=sec.querySelector('[data-mid="end-logo"]');if(logo){logo.style.animation='';}
+  }
+  function intro(sec,from){
+    clean(sec);
+    if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+    var logo=sec.querySelector('[data-mid="end-logo"]');if(!logo)return;
+    logo.getAnimations().forEach(function(a){a.cancel()});logo.style.animation='none';
+    var A=sec._ef=[];
+    function an(el,kf,dur,ke){kf=kf.map(function(k){return Object.assign({easing:ke||E},k)});var a=el.animate(kf,{duration:dur,fill:'both',easing:'linear'});A.push(a);return a;}
+    function copy(m){var src=from.querySelector('[data-mid="'+m+'"]');if(!src)return null;var e=src.cloneNode(true);e.removeAttribute('data-mid');e.classList.remove('a');e.style.animation='none';e.style.opacity='1';
+      var w=document.createElement('div');w.className='ef-ov';w.style.cssText='left:0;top:0;width:1920px;height:1080px;transform-origin:1188px 412px';w.appendChild(e);sec.appendChild(w);return w;}
+    var box=document.createElement('div');box.className='ef-ov';sec.appendChild(box);
+    ['tl','tr','bl','br'].forEach(function(c){var d=document.createElement('div');d.className='ef-corner '+c;box.appendChild(d);});
+    var big={left:'250px',top:'320px',width:'1420px',height:'440px','--arm':'110px','--sw':'12px'},
+        small={left:'1126px',top:'356px',width:'125px',height:'111px','--arm':'34px','--sw':'7px'};
+    function k(o,x){return Object.assign({},o,x);}
+    an(box,[k(big,{opacity:0,transform:'scale(1.08)'}),k(big,{opacity:1,transform:'scale(1)',offset:.25}),k(big,{opacity:1,transform:'scale(1)',offset:.35}),k(small,{opacity:1,transform:'scale(1)',offset:.8}),k(small,{opacity:0,transform:'scale(1)'})],1500);
+    ['g-tag1','g-tag2'].forEach(function(m){var w=copy(m);if(!w)return;
+      an(w,[{opacity:1,transform:'scale(1)',filter:'blur(0)'},{opacity:1,transform:'scale(1)',filter:'blur(0)',offset:.35},{opacity:0,transform:'scale(.08)',filter:'blur(4px)',offset:.75},{opacity:0,transform:'scale(.08)'}],1500);});
+    an(logo,[{opacity:0,transform:'scale(.94)'},{opacity:0,transform:'scale(.94)',offset:.62},{opacity:1,transform:'scale(1)'}],1500,'ease-out');
+    A[A.length-1].finished.then(function(){if(sec._ef!==A)return;A.forEach(function(x){try{x.cancel()}catch(e){}});sec._ef=[];[].forEach.call(sec.querySelectorAll('.ef-ov'),function(e){e.remove()});},function(){});
+  }
+  var base=window.go;
+  window.go=function(n){
+    var from=i,a=S[from],b=S[n];
+    S.forEach(function(x){if(x._ef&&x._ef.length)clean(x);});
+    base(n);
+    if(b&&a&&n===from+1&&a.dataset.mid==='p99a'&&b.dataset.mid==='p99'&&i===n)intro(b,a);
+  };
+})();
+</script>
 </body></html>
