@@ -8,8 +8,8 @@ const rooms: HqRoom[] = [
   { roomId: 'A', label: '제1고사실', extension: null, proctorName: '감독관1', sensorCount: 4 },
   { roomId: 'B', label: '제2고사실', extension: null, proctorName: '감독관2', sensorCount: 4 },
 ];
-const incident = (incidentId: string, roomId: string, status: HqIncident['status']): HqIncident => ({
-  incidentId, roomId, status, kind: 'high', title: '미등록 무선 신호', detectedAt: '10:00:00', seatLabel: 'A1',
+const incident = (incidentId: string, roomId: string, status: HqIncident['status'], sessionId?: string): HqIncident => ({
+  incidentId, sessionId, roomId, status, kind: 'high', title: '미등록 무선 신호', detectedAt: '10:00:00', seatLabel: 'A1',
   candidates: [], signal: null, message: '전달 문구', steps: [],
 });
 
@@ -67,15 +67,17 @@ describe('본부 실시간 탐지 화면 구성 (S15P31B104-225)', () => {
     resettable = false;
   });
 
-  it('지금 교시에 그 고사실 세션이 있을 때만 개발 서버용 신호 지우기 버튼을 둔다 (S15P31B104-218)', () => {
+  it('개발 서버용 신호 지우기 버튼은 보이는 사건의 세션을 쓴다 (S15P31B104-218)', () => {
+    // 지금 교시 세션이 있어도 보이는 사건이 없으면 지울 것이 없다
     incidents = [];
-    periodSessions = [];
-    expect(render('/hq/live?room=A')).not.toContain('현재 교시 신호 다 지우기');
-    // 다른 고사실(B)의 세션만 있으면 A 화면에는 두지 않는다
-    periodSessions = [{ sessionId: '77', roomId: 'B' }];
-    expect(render('/hq/live?room=A')).not.toContain('현재 교시 신호 다 지우기');
-    periodSessions = [{ sessionId: '77', roomId: 'B' }, { sessionId: '88', roomId: 'A' }];
-    expect(render('/hq/live?room=A')).toContain('현재 교시 신호 다 지우기');
+    periodSessions = [{ sessionId: '34', roomId: 'A' }];
+    expect(render('/hq/live?room=A')).not.toContain('이 고사실 신호 다 지우기');
+    // 끝난 교시(지금 교시 세션 34가 아닌 22) 사건만 남아도 버튼을 둔다
+    incidents = [incident('1', 'A', 'closed', '22')];
+    expect(render('/hq/live?room=A')).toContain('이 고사실 신호 다 지우기');
+    // 다른 고사실(B)의 사건은 A 화면에서 세지 않는다
+    incidents = [incident('2', 'B', 'closed', '88')];
+    expect(render('/hq/live?room=A')).not.toContain('이 고사실 신호 다 지우기');
     periodSessions = [];
   });
 });
