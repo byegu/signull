@@ -13,6 +13,7 @@ import java.time.DateTimeException;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -30,8 +31,10 @@ import org.springframework.transaction.annotation.Transactional;
  * <p>감독관이 정한 {@code status}와 현장 결과({@code field_result})는 콜백이 바꾸지 않습니다. 본문에 {@code status}·{@code fieldResult}가 있으면 400입니다.
  * <p>실시간 전달은 이 트랜잭션이 커밋된 뒤 호출한 쪽이 {@link Result#message()}를 {@code EventStreamHub#publish}로 보냅니다.
  * <p>주의: 진행 중 세션(STARTING·RUNNING·STOPPING)만 받습니다. 시작 전·종료 세션 경계는 명세 미정이라 보수적으로 409로 거부합니다.
- * <p>감독관 확인 사건(S15P31B104-229): 감독관이 실물을 확인하고 노트북 단축키로 자리를 확정하면 {@link #toggleManual}이 같은 표에
- * {@code source_event_id = manual-<n>-<seatId>}로 사건을 만듭니다. 같은 자리를 다시 누르면 확정을 풀고, 다른 자리를 누르면 그 자리로 바꿉니다.
+ * <p>감독관 확인 사건(S15P31B104-229): 감독관이 실물을 확인하고 노트북 단축키로 자리를 확정하면 {@link #toggleManual}이 처리합니다.
+ * 화면에 떠 있는 분석 사건이 있으면 새 사건을 만들지 않고 그 사건의 자리를 누른 자리로 바꾸고({@code analysis_json.manual}),
+ * 없을 때만 {@code source_event_id = manual-<n>-<seatId>}로 사건을 만듭니다. 같은 자리를 다시 누르면 확정을 풀고, 다른 자리를 누르면
+ * 확정 중인 그 사건의 자리를 옮깁니다(한 신호 = 한 사건, 화면에 자리가 둘 뜨지 않게).
  * 그 세션에 확정 중인 사건이 있는 동안 분석 콜백은 저장·전달하지 않고 {@link Outcome#SUPPRESSED_MANUAL}로 답합니다(세션 전체 억제,
  * 같은 안경의 중복 알림 방지). 확정을 풀면 다시 받습니다. 두 경로는 세션별 advisory lock으로 순서를 맞춥니다.
  * {@code manual-}로 시작하는 원본 사건 ID는 확정 사건 전용이라 분석 콜백에서는 400입니다.
@@ -42,6 +45,8 @@ public class AnalysisEventCallbackService {
     private static final Set<String> ACTIVE = Set.of("STARTING", "RUNNING", "STOPPING");
     /** 감독관 확인 사건 전용 원본 사건 ID 머리말입니다. 분석기 트랙 ID({@code trk-<uuid>})와 겹치지 않습니다. */
     static final String MANUAL_PREFIX = "manual-";
+    /** 확정 중인 사건 조건: 감독관 확인 사건({@code analysis.active}) 또는 감독관이 자리를 바꾼 분석 사건({@code manual.active}). */
+    private static final String FIXED = "((source_event_id LIKE 'manual-%' AND analysis_json->'analysis'->>'active'='true') OR analysis_json->'manual'->>'active'='true')";
     /** 시연 모드(signull.demo.open, 기본 꺼짐. 서버 .env 의 SIGNULL_DEMO_OPEN=true). 켜면 세션 상태와 상관없이 사건을 받습니다(활성 고사실 목록과 같은 기준). 운영에서는 켜지 않습니다(S15P31B104-221). */
     @Value("${signull.demo.open:false}") boolean demoOpen;
     private final JdbcClient jdbc;
@@ -99,7 +104,7 @@ public class AnalysisEventCallbackService {
         if (session.roomId() != in.roomId()) throw invalid("roomId");
         Optional<Stored> manual = jdbc.sql("""
                 SELECT detection_event_id,revision,version,status,severity,first_observed_at,last_observed_at,analysis_json::text AS analysis
-                FROM detection_event WHERE session_id=:session AND source_event_id LIKE 'manual-%' AND analysis_json->'analysis'->>'active'='true'
+                FROM detection_event WHERE session_id=:session AND """ + FIXED + """
                 ORDER BY detection_event_id LIMIT 1
                 """).param("session", sessionId).query((r, n) -> stored(r, false)).optional();
         if (manual.isPresent()) return result(Outcome.SUPPRESSED_MANUAL, manual.get(), session);
@@ -111,7 +116,7 @@ public class AnalysisEventCallbackService {
 
         Stored current = jdbc.sql("""
                 SELECT detection_event_id,revision,version,status,severity,first_observed_at,last_observed_at,analysis_json::text AS analysis,
-                  (severity=:severity AND signal_key=:key AND first_observed_at=:first AND last_observed_at=:last AND analysis_json=CAST(:analysis AS jsonb)) AS same
+                  (severity=:severity AND signal_key=:key AND first_observed_at=:first AND last_observed_at=:last AND (analysis_json - 'manual')=CAST(:analysis AS jsonb)) AS same
                 FROM detection_event WHERE session_id=:session AND source_event_id=:source FOR UPDATE
                 """).param("session", sessionId).param("source", sourceEventId).param("key", in.signalKey()).param("severity", in.severity())
                 .param("analysis", analysis).param("first", Timestamp.from(in.first())).param("last", Timestamp.from(in.last()))
@@ -119,9 +124,10 @@ public class AnalysisEventCallbackService {
         if (in.revision() < current.revision()) return result(Outcome.STALE_IGNORED, current, session);
         if (in.revision() == current.revision()) return result(current.same() ? Outcome.DUPLICATE : Outcome.REVISION_CONFLICT_IGNORED, current, session);
 
-        // status·field_result는 건드리지 않는다(감독관 상태·현장 결과 보존)
+        // status·field_result는 건드리지 않는다(감독관 상태·현장 결과 보존). 감독관이 자리를 바꿨던 기록(manual)도 남긴다
         Stored updated = jdbc.sql("""
-                UPDATE detection_event SET revision=:revision, signal_key=:key, severity=:severity, analysis_json=CAST(:analysis AS jsonb),
+                UPDATE detection_event SET revision=:revision, signal_key=:key, severity=:severity,
+                  analysis_json=CAST(:analysis AS jsonb) || CASE WHEN analysis_json->'manual' IS NOT NULL THEN jsonb_build_object('manual', analysis_json->'manual') ELSE '{}'::jsonb END,
                   first_observed_at=:first, last_observed_at=:last, updated_at=now(), version=version+1
                 WHERE detection_event_id=:id
                 RETURNING detection_event_id,revision,version,status,severity,first_observed_at,last_observed_at,analysis_json::text AS analysis
@@ -133,9 +139,9 @@ public class AnalysisEventCallbackService {
 
     /** 감독관 확인 단축키 한 번의 결과 종류입니다. */
     public enum ManualOutcome {
-        /** 확정이 없던 세션에서 이 자리로 확정했습니다. 새 사건·알림. */
+        /** 확정이 없던 세션에서 이 자리로 확정했습니다. 떠 있던 분석 사건의 자리를 바꿨으면 그 사건 갱신, 없으면 새 사건. */
         CONFIRMED,
-        /** 다른 자리의 확정을 풀고 이 자리로 다시 확정했습니다. 새 사건·알림. */
+        /** 확정 중인 사건의 자리를 이 자리로 옮겼습니다. 같은 사건 갱신(새 사건 없음). */
         SWITCHED,
         /** 이 자리가 확정 중이라 확정을 풀었습니다. 측정 모드로 돌아가 분석 사건을 다시 받습니다. 알림 없음. */
         CANCELLED
@@ -144,8 +150,8 @@ public class AnalysisEventCallbackService {
     /**
      * 감독관 확인 단축키의 처리 결과입니다.
      * @param outcome 결과 종류
-     * @param eventId 새로 만든 사건 ID. {@link ManualOutcome#CANCELLED}이면 확정을 푼 사건 ID
-     * @param message 새 사건일 때 커밋 뒤 보낼 실시간 메시지. 취소면 비어 있습니다
+     * @param eventId 확정한(새로 만들었거나 자리를 바꾼) 사건 ID. {@link ManualOutcome#CANCELLED}이면 확정을 푼 사건 ID
+     * @param message 커밋 뒤 보낼 실시간 메시지(새 사건 {@code EVENT_CREATED}, 자리를 바꾼 사건 {@code EVENT_UPDATED}). 취소면 비어 있습니다
      * @param seatId 누른 자리의 배치 좌석 ID
      * @param seatLabel 누른 자리의 배치 좌석 번호
      * @param previousSeatLabel 이번 처리로 확정이 풀린 자리. 없었으면 null
@@ -153,14 +159,19 @@ public class AnalysisEventCallbackService {
     public record ManualResult(ManualOutcome outcome, long eventId, Optional<ObjectNode> message, String seatId, String seatLabel, String previousSeatLabel) { }
 
     /**
-     * 감독관이 실물을 확인한 자리의 확정을 켜고 끕니다(단축키 토글). 세션에는 확정 자리가 많아야 하나입니다.
+     * 감독관이 실물을 확인한 자리의 확정을 켜고 끕니다(단축키 토글). 세션에는 확정 사건이 많아야 하나이고, 한 신호는 한 사건으로 둡니다.
      * <ul>
-     *   <li>확정이 없으면 이 자리로 확정하고 사건을 만듭니다(CONFIRMED).</li>
-     *   <li>이 자리가 확정 중이면 풀고 측정 모드로 돌아갑니다(CANCELLED). 사건 행과 감독관 상태는 그대로 두고 확정 표시만 끕니다.</li>
-     *   <li>다른 자리가 확정 중이면 그것을 풀고 이 자리로 새 사건을 만듭니다(SWITCHED).</li>
+     *   <li>확정이 없고 화면에 떠 있는 사건(종료·현장 결과·감독관 확인 없음. 분석 사건이나 취소 뒤 남은 확인 사건)이 있으면 가장 최근
+     *       것의 자리를 이 자리로 바꿉니다(CONFIRMED, 같은 사건 {@code EVENT_UPDATED}). 분석 사건의 원래 후보는
+     *       {@code analysis_json.manual.originalSeatCandidates}에 남깁니다.</li>
+     *   <li>확정이 없고 떠 있는 사건도 없으면 이 자리로 새 사건을 만듭니다(CONFIRMED, {@code EVENT_CREATED}).</li>
+     *   <li>이 자리가 확정 중이면 풀고 측정 모드로 돌아갑니다(CANCELLED). 사건 행·자리·감독관 상태는 그대로 두고 확정 표시만 끕니다.</li>
+     *   <li>다른 자리가 확정 중이면 그 사건의 자리를 이 자리로 옮깁니다(SWITCHED, 같은 사건 {@code EVENT_UPDATED}).</li>
      * </ul>
      * 새 사건의 저장 행·실시간 메시지는 분석 사건과 같고({@code severity=SUSPICIOUS}, 후보 1개·score 1.0), 출처·확정 상태는
      * {@code analysis_json.analysis}의 {@code source=MANUAL}, {@code active}, {@code confirmedBy}/{@code releasedBy}/{@code releasedAt}에 남깁니다.
+     * 분석 사건의 자리를 바꾼 경우는 {@code analysis_json.manual}({@code active}, {@code seatId}, {@code seatLabel}, {@code confirmedBy},
+     * {@code confirmedAt}, {@code originalSeatCandidates}, 풀 때 {@code releasedBy}/{@code releasedAt})에 남깁니다.
      * 확정 표시는 조회 API가 노출하지 않는 분석 필드라 풀 때 사건 {@code version}·실시간 메시지는 바꾸지 않습니다.
      * <p>권한·세션 선택은 호출한 쪽({@link ManualDetectionService})이 맡습니다.
      * @param sessionId 고사실의 진행 중 세션(시연 모드면 활성 고사실 목록이 고른 세션)
@@ -180,27 +191,47 @@ public class AnalysisEventCallbackService {
         if (wanted.isEmpty() || seat == null)
             throw new ApiProblem(HttpStatus.NOT_FOUND, "RESOURCE_NOT_FOUND", "배치에 없는 좌석입니다.", Map.of("seatLabel", wanted));
         String seatId = seat.get("id").textValue(), label = seat.get("label").textValue();
-
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
-        ObjectNode release = json.createObjectNode().put("active", false).put("releasedAt", now.toString());
-        release.set("releasedBy", actor);
-        // 확정 중인 사건(정상이면 하나)을 모두 푼다. 누른 자리가 그중에 있으면 취소, 아니면 새 자리로 바꾼다
-        var released = jdbc.sql("""
-                UPDATE detection_event SET analysis_json=jsonb_set(analysis_json,'{analysis}',(analysis_json->'analysis') || CAST(:patch AS jsonb)), updated_at=now()
-                WHERE session_id=:session AND source_event_id LIKE 'manual-%' AND analysis_json->'analysis'->>'active'='true'
-                RETURNING detection_event_id, analysis_json->'seatCandidates'->0->>'seatId' AS seat_id, analysis_json->'seatCandidates'->0->>'seatLabel' AS seat_label
-                """).param("session", sessionId).param("patch", release.toString())
-                .query((r, n) -> new Released(r.getLong("detection_event_id"), r.getString("seat_id"), r.getString("seat_label"))).list();
-        String previous = released.isEmpty() ? null : released.get(0).seatLabel();
-        for (Released r : released)
-            if (seatId.equals(r.seatId())) return new ManualResult(ManualOutcome.CANCELLED, r.id(), Optional.empty(), seatId, label, r.seatLabel());
+        String candidates = json.createArrayNode().add(json.createObjectNode().put("seatId", seatId).put("seatLabel", label).put("score", 1.0)).toString();
+
+        // 확정 중인 사건(정상이면 하나). 누른 자리면 취소, 아니면 그 사건의 자리를 옮긴다
+        List<Fixed> fixed = jdbc.sql("""
+                SELECT detection_event_id, source_event_id LIKE 'manual-%' AS own,
+                  analysis_json->'seatCandidates'->0->>'seatId' AS seat_id, analysis_json->'seatCandidates'->0->>'seatLabel' AS seat_label
+                FROM detection_event WHERE session_id=:session AND """ + FIXED + """
+                ORDER BY detection_event_id
+                """).param("session", sessionId)
+                .query((r, n) -> new Fixed(r.getLong("detection_event_id"), r.getBoolean("own"), r.getString("seat_id"), r.getString("seat_label"))).list();
+        for (Fixed f : fixed)
+            if (seatId.equals(f.seatId())) {
+                release(sessionId, null, actor, now);
+                return new ManualResult(ManualOutcome.CANCELLED, f.id(), Optional.empty(), seatId, label, f.seatLabel());
+            }
+        if (!fixed.isEmpty()) {
+            Fixed moving = fixed.get(fixed.size() - 1);
+            release(sessionId, moving.id(), actor, now);   // 예전 방식으로 둘 이상 남은 확정은 정리한다
+            Stored moved = place(moving.id(), moving.own(), seatId, label, candidates, actor, now, false);
+            return new ManualResult(ManualOutcome.SWITCHED, moved.id(), result(Outcome.UPDATED, moved, session).message(), seatId, label, moving.seatLabel());
+        }
+
+        // 확정 전: 화면에 떠 있는 사건(웹이 경고로 그리는 것 — 분석 사건, 또는 취소 뒤 남은 확인 사건)이 있으면 그 사건의 자리를 바꾼다
+        Optional<Fixed> shown = jdbc.sql("""
+                SELECT detection_event_id, source_event_id LIKE 'manual-%' AS own FROM detection_event e
+                WHERE session_id=:session AND status<>'CLOSED' AND field_result IS NULL
+                  AND NOT EXISTS (SELECT 1 FROM event_action a WHERE a.detection_event_id=e.detection_event_id AND a.action_type='PROCTOR_ACK')
+                ORDER BY last_observed_at DESC, detection_event_id DESC LIMIT 1
+                """).param("session", sessionId).query((r, n) -> new Fixed(r.getLong("detection_event_id"), r.getBoolean("own"), null, null)).optional();
+        if (shown.isPresent()) {
+            Stored moved = place(shown.get().id(), shown.get().own(), seatId, label, candidates, actor, now, true);
+            return new ManualResult(ManualOutcome.CONFIRMED, moved.id(), result(Outcome.UPDATED, moved, session).message(), seatId, label, null);
+        }
 
         int n = jdbc.sql("SELECT count(*) FROM detection_event WHERE session_id=:session AND source_event_id LIKE 'manual-%'")
                 .param("session", sessionId).query(Integer.class).single() + 1;
         String source = MANUAL_PREFIX + n + "-" + seatId;
         if (source.length() > 100) throw invalid("seatId");
         ObjectNode stored = json.createObjectNode().put("schemaVersion", 1);
-        stored.putArray("seatCandidates").addObject().put("seatId", seatId).put("seatLabel", label).put("score", 1.0);
+        stored.set("seatCandidates", read(candidates));
         stored.putNull("message");
         ObjectNode analysis = stored.putObject("analysis").put("source", "MANUAL").put("active", true).put("dataKind", session.dataKind());
         analysis.putObject("location").put("state", "CONFIRMED");
@@ -208,7 +239,41 @@ public class AnalysisEventCallbackService {
         Stored created = insert(sessionId, source, new Input(1, session.roomId(), "SUSPICIOUS", "manual:" + seatId, now, now, stored))
                 .orElseThrow(() -> new IllegalStateException("Manual detection insert conflicted under session lock"));
         Result result = result(Outcome.CREATED, created, session);
-        return new ManualResult(released.isEmpty() ? ManualOutcome.CONFIRMED : ManualOutcome.SWITCHED, created.id(), result.message(), seatId, label, previous);
+        return new ManualResult(ManualOutcome.CONFIRMED, created.id(), result.message(), seatId, label, null);
+    }
+
+    /** 세션의 확정을 모두 풉니다({@code keep} 사건은 빼고). 확정 표시만 끄고 사건 버전·자리·알림은 그대로 둡니다. */
+    private void release(long sessionId, Long keep, ObjectNode actor, Instant now) {
+        ObjectNode patch = json.createObjectNode().put("active", false).put("releasedAt", now.toString());
+        patch.set("releasedBy", actor);
+        jdbc.sql("""
+                UPDATE detection_event SET updated_at=now(), analysis_json=CASE WHEN source_event_id LIKE 'manual-%'
+                  THEN jsonb_set(analysis_json,'{analysis}',(analysis_json->'analysis') || CAST(:patch AS jsonb))
+                  ELSE jsonb_set(analysis_json,'{manual}',(analysis_json->'manual') || CAST(:patch AS jsonb)) END
+                WHERE session_id=:session AND """ + FIXED + """
+                 AND detection_event_id<>:keep
+                """).param("session", sessionId).param("keep", keep == null ? -1L : keep).param("patch", patch.toString()).update();
+    }
+
+    /**
+     * 사건의 자리를 감독관이 누른 자리로 바꾸고 확정으로 둡니다(사건 version+1). 감독관 확인 사건이면 {@code analysis}에,
+     * 분석 사건이면 {@code manual}에 확정 기록을 남깁니다. {@code first}면 분석 사건의 원래 후보를 {@code originalSeatCandidates}로 보관합니다.
+     */
+    private Stored place(long eventId, boolean own, String seatId, String label, String candidates, ObjectNode actor, Instant now, boolean first) {
+        ObjectNode patch = json.createObjectNode().put("active", true).put("seatId", seatId).put("seatLabel", label).put("confirmedAt", now.toString());
+        patch.set("confirmedBy", actor);
+        return jdbc.sql("""
+                UPDATE detection_event SET version=version+1, updated_at=now(),
+                  signal_key=CASE WHEN :own THEN 'manual:' || :seatId ELSE signal_key END,
+                  analysis_json=jsonb_set(analysis_json,'{seatCandidates}',CAST(:candidates AS jsonb)) || CASE
+                    WHEN :own THEN jsonb_build_object('analysis', (analysis_json->'analysis') || CAST(:patch AS jsonb))
+                    WHEN :first THEN jsonb_build_object('manual', CAST(:patch AS jsonb) || jsonb_build_object('originalSeatCandidates',
+                      COALESCE(analysis_json->'manual'->'originalSeatCandidates', analysis_json->'seatCandidates')))
+                    ELSE jsonb_build_object('manual', (analysis_json->'manual') || CAST(:patch AS jsonb)) END
+                WHERE detection_event_id=:id
+                RETURNING detection_event_id,revision,version,status,severity,first_observed_at,last_observed_at,analysis_json::text AS analysis
+                """).param("id", eventId).param("own", own).param("first", first).param("seatId", seatId).param("candidates", candidates)
+                .param("patch", patch.toString()).query((r, n) -> stored(r, false)).single();
     }
 
     /**
@@ -220,7 +285,7 @@ public class AnalysisEventCallbackService {
     public Optional<String> activeManualSeat(long sessionId) {
         return jdbc.sql("""
                 SELECT analysis_json->'seatCandidates'->0->>'seatLabel' FROM detection_event
-                WHERE session_id=:session AND source_event_id LIKE 'manual-%' AND analysis_json->'analysis'->>'active'='true'
+                WHERE session_id=:session AND """ + FIXED + """
                 ORDER BY detection_event_id DESC LIMIT 1""").param("session", sessionId).query(String.class).optional();
     }
 
@@ -343,7 +408,7 @@ public class AnalysisEventCallbackService {
         return new Stored(r.getLong("detection_event_id"), r.getInt("revision"), r.getLong("version"), r.getString("status"), r.getString("severity"),
                 r.getTimestamp("first_observed_at").toInstant(), r.getTimestamp("last_observed_at").toInstant(), r.getString("analysis"), same);
     }
-    private record Released(long id, String seatId, String seatLabel) { }
+    private record Fixed(long id, boolean own, String seatId, String seatLabel) { }
     private record Input(int revision, long roomId, String severity, String signalKey, Instant first, Instant last, ObjectNode analysisJson) { }
     private record Session(long id, String state, String dataKind, long roomId, long periodId, long examId, String roomName, String seats) { }
     private record Stored(long id, int revision, long version, String status, String severity, Instant first, Instant last, String analysis, boolean same) { }

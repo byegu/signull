@@ -90,30 +90,93 @@ class ManualDetectionIntegrationTest {
         assertThat(stream.poll(300,TimeUnit.MILLISECONDS)).isNull();
 
         assertThat(state().path("activeSeatLabel").isNull()).isTrue();
-        // 취소 뒤 같은 자리를 다시 누르면 새로 확정하고 다시 알린다
-        var again=press("A1",2).getBody().path("data");
+        // 취소 뒤 다른 자리를 누르면 화면에 남아 있는 그 사건을 다시 확정하며 옮긴다(자리가 둘 뜨지 않게)
+        var again=press("B1",2).getBody().path("data");
         assertThat(again.path("outcome").asText()).isEqualTo("CONFIRMED");
-        assertThat(again.path("eventId").asText()).isNotEqualTo(eventId);
+        assertThat(again.path("eventId").asText()).isEqualTo(eventId);
+        assertThat(stream.poll(5,TimeUnit.SECONDS)).contains("\"type\":\"EVENT_UPDATED\"").contains("\"seatLabel\":\"B1\"");
+        assertThat(manual(eventId)).isEqualTo("manual-1-s-a1:manual:s-b1:1:1:OPEN:MANUAL:true:HALLWAY:1.0");
+        assertThat(state().path("activeSeatLabel").asText()).isEqualTo("B1");
+        // 사건을 처리(종료)한 뒤 누르면 새 사건으로 확정한다
+        assertThat(press("B1",1).getBody().path("data").path("outcome").asText()).isEqualTo("CANCELLED");
+        jdbc.update("UPDATE detection_event SET status='CLOSED' WHERE detection_event_id=?",Long.parseLong(eventId));
+        var fresh=press("A1",1).getBody().path("data");
+        assertThat(fresh.path("outcome").asText()).isEqualTo("CONFIRMED");
         assertThat(stream.poll(5,TimeUnit.SECONDS)).contains("\"type\":\"EVENT_CREATED\"").contains("\"seatLabel\":\"A1\"");
         assertThat(jdbc.queryForObject("SELECT string_agg(source_event_id||'='||(analysis_json->'analysis'->>'active'),',' ORDER BY detection_event_id) FROM detection_event",String.class))
                 .isEqualTo("manual-1-s-a1=false,manual-2-s-a1=true");
     }
 
-    @Test void otherSeatSwitchesFixedSeatAndKeepsSuppressing() throws Exception {
-        press("A1",1);
+    @Test void otherSeatMovesTheSameFixedEventAndKeepsSuppressing() throws Exception {
+        String eventId=press("A1",1).getBody().path("data").path("eventId").asText();
         var stream=open(token("ORG",1));
         var switched=press("B2",2).getBody().path("data");
         assertThat(switched.path("outcome").asText()).isEqualTo("SWITCHED");
+        assertThat(switched.path("eventId").asText()).isEqualTo(eventId);
         assertThat(switched.path("previousSeatLabel").asText()).isEqualTo("A1");
         assertThat(switched.path("activeSeatLabel").asText()).isEqualTo("B2");
-        assertThat(stream.poll(5,TimeUnit.SECONDS)).contains("\"type\":\"EVENT_CREATED\"").contains("\"seatLabel\":\"B2\"");
-        assertThat(jdbc.queryForObject("SELECT string_agg(source_event_id||'='||(analysis_json->'analysis'->>'active'),',' ORDER BY detection_event_id) FROM detection_event",String.class))
-                .isEqualTo("manual-1-s-a1=false,manual-2-s-b2=true");
+        // 새 사건이 아니라 같은 사건의 자리만 옮긴다 — 화면에 A1·B2 두 자리가 뜨지 않는다
+        assertThat(stream.poll(5,TimeUnit.SECONDS)).contains("\"type\":\"EVENT_UPDATED\"").contains("\"eventId\":\""+eventId+"\"")
+                .contains("\"eventVersion\":\"1\"").contains("\"seatLabel\":\"B2\"").doesNotContain("\"seatLabel\":\"A1\"");
+        assertThat(manual(eventId)).isEqualTo("manual-1-s-a1:manual:s-b2:1:1:OPEN:MANUAL:true:HALLWAY:1.0");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM detection_event",Integer.class)).isEqualTo(1);
         assertThat(callback("trk-x",1).getBody().path("data").path("outcome").asText()).isEqualTo("SUPPRESSED_MANUAL");
         assertThat(state().path("activeSeatLabel").asText()).isEqualTo("B2");
         assertThat(state().path("sessionId").asText()).isEqualTo("11");
         // 확정 중이 아닌 예전 자리(A1)를 누르면 취소가 아니라 그 자리로 다시 바꾼다
         assertThat(press("A1",1).getBody().path("data").path("outcome").asText()).isEqualTo("SWITCHED");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM detection_event",Integer.class)).isEqualTo(1);
+    }
+
+    @Test void pressMovesShownAnalyzerEventInsteadOfAddingSecondSeat() throws Exception {
+        // 분석기가 B1으로 예측한 사건이 떠 있다
+        String predicted=callback("trk-shown",1).getBody().path("data").path("eventId").asText();
+        var stream=open(token("ORG",1));
+        var confirmed=press("A2",1).getBody().path("data");
+        assertThat(confirmed.path("outcome").asText()).isEqualTo("CONFIRMED");
+        assertThat(confirmed.path("eventId").asText()).isEqualTo(predicted);
+        assertThat(confirmed.path("activeSeatLabel").asText()).isEqualTo("A2");
+        assertThat(confirmed.path("delivered").asInt()).isEqualTo(1);
+        assertThat(stream.poll(5,TimeUnit.SECONDS)).contains("\"type\":\"EVENT_UPDATED\"").contains("\"eventId\":\""+predicted+"\"")
+                .contains("\"eventVersion\":\"1\"").contains("\"seatLabel\":\"A2\"").doesNotContain("\"seatLabel\":\"B1\"");
+        assertThat(jdbc.queryForObject("SELECT source_event_id||':'||signal_key||':'||version||':'||jsonb_array_length(analysis_json->'seatCandidates')||':'||"
+                + "(analysis_json->'manual'->>'active')||':'||(analysis_json->'manual'->>'seatLabel')||':'||(analysis_json->'manual'->'originalSeatCandidates'->0->>'seatLabel')||':'||"
+                + "(analysis_json->'analysis'->>'pipeline') FROM detection_event",String.class)).isEqualTo("trk-shown:ble:trk-shown:1:1:true:A2:B1:gp-1");
+        assertThat(state().path("activeSeatLabel").asText()).isEqualTo("A2");
+
+        // 확정 중에는 그 사건의 갱신도, 새 안경 사건도 막는다
+        assertThat(callback("trk-shown",2).getBody().path("data").path("outcome").asText()).isEqualTo("SUPPRESSED_MANUAL");
+        assertThat(callback("trk-next",1).getBody().path("data").path("outcome").asText()).isEqualTo("SUPPRESSED_MANUAL");
+        // 다른 자리를 누르면 같은 사건을 다시 옮긴다
+        var moved=press("B2",1).getBody().path("data");
+        assertThat(moved.path("outcome").asText()).isEqualTo("SWITCHED");
+        assertThat(moved.path("eventId").asText()).isEqualTo(predicted);
+        assertThat(moved.path("previousSeatLabel").asText()).isEqualTo("A2");
+        assertThat(jdbc.queryForObject("SELECT string_agg(source_event_id||'='||(analysis_json->'seatCandidates'->0->>'seatLabel')||'/'||(analysis_json->'manual'->>'originalSeatCandidates'),',') FROM detection_event",String.class))
+                .isEqualTo("trk-shown=B2/[{\"score\": 0.7, \"seatId\": \"s-b1\", \"seatLabel\": \"B1\"}]");
+
+        // 취소하면 측정 모드: 분석 갱신을 다시 받고, 자리를 바꿨던 기록은 남는다
+        assertThat(press("B2",1).getBody().path("data").path("outcome").asText()).isEqualTo("CANCELLED");
+        assertThat(callback("trk-shown",3).getBody().path("data").path("outcome").asText()).isEqualTo("UPDATED");
+        assertThat(jdbc.queryForObject("SELECT (analysis_json->'seatCandidates'->0->>'seatLabel')||':'||(analysis_json->'manual'->>'active')||':'||(analysis_json->'manual'->'releasedBy'->>'operatorId') FROM detection_event",String.class))
+                .isEqualTo("B1:false:1");
+    }
+
+    @Test void pressBeforeAnyDetectionLeavesOneSeatAndSkipsHandledEvents() throws Exception {
+        // 감독관이 확인(PROCTOR_ACK)했거나 끝난 분석 사건은 화면에 경고로 뜨지 않으므로 자리를 바꾸지 않고 새 사건을 만든다
+        String acked=callback("trk-acked",1).getBody().path("data").path("eventId").asText();
+        jdbc.update("INSERT INTO event_action(detection_event_id,request_id,action_type,recorder_operator_id,actor_json,acted_at,recorded_at) VALUES (?,gen_random_uuid(),'PROCTOR_ACK',1,'{}',now(),now())",Long.parseLong(acked));
+        String closed=callback("trk-closed",1).getBody().path("data").path("eventId").asText();
+        jdbc.update("UPDATE detection_event SET status='CLOSED' WHERE detection_event_id=?",Long.parseLong(closed));
+        var created=press("A1",1).getBody().path("data");
+        assertThat(created.path("outcome").asText()).isEqualTo("CONFIRMED");
+        assertThat(created.path("eventId").asText()).isNotIn(acked,closed);
+        // 의심 확정 전에 눌렀다: 그 뒤 분석기가 같은 안경을 확정해 보내도 저장·전달하지 않아 자리는 A1 하나다
+        var stream=open(token("ORG",1));
+        assertThat(callback("trk-late",1).getBody().path("data").path("outcome").asText()).isEqualTo("SUPPRESSED_MANUAL");
+        assertThat(stream.poll(300,TimeUnit.MILLISECONDS)).isNull();
+        assertThat(jdbc.queryForObject("SELECT string_agg(source_event_id||'='||(analysis_json->'seatCandidates'->0->>'seatLabel'),',' ORDER BY detection_event_id) FROM detection_event WHERE status<>'CLOSED'",String.class))
+                .isEqualTo("trk-acked=B1,manual-1-s-a1=A1");
     }
 
     @Test void suppressesAnalyzerEventsOnlyWhileSeatIsFixed() throws Exception {
@@ -128,8 +191,9 @@ class ManualDetectionIntegrationTest {
             assertThat(sent.getBody().path("data").path("applied").asBoolean()).isFalse();
         }
         assertThat(stream.poll(300,TimeUnit.MILLISECONDS)).isNull();
+        // 떠 있던 분석 사건의 자리를 바꿨으므로 확인 사건을 따로 만들지 않는다
         assertThat(jdbc.queryForObject("SELECT string_agg(source_event_id||'@'||revision,',' ORDER BY detection_event_id) FROM detection_event",String.class))
-                .isEqualTo("trk-before@1,manual-1-s-a2@1");
+                .isEqualTo("trk-before@1");
         // 확인 사건 전용 ID는 분석 콜백이 쓸 수 없다
         var reserved=callback("manual-1-s-a2",5);
         code(reserved,400);
