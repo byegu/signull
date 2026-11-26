@@ -1,5 +1,5 @@
 # Signull — 스마트 글래스 무선 신호 탐지 시스템
-![alt text](readme_asset/signull-logo-signal-black.gif)
+![Signull](readme_asset/signull-logo.png)
 
 SSAFY 15기 자율 프로젝트(IoT) · 팀 B104 **안경잡이**
 

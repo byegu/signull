@@ -90,7 +90,7 @@
 }
 @media (max-width: 760px) {
   .hq-dashboard-shell .sidebar { position: static; height: auto; padding: 16px; gap: 12px; }
-  .hq-dashboard-shell .home-logo { margin-bottom: 0; width: 70px; }
+  .hq-dashboard-shell .home-logo { margin-bottom: 0; width: 110px; }
   .hq-dashboard-shell .side-nav { flex-direction: row; flex-wrap: wrap; }
   .hq-dashboard-shell .side-nav a { padding: 8px; font-size: 12px; gap: 6px; min-height: 44px; }
   .hq-dashboard-shell .side-label, .hq-dashboard-shell .side-sep, .hq-dashboard-shell .hq-side-room { display: none; }
