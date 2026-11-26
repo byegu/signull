@@ -67,7 +67,7 @@ export function LoginPage() {
     <div className="login">
       <section className="login-hero">
         <div className="login-brand">
-          <img src="/images/signull-logo.png" width="336" height="195" alt="Signull" />
+          <img src="/images/signull-logo.png" width="336" height="91" alt="Signull" />
           <p>시험장의 보이지 않는 신호를 봅니다</p>
         </div>
       </section>

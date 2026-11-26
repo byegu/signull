@@ -32,7 +32,7 @@ export function DevSignupPage() {
     <div className="login">
       <section className="login-hero">
         <div className="login-brand">
-          <img src="/images/signull-logo.png" width="336" height="195" alt="Signull" />
+          <img src="/images/signull-logo.png" width="336" height="91" alt="Signull" />
           <p>개발용 임시 감독관 가입</p>
         </div>
       </section>
