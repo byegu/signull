@@ -43,28 +43,28 @@ Signull은 눈으로 구분하기 어려운 안경을 신호로 찾습니다. AI
 
 휴대전화로 교실을 한 바퀴 찍어 올리면, 영상 속 책상과 센서 표식을 찾아 좌석 배치도를 만듭니다. 실제 배치와 다른 곳은 화면에서 옮기거나 지워서 고칩니다.
 
-<p align="center">
+<div align="center">
   <img src="readme_asset/exam-before.png" alt="교실 촬영, 책상 추적, 좌석 배치도" width="100%"><br>
   <sub>교실 촬영 → 책상 추적 → 좌석 배치도</sub>
-</p>
+</div>
 
 ### 시험 중 · 의심 위치 알림
 
 의심 신호가 잡히면 먼저 알림이 뜨고, 자리가 추정되면 배치도에 표시됩니다. 본부는 전체 고사실 가운데 어디에 알림이 들어왔는지 보고 담당 감독관에게 전달합니다. 감독관은 표시된 자리를 직접 확인한 뒤 결과를 화면에 남깁니다.
 
-<p align="center">
+<div align="center">
   <img src="readme_asset/exam-during.png" alt="본부 화면과 감독관 화면" width="100%"><br>
   <sub>본부 화면(왼쪽)과 감독관이 현장 확인 결과를 남기는 화면(오른쪽)</sub>
-</p>
+</div>
 
 ### 시험 후 · 기록 확인
 
 탐지 시각과 좌석, 감독관이 남긴 확인 결과를 고사실별로 모아 두고, 시험이 끝난 뒤 리포트에서 다시 확인합니다.
 
-<p align="center">
+<div align="center">
   <img src="readme_asset/exam-after.png" alt="고사실별 정리와 리포트" width="100%"><br>
   <sub>고사실별 정리(왼쪽)와 리포트(오른쪽)</sub>
-</p>
+</div>
 
 화면별 사용 순서는 [시험장 본부 사용법](docs/guide/hq.md)에 적어 두었습니다.
 
@@ -78,10 +78,10 @@ Signull은 눈으로 구분하기 어려운 안경을 신호로 찾습니다. AI
 
 전문 장비는 필요 없고, 휴대전화로 찍은 영상 하나면 2D 배치도와 3D 화면이 만들어집니다.
 
-<p align="center">
+<div align="center">
   <img src="readme_asset/room-model.png" alt="영상으로 복원한 교실과 3D 화면" width="100%"><br>
   <sub>영상으로 복원한 교실과 책상(왼쪽), 의심 자리가 표시된 3D 화면(오른쪽)</sub>
-</p>
+</div>
 
 ### 2. AI 안경 판별
 
