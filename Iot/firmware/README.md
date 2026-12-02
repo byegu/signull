@@ -50,6 +50,9 @@
 | 관찰: C5 센서(node_wifi 0.5.2-ble, START 안 함) USB 명령 무응답 (2026-11-05) | 약 1 시간 놓아 둔 뒤 PING 에 답이 없음, RTS 재시작으로 바로 회복(ID·설정 유지). **원인 미확인**(USB 쓰기 대기·호스트 포트 닫힘 상태 의심, 재현 안 해 봄). `make board-id`·`board-setup` 은 무응답이면 한 번 재시작 후 다시 묻게 함 | 2026-11-05 |
 | **팀 저장소 내보내기** `make export-iot DEST=…/S15P31B104/Iot` + `make fw-build ROLE=c3\|c5\|gw\|all` (2026-11-05) | 내보낸 Iot/ 에서 `make check`·`make test`(112, 예시 데이터 자동 생성 후 4 건 건너뜀 — preprocess·metrics 전)·`make validate`·`make fw-build`(3종 경고 없음, 1분 30초)·`make board-id`·`make hotspot`·`make usb-attach` 동작 확인 | 2026-11-05 |
 | **내보내기 확장(실험실 재구축)** — 지식 노트·설계 문서·스킬·data PROVENANCE·합성 예시·결과 latest·보고서까지, 제3자 토큰 거름(설정에 없는 16 hex 토큰: 데이터 파일 1개 이상·문서 5개 초과면 제외), `make privacy-check`·`make setup-idf`, `make check` 보드·수집 도구 점검 (2026-11-05) | Iot/ 에서 `make check`·`make test`(114, 3 건너뜀 — preprocess 전)·`make privacy-check`(0)·`make validate` 통과. 결과 10개(EXP-010 1, EXP-011 9) 제외됨 | 2026-11-05 |
+| **보드 세팅 줄임 명령** `make ble [번호]`·`make wifi [번호]`·`make gw [번호]`·`make beacon` + `force`·`noflash` 단어(대시 붙여도 됨, `make ble -- 1 --force`) → `board-setup` ROLE=c3·c5·gw·beacon, 번호 → OBS-B0n·OBS-W0n·OBS-GW-n. EXP 기본 `LAB_EXP`(EXP-015-multi-uplink), HOST 기본 `LAB_HOST`(192.168.137.1), PORT 는 /dev/ttyACM* 가 하나면 자동, 핫스팟 이름은 `SSID=` 또는 `~/.config/aiglass/wifi.ssid`(저장소 밖)·`AIGLASS_WIFI_SSID`. GNU make 는 `make ble 1 --force` 를 자기 옵션으로 보고 거부해서 단어로 받음 (2026-11-06) | `tests/test_board_short.py` 포함 `make test` 128 통과. **실기**(OBS-B01, hw ac07d87b): `make ble 2 noflash` → 대장 중복으로 멈춤(보드 변경 없음), `make ble 1 noflash` → ID 유지·대장 같은 짝·Wi-Fi 설정·실험 키 저장·보드 IP 받음. `make wifi`·`make gw`·`make beacon` 은 `make -n` 펼침만 확인(실기 미확인) | 2026-11-06 |
+| node_ble **0.5.7** — `ADVCH 0|37|38|39`(비컨 광고 채널, NimBLE channel_map), `SCANCH 0|37|38|39`(스캔 채널, **C3 전용**, 헤더 없는 컨트롤러 함수 `esp_ble_scan_channel_setting`, `knowledge/esp32c3_ble_scan_channel_fix.md`), hb·pong 에 `adv_ch`·`scan_ch`. 저장 안 함. 호스트 `make board-setup ROLE=c5beacon`, `make scanch-test` (2026-11-06) | **빌드 통과**(경고 없음): C3 `build_c3net` 0.5.7-net 0xf5590 B SHA-256 `e0bd7694…`(ELF 에 `esp_ble_scan_channel_setting` 링크 확인), C5 `build` 0.5.7 0x96ec0 B `22c0ac4c…`. `tests/test_scanch.py` 포함 `make test` 132 통과. **실기 미확인**(플래시 안 함, SCANCH 실제 고정 여부는 EXP-019) | 2026-11-06 |
+| node_ble **0.5.8-net** — 이진 업링크 광고 상세 확장(데이터그램 **ver 3**, `NETDETAIL ON|OFF`, NVS `det`, 기본 OFF = ver 2 그대로), USB DETAIL 에 `ble_name_len` 추가 (2026-11-20, S15P31B104-239) | **빌드 통과**(경고 없음): C3 `build_c3net` 0xf5a80 B(34% 여유) SHA-256 `68c30c8d…`, C5 `build`(굽지 않음) 0x96ef0 B. PC 시험 `tests/test_fw_binfmt.py`(ver 2 바이트가 상세 유무와 무관 = 0.5.7 호환, ver 3 왕복, 데이터그램 ≤ 1,400 B, 켠 직후 상세 없는 레코드) 통과. **OBS-B01 굽기**(NVS 보존: ID·키·SSID/비밀번호·HOST 192.168.137.1:7777·UDP·BIN·1000 ms·압축 끔 그대로), `make board-id` → 0.5.8-net·OBS-B01. USB 실기 60 s(DETAIL ON): obs 15,090(251/s), 깨진 줄·`n_drop`·`n_trunc`·`n_usb_drop` 0, 상세 키(`ble_addr_kind`·`ble_data_len`·`ble_ad_types`·`ble_flags`·`ble_mfg_len`·`ble_name_len`) 모두 출력, 힙 최소 29.9 KB. `NETDETAIL` 잘못된 인자 err, 재부팅 뒤 저장값 유지. Wi-Fi 실송신(2.4 GHz 핫스팟 → `win_relay` → WSL, 수신은 이 판 `net_decode`): OFF(ver 2) 60 s 데이터그램 271(4.5/s)·관측 15,831·seq 유실 0·최대 1,376 B·13.2 B/관측, ON(ver 3) 120 s 데이터그램 435(3.6/s)·관측 28,158 전부 상세 7키 복원·seq 유실 0·최대 1,376 B(p50 1,285)·15.6 B/관측, 두 경우 `n_drop`·`n_net_drop`·`n_sfail`·`n_retry`·`n_early` 0, 힙 최소 23.4 → 22.9 KB. 설치된 센서 연결 프로그램 `net_decode.py` 가 옛 판(ver 1·2 만)이라 보드는 `NETDETAIL OFF`(ver 2)로 둠. 되돌리기: 연구 작업공간 `backups/2026-11-20_node_ble_058_pre/build_c3net_057/`(0.5.7-net, SHA-256 `e0bd7694…`)에서 `esptool write_flash @flash_args` | 2026-11-20 |
 | 연결 메모 | 최초 연결 시 "USB" 포트가 Windows 에 안 잡혀 BOOT+RESET(다운로드 모드)로 잡음. WSL 재시작 후에는 `usbipd detach` → `attach` 필요 | 2026-10-28 |
 
 빌드하면서 확인할 것 (API 이름·필드는 ESP-IDF 버전마다 다를 수 있음):
@@ -135,6 +138,7 @@ idf.py set-target esp32c5 && idf.py build && idf.py -p /dev/ttyACM0 flash
   | `ble_flags` | Flags AD 값 (예 `0x06` = LE General Discoverable + BR/EDR 미지원) |
   | `ble_mfg_len` | 제조사 데이터 길이 (내용 아님) |
   | `ble_hdr_tx_power_dbm` | 확장 광고 헤더의 TxPower (없으면 빈 값) |
+  | `ble_name_len` | 이름 AD(08/09) 길이, 없으면 빈 값 (0.5.8). 이름 원문은 출력하지 않음 |
   | (hb) `detail`, `n_trunc` | DETAIL 상태, 1024 B 줄 한도 초과로 버린 수 |
 - `CONFIG_AIGLASS_CHAN_PROBE=y`(실험용, C5 전용) 때 `DETAIL ON` obs 에 `ble_rx_chan`(컨트롤러 수신 헤더 0번 바이트 — **수신 채널이라는 가설, 실기 검증 전**), `ble_rx_hdr`(헤더 앞 8바이트 hex)가 붙고, hb 에 `cp`:[rx_calls, rx_isr, ev_in_rx, ev_out_rx, multi, ring_full, send_fail, match, nomatch, skip] 가 붙는다. 검증 전에는 `channel` 컬럼을 채우지 않는다. 근거: `knowledge/esp32c5_ble_controller_re.md`.
 - `t_dev_ms` 는 보드 부팅 후 시간이다. 호스트가 수신 시각과 `hb` 로 오프셋을 잡아 `t_rel_s`(시행 시작 기준)로 바꾼다 — 변환기(`make ingest`, 미구현)의 일.
@@ -152,6 +156,26 @@ idf.py set-target esp32c5 && idf.py build && idf.py -p /dev/ttyACM0 flash
 - **보드 ID 저장**: 공통 명령 `IDSAVE`(지금 ID 를 NVS 에 저장, 부팅 때 기본값 대신 사용, 네트워크로는 거부). 호스트는 `PORT=tcp:7777` 하나로 여러 보드를 받고 연결 직후 hello 의 observer_id 로 구분한다(`tcp:7777/<ID>`). 같은 ID 가 다시 붙으면 이전 연결을 끊는다. tcp 포트에는 `ID=` 를 주지 않는다(USB 와 섞을 때 `ID=OBS-C5-WIFI,-`).
 - TCP 연결 직후 hello 를 다시 보낸다. 못 보낸 줄은 hb `n_net_drop`. 끊기면 2 s 마다 다시 붙는다(스캔은 계속, 그동안 줄은 USB 로만).
 - WSL2 PC: mirrored 네트워크면 Windows IP 로 받는다. Windows 방화벽(및 Hyper-V 방화벽)에서 TCP 포트 인바운드를 열어야 한다.
+
+### 이진 업링크 상세 확장 (BIN ver 3, 0.5.8-net, `NETDETAIL ON`)
+
+목적: 기기 찾기 오경보(근처 기기의 맨 ADV_IND, 주소가 300–560 ms 마다 바뀜)를 안경과 가르려면 pdu·company/UUID/tx 유무·RSSI 만으로는 부족하다. 광고 구조 메타데이터를 업링크로 보낸다. 값 원문(이름·제조사 데이터·서비스 데이터·주소)은 보내지 않는다.
+
+| 필드(복원 키) | 인코딩 | 비고 |
+|---|---|---|
+| `ble_addr_kind` | dx b0–2: 0 public, 1 random_static, 2 rpa, 3 nrpa, 4 random_reserved, 7 모름(빈 값) | 랜덤 주소 상위 2비트만 |
+| `ble_data_len` | dlen u8 | 광고(또는 SCAN_RSP 보고) 데이터 길이. 수동 스캔이라 SCAN_RSP 는 보통 없다 |
+| `ble_flags` | dx b3 이면 flags u8 (`0x06` 형식), 없으면 빈 값 | Flags AD(01) 값 |
+| `ble_name_len` | dx b4 이면 name_len u8 (문자열), 없으면 빈 값 | 이름 AD(08/09) **길이만**. 짧은/완전 구분은 `ble_ad_types` 의 08/09 |
+| `ble_mfg_len` | dx b5 이면 mfg_len u8, 없으면 0 | 제조사 데이터 길이(company id 포함) |
+| `ble_data_trunc` | dx b6 | 확장 광고 데이터 미완/잘림(새 키, USB 의 `ble_data_status` ≠ 0 에 해당) |
+| `ble_ad_types` | n_ad u8 + 타입 n_ad 바이트(나온 순서, 최대 16) | `01;0A;FF` 형식. 순서까지 보내므로 해시 불필요 → 솔트 없음 |
+
+- 위치: 속성 묶음(pdu·pflags·cid·txp·uuids) 끝. 속성 묶음은 데이터그램 안 사전으로 한 번만 실리므로 같은 기기의 반복 관측은 비용이 없다(합성 시험: 관측당 +2 B 미만).
+- 버전: 머리말 ver 3 + flags b3(8). ver 2 만 아는 파서(net_udp ≤ 0.5.7 용, sensor-forwarder `net_decode.py` 이전 판)는 ver 3 을 `DatagramError`(모르는 버전)로 **버린다**(잘못 풀지 않음). 그래서 기본은 OFF 이고, 받는 쪽 파서를 올린 뒤 보드마다 USB 로 `NETDETAIL ON` 을 보낸다(NVS 저장, `make net-setup`·`make ble` 은 이 값을 바꾸지 않음).
+- OFF(ver 2) 데이터그램은 0.5.7 과 바이트 단위로 같다(버퍼에도 상세를 쌓지 않음 — 0.5.7 과 같은 19 B + UUID). ON 이면 버퍼 레코드가 6 B + AD 수만큼 커져(합성 ≈ 33 B/관측) 원문 버퍼(3 KB)가 더 자주 부호화되고 데이터그램이 조금 더 잦아진다. 데이터그램 상한 `DG_MAX` 1,400 B 는 그대로(WSL 루프백 1,472 B 한도 아래).
+- USB `DETAIL` 과는 별개다. 운영 센서 프로그램이 보내는 `DETAIL OFF` 는 USB JSON 상세만 끄고 이진 업링크 상세(`NETDETAIL`)에는 영향이 없다.
+- 상태: `NETINFO` `detail`, hb `net_proto` 끝 `+d`.
 
 ### node_combo 추가 사항 (0.1.0)
 

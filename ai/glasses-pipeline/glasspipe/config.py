@@ -17,6 +17,14 @@
 - 시연 모드(S15P31B104-230, `glasspipe.detect.demo`): GLASSPIPE_DEMO_MODE(false)
   GLASSPIPE_DEMO_TOKENS(등록 안경 device_token, 쉼표·공백 구분) GLASSPIPE_DEMO_TOKENS_FILE(같은 값, 줄마다 하나 또는 JSON 배열, # 주석)
   GLASSPIPE_DEMO_THRESHOLD_RAISE(2.0, 로짓) GLASSPIPE_DEMO_TOKEN_BONUS(5.0, 로짓, 상승량보다 커야 함). 두 값은 잠정이다.
+- 서버 1세션 보정(S15P31B104-240, `glasspipe.calibrate`, 08 문서): GLASSPIPE_CALIB_ENABLED(false)
+  GLASSPIPE_CALIB_TOKEN(비밀, 켜면 필수 — 보정 HTTP 요청 Bearer, `_FILE` 변형) GLASSPIPE_CALIB_DIR(<STATE_DIR>/calibration)
+  GLASSPIPE_CALIB_TARGET_PATTERNS(?P1, 쉼표 구분 name_pattern_id) GLASSPIPE_CALIB_AUTO_ACTIVATE(true, 게이트 통과 시 바로 활성).
+- 대상 안경 재등장 = 새 트랙(S15P31B104-242, `glasspipe.track.manager`): GLASSPIPE_TARGET_EPISODE_GAP_S(30, 초.
+  0·off 면 끔) — 대상 안경 광고가 이 시간 이상 끊겼다가 다시 오면 옛 트랙을 만료하고 새 트랙(새 사건·자리 재판정)으로 시작.
+  GLASSPIPE_TARGET_NAME_PATTERNS(?P1, 쉼표·공백 구분 name_pattern_id) — 대상 판별(수신기 NAMEPAT 1번 x01 이 헤더 없는
+  실시간에서 ?P1). 다른 송신원은 기존 규칙(TTL 전까지 같은 트랙).
+  GLASSPIPE_TARGET_LOCK_SEAT(true) — 대상 안경 트랙은 첫 확정 자리를 트랙 동안 고정(자리 바뀜·반복 알림 방지).
 
 규칙
 - 빈 문자열은 설정 안 함과 같다(compose 가 선택값을 빈 값으로 넘길 수 있음).
@@ -39,7 +47,7 @@ _TOPIC_RE = re.compile(r"^signull/([a-z0-9_-]{1,16})/v1/gw/\+/up$")
 _SHA_RE = re.compile(r"^[0-9a-f]{64}$")
 _ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
 _LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
-SECRET_FIELDS = ("mqtt_password", "api_token")
+SECRET_FIELDS = ("mqtt_password", "api_token", "calib_token")
 COUNT_FIELDS = ("demo_tokens",)  # 로그·/status 에 개수만
 
 
@@ -81,7 +89,7 @@ class GlasspipeConfig:
     max_obs_per_source: int | None = None
     max_total_obs: int | None = None
     # ---- 내부 잠정 기본값(env 아님)
-    tick_s: float = 1.0
+    tick_s: float = 0.25                  # 메인 루프 주기(창 hop 1 s 와 별개). 1 s → 0.25 s(S15P31B104-237·236 공통)
     detect_queue_max: int = 30
     track_ttl_ms: int = 900_000           # 트랙 만료 15 분(잠정, 00-decisions)
     detect_span_s: float = 60.0           # 탐지기 describe() 에 창 길이가 없을 때 넘길 관측 범위
@@ -99,11 +107,23 @@ class GlasspipeConfig:
     sink_unready_after_failures: int = 5
     shutdown_flush_s: float = 5.0
     status_log_interval_s: float = 60.0
+    # 자리 마감 확정(S15P31B104-237): 트랙 첫 관측 뒤 이 초까지 임계 미달이면 argmax 로 확정. None = 끔(env 0·off)
+    locate_deadline_s: float | None = 7.0
     # ---- 시연 모드(S15P31B104-230). 로짓 단위, 잠정값
     demo_mode: bool = False
     demo_tokens: frozenset = field(default=frozenset(), repr=False)
     demo_threshold_raise: float = 2.0
     demo_token_bonus: float = 5.0
+    # ---- 서버 1세션 보정(S15P31B104-240). 기본 꺼짐
+    calib_enabled: bool = False
+    calib_token: str | None = field(default=None, repr=False)
+    calib_dir: Path | None = None             # None = <state_dir>/calibration
+    calib_target_patterns: tuple = ("?P1",)   # 대상(안경) name_pattern_id. 수신기 이름 패턴 1번(x01)이 헤더 없는 실시간에서 ?P1
+    calib_auto_activate: bool = True
+    # ---- 대상 안경 재등장 = 새 트랙(S15P31B104-242). None = 끔
+    target_episode_gap_s: float | None = 30.0
+    target_name_patterns: tuple = ("?P1",)
+    target_lock_seat: bool = True
 
     def __post_init__(self):
         if not self.context_source:
@@ -140,6 +160,12 @@ class GlasspipeConfig:
             raise ConfigError("GLASSPIPE_CONTEXT_SOURCE=api 는 GLASSPIPE_API_BASE_URL 필요")
         if not self.status_log_interval_s >= 1:
             raise ConfigError("GLASSPIPE_STATUS_LOG_S ≥ 1")
+        if self.locate_deadline_s is not None and not self.locate_deadline_s > 0:
+            raise ConfigError("GLASSPIPE_LOCATE_DEADLINE_S > 0 (끄려면 0 또는 off)")
+        if self.target_episode_gap_s is not None and not self.target_episode_gap_s > 0:
+            raise ConfigError("GLASSPIPE_TARGET_EPISODE_GAP_S > 0 (끄려면 0 또는 off)")
+        if not 0.05 <= self.tick_s <= 1.0:
+            raise ConfigError("GLASSPIPE_TICK_S 는 0.05~1.0")
         if not self.context_poll_s > 0:
             raise ConfigError("GLASSPIPE_CONTEXT_POLL_S > 0")
         if self.demo_mode:
@@ -149,6 +175,13 @@ class GlasspipeConfig:
                 raise ConfigError("GLASSPIPE_DEMO_THRESHOLD_RAISE ≥ 0")
             if not self.demo_token_bonus > self.demo_threshold_raise:
                 raise ConfigError("GLASSPIPE_DEMO_TOKEN_BONUS 는 GLASSPIPE_DEMO_THRESHOLD_RAISE 보다 커야 합니다")
+        if self.calib_enabled:
+            if not self.calib_token or len(self.calib_token) < 16:
+                raise ConfigError("GLASSPIPE_CALIB_ENABLED=true 는 GLASSPIPE_CALIB_TOKEN(16자 이상)이 필요합니다")
+            if self.calib_root is None:
+                raise ConfigError("GLASSPIPE_CALIB_ENABLED=true 는 GLASSPIPE_CALIB_DIR 또는 GLASSPIPE_STATE_DIR 이 필요합니다")
+            if not self.calib_target_patterns or not all(isinstance(x, str) and x for x in self.calib_target_patterns):
+                raise ConfigError("GLASSPIPE_CALIB_TARGET_PATTERNS 가 비었습니다")
         if self.log_level not in _LOG_LEVELS:
             raise ConfigError("GLASSPIPE_LOG_LEVEL 은 DEBUG|INFO|WARNING|ERROR|CRITICAL")
         if self.env == "prod":
@@ -180,6 +213,13 @@ class GlasspipeConfig:
             return None
         return self.bundle_root / "fpmap" / f"{fid}.json"
 
+    @property
+    def calib_root(self) -> Path | None:
+        """보정 저장소 폴더(쓰기 가능해야 함). GLASSPIPE_CALIB_DIR, 없으면 <state_dir>/calibration."""
+        if self.calib_dir is not None:
+            return self.calib_dir
+        return self.state_dir / "calibration" if self.state_dir is not None else None
+
     def ingest_config(self):
         """수집부(I1) `IngestConfig` 를 GLASSPIPE_* 값으로 만든다. 수집부 env 이름의 단일 기준은 이 파일이다."""
         from .ingest.config import IngestConfig
@@ -208,6 +248,8 @@ class GlasspipeConfig:
                 out[f.name] = "***" if v else None
             elif f.name in COUNT_FIELDS:
                 out[f.name] = len(v)
+            elif isinstance(v, tuple):
+                out[f.name] = list(v)
             elif isinstance(v, Path):
                 out[f.name] = str(v)
             else:
@@ -260,6 +302,18 @@ class GlasspipeConfig:
             if raw.lower() in ("0", "false", "no", "off"):
                 return False
             raise ConfigError(f"{name} 는 true/false")
+
+        def deadline(name: str, default: float) -> float | None:
+            """초(> 0). 비우면 기본값, 0·off·none·false 면 끔(None)."""
+            raw = get(name)
+            if raw is None:
+                return default
+            if raw.lower() in ("0", "off", "none", "false"):
+                return None
+            try:
+                return float(raw)
+            except ValueError:
+                raise ConfigError(f"{name} 형식 오류(초 또는 off)") from None
 
         def path(name: str, default: str | None) -> Path | None:
             raw = get(name)
@@ -323,8 +377,19 @@ class GlasspipeConfig:
             max_obs_per_source=num("GLASSPIPE_MAX_OBS_PER_SOURCE", None, int),
             max_total_obs=num("GLASSPIPE_MAX_TOTAL_OBS", None, int),
             status_log_interval_s=num("GLASSPIPE_STATUS_LOG_S", 60.0, float),
+            locate_deadline_s=deadline("GLASSPIPE_LOCATE_DEADLINE_S", 7.0),
+            tick_s=num("GLASSPIPE_TICK_S", 0.25, float),
             demo_mode=flag("GLASSPIPE_DEMO_MODE", False),
             demo_tokens=demo_tokens(),
             demo_threshold_raise=num("GLASSPIPE_DEMO_THRESHOLD_RAISE", 2.0, float),
             demo_token_bonus=num("GLASSPIPE_DEMO_TOKEN_BONUS", 5.0, float),
+            calib_enabled=flag("GLASSPIPE_CALIB_ENABLED", False),
+            calib_token=secret("GLASSPIPE_CALIB_TOKEN"),
+            calib_dir=path("GLASSPIPE_CALIB_DIR", None),
+            calib_target_patterns=tuple(x for x in re.split(r"[\s,]+", get("GLASSPIPE_CALIB_TARGET_PATTERNS") or "?P1")
+                                        if x),
+            calib_auto_activate=flag("GLASSPIPE_CALIB_AUTO_ACTIVATE", True),
+            target_episode_gap_s=deadline("GLASSPIPE_TARGET_EPISODE_GAP_S", 30.0),
+            target_lock_seat=flag("GLASSPIPE_TARGET_LOCK_SEAT", True),
+            target_name_patterns=tuple(x for x in re.split(r"[\s,]+", get("GLASSPIPE_TARGET_NAME_PATTERNS") or "?P1") if x),
         )

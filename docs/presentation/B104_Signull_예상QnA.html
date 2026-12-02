@@ -1,0 +1,391 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Signull Q&amp;A 답변 장표</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable.min.css">
+<style>
+:root{--bg:#F4F4FA;--card:#FFFFFF;--navy:#112344;--indigo:#3E4C7E;--muted:#5B6683;--line:#DCDFEA;
+  --red:#D93525;--red-soft:#FCECEA;--blue:#2F6FDB;--blue-soft:#E8EFFC;--amber:#B7791F;--amber-soft:#FFF4DC}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;background:#0d1426;overflow:hidden;font-family:'Pretendard Variable',Pretendard,'Noto Sans KR','Malgun Gothic',sans-serif;color:var(--navy);-webkit-font-smoothing:antialiased}
+#stage{position:absolute;left:50%;top:50%;width:1920px;height:1080px;transform-origin:center center}
+/* 한국어 줄바꿈: 단어 단위로, 마지막 줄이 한 글자만 남지 않게 */
+#stage{word-break:keep-all;overflow-wrap:break-word;line-break:strict}
+.s{position:absolute;inset:0;background:var(--bg);display:none;padding:56px 110px 52px}
+.s.cur{display:flex;flex-direction:column}
+
+/* 머리줄 */
+.top{display:flex;align-items:center;gap:14px;font-size:24px;font-weight:700;color:var(--muted)}
+.top .cat{color:#fff;background:var(--navy);border-radius:999px;padding:6px 18px;font-size:22px}
+.pri{font-size:20px;font-weight:800;border-radius:999px;padding:6px 16px}
+.pri.h{color:var(--red);background:var(--red-soft)}
+.pri.m{color:var(--amber);background:var(--amber-soft)}
+.top .num{margin-left:auto;font-weight:800;color:var(--navy);font-variant-numeric:tabular-nums}
+.top .num i{font-style:normal;color:var(--muted);font-weight:600}
+
+.fit{flex:1;min-height:0;display:flex;flex-direction:column;font-size:calc(var(--k,1) * 1px)}
+
+/* 질문 */
+.qq{display:flex;gap:28px;align-items:baseline;margin:44px 0 34px}
+.qq .badge{flex:none;font-size:64em;font-weight:900;color:var(--blue);line-height:1}
+.qq h1{font-size:56em;font-weight:800;line-height:1.32;letter-spacing:-.02em;text-wrap:balance;max-width:1560px}
+
+/* 한 줄 답 */
+.key{background:var(--card);border-radius:22px;padding:.62em .85em .66em;box-shadow:0 10px 30px rgba(17,35,68,.08);border-left:14px solid var(--blue);
+  font-size:42em;font-weight:800;line-height:1.42;letter-spacing:-.01em;text-wrap:balance}
+.key small{display:block;font-size:.46em;font-weight:800;color:var(--blue);letter-spacing:.08em;margin-bottom:.3em}
+
+/* 이어서 */
+.ans{list-style:none;padding:0;margin:34px 0 0 6px;display:flex;flex-direction:column;gap:.45em;font-size:31em}
+.ans li{line-height:1.55;padding-left:1.15em;position:relative;text-wrap:pretty;max-width:1640px}
+.ans li::before{content:"";position:absolute;left:.2em;top:.66em;width:.38em;height:.38em;border-radius:50%;background:var(--blue);opacity:.75}
+
+/* 아래쪽 */
+.bottom{margin-top:auto;padding-top:28px;display:flex;flex-direction:column;gap:16px}
+.cards{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.cards.one{grid-template-columns:1fr}
+.box{border-radius:16px;padding:.7em .9em;font-size:24em;line-height:1.5;text-wrap:pretty}
+.box b{display:block;font-size:.78em;letter-spacing:.06em;margin-bottom:.2em}
+.box.fu{background:var(--card);border:1.5px solid var(--line)}
+.box.fu b{color:var(--blue)}
+.box.fu p+p{margin-top:.35em}
+.box.warn{background:var(--red-soft)}
+.box.warn b{color:var(--red)}
+.foot{display:flex;gap:24px;align-items:flex-start;font-size:19em;color:var(--muted);line-height:1.5;border-top:1.5px solid var(--line);padding-top:.7em}
+.foot .ev{flex:1;text-wrap:pretty}
+.foot .ev b,.foot .who b{color:var(--indigo);margin-right:.4em}
+.foot .who{flex:none;white-space:nowrap}
+.ph{color:var(--amber);background:var(--amber-soft);border:2px dashed var(--amber);border-radius:6px;padding:0 .22em;font-weight:800;white-space:nowrap}
+
+/* 목차 */
+.idx .head{display:flex;align-items:flex-end;gap:24px;margin:30px 0 26px}
+.idx h1{font-size:54px;font-weight:900;letter-spacing:-.02em}
+.idx .help{font-size:21px;color:var(--muted);margin-left:auto;text-align:right;line-height:1.5}
+.idx .help b{color:var(--red)}
+.idx .help kbd{font-family:inherit;font-weight:800;background:var(--card);border:1.5px solid var(--line);border-radius:6px;padding:0 8px;color:var(--navy)}
+.grid{columns:3;column-gap:34px;flex:1;min-height:0}
+.grp{break-inside:avoid;margin-bottom:20px;background:var(--card);border-radius:16px;padding:14px 12px 10px;box-shadow:0 4px 16px rgba(17,35,68,.05)}
+.grp h3{font-size:20px;font-weight:800;color:var(--blue);margin:0 8px 6px}
+.grp a{display:flex;gap:10px;font-size:19px;line-height:1.4;color:var(--navy);text-decoration:none;padding:5px 8px;border-radius:8px;cursor:pointer}
+.grp a:hover{background:var(--blue-soft)}
+.grp a span{flex:none;font-weight:800;color:var(--muted);width:46px;font-variant-numeric:tabular-nums}
+.grp a.h span{color:var(--red)}
+
+#jump{position:fixed;left:50%;top:36px;transform:translateX(-50%);background:var(--navy);color:#fff;font:800 30px 'Pretendard Variable',sans-serif;padding:10px 26px;border-radius:14px;display:none;z-index:9;box-shadow:0 8px 24px rgba(0,0,0,.25)}
+#help{position:fixed;left:16px;bottom:12px;font:13px 'Pretendard Variable',sans-serif;color:#8a93b0;opacity:.75}
+#bar{position:fixed;left:0;bottom:0;height:4px;background:#D93525;transition:width .2s}
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<div id="jump"></div><div id="bar"></div>
+<div id="help">← → 이동 · 숫자+Enter 해당 질문 · I 목차 · F 전체화면</div>
+<script>
+const H = '<span class="ph">', E = '</span>';
+const DATA = [
+ {cat:'문제 · 서비스', sub:'왜 이 서비스가 필요한가', items:[
+  {p:'h', q:'그냥 전파 차단기(재밍)를 쓰면 되지 않나요?',
+   k:'전파 차단은 허가 없이 쓸 수 없고, 시험장 안전에도 문제가 생겨요.',
+   a:'재밍은 긴급 연락이나 의료기기까지 막을 수 있어요. Signull은 주변 신호를 <b>막지 않고 받기만</b> 해요. 센서가 내보내는 건 측정값을 현장 노트북으로 보내는 평범한 와이파이·블루투스 통신뿐이에요.',
+   ev:'node_ble passive 스캔(SCAN_REQ 안 보냄), node_wifi promiscuous 수신 · 측정값 업링크: C3 → 노트북 UDP, C5 → node_gw BLE (Iot/docs/decisions.md G-27·G-29) · project-overview.md 제외 범위 "전파 차단"',
+   fu:['금속 탐지기는요? → 일반 안경테·보청기와 구분이 어렵고, 시험 중에 계속 감시할 수 없어요.'],
+   warn:'"센서는 전파를 전혀 내보내지 않는다"고 말하지 않아요. 측정값 전송은 해요.',
+   who:'팀 공통'},
+  {p:'m', q:'입실할 때 안경을 검사하면 되지 않나요?',
+   k:'겉모습으로는 구분이 어렵고, 시험 중에 바꿔 쓰는 것도 못 막아요.',
+   a:'AI 안경은 일반 안경과 거의 같아 보여요. 수험생 수만큼 하나하나 검사하기도 어렵고요. Signull은 입실 검사를 대신하는 게 아니라, 시험 중에도 계속 확인할 수 있게 <b>보완</b>하는 도구예요.',
+   fu:[], who:'팀 공통'},
+  {p:'m', q:'CCTV 영상으로 AI가 안경을 구분하면 되지 않나요?',
+   k:'외형이 같아서 영상으로는 어렵고, 수험생 촬영은 개인정보 부담이 커요.',
+   a:'카메라는 겉모습만 보니까 같은 문제가 남아요. 저희는 시험 중에 수험생을 찍지 않고, 안경이 내는 블루투스 신호로 찾아요. 교실 영상은 준비할 때 <b>빈 교실</b>만 찍어요.',
+   ev:'VideoImportPage.tsx 촬영 안내 "빈 교실"',
+   fu:[], who:'팀 공통'},
+  {p:'m', q:'누가 이 서비스를 쓰나요? (수요·사업성)',
+   k:'시험을 운영하는 기관이에요. 수능처럼 큰 시험부터 자격증, 어학, 기업 채용 시험까지요.',
+   a:'시험 전에는 감독관이 교실을 준비하고, 시험 중에는 본부 운영자가 대시보드로 여러 교실을 봐요. 휴대폰 영상 하나, 작은 센서 몇 개, 현장 노트북 한 대로 준비할 수 있게 만든 것도 여러 시험장에 빨리 깔기 위해서예요.',
+   ev:'project-overview.md 사용자 구분(감독관·본부 운영자) · infra/sensor-forwarder/agent.py 현장 노트북 게이트웨이',
+   fu:['비용은요? → 센서는 저가 ESP32 보드예요. 대당 가격 '+H+'[ ]원'+E+'이에요.'],
+   who:'팀 공통'},
+ ]},
+ {cat:'안경 탐지', sub:'신호로 안경을 어떻게 알아보나', items:[
+  {p:'h', q:'다른 기기 신호와 안경 신호를 어떻게 구분하나요?',
+   k:'신호 내용이 아니라 블루투스 광고의 "형식과 주기"로 구분해요.',
+   a:'센서가 주변 블루투스 광고를 모으면, 10초 구간마다 광고 형식, 제조사 ID·서비스 UUID 유무, 광고 간격 같은 특징을 계산해요. 이걸 LightGBM 모델이 보고 안경인지 판단해요. 저희 안경은 약 1초 간격으로 단순한 광고를 내서, 그 패턴을 배워요.',
+   ev:'ai/ble-detect/docs/CONTRACT.md 특징 목록(pdu·company_id·UUID·tx_power 유무·관측 간격), RSSI 특징 금지 · ONE_SESSION.md 안경 광고 약 1초',
+   fu:['신호 세기도 쓰나요? → 안경 판별에는 안 써요. 세기는 자리 추정과 너무 먼 신호를 거르는 데만 써요.',
+       '통신 내용을 보나요? → 아니요. 내용, 기기 이름, 주소 원문은 받지 않아요.'],
+   warn:'"허용 기기를 등록해 새 신호만 본다"고 말하지 않아요. 그 기능은 지금 탐지에 들어가 있지 않아요.',
+   who:'탐지 담당'},
+  {p:'h', q:'정확도는 얼마나 되나요?',
+   k:'연구실 시험 세션 5번 모두 안경을 잡았고, 그 시간 동안 주변 기기 오경보는 0건이었어요.',
+   a:'조건을 같이 말씀드리면, 안경 1종·1대, 같은 연구실에서 한 시험 세션 5개(약 45분) 기준이에요. 오경보는 같은 방의 주변 기기를 안경으로 착각한 경우를 센 거고, 안경이 아예 없는 방에서의 오경보는 아직 따로 재지 않았어요. 실제 시험장 검증이 다음 단계예요.',
+   ev:'RESULTS.md §1 예산 1/h: lgbm TEST 5/5, 오경보 0/h (TEST 0.75 h) · RESULTS.md 미측정: 안경 부재 세션',
+   fu:['좌석까지 맞히는 정확도는요? → 좌석 추정 질문 참고'],
+   warn:'"5/5 = 100% 정확"이라고 말하지 않아요. 세션 5개짜리 결과예요.',
+   who:'탐지 담당'},
+  {p:'h', q:'다섯 번 모두 탐지했다면 정확도가 100%인가요?',
+   k:'아니요. "시험 세션 5번에서 한 번씩은 다 잡았다"는 뜻이지, 매 순간 맞혔다는 뜻은 아니에요.',
+   a:'10초 구간 단위로 보면 안경이 있던 구간 중 약 63%를 안경으로 판단했어요. 최근 5개 구간 중 3개 이상이 안경이면 알리는 방식이라, 구간을 일부 놓쳐도 세션 단위로는 잡혀요. 세션이 5개뿐이라 100%로 일반화할 수 없어요.',
+   ev:'RESULTS.md §1 예산 1/h: TEST 5/5, 창 P/R = 1.00/0.626 · 경보 3-of-5 (CONTRACT.md) · "세션 5개 규모라 CI가 넓다"',
+   warn:'"탐지율 100%"라는 표현은 쓰지 않아요. "연구실 세션 5개 모두 탐지"라고 말해요.',
+   fu:['그럼 정확도를 숫자 하나로 말하면요? → 조건이 다른 숫자가 여러 개라 한 숫자로 말하기 어려워요. 세션 단위 5/5, 구간 단위 약 63%, 같은 시간 오경보 0건이에요.'],
+   who:'탐지 담당'},
+  {p:'h', q:'오탐은 얼마나 발생하나요?',
+   k:'시험 데이터(약 45분)에서는 0건이었지만, 주변 기기가 많은 환경에서는 크게 늘 수 있어요.',
+   a:'날짜별로 나눠 다시 검증해 보니, 안경과 비슷하게 1초 간격으로 단순한 광고를 내는 기기가 많던 하루에 오경보 141건 중 139건이 몰렸어요. 긴 시간의 신호 이력을 보는 실험으로 오경보를 약 3분의 1로 줄였지만, 대신 첫 알림이 늦어져 기본값에는 넣지 않았어요. 그래서 여러 구간 연속 확인과 감독관의 최종 판단을 같이 써요.',
+   ev:'RESULTS.md 예산 1/h: TEST 0건 · FA_EXPERIMENTS.md: OOF 141건 중 139건이 2026-11-09 · E4 36.2 → 11.8 /h(예산 5/h 운용점), p90 11.5 → 67.5 s, 실전 기본값 제외',
+   warn:'"오탐 0"이라고만 말하지 않아요. 조건이 좋은 시험 데이터의 결과예요.',
+   fu:['그 기기들을 모아 다시 학습하면요? → 이미 해 봤는데 효과가 거의 없었어요. 지금 받는 정보로는 첫 순간에 가르기 어려워서, 광고 상세 정보를 더 받는 게 다음 과제예요.'],
+   who:'탐지 담당'},
+  {p:'h', q:'왜 딥러닝이 아니라 LightGBM인가요?',
+   k:'같은 조건에서 비교했을 때 LightGBM이 가장 많이 잡았고, 가볍고 빨라요.',
+   a:'오경보를 시간당 1건 이하로 맞춘 같은 조건에서 LightGBM은 5개 세션 모두 잡았고, GRU는 2개, TCN은 1개였어요. 날짜 하나를 빼고 검증했을 때도 LightGBM이 오경보 기준을 지켰어요. 서버 CPU만으로 실시간 처리가 돼요.',
+   ev:'RESULTS.md §1 예산 1/h: lgbm 5/5 · gru 2/5 · tcn 1/5 (문서: "우승 모델을 선언하지 않는다", 세션 5개 규모) · §5 날짜 폴드 · §4 실시간 replay',
+   fu:['GPU를 쓰면 더 낫지 않나요? → 탐지는 계산이 가벼워 CPU로 충분해요. GPU는 공간 모델링(3D 복원)에 써요.'],
+   warn:'"딥러닝은 안 된다"가 아니라 "저희 데이터·조건에서는"이라고 말해요.',
+   who:'탐지 담당'},
+  {p:'m', q:'기기 이름이나 제조사 ID로 찾으면(시그니처 매칭) 더 쉽지 않나요?',
+   k:'이름은 설정으로 숨길 수 있고, 저희 안경은 제조사 ID도 광고하지 않아요.',
+   a:'이름 규칙을 빼고 오경보를 낮게 맞추면 규칙 방식은 거의 잡지 못했어요. 기종이 바뀌면 규칙도 새로 만들어야 하고요. 그래서 광고 형식과 주기를 학습하는 방식을 택했어요.',
+   ev:'RESULTS.md §1 rule_noname 0/5(예산 1/h) — 문서: "규칙 점수 해상도 한계, 우열 근거 아님", 예산 20/h에서는 5/5 · FA_EXPERIMENTS.md 안경 company_id 0',
+   warn:'"이름을 숨기면 하나도 못 잡는다"고 단정하지 않아요. 오경보 기준을 느슨하게 하면 잡히기도 했어요.',
+   fu:[], who:'탐지 담당'},
+  {p:'h', q:'다른 기기도 탐지할 수 있나요?',
+   k:'지금은 학습한 AI 안경 1종만 판별해요. 휴대폰·워치나 다른 회사 안경은 아직 검증하지 않았어요.',
+   a:'모델은 "등록한 안경 대 나머지"를 가르는 방식이라, 새 기종은 그 기기 데이터를 넣어 다시 학습해야 해요. 기종을 늘려 데이터를 모으는 게 다음 단계예요.',
+   ev:'CONTRACT.md 라벨: GLASSES(등록 안경) vs OTHER · ONE_SESSION.md 안경 1종 1대',
+   fu:['방이 바뀌면요? → 그 방에서 한 번 보정 측정을 해요.'],
+   warn:'"숨긴 휴대폰도 잡는다"고 말하지 않아요.',
+   who:'탐지 담당'},
+  {p:'h', q:'안경을 끄거나 비행기 모드로 두면요?',
+   k:'안경은 켜서 휴대폰에 연결되기 전 몇 초 동안 블루투스 신호를 내요. 저희는 그 순간을 잡아요.',
+   a:'연결된 뒤에는 광고를 멈춰서, 그 뒤로는 마지막으로 찾은 자리를 계속 보여 줘요. 그래서 시험장 안에서 켜는 순간은 잡을 수 있지만, 밖에서 미리 켜서 연결해 두고 들어오면 지금 방식으로는 잡기 어려워요. 이건 한계로 인정하고 있어요.',
+   ev:'glasses-detection-pipeline.md · FA_EXPERIMENTS.md: "폰에 연결하면 광고가 멈추므로 탐지 기회는 연결 전 짧은 구간" · 01-pipeline-design.md PRESUMED_CONNECTED',
+   fu:['시험 중에 잠깐 켜면요? → 켜고 약 3초 안에 잡혔어요(연구실 실시간 재생 기준).'],
+   warn:'"쓰는 순간 신호가 나와서 무조건 잡는다"고 말하지 않아요.',
+   who:'탐지 담당'},
+  {p:'m', q:'MAC 주소가 계속 바뀌는(랜덤화) 기기는요?',
+   k:'주소는 판단에 쓰지 않고, 10초 안의 광고 패턴으로 판단해요.',
+   a:'주소는 센서에서 바로 알아볼 수 없는 번호(실험별 키로 만든 해시)로 바꿔서, 같은 기기 신호를 묶는 데만 써요. 다만 실험한 안경은 주소가 고정이라, 주소를 자주 바꾸는 기기는 아직 검증하지 않았어요.',
+   ev:'CONTRACT.md: src_key = device_token(실험별 HMAC-SHA256), 묶음 키로만 · DATA_REPORT.md 안경 고정 공개 주소',
+   warn:'"암호화"가 아니라 "되돌릴 수 없는 번호로 바꾼다"고 말해요.',
+   fu:[], who:'탐지 담당'},
+  {p:'h', q:'학습 데이터는 얼마나 모았나요?',
+   k:'안경 1종으로 연구실에서 58개 세션, 약 5.6시간을 모았어요.',
+   a:'그중 안경 신호가 확인된 세션 28개(약 3.9시간)를 학습 18개, 검증 5개, 시험 5개로 나눴어요. 관측은 약 2,456만 건이지만 대부분 주변 기기이고, 안경 관측은 약 2만 건이에요. 기종·날짜·장소가 적어서 다양한 데이터를 더 모으는 게 가장 큰 과제예요.',
+   ev:'DATA_REPORT.md §1–3: 파일 58 · 귀속 28 · 관측 24,560,824 · 안경 관측 19,541 · 5.64 h(귀속 3.90 h) · 분할 18/5/5',
+   warn:'"2천만 건"만 강조하지 않아요. 안경 관측은 약 2만 건이에요.',
+   fu:['사용 상태별(사진 찍기 등)로도 모았나요? → 거의 착용 후 대기 상태예요. 상태별 데이터가 다음 수집 목표예요.'],
+   who:'탐지 담당'},
+  {p:'m', q:'왜 블루투스만 보나요? 와이파이는요?',
+   k:'와이파이는 아직 모델에 넣지 않았어요. 수집 펌웨어는 만들었고, 안경 데이터를 모아 확인하는 게 다음 단계예요.',
+   a:'블루투스로 시작한 건, 안경이 휴대폰과 연결되기 전에 블루투스 광고를 내서 그 순간을 가장 먼저 잡을 수 있기 때문이에요. 와이파이 수신용 ESP32-C5 펌웨어는 있지만, 안경의 와이파이 신호가 실제로 잡히는지는 아직 검증하지 않았어요.',
+   ev:'CONTRACT.md: wifi 관측은 모델 입력 아님 · sensor-api.md C5 promiscuous 검증 false · Iot/data/raw/EXP-011-wifi-traffic 빈 양식 · Iot/docs/decisions.md node_wifi',
+   fu:['와이파이를 넣으면 뭐가 좋아지나요? → 연결된 뒤 사진·영상을 옮길 때 와이파이를 쓴다면, 연결 후에도 근거가 생길 수 있어요. 아직 가설이에요.'],
+   warn:'"와이파이로도 충분히 탐지할 수 있다"고 말하지 않아요. 검증 전이에요.',
+   who:'펌웨어 담당'},
+  {p:'h', q:'탐지와 위치 추정은 각각 얼마나 걸리나요?',
+   k:'안경 탐지는 켜고 약 3초, 자리는 보통 10초 안쪽에 정해요.',
+   a:'연구실 실시간 재생 실험에서 첫 알림은 중앙값 약 2.6~3.1초였어요. 자리는 신호가 쌓여야 해서 광고 시작부터 약 8~9초, 늦어도 11초 안팎에 정해졌어요.',
+   ev:'ONE_SESSION.md 실시간 재생(서버 경로 포함, 보정 번들): 첫 경보 중앙 2.59 s / 3.14 s, 자리 확정 중앙 약 8.4~8.8 s, 최악 약 11 s · 07-one-session-calibration.md 마감 확정 7 s',
+   warn:'예전 오프라인 실험의 "중앙값 6초"와 섞지 않아요. 3초는 실시간 재생 기준이에요.',
+   fu:['왜 자리는 더 오래 걸리나요? → 신호 세기가 순간순간 흔들려서, 짧게 보면 옆자리와 헷갈려요.'],
+   who:'탐지 담당'},
+ ]},
+ {cat:'좌석 추정', sub:'어느 자리인지 어떻게 찾나', items:[
+  {p:'h', q:'왜 삼각측량으로 거리를 계산하지 않았나요?',
+   k:'거리 기반 방식도 비교했는데, 교실에서는 신호 세기가 흔들려 자리별 신호 지도 방식이 더 나았어요.',
+   a:'신호 세기는 벽·책상·사람에 따라 계속 흔들려서 거리로 바꾸기 어려워요. 그래서 자리마다 신호가 어떻게 잡히는지 미리 기록한 "신호 지도"와 비교하고, HMM으로 신호를 시간에 걸쳐 쌓아 판단하도록 바꿨어요.',
+   ev:'README.md: Iot make locate 에서 pathloss·가중 중심·kNN·MLP·GNB·WKNN 비교 · glasspipe/locate/hmm.py, locator.py',
+   fu:['HMM이 뭔가요? → 신호가 들어올 때마다 자리별 확률을 고쳐 쌓아요. 한 자리 확률이 충분히 높으면 바로 확정하고, 애매하면 7초쯤 지나 가장 그럴듯한 자리로 정해요.',
+       '왜 바로 확정하지 않나요? → 한 번의 신호는 흔들려서 옆자리와 헷갈리기 쉬워요. 여러 신호가 같은 자리를 가리킬 때 확정해야 억울한 지목이 줄어요.'],
+   warn:'반사 때문에 거리가 얼마나 틀렸는지 수치는 없어요. 일반적인 이유로만 말해요.',
+   who:'탐지 담당'},
+  {p:'h', q:'약 80%는 실제 열 번 실험해서 여덟 번 성공했다는 뜻인가요?',
+   k:'좌석 4개·센서 4개 연구실에서 두 가지 설정으로 약 100번씩 시험해, 15초 안에 정답 자리를 맞힌 비율이 0.80, 0.82였어요.',
+   a:'"10번 중 8번"이라는 표현이 실제 결과와 거의 같아요. 무작위로 찍으면 25%라서 약 3배 정확한 셈이에요. 다만 착용자 한 명, 연구실 한 곳 결과이고, 조합에 따라 최저 0.65까지 내려가서 안정적이라고 말하긴 일러요.',
+   ev:'07-one-session-calibration.md: 설정 A 93시행, B 100시행, 다른 세션끼리 20쌍씩, 15 s 안 첫 확정 정답 0.80/0.82, 쌍별 최저 0.65–0.70, "경계선 달성"',
+   warn:'"좌석 정확도 80% 확보"라고 단정하지 않아요. 연구실 4자리 조건이에요.',
+   fu:['좌석이 30개면요? → 아직 실험하지 않았어요. 센서를 늘리고 실제 시험장에서 검증할 계획이에요.'],
+   who:'탐지 담당'},
+  {p:'m', q:'옆자리로 잘못 짚으면 억울한 수험생이 생기지 않나요?',
+   k:'알림은 "여기를 확인해 주세요"이고, 판단은 감독관이 해요.',
+   a:'감독관이 해당 자리와 주변을 직접 확인하고 판단해요. 시험이 끝나면 언제 어디서 탐지됐는지와 현장 확인 결과가 리포트로 남아서 사후에 다시 검토할 수 있어요.',
+   ev:'hq.ts: 현장 결과가 사건 결과로 리포트에 들어감',
+   fu:[], who:'팀 공통'},
+  {p:'h', q:'알림이 뜨면 감독관은 실제로 무엇을 하나요?',
+   k:'알림이 본부와 감독관 화면에 뜨면, 감독관이 그 자리를 확인하고 결과를 기록해요.',
+   a:'화면에 "OO 좌석 주변 추정"처럼 위치가 뜨면, 본부가 확인해 감독관에게 전달하거나 감독관이 바로 확인해요. 감독관은 현장을 살펴 기기 발견, 기기 없음, 판단 불가 중 하나로 결과를 남겨요. 이 기록은 사건별로 리포트에 남아요. 시스템이 부정행위를 확정하지 않고, 최종 판단은 사람이 해요.',
+   ev:'hq.ts FIELD_RESULTS: 기기 발견 / 기기 없음 / 판단 불가 · RoomEvents.tsx "확인했어요", "현장 결과 기록" · 감독관 화면 SSE 수신',
+   fu:['다른 수험생에게 방해되지 않나요? → 알림은 화면으로 가고, 감독관 쪽 알림음은 끌 수 있어요. 확인 방법은 기존 감독 절차를 따라요.'],
+   warn:'"알림이 뜨면 바로 적발"이라고 말하지 않아요. 확인 요청일 뿐이에요.',
+   who:'팀 공통'},
+  {p:'m', q:'시험장마다 신호 지도를 새로 만들어야 하나요?',
+   k:'네, 지금은 교실마다 보정 측정이 필요해요. 줄이는 게 다음 과제예요.',
+   a:'교실 구조와 센서 위치에 따라 신호가 달라서, 자리마다 다섯 번씩 안경을 켜 보는 보정을 해요. 4자리 기준 15분 정도 걸렸고, 좌석이 많으면 그만큼 길어져요. 다른 교실 지도를 그대로 쓰면 정확도가 크게 떨어졌어요.',
+   ev:'07·08 문서: 자리당 5회, 시행당 최대 30 s, 4자리 예시 15분 · 다른 설정 지도 재사용 시 0.52–0.63 · locator.py: room·layout 불일치면 UNAVAILABLE',
+   warn:'"공간 모델링으로 보정을 없앨 수 있다"고 말하지 않아요. 아직 계획이에요.',
+   fu:['데이터를 많이 모아 딥러닝을 쓰면 보정을 없앨 수 있나요? → 확 줄일 수는 있지만 아예 없애긴 어려워요. 공간 모델링으로 얻은 교실 구조와 센서 위치로 신호 지도 초안을 예측하고, 몇 자리만 재서 맞추는 방향이에요. 그러려면 여러 교실 데이터가 필요해서 아직 가설이에요.'],
+   who:'탐지 담당'},
+  {p:'m', q:'옆 교실 신호가 넘어오면요? 여러 명이 동시에 쓰면요?',
+   k:'지금은 교실마다 따로 판단해서, 옆 교실 신호를 걸러내는 기능은 아직 없어요.',
+   a:'신호는 기기마다 따로 추적해서 각각 사건으로 만들어요. 다만 교실끼리 신호 세기를 비교하지는 않아서, 옆 교실 센서에도 같은 안경이 잡히면 그 교실에도 사건이 생길 수 있어요. 여러 교실·여러 대 상황은 실제 시험장 검증에서 확인할 계획이에요.',
+   ev:'01-pipeline-design.md: 묶음 키 (room_session_id, src_key), 고사실별 독립 처리 · 05-verification.md F3',
+   warn:'"교실끼리 세기를 비교해 걸러낸다"고 말하지 않아요.',
+   fu:[], who:'탐지 담당'},
+ ]},
+ {cat:'공간 모델링', sub:'휴대폰 영상으로 교실 만들기', items:[
+  {p:'h', q:'왜 사진이 아니라 영상인가요?',
+   k:'사진은 바닥 기준점을 사람이 찍어 줘야 하고 각도가 하나뿐이라, 영상이 더 편하고 정확해요.',
+   a:'사진 등록도 있지만 바닥의 기준점을 직접 찍어야 하고, 한 각도라 책상이 겹치면 잘 안 보여요. 교실을 걸으며 찍은 영상은 여러 각도를 주니까 MapAnything으로 장면마다 카메라 위치와 깊이를 복원해 기준점 없이도 배치를 만들어요.',
+   ev:'ai/layout-api/README.md: 사진 모드(바닥 기준점 필요), 영상 모드(기준점 불필요, MapAnything 키프레임 복원)',
+   fu:['촬영은 어떻게 하나요? → 빈 교실을 가슴 높이로 가로로 들고, 벽을 따라 30초에서 1분 정도 천천히 걸으며 찍어요.'],
+   who:'공간 모델링 담당'},
+  {p:'h', q:'왜 YOLO 대신 SAM 3를 썼나요?',
+   k:'둘 다 학습 없이 찾을 수 있어요. 차이는 YOLO-World는 네모 박스만 주고, SAM 3는 책상 모양 그대로의 영역과 영상 속 추적까지 준다는 점이에요.',
+   a:'처음엔 YOLO-World로 학습 없이 재현율 약 0.82, 사진 4장으로 조금 학습해 0.87까지 갔어요. 그런데 박스로는 책상의 방향, 크기, 상판 높이를 재기 어렵고, 교탁을 책상으로 잡거나 박스가 겹쳐 후처리를 계속 붙여야 했어요. 영상으로 3D 배치를 만들려면 여러 장면에서 같은 책상을 이어 붙이고 모양으로 크기를 재야 해서, 마스크와 추적을 주는 SAM 3로 바꿨어요.',
+   ev:'Claude outputs/SigNull_AI_트러블슈팅_및_작업순서.md: YOLO-World 제로샷 recall ~0.82, 4장 파인튜닝 LOO 0.87 / 0.85(중복 합치기 전), 교탁 오탐·중복 박스 후처리 · layout-api: SAM 3 영상 추적 + 마스크 → 3D 점 · detectors.py: auto = SAM 3 → Grounding DINO',
+   warn:'"YOLO는 학습해야 해서"라고 말하지 않아요. YOLO-World도 zero-shot이에요. 0.82/0.87은 레포 밖 사진 실험 기록이에요.',
+   fu:['YOLO-World도 zero-shot인데요? → 맞아요. 그래서 고른 기준은 zero-shot이 아니라, 3D 배치에 필요한 책상 모양과 영상 속 같은 책상 추적이었어요.'],
+   who:'공간 모델링 담당'},
+  {p:'h', q:'영상만으로 실제 크기는 어떻게 아나요?',
+   k:'크기를 아는 표식(AprilTag 12 cm)을 센서 받침 시트에 붙여서 맞춰요.',
+   a:'영상만으로는 교실이 8미터인지 80미터인지 몰라요. 표식 크기로 축척을 맞추고, 표식 번호가 곧 센서 번호라 센서 위치도 한 번에 잡혀요. 표식이 안 보이거나 값이 이상하면 교실 실측값이나 책상 높이(기본 0.75 m)로 맞춰요.',
+   ev:'markers.py AprilTag 36h11 12 cm · sensors.ts 마커 번호 = 센서 번호 · video.py 보정 순서: 시트 → 교실 실측 → 책상 높이 → 모델, 시트·책상 차이 25% 넘으면 시트 버림',
+   fu:[], who:'공간 모델링 담당'},
+  {p:'m', q:'공간 모델링은 얼마나 정확하고, 처리 시간은요?',
+   k:'연구실 영상 8개로 내부 실험했을 때 3×3 책상 9개를 모두 찾았어요. 처리는 노트북 GPU로 5~10분쯤이에요.',
+   a:'다만 줄자로 잰 정답과 비교한 건 아니고 눈으로 확인한 결과예요. 합성 장면 시험에서는 책상 위치 오차가 수 cm에서 10 cm 안팎이었어요. 자동 결과가 틀리면 배치 편집 화면에서 직접 고칠 수 있어요.',
+   ev:'레포 밖 로컬 비교 실험(103호 영상 8개) · layout-api/README.md: 합성 장면 중앙 3 cm(깊이 오차 없음) / 8–11 cm, RTX 4050 노트북 SAM 3 추적 80–500 s + MapAnything 약 40 s · /setup/layout 배치 편집',
+   warn:'"정확도 몇 %"로 말하지 않아요. 실측 정답 비교는 아직이에요.',
+   fu:[], who:'공간 모델링 담당'},
+ ]},
+ {cat:'시스템 · 운영', sub:'센서부터 대시보드까지', items:[
+  {p:'m', q:'센서는 몇 개 필요하고, 얼마인가요?',
+   k:'실험은 교실당 센서 받침 4곳으로 했어요. 받침마다 블루투스용·와이파이용 ESP32 보드가 하나씩 있어요.',
+   a:'탐지에는 블루투스 수신기 4대를 쓰고, 정확도가 부족하면 6대로 늘리는 계획이에요. 저가 보드라 설치 부담이 작아요. 대당 '+H+'[ ]원'+E+'이에요.',
+   ev:'glasses-detection-pipeline.md: 수신기 4대로 시작, 0.8 미만이면 6대 · sensor-api.md 보유 C3 6대·C5 6대 · agent.py 받침별 C3+C5',
+   fu:[], who:'펌웨어 담당'},
+  {p:'h', q:'센서가 서버로 MQTT를 직접 보내나요?',
+   k:'아니요. 센서는 현장 노트북(게이트웨이)으로 보내고, 노트북이 MQTT로 서버에 보내요.',
+   a:'블루투스 센서는 측정값을 1초씩 묶어 노트북 핫스팟으로 보내요. 노트북은 받은 내용을 먼저 디스크에 기록하고, TLS로 암호화해 서버로 보내요. 서버가 받았다고 확인하지 않은 묶음은 다시 보내요. 보내기 전에 MAC 주소처럼 보이는 값이 있으면 걸러내요.',
+   ev:'infra/sensor-forwarder/gateway_publish.py: 디스크 JSONL 후 발행, QoS 1, PUBACK 후 다음 순번, 재연결 시 같은 내용 재전송, 금지 키·MAC 형태 차단 · 센서→노트북 UDP (G-27)',
+   fu:['왜 센서가 직접 안 보내나요? → 작은 보드가 수집과 암호화 전송, 재전송까지 다 하면 수집이 끊길 수 있어요. 무거운 일은 노트북이 맡아요.'],
+   warn:'와이파이 센서(C5) 데이터는 아직 현장 노트북 프로그램이 받지 않아요. 실험실 도구로만 받아요.',
+   who:'펌웨어 담당'},
+  {p:'m', q:'데이터 전송은 안전한가요?',
+   k:'TLS 1.2로 암호화하고, 비밀번호 인증과 게이트웨이별 권한(ACL)을 걸어 뒀어요.',
+   a:'게이트웨이는 자기 번호의 주제에만 쓸 수 있고, 외부에는 TLS 포트(8883)만 열어 두었어요. 접속할 수 있는 주소 대역도 제한해요. 연결이 끊겨도 노트북 디스크에 기록이 남아서 다시 보낼 수 있어요.',
+   ev:'mosquitto.server.conf: listener 8883, tlsv1.2, 익명 금지 · acl.server: signull/+/v1/gw/%u/up · infra-setup.md DOCKER-USER 대역 제한 · gateway_publish.py 디스크 기록',
+   warn:'"유실이 전혀 없다"고 말하지 않아요. 처리 대기열이 넘치면 일부 줄은 버려져요.',
+   fu:[], who:'인프라 담당'},
+  {p:'m', q:'시험장이 많아지면 서버가 버티나요?',
+   k:'탐지는 가벼운 모델이라 CPU로 처리하고, 무거운 3D 복원은 시험 전에 GPU 장비에서 한 번만 해요.',
+   a:'지금은 서버 한 대, 분석기 하나로 돌아가요. 실시간으로 도는 건 신호 판별과 위치 추정뿐이에요. 고사실이 많아지면 분석기를 나눠 띄우는 설계와 부하 시험이 필요해요.',
+   ev:'infra/glasses-analyzer: CPU 1, 메모리 1 GB, LightGBM · 02-deploy-design.md: EC2 1대, layout-api 는 Tailscale 로 연결한 별도 GPU 장비',
+   warn:'"분석 서버를 늘리면 된다"고 이미 설계된 것처럼 말하지 않아요.',
+   fu:[], who:'인프라 담당'},
+ ]},
+ {cat:'법 · 윤리', sub:'개인정보와 전파', items:[
+  {p:'h', q:'개인정보 문제는 없나요?',
+   k:'시험 중 촬영하지 않고, 통신 내용도 받지 않아요. 광고 신호의 겉 정보만 써요.',
+   a:'광고의 형식·주기 같은 겉 정보와 신호 세기만 쓰고, 기기 주소는 센서 안에서 알아볼 수 없는 번호로 바꿔요. 누구의 기기인지 알아내지 않아요. 수험생 얼굴이나 화면을 찍지 않는다는 점이 카메라 방식과의 큰 차이예요.',
+   ev:'project-overview.md: 페이로드 미수집 · CONTRACT.md: device_token(실험별 HMAC)',
+   fu:[], who:'팀 공통'},
+  {p:'m', q:'전파법에 걸리지는 않나요?',
+   k:'신호를 막지 않고, 주변 신호의 겉 정보만 받아요.',
+   a:'실제 도입 전에는 전파법뿐 아니라 통신비밀보호법 검토와 센서 보드의 인증 확인이 필요해요. 시험 기관과 함께 법적 검토를 거칠 계획이에요.',
+   ev:'project-overview.md: 통신비밀보호법 등 검토 필요 · hardware_plan.md: C5 KC 적합성 확인 필요',
+   warn:'"법적으로 완전히 문제없다"고 단정하지 않아요. 법률 자문을 받은 건 아니에요.',
+   fu:[], who:'팀 공통'},
+ ]},
+ {cat:'프로젝트', sub:'과정과 다음 단계', items:[
+  {p:'m', q:'가장 어려웠던 점은 무엇인가요?',
+   k:'교실에서 신호가 흔들려 거리로는 자리를 찾기 어려웠던 거예요.',
+   a:'거리 기반 방식을 접고 자리별 신호 지도와 HMM으로 바꾸면서 "한 번의 측정이 아니라 시간에 걸쳐 쌓아 본다"는 방향을 잡았어요. 공간 모델링에서는 네모 박스만 주는 YOLO-World에서, 책상 모양과 영상 속 추적까지 주는 SAM 3로 바꾼 게 큰 전환이었어요.',
+   fu:[], who:'발표자'},
+  {p:'h', q:'실제 시험장에서도 같은 성능이 나오나요?',
+   k:'같다고 장담할 수 없어요. 그래서 실제 시험장 규모의 검증이 다음 단계예요.',
+   a:'실제 시험장은 사람이 많아 몸이 신호를 가리고, 주변 무선 기기도 많고, 좌석 수와 교실 크기도 달라요. 옆 교실 신호가 넘어올 수도 있고요. 센서 수와 배치를 조정하고, 현장에서 자리별 신호 지도를 다시 보정하면서 검증할 계획이에요.',
+   ev:'현재 결과: 연구실 1곳, 안경 1종·1대, 시험 세션 5개 (RESULTS.md) · 좌석 4개 (07 문서)',
+   warn:'"실제 시험장에서도 잘 될 것"이라고 단정하지 않아요.',
+   fu:[], who:'발표자'},
+  {p:'h', q:'실제 시험장에 쓰려면 무엇이 더 필요한가요?',
+   k:'다양한 안경 데이터, 실제 시험장 규모 검증, 오탐 줄이기예요.',
+   a:'지금은 연구실, 안경 1종 결과예요. 기종을 늘려 데이터를 모으고, 좌석이 많은 실제 시험장에서 탐지율과 오탐률을 검증해야 해요. 안경이 휴대폰에 연결되기 전 신호를 몇 초 내는지도 기종마다 재 봐야 해요.',
+   ev:'glasses-detection-pipeline.md: 연결 전 광고 시간 미측정',
+   fu:[], who:'발표자'},
+ ]},
+];
+
+
+function sentences(t){
+  const out=[]; let cur='', depth=0;
+  for(let i=0;i<t.length;i++){const c=t[i]; cur+=c;
+    if(c==='<')depth++; else if(c==='>')depth--;
+    if(depth===0&&(c==='.'||c==='?')&&(t[i+1]===' '||i===t.length-1)&&!/\d$/.test(cur.slice(0,-1))){out.push(cur.trim());cur='';}
+  }
+  if(cur.trim())out.push(cur.trim());
+  return out;
+}
+function fuHtml(x){const p=x.split(' → ');return p.length>1?`<p><strong>${p[0]}</strong></p><p>→ ${p.slice(1).join(' → ')}</p>`:`<p>${x}</p>`;}
+
+const stage=document.getElementById('stage');
+const Q=[]; DATA.forEach(c=>c.items.forEach(it=>Q.push({...it,cat:c.cat})));
+let h=`<section class="s idx"><div class="top"><span class="cat">Signull Q&amp;A</span><span class="num">예상 질문 ${Q.length}개</span></div>
+<div class="head"><h1>어떤 질문인가요?</h1><div class="help">질문을 누르거나 번호 입력 후 <kbd>Enter</kbd> · 언제든 <kbd>I</kbd> 로 목차<br><b>빨간 번호</b> = 꼭 나올 질문</div></div><div class="grid">`;
+let n=0;
+DATA.forEach(c=>{h+=`<div class="grp"><h3>${c.cat}</h3>`;c.items.forEach(it=>{n++;h+=`<a class="${it.p}" data-go="${n}"><span>Q${n}</span>${it.q}</a>`});h+='</div>'});
+h+='</div></section>';
+Q.forEach((it,i)=>{
+  const fu=(it.fu||[]), cards=[];
+  if(fu.length)cards.push(`<div class="box fu"><b>꼬리 질문</b>${fu.map(fuHtml).join('')}</div>`);
+  if(it.warn)cards.push(`<div class="box warn"><b>주의</b>${it.warn}</div>`);
+  h+=`<section class="s"><div class="top"><span class="cat">${it.cat}</span>
+    ${it.p==='h'?'<span class="pri h">꼭 나옴</span>':'<span class="pri m">나올 수 있음</span>'}
+    <span class="num">Q${i+1} <i>/ ${Q.length}</i></span></div>
+   <div class="fit">
+    <div class="qq"><span class="badge">Q.</span><h1>${it.q}</h1></div>
+    <div class="key"><small>한 줄 답</small>${it.k}</div>
+    <ul class="ans">${sentences(it.a).map(x=>`<li>${x}</li>`).join('')}</ul>
+    <div class="bottom">
+      ${cards.length?`<div class="cards ${cards.length===1?'one':''}">${cards.join('')}</div>`:''}
+      <div class="foot">${it.ev?`<div class="ev"><b>근거</b>${it.ev}</div>`:'<div class="ev"></div>'}<div class="who"><b>답변</b>${it.who}</div></div>
+    </div>
+   </div></section>`;
+});
+stage.innerHTML=h;
+const S=[...stage.children];
+
+function fitText(sec){
+  const f=sec.querySelector('.fit'); if(!f)return;
+  let k=1; f.style.setProperty('--k',k);
+  while(f.scrollHeight>f.clientHeight+1&&k>0.6){k-=0.03;f.style.setProperty('--k',k.toFixed(2));}
+}
+function fit(){const s=Math.min(innerWidth/1920,innerHeight/1080);stage.style.transform=`translate(-50%,-50%) scale(${s})`;}
+addEventListener('resize',fit);fit();
+
+let i=0;
+function go(n){if(n<0||n>=S.length)return;S[i].classList.remove('cur');i=n;S[i].classList.add('cur');fitText(S[i]);
+  location.hash=i;document.getElementById('bar').style.width=(i/(S.length-1)*100)+'%';}
+let buf='',bt;const jump=document.getElementById('jump');
+function showBuf(){jump.style.display=buf?'block':'none';jump.textContent='Q'+buf;}
+addEventListener('keydown',e=>{
+  if(/^[0-9]$/.test(e.key)){buf+=e.key;showBuf();clearTimeout(bt);bt=setTimeout(()=>{buf='';showBuf()},2500);return;}
+  if(e.key==='Enter'&&buf){const n=parseInt(buf);buf='';showBuf();if(n>=1&&n<=Q.length)go(n);return;}
+  if(e.key==='Escape'&&buf){buf='';showBuf();return;}
+  if(['ArrowRight','PageDown',' ','Enter'].includes(e.key)){e.preventDefault();go(i+1)}
+  else if(['ArrowLeft','PageUp','Backspace'].includes(e.key)){e.preventDefault();go(i-1)}
+  else if(e.key==='i'||e.key==='I'||e.key==='Home'||e.key==='Escape')go(0);
+  else if(e.key==='End')go(S.length-1);
+  else if(e.key==='f'||e.key==='F'){document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()}
+});
+stage.addEventListener('click',e=>{const a=e.target.closest('[data-go]');if(a){go(+a.dataset.go);return;}
+  if(i===0)return; e.clientX<innerWidth*0.25?go(i-1):go(i+1);});
+document.fonts.ready.then(()=>fitText(S[i]));
+const hh=parseInt(location.hash.slice(1));go(hh>=0&&hh<S.length?hh:0);
+</script>
+</body>
+</html>

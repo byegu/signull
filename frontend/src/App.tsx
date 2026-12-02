@@ -12,6 +12,7 @@ import { ToastProvider } from './app/toast';
 import { Shell } from './components/Shell';
 import { JoinPage, WaitingPage } from './pages/OnboardingPages';
 import { ProctorManagementPage } from './pages/hq/ProctorManagementPage';
+import { ExamCreatePage } from './pages/hq/ExamCreatePage';
 import { LoginPage } from './pages/LoginPage';
 import { DevSignupPage } from './pages/DevSignupPage';
 import { HomePage } from './pages/HomePage';
@@ -121,6 +122,7 @@ const router = createBrowserRouter(createRoutesFromElements(
       {/* 시험장 본부 · 시험 진행과 리포트 */}
       <Route path="hq" element={<RequireRole role="hq_admin" />}>
         <Route index element={<HqRoute />} />
+        <Route path="exams/new" element={<ExamCreatePage />} />
         <Route path="proctors" element={<ProctorManagementPage />} />
         <Route path="live" element={<HqRoute detail />} />
         <Route path="summary/:periodNo" element={<PeriodSummaryPage />} />

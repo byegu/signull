@@ -3,7 +3,7 @@
  */
 .design-shell { --ink: #0e1b34; --muted: #5a6275; --line: #e2e5eb; background: #fff; }
 .design-shell .sidebar { background: #faf9f5; border-right: 1px solid var(--line); padding: 22px 24px; }
-.design-shell .home-logo { display: block; width: 82px; height: auto; }
+.design-shell .home-logo { display: block; width: 150px; height: auto; }
 .design-shell .side-user { border-top: 1px solid #deded9; gap: 10px; }
 .design-shell .side-user b, .design-shell .side-logout { font-size: 13px; }
 

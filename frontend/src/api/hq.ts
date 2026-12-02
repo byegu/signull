@@ -1,5 +1,6 @@
 import { serviceRequest, type Room04 } from './service';
 import { ApiError, type RoomCloud } from './types';
+import type { ExamRequest } from '../lib/examForm';
 
 export interface HqRoom { roomId: string; name: string; layoutVersion: number; confirmed: boolean }
 export interface HqRoomDetail extends HqRoom { layout: Room04 }
@@ -113,3 +114,14 @@ export const startPeriod = (periodId: string) => serviceRequest<unknown>('POST',
 export const stopPeriod = (periodId: string) => serviceRequest<unknown>('POST', `/periods/${id(periodId)}/stop`, { commandId: crypto.randomUUID() });
 /** 세션(교시×고사실) 사건 목록. 고사실 목록(roomEvents)은 서버가 고른 "현재 세션"만 주므로, 교시를 고른 화면은 이걸 쓴다 */
 export const sessionEvents = (sessionId: string, signal?: AbortSignal) => allPages<HqEvent>(`/sessions/${id(sessionId)}/events`, signal);
+/**
+ * 개발 서버 시험용: 세션(교시×고사실)의 탐지 사건과 거기 달린 조치 기록을 모두 지운다(BE DevSessionEventsController).
+ * 게이트웨이가 올린 원본 신호와 종료 보고서, 세션 상태는 그대로 남는다. 되살릴 수 없다
+ */
+export const clearSessionEvents = (sessionId: string) =>
+  serviceRequest<{ deletedEvents: number; deletedActions: number }>('DELETE', `/dev/sessions/${id(sessionId)}/events`);
+/** 시험과 교시를 한 번에 만든다. 기관 계정만 쓸 수 있다(EXAM-02, docs/exam-room-api.md) (S15P31B104-234) */
+export const createExam = (request: ExamRequest) => serviceRequest<{ examId: string; periods: HqPeriod[] }>('POST', '/exams', request);
+/** 교시에 고사실 세션을 만든다. 실제 고사장에서 쓰므로 데이터 구분은 LIVE (docs/session-api.md) */
+export const createSessions = (periodId: string, roomIds: string[]) =>
+  serviceRequest<unknown>('POST', `/periods/${id(periodId)}/sessions`, { roomIds, dataKind: 'LIVE' });

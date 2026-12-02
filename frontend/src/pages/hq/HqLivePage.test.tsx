@@ -8,17 +8,18 @@ const rooms: HqRoom[] = [
   { roomId: 'A', label: '제1고사실', extension: null, proctorName: '감독관1', sensorCount: 4 },
   { roomId: 'B', label: '제2고사실', extension: null, proctorName: '감독관2', sensorCount: 4 },
 ];
-const incident = (incidentId: string, roomId: string, status: HqIncident['status']): HqIncident => ({
-  incidentId, roomId, status, kind: 'high', title: '미등록 무선 신호', detectedAt: '10:00:00', seatLabel: 'A1',
+const incident = (incidentId: string, roomId: string, status: HqIncident['status'], sessionId?: string): HqIncident => ({
+  incidentId, sessionId, roomId, status, kind: 'high', title: '미등록 무선 신호', detectedAt: '10:00:00', seatLabel: 'A1',
   candidates: [], signal: null, message: '전달 문구', steps: [],
 });
 
 let incidents: HqIncident[] = [];
 let resettable = false;
+let periodSessions: { sessionId: string; roomId: string }[] = [];
 vi.mock('./hqView', () => ({
   useHqView: () => ({
     incidents, rooms, ended: false, error: null, loading: false, exams: [], examLabel: '시험', pills: [],
-    periodSessionIds: [], activeLabel: '1교시', activeTime: '', periodStartsAt: null, live: true, startable: false, resettable, examId: '19',
+    periodSessions, activeLabel: '1교시', activeTime: '', periodStartsAt: null, live: true, startable: false, resettable, examId: '19',
     summaryLink: '/hq/summary/1', refresh: () => {}, selectExam: () => {}, deliver: async () => {}, redeliver: async () => {},
     loadPlan: () => new Promise(() => {}),
     room: (id: string) => rooms.find((r) => r.roomId === id)!,
@@ -64,5 +65,19 @@ describe('본부 실시간 탐지 화면 구성 (S15P31B104-225)', () => {
     resettable = true;
     expect(render('/hq/live')).toContain('시험 시작 전으로 되돌리기');
     resettable = false;
+  });
+
+  it('개발 서버용 신호 지우기 버튼은 보이는 사건의 세션을 쓴다 (S15P31B104-218)', () => {
+    // 지금 교시 세션이 있어도 보이는 사건이 없으면 지울 것이 없다
+    incidents = [];
+    periodSessions = [{ sessionId: '34', roomId: 'A' }];
+    expect(render('/hq/live?room=A')).not.toContain('이 고사실 신호 다 지우기');
+    // 끝난 교시(지금 교시 세션 34가 아닌 22) 사건만 남아도 버튼을 둔다
+    incidents = [incident('1', 'A', 'closed', '22')];
+    expect(render('/hq/live?room=A')).toContain('이 고사실 신호 다 지우기');
+    // 다른 고사실(B)의 사건은 A 화면에서 세지 않는다
+    incidents = [incident('2', 'B', 'closed', '88')];
+    expect(render('/hq/live?room=A')).not.toContain('이 고사실 신호 다 지우기');
+    periodSessions = [];
   });
 });

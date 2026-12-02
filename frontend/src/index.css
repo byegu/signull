@@ -44,7 +44,7 @@ a { color: inherit; }
 .shell { display: grid; grid-template-columns: 240px 1fr; min-height: 100vh; }
 /* 화면 높이가 낮아도 아래쪽 사용자·로그아웃까지 닿도록 사이드바 안에서 스크롤한다 */
 .sidebar { background: var(--side); display: flex; flex-direction: column; padding: 24px 20px; position: sticky; top: 0; height: 100vh; overflow-y: auto; }
-.sidebar .logo { margin-bottom: 40px; }
+.sidebar .logo { display: block; width: 150px; height: auto; margin-bottom: 40px; }
 .side-label { font-size: 12px; color: var(--muted); letter-spacing: .02em; margin: 0 0 10px; }
 .side-nav { display: flex; flex-direction: column; gap: 4px; }
 .side-nav a { display: flex; align-items: center; gap: 12px; padding: 9px 12px; border-radius: 8px; text-decoration: none; color: var(--muted); font-size: 14px; }
@@ -562,7 +562,7 @@ svg.floor.floor { background: #fff; border-color: transparent; }
 .login { --ink: #0e1b34; --muted: #5a6275; --line: #e2e5eb; background: #fff; }
 .login-hero { background: #faf9f5; padding: 0 32px; gap: 0; align-items: center; }
 .login-brand { margin-top: max(80px, calc(50vh - 166.25px)); text-align: center; }
-.login-brand img { display: block; width: 336px; height: auto; max-width: 100%; }
+.login-brand img { display: block; width: 336px; height: auto; max-width: 100%; margin-bottom: 16px; }
 .login-brand p { margin: 0; font-size: 16px; line-height: 24px; color: var(--muted); }
 .login-form { padding: 64px 40px; }
 .login-form form { position: relative; max-width: 460px; gap: 0; }
@@ -599,7 +599,7 @@ svg.floor.floor { background: #fff; border-color: transparent; }
 @media (max-width: 760px) {
   .login-hero { padding: 40px 24px 28px; }
   .login-brand { margin-top: 0; }
-  .login-brand img { width: 220px; margin: auto; }
+  .login-brand img { width: 260px; margin: 0 auto 10px; }
   .login-brand p { font-size: 13px; }
   .login-form { padding: 40px 24px 100px; align-items: flex-start; }
   .logout-modal { padding: 28px 24px; }
@@ -618,7 +618,7 @@ svg.floor.floor { background: #fff; border-color: transparent; }
 /* 감독관 홈과 01~05 준비 화면 공통 사이드바 (roles.ts의 PROCTOR_FLOW_PATHS). 탐지 시험·본부·계정은 제외 */
 .shell.proctor-flow-shell { grid-template-columns: 200px minmax(0, 1fr); }
 .proctor-flow-shell .sidebar { padding: 24px 18px; }
-.proctor-flow-shell .home-logo { width: 104px; margin: 0 8px 28px; }
+.proctor-flow-shell .home-logo { width: 140px; margin: 0 8px 28px; }
 .proctor-flow-shell .side-nav { gap: 8px; }
 .proctor-flow-shell .side-nav a { padding: 11px 12px; font-size: 15px; min-height: 44px; border-left: 2px solid transparent; border-radius: 0; }
 .proctor-flow-shell .side-nav a.active { background: transparent; border-left-color: var(--ink); }
@@ -699,14 +699,14 @@ svg.floor.floor { background: #fff; border-color: transparent; }
 @media (max-width: 1100px) { .proctor-home .home-grid { grid-template-columns: 1fr; } .home-secondary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 760px) {
  .proctor-home-shell .sidebar { height: auto; position: static; gap: 16px; padding: 16px; }
- .proctor-home-shell .home-logo { margin-bottom: 0; width: 70px; }
+ .proctor-home-shell .home-logo { margin-bottom: 0; width: 110px; }
  .proctor-home-shell .side-nav { flex-direction: row; }
  .proctor-home-shell .side-user { padding-top: 12px; }
  /* 홈·영상 등록 전용 값은 위 공통 감독관 규칙보다 뒤에 두어야 적용된다 */
  .shell.proctor-flow-shell { grid-template-columns: minmax(0, 1fr); }
  .proctor-flow-shell .sidebar { display: grid; grid-template-columns: auto 1fr; gap: 10px 16px; height: auto; position: static; padding: 12px 16px; }
  .proctor-flow-shell .sidebar > a { display: flex; align-items: center; min-height: 44px; }
- .proctor-flow-shell .home-logo { width: 80px; margin: 0; }
+ .proctor-flow-shell .home-logo { width: 110px; margin: 0; }
  .proctor-flow-shell .side-nav { flex-direction: row; justify-content: flex-end; gap: 4px; }
  /* 가로 메뉴에서는 왼쪽 세로선이 구분선처럼 보여 활성 표시를 아래쪽 선으로 바꾼다 */
  .proctor-flow-shell .side-nav a { padding: 8px; font-size: 14px; border-left: 0; border-bottom: 2px solid transparent; }

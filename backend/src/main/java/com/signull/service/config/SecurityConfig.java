@@ -20,6 +20,7 @@ import com.signull.service.auth.DevProctorLoginController;
 import com.signull.service.auth.LoginRateLimitFilter;
 import com.signull.service.control.DevExamResetController;
 import com.signull.service.event.DevEventPublishController;
+import com.signull.service.event.DevSessionEventsController;
 import jakarta.servlet.DispatcherType;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpMethod;
@@ -53,6 +54,8 @@ public class SecurityConfig {
                         auth.requestMatchers(HttpMethod.POST, DevProctorLoginController.LOGIN_PATH, DevProctorLoginController.SIGNUP_PATH).permitAll();
                         // 개발 서버 시험용: 시험을 교시 시작 전으로 되돌린다. 같은 조건에서만 컨트롤러가 뜬다
                         auth.requestMatchers(HttpMethod.POST, DevExamResetController.PATH).authenticated();
+                        // 개발 서버 시험용: 한 세션의 탐지 사건을 모두 지운다(원본 신호·보고서는 남는다)
+                        auth.requestMatchers(HttpMethod.DELETE, DevSessionEventsController.PATH).authenticated();
                     }
                     auth.requestMatchers(EndpointRequest.to(HealthEndpoint.class)).permitAll()
                         .requestMatchers(HttpMethod.POST,"/api/v1/auth/proctor/register","/api/v1/auth/proctor/login").permitAll()

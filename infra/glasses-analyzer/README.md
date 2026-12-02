@@ -77,15 +77,47 @@ cd /srv/signull/dev && docker compose kill -s HUP mosquitto   # ACL(acl.server)�
 /srv/signull/<env>/glasses/
   bundles/
     detect/<bundle_id>/      bundle_manifest.json, model.txt, detector.json, featurizer.json, alert.json
+                             (+ gate.json — 1세션 보정 번들)
     fpmap/<fpmap_id>.json    (선택) 고사실 자리 맵
   config/                    (선택) 맵 매핑 fpmap-map.json, 개발·재생용 정적 문맥 파일
   src/                       deploy.sh 가 채웁니다. 손대지 않습니다
 ```
 
-- 번들은 연구 PC에서 `ai/glasses-pipeline/tools/export_bundle.py`로 만들고 사람이 복사합니다. **Git·CI에는 넣지 않습니다.**
+- 번들은 연구 PC에서 `ai/glasses-pipeline/tools/export_bundle.py`(여러 세션 학습) 또는 `tools/calibrate_room.py`(1세션 보정, 아래)로
+  만들고 사람이 복사합니다. **Git·CI에는 넣지 않습니다.**
 - 한 번 둔 번들 디렉터리는 고치지 않습니다(불변). 새 모델은 새 ID로 둡니다. 옛 번들은 롤백용으로 남깁니다.
 - 컨테이너(uid 10090)가 읽을 수 있게 디렉터리 755·파일 644로 둡니다. 소유자는 러너(`gitlab-runner`)로 둡니다.
 - 현재 연구실 모델(`lab-v0`, `data_status=lab_experiment`)과 연구실 맵은 **dev 확인용**입니다. 정확도·운영 사용은 미확정입니다.
+
+#### 1세션 보정 번들 만들기 (S15P31B104-236, 2026-11-20 운영 채택)
+
+고사실(방) 배치가 바뀌면 그 방에서 보정 녹화 1개만 하고 번들을 새로 만듭니다.
+
+1. 보정 녹화: 운영과 같은 수신기 배치에서 등록 안경 1대를 이름 패턴(x01)으로 잡히게 착용·광고하며 15 분 안팎 `make live`
+   녹화(좌석을 옮겨 다니면 범위가 넓어짐, 안경 창 ≥ 20 개 필수). 다른 기기는 평소대로 둡니다.
+2. 번들 만들기(연구 PC, 원본은 읽기 전용, 약 30 s):
+   ```sh
+   cd ai/glasses-pipeline
+   ../ble-detect/.venv/bin/python tools/calibrate_room.py \
+       --raw ~/aiglass/data/raw/<EXP>/live/<녹화>.jsonl --bundle-id <방>-v7-<날짜>
+   ```
+   출력 마지막 줄 `manifest_sha256=...` 를 `.env` 의 `GLASSPIPE_DETECT_BUNDLE_SHA256` 에, 번들 ID 를 `GLASSPIPE_DETECT_BUNDLE_ID` 에
+   둡니다(번들 지정은 기존과 같은 환경변수 하나 — 고사실별 번들 선택은 미정).
+3. 번들 내용: featurizer-1.1.0(광고 주기 P*·방 안 RSSI 순위·수신기 비율), LightGBM, `gate.json`(안경 외형 범위, RSSI 하한 또는
+   방 안 순위 ≥ 0.9, 광고 사건 하나뿐인 창은 0.6·P* 조용함), `alert.json` **1/1**, t_hi = 보정 녹화 교차 점수.
+   분석기는 1.1.0 번들을 `gate.json` 이 있을 때만 받습니다(특징기 RSSI 는 거르기 전용, 모델 입력 아님).
+4. 정확도(연구실 잠금 평가, `ai/ble-detect/docs/ONE_SESSION.md` R16, V20): 경보 정밀도 0.846, 5 초 재현율(D = 1.7 s) 0.880,
+   오경보 약 1 건/h — 목표 0.9 미달 상태로 운영 채택(사용자 결정 2026-11-20). gate.json 의 `rotation`(주소 바뀜 이어짐 거르기)은
+   v8 번들부터 들어간다.
+
+연구 PC 에 만들어 둔 연구실 번들(Git 밖, `ai/glasses-pipeline/bundles/detect/`):
+
+| 번들 ID | 보정 녹화 | 배치 | manifest sha256 |
+|---|---|---|---|
+| lab-v7-20261117-083540 | EXP-020 20261117T083540Z | 11-17 시연용 grid4(현재 연구실) | `43059042ead46aac2f5c17c93dc6b1484eb7153dbcdf9df7aa90879c4ad04bad` |
+| lab-v7-20261113-081412 | EXP-020 20261113T081412Z | 11-13 grid4(재생 비교용) | `331802ad638c88c2965e69ba3818444cf9f2017afe3e6ed516f2280e24437651` |
+| **lab-v8-20261117-083540** | EXP-020 20261117T083540Z | 11-17 시연용 grid4(현재 연구실, V20: 주소 바뀜 거르기) | `7f91633127af10a920da3ed820ffc8d45d3d2fdf6c7c03d48bef457c167d8734` |
+| lab-v8-20261113-081412 | EXP-020 20261113T081412Z | 11-13 grid4(재생 비교용, V20) | `3789e48f9d5c54c9db3f4f9963f42953eeb018f7f2153be6cefec5632c627fef` |
 
 ```sh
 # 연구 PC → 서버 임시 경로로 복사한 뒤(scp 는 기존 접속 절차대로), 서버에서
@@ -117,8 +149,18 @@ GLASSES_ANALYZER_MQTT_PASSWORD=<1)의 hex 값>
 # GLASSPIPE_BUFFER_SECONDS: 기본 120초. 줄이면 HMM 자리 추정 lookback(맵 L=120 s)보다 짧아질 수 있음
 # MQTT 세부: GLASSPIPE_MQTT_CLIENT_ID GLASSPIPE_MQTT_TLS_CA GLASSPIPE_MQTT_KEEPALIVE_S
 #            GLASSPIPE_MQTT_CLEAN_START GLASSPIPE_MQTT_SESSION_EXPIRY_S
-# 지연·상한: GLASSPIPE_LATENESS_S GLASSPIPE_MAX_LAG_S(재생 입력은 0) GLASSPIPE_MAX_SOURCES_PER_ROOM
+# 지연·상한: GLASSPIPE_LATENESS_S(기본 1) GLASSPIPE_TICK_S(루프 주기, 기본 0.25) GLASSPIPE_MAX_LAG_S(재생 입력은 0) GLASSPIPE_MAX_SOURCES_PER_ROOM
 #            GLASSPIPE_MAX_OBS_PER_SOURCE GLASSPIPE_MAX_TOTAL_OBS GLASSPIPE_STATUS_LOG_S(요약 로그 주기, 기본 60)
+# 자리 마감 확정: GLASSPIPE_LOCATE_DEADLINE_S(비우면 7, 0·off 면 끔). 트랙 첫 관측 뒤 이 초까지 임계 미달이면 사후 최고
+#            자리로 확정. 1세션 지도(τ30·α1·임계 0.95)와 짝(S15P31B104-237, 연구실 근거 — 시험장 성능 아님)
+# 대상 안경 에피소드(S15P31B104-242): GLASSPIPE_TARGET_EPISODE_GAP_S(비우면 30, 0·off 면 끔) — 이름 패턴 대상 안경 광고가
+#            이 초 이상 끊겼다가 다시 오면 옛 트랙을 만료하고 새 트랙(새 사건·새 알림·자리 재판정). 주소가 같아도 적용.
+#            gap_release_s(경보 해제 30 s)와 별개 값. GLASSPIPE_TARGET_NAME_PATTERNS(비우면 ?P1, 쉼표 구분)
+#            GLASSPIPE_TARGET_LOCK_SEAT(비우면 true) — 대상 트랙은 첫 확정 자리를 트랙 동안 고정(자리 바뀜·반복 알림 방지).
+#            비대상 송신원은 기존 규칙(15 분 TTL 전까지 같은 트랙, 매 판정 자리 재계산).
+# 1세션 지도 반영(코드가 develop 에 머지·배포된 뒤): 2) 번들 배치처럼 fpmap/<id>.json 을 두고 GLASSPIPE_FPMAP_ID(또는 매핑 파일)를
+#            새 ID 로 바꾼 뒤 아래 "켜기"의 up -d. 옛 지도 파일은 지우지 않고 남겨 ID 만 되돌리면 롤백됩니다.
+#            /status 의 locator describe(fpmap_id·hmm·deadline_confirm_s)로 확인
 # 비밀 파일 변형: GLASSPIPE_MQTT_PASSWORD_FILE·GLASSPIPE_API_TOKEN_FILE=/config/<파일> (설정 시 위 비밀 대신 사용)
 ```
 

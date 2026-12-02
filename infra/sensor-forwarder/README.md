@@ -36,7 +36,8 @@ powershell -ExecutionPolicy Bypass -File infra\sensor-forwarder\install.ps1
 - 위 목록의 센서 ID 만 다룬다. 데이터그램에는 인증이 없어 같은 핫스팟 기기가 ID 를 흉내 낼 수 있다 — 현장 핫스팟을 신뢰하는 전제이며, 센서당 설정 전송은 2 s 간격·한 번에 하나로 제한한다.
 - 경과 시간은 단조 시계로 재서 노트북 시각 보정에 흔들리지 않는다. 창을 닫으면 보고를 먼저 멈춘 뒤 OFFLINE 을 보내 늦은 ONLINE 이 덮어쓰지 않게 한다.
 - 마지막 수신 후 3 s 이하 연결됨, 10 s 이하 응답 지연, 그 밖 확인 필요 (실험실 **실측 전 시작값**, G-28 미결정. `sensor-agent.json` 의 `stale_s`·`offline_s`).
-- 같은 포트를 쓰므로 **net-relay·make live 와 동시에 켜지 않는다.** 위치 추정 실험을 할 때는 이 창을 닫고 기존 방식으로.
+- 같은 UDP 7777 을 쓰므로 **net-relay(win_relay)와 동시에 켜지 않는다.** 실험실 수집 화면(`make live`)은 7777 대신
+  이 프로그램이 복사해 주는 포트로 받아 **동시에** 쓴다 → 아래 "실측 수집 화면과 같이 쓰기".
 
 **문제 해결**
 | 창 표시 | 확인 |
@@ -44,7 +45,7 @@ powershell -ExecutionPolicy Bypass -File infra\sensor-forwarder\install.ps1
 | 이름 또는 접속 코드가 맞지 않아요 | "로그인 정보 다시 입력" — 웹 로그인에 쓰는 값. 만료됐으면 새 코드 |
 | 배정된 고사실이 없어요 | 기관에서 감독관 고사실 배정 확인 |
 | 이 고사실에 없는 센서 | 개발 DB 에 `psql -v room='<고사실 이름>' -f infra/provision-lab-sensors.sql` 실행 후 그 고사실 감독관으로 로그인 |
-| 포트를 열 수 없어요 | win_relay·net-relay·make live 끄기 (작업 관리자에서 python.exe 확인) |
+| 포트를 열 수 없어요 | win_relay·net-relay 끄기, `make live PORT=udp:7777`(Windows 에서 7777 직접) 끄기 (작업 관리자에서 python.exe 확인). 수집 화면은 `PORT=udp:17777` + 복사로 |
 | 모두 신호 없음 | 핫스팟 켜짐·센서 전원·방화벽 허용(개인/공용) |
 
 ## 감독관 확인 단축키 — 자리 확정 알림 (S15P31B104-229)
@@ -134,7 +135,7 @@ docker compose logs -f --since 10m api | grep -E 'Sensor heartbeat|Gateway crede
 
 **동작 (공통)**
 - 받은 데이터그램을 `make live` 기록과 같은 줄(`src` `dgram` 머리 정보 + `node` 메시지)로 바꿔 `<gw_boot_id>.jsonl` 에 덧붙인다. 첫 줄은 `src` `session`. 발행기를 시작할 때마다 새 파일.
-- 1초마다 아직 확인 안 된 줄을 최대 2000줄(900 KiB 이하)씩 `up` 으로 보낸다(QoS 1). `seq` 는 PUBACK 을 받은 뒤에만 오르고, 끊기면 다시 연결해 같은 묶음부터 다시 보낸다.
+- 0.25초마다(S15P31B104-237, 1 s → 0.25 s: 자리 확정 벽시계 지연 단축) 아직 확인 안 된 줄을 최대 2000줄(900 KiB 이하)씩 `up` 으로 보낸다(QoS 1). `seq` 는 PUBACK 을 받은 뒤에만 오르고, 끊기면 다시 연결해 같은 묶음부터 다시 보낸다.
 - `status` 토픽: 연결되면 retained `online`, 비정상 종료 시 브로커가 Will `offline`, 창을 닫으면 `offline` 을 보내고 끊는다.
 - 금지 키(`mac` `name` `ssid` `payload` 등, `Iot/tools/aiglass/schema.py`)나 MAC 형태 값이 든 줄은 기록·발행하지 않고 건수만 센다.
 - 브로커가 없거나 느려도 서버 상태 보고(heartbeat)는 그대로 간다(기록·발행은 별도 스레드·큐).
@@ -143,6 +144,40 @@ docker compose logs -f --since 10m api | grep -E 'Sensor heartbeat|Gateway crede
 **확인(브로커가 있을 때, 수동)** — 예: `mosquitto_sub -h <브로커> -p 8883 --capath /etc/ssl/certs -u <확인용 계정> -P <비밀번호> -t 'signull/dev/v1/gw/+/status' -v`.
 비밀번호는 명령 기록에 남지 않게 입력한다.
 2026-11-13 로컬 mosquitto 2.0.22(dynamic security, TLS 끔)와 발급 API 흉내 서버로 자동 발급·30 s 갱신(비밀번호 변경으로 끊김 → 재연결, seq 이어짐·줄 유실 없음)·503 을 확인했다. 실제 서버·운영 브로커(TLS 8883)와 Windows 창 확인은 하지 않았다.
+
+## 실측 수집 화면과 같이 쓰기 (S15P31B104-238)
+
+분석(이 프로그램 → MQTT → 서버 분석기)을 그대로 돌리면서, 같은 데이터그램을 실험실 수집 화면에 넘겨 녹화·라벨(시행 시작/끝·자리·안경 상태)을 단다.
+
+```
+센서 C3 ─UDP 7777→ Signull 센서 연결(Windows) ─┬→ 기록 <gw_boot_id>.jsonl · MQTT 0.25 s 묶음 → 분석기(경보·자리 확정)
+                                              └→ 복사(원본 그대로) 127.0.0.1:17777 → WSL make live PORT=udp:17777 (녹화·라벨)
+```
+
+**켜기 (한 번)** — WSL 저장소 루트에서 `python3 infra/sensor-forwarder/lab_collect.py mirror on` (설정 `mirror_to` 만 바꿈,
+`status`·`off` 도 있음) → 센서 프로그램 창을 닫고 다시 켠다. 설치본이 이 기능 전이면 `install.ps1` 을 다시 실행한다.
+**매번** — 센서 프로그램(창)을 켠 뒤, 실험실 저장소(`~/aiglass`, 지문 수집 패널이 있는 쪽)에서
+`make live EXP=<실험> PORT=udp:17777` → http://127.0.0.1:8765/ 에서 [녹화 시작] → 지문 패널 [세션 시작]·[시행 시작]/[시행 끝].
+`make net-relay` 는 켜지 않는다(7777 충돌). 수집 화면이 없어도 분석 경로는 그대로 돈다(복사 실패만 센다).
+
+| 항목 | 동작 |
+|---|---|
+| 같은 데이터 | 설정한 센서(`nodes`)의 데이터그램을 **받은 바이트 그대로** 복사. 분석 경로(해석·기록 큐)에 넣은 **뒤** 보내므로 분석 지연은 늘지 않음(시험: 복사 1회 중앙 약 0.1 ms, 수신 루프 안 `send` 한 번) |
+| 손실 | 복사는 루프백 UDP — 같은 노트북 안이라 유실은 드물지만 보장하지 않는다. `lab_collect.py compare` 가 두 파일의 (observer_id·boot_id·seq)를 맞춰 `mirror_delivery` 와 빠진 수를 낸다. WSL2 mirrored 루프백은 1472 B 넘는 UDP 를 버리는 것을 봤다(펌웨어 데이터그램은 ≤ 1400 B 라 해당 없음, 넘으면 요약 `1472 B 초과` 로 셈) |
+| 중복 | 복사는 한 번만. 센서가 같은 seq 를 다시 보내면 두 쪽 모두 같은 중복을 받는다(`compare` 의 dups) |
+| 수집 화면 명령 | 센서 설정은 이 프로그램이 한다(STOP·FILTER ALL·DETAIL OFF·NAMEPAT·START). 수집 화면이 보내는 명령은 **SYNC 만** 그 센서로 넘기고 나머지(STOP·DETAIL ON·SELFTEST 등)는 버린다. 그래서 수집 녹화도 DETAIL OFF 관측이다(분석기가 보는 것과 같음). 수집 화면 녹화의 `host_cmd` 줄은 보내려 한 기록일 뿐 센서에 가지 않은 것도 있다 |
+| 시각 기준 | 수집 화면 녹화 `t_host_ms` = WSL 시계, 센서 프로그램 기록 = Windows 시계, 분석기 로그 `ts` = 서버 시계(UTC). 수집 화면 SYNC 답(sync 줄)은 복사본에만 남고 **분석 경로에서는 뺀다**(분석기가 WSL 시계 기준 sync 로 정렬하지 않게 — 분석기가 받는 줄은 복사를 켜기 전과 같음). 두 녹화의 시계 차는 같은 데이터그램 수신 시각 차의 중앙값으로 `lab_collect.py` 가 잰다 |
+
+**측정** (수집 녹화 `<EXP>/live/<run>.jsonl`, 같은 시간대 센서 프로그램 기록 `%APPDATA%\Signull\records\<gw_boot_id>.jsonl`, 서버 분석기 로그):
+```bash
+python3 infra/sensor-forwarder/lab_collect.py compare --collect <수집 녹화> --agent <기록>        # 손실·중복·시계 차
+python3 infra/sensor-forwarder/lab_collect.py latency --collect <수집 녹화> --agent <기록> --server <분석기 로그> \
+    [--server-offset-ms <서버−노트북>] [--marker <상태>] [--json out.json]
+```
+- 시행 시작 = 지문 패널 `trial` start(자리·안경 상태 포함), 또는 `--marker` 로 고른 상태 표시. 취소한 시행은 뺀다.
+- 시행마다 첫 경보(`alert` CREATED/ALERT_ACTIVE)·첫 자리 확정(`event_sent` CONFIRMED)까지 시간과 자리 일치. `alert_data_s` 는 경보 창 끝(게이트웨이 시계)
+  기준이라 서버 시계와 무관하고, `*_wall_s` 는 서버 로그 시각 기준이라 서버−노트북 시계 차(`--server-offset-ms`, 모르면 0 — lab_check P9 는 1 s 단위)가 그대로 들어간다.
+- 시행 밖(녹화 구간 안) 경보는 `outside_alerts`·`outside_alerts_per_hour` — 안경 없는 대조 세션이면 오경보 후보다.
 
 ## make live 를 쓰는 경우 (실험실, 서버 전용 키)
 

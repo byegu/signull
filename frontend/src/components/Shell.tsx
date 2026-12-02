@@ -4,7 +4,6 @@ import type { Exam, User } from '../api';
 import { useAuth } from '../app/authContext';
 import { useEditProtection } from '../app/editProtection';
 import { ROLE_HOME, ROLE_LABEL, ROLE_NAV, shellClassFor, shellClassesFor, type NavIcon } from '../app/roles';
-import { Logo } from './Logo';
 import { Modal } from './ui';
 import { isOpen } from '../pages/hq/hqModel';
 import { useHqView } from '../pages/hq/hqView';
@@ -61,6 +60,7 @@ const NAV_ICON: Record<NavIcon, () => ReactNode> = {
   dashboard: DashboardIcon,
   live: LiveIcon,
   report: ReportIcon,
+  calendar: CalendarIcon,
 };
 
 function CalendarIcon() {
@@ -91,7 +91,7 @@ export function Shell() {
       {liveAlerts(user) && <ProctorAlertListener user={user} />}
       <aside className="sidebar">
         <Link to={home} aria-label="홈">
-          {shellClass ? <img className="home-logo" src="/images/signull-logo.png" width="82" height="48" alt="Signull" /> : <Logo />}
+          <img className={shellClass ? 'home-logo' : 'logo'} src="/images/signull-logo.png" width="150" height="41" alt="Signull" />
         </Link>
         {/* 본부 계정은 내 정보에서도 다른 본부 화면과 같은 "메뉴" 제목을 쓴다 */}
         <p className="side-label">{user.role === 'hq_admin' && shellClass ? '메뉴' : 'MENU'}</p>

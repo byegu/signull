@@ -67,6 +67,18 @@ def bin_body() -> bytes:
     return b
 
 
+def bin_v3_body() -> bytes:
+    """이진 + 상세 확장(ver 3, 펌웨어 0.5.8-net NETDETAIL ON): 속성 묶음 끝에 dx·dlen·[flags]·[name_len]·[mfg_len]·n_ad·타입."""
+    b = bytes([0x01 | 0x80 | 0x40]) + uvarint(512340) + bytes.fromhex("aaaaaaaaaaaaaaaa") + struct.pack("<b", -61)
+    b += bytes([0, 0])                                   # ADV_IND, 기본 필드 없음
+    b += bytes([3, 7, 1, 0x0A])                          # nrpa, 길이 7, flags·이름·제조사 없음, AD 타입 1개(0A)
+    b += bytes([0x01 | 0x80 | 0x40]) + uvarint(zigzag(20)) + bytes.fromhex("bbbbbbbbbbbbbbbb") + struct.pack("<b", -70)
+    b += bytes([3, 0x01]) + struct.pack("<H", 0x004C)    # ADV_NONCONN_IND, 회사 ID
+    b += bytes([1 | 0x08 | 0x10 | 0x20, 27, 0x1A, 9, 12, 3, 0x01, 0x09, 0xFF])  # random_static, flags·이름 9·제조사 12
+    b += bytes([0x01]) + uvarint(zigzag(100)) + bytes([1]) + struct.pack("<b", -71) + bytes([1])  # 프로필 재사용
+    return b
+
+
 TEXT = (b'{"type":"hb","observer_id":"OBS-B01","modality":"ble","t_dev_ms":515000,"started":true}\n'
         b'{"type":"obs","observer_id":"OBS-B01","t_dev_ms":512340,"modality":"ble",'
         b'"device_token":"aaaaaaaaaaaaaaaa","rssi_dbm":-61,"channel":37}\n')
@@ -81,6 +93,7 @@ CASES = {
     "bin": dgram(bin_body(), flags=nd.FLAG_BIN, ver=2, n_lines=5),
     "bin_deflate": dgram(bin_body(), flags=nd.FLAG_BIN | nd.FLAG_DEFLATE, ver=2, n_lines=5),
     "bin_bad_text": dgram(b"\x00\x03abc", flags=nd.FLAG_BIN, ver=2),
+    "bin_v3": dgram(bin_v3_body(), flags=nd.FLAG_BIN | nd.FLAG_DETAIL, ver=3, n_lines=3),
 }
 BAD = {
     "not_ag": b"XX" + CASES["text"][2:],
@@ -91,6 +104,7 @@ BAD = {
     "bad_deflate": nd.HEADER.pack(b"AG", 1, nd.FLAG_DEFLATE, 1, 1, 1, 5, 1) + b"X" + b"\xff\xff\xff",
     "bin_unknown_record": dgram(b"\x02", flags=nd.FLAG_BIN, ver=2),
     "bin_varint_cut": dgram(b"\x01\x80", flags=nd.FLAG_BIN, ver=2),
+    "bin_v3_ad_cut": dgram(bin_v3_body()[:18], flags=nd.FLAG_BIN | nd.FLAG_DETAIL, ver=3),
 }
 
 
@@ -112,6 +126,18 @@ class DecodeTest(unittest.TestCase):
         self.assertEqual((o[2]["ble_tx_power_dbm"], o[2]["ble_service_uuids"], o[2]["ble_name_pattern"]),
                          ("-8", "FE2C", "P2"))
         self.assertEqual(o[3]["ble_pdu_type"], "ADV_NONCONN_IND")   # 사전 3번, 프로필 재사용
+
+    def test_bin_v3_detail(self):
+        o = nd.parse(CASES["bin_v3"]).messages
+        self.assertEqual((o[0]["ble_addr_kind"], o[0]["ble_data_len"], o[0]["ble_ad_types"], o[0]["ble_flags"],
+                          o[0]["ble_name_len"], o[0]["ble_mfg_len"]), ("nrpa", 7, "0A", "", "", 0))
+        self.assertEqual((o[1]["ble_addr_kind"], o[1]["ble_data_len"], o[1]["ble_ad_types"], o[1]["ble_flags"],
+                          o[1]["ble_name_len"], o[1]["ble_mfg_len"], o[1]["ble_company_id"]),
+                         ("random_static", 27, "01;09;FF", "0x1A", "9", 12, "0x004C"))
+        self.assertEqual(o[2]["ble_ad_types"], "01;09;FF")   # 프로필 재사용도 상세 유지
+
+    def test_bin_v2_has_no_detail_keys(self):
+        self.assertTrue(all("ble_data_len" not in m for m in nd.parse(CASES["bin"]).messages))
 
     def test_short_form_expanded(self):
         m = nd.parse(CASES["short"]).messages[0]
@@ -157,10 +183,11 @@ class SyncWithIotTest(unittest.TestCase):
                 self.assertEqual(str(a.exception), str(b.exception))
 
     def test_same_source_and_tables(self):
-        for fn in ("parse", "decode_bin", "expand_short", "_varint"):
+        for fn in ("parse", "decode_bin", "_detail", "expand_short", "_varint"):
             with self.subTest(fn):
                 self.assertEqual(inspect.getsource(getattr(nd, fn)), inspect.getsource(getattr(orig, fn)))
-        for const in ("MAGIC", "FLAG_DEFLATE", "FLAG_SHORT", "FLAG_BIN", "PDU_NAMES", "SHORT_KEYS", "BASE_OBS_FIELDS"):
+        for const in ("MAGIC", "FLAG_DEFLATE", "FLAG_SHORT", "FLAG_BIN", "FLAG_DETAIL", "VERSIONS", "ADDR_KINDS", "DX_FLAGS",
+                      "DX_NAME", "DX_MFG", "DX_TRUNC", "PDU_NAMES", "SHORT_KEYS", "BASE_OBS_FIELDS"):
             with self.subTest(const):
                 self.assertEqual(getattr(nd, const), getattr(orig, const))
         self.assertEqual(nd.HEADER.format, orig.HEADER.format)

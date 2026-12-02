@@ -38,7 +38,8 @@ GitLab은 이름이 중복된 테스트를 UI에서 한 번만 표시할 수 있
 | artifact 보관 | 1일 유지 | 기존 JAR→deploy 전달 수명을 바꾸지 않음 | 휴일/지연 리뷰·재배포에 만료가 문제면 저장 용량과 함께 기간 합의 |
 | 실행 대상 | 모든 MR·develop·master | 문서/FE 변경에도 통합 회귀 확인, 배포 전 동일 검증 | runner 대기열이 실제 병목이면 Gradle/CI/DB 관련 변경을 빠뜨리지 않는 changes 규칙 검토 |
 | fresh 실행 | 매 job clean | shell 작업 폴더의 이전 빌드/리포트 영향 제거 | 비용이 커지면 캐시/증분 빌드와 결과 신선도 검증을 함께 설계 |
-| 캐시·병렬성 | 기존 runner 설정 사용 | 별도 공유 디렉터리·fork 수·worker 수를 임의로 바꾸지 않음 | CPU/RAM·컨테이너 수·배포 부하 측정 후 조정. 전체 Docker prune 금지 |
+| 캐시·병렬성 | runner 동시 2 유지, `backend-test` 는 `resource_group: backend-test` 로 한 번에 하나 | 같은 4코어 서버의 개발 DB·분석기가 Gradle·Testcontainers postgres 와 CPU 를 다툼(LR-16 측정 때 테스트용 postgres 각 76~89%). fork·worker 수는 바꾸지 않음 | MR 대기가 길어지면 다시 검토. 전체 Docker prune 금지 |
+| runner CPU 우선순위 | 서버 `gitlab-runner.service` `CPUWeight=20`(앱 컨테이너 기본 100), 분석기 테스트 `docker run --cpu-shares 256` | 서버가 바쁠 때만 개발·운영 컨테이너에 양보, 한가하면 CI 가 CPU 를 다 씀. 한도(cpus)가 아니라 가중치라 평소 CI 시간은 그대로 | 서버를 바꾸거나 러너를 옮기면 다시 설정. 확인: `systemctl show gitlab-runner -p CPUWeight` (S15P31B104-231) |
 | Javadoc 경고 | 기존 경고는 기록, DocLint 오류는 실패 | 경고를 숨기기 위한 검증 해제 방지 | 새 경고가 늘면 원인 검토. 경고0 강제 여부는 별도 품질 기준으로 결정 |
 
 READY 통과·최소 센서 수·명령/ACK/재시도 등 제품 정책은 이번 CI에 필요하지 않아 바꾸지 않았습니다. 사용자 임시값 선택 허용을 미구현 제품 기능이 동작한다는 근거로 쓰지 않습니다.

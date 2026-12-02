@@ -21,4 +21,9 @@
 .proctor-room-choices { display: flex; flex-wrap: wrap; gap: 12px; border: 0; padding: 8px 0 18px; }
 .proctor-room-choices label { display: flex; align-items: center; gap: 6px; }
 .proctors-page .error-text { margin: 12px 0; }
+/* 시험 만들기 교시 입력 줄 (S15P31B104-234) */
+.exam-periods { border: 0; padding: 8px 0 18px; display: grid; gap: 10px; justify-items: start; }
+.exam-period-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.exam-create-page .field { display: grid; gap: 6px; margin: 0 0 18px; }
+.exam-create-page input:not([type=checkbox]) { padding: 10px; border: 1px solid var(--line, #d3d8e0); border-radius: 8px; max-width: 100%; }
 @media (max-width: 600px) { .onboarding-panel { padding: 22px; } .proctors-page > .card, .proctors-page > section { padding: 16px; } }

@@ -33,8 +33,8 @@ export interface HqView {
   activeTime: string;
   rooms: HqRoom[];
   incidents: HqIncident[];
-  /** 지금 교시(종료할 교시)의 세션. 종료 확인 창의 미처리 수를 이 교시 사건으로만 센다 */
-  periodSessionIds: string[];
+  /** 지금 교시(종료할 교시)의 세션. 종료 확인 창의 미처리 수를 이 교시 사건으로만 세고, 고사실 화면이 그 고사실 세션을 찾는다 */
+  periodSessions: { sessionId: string; roomId: string }[];
   /** 지금 교시의 예정 시작 시각(ms). 시작 전 교시는 종료할 수 없다(서버 PERIOD_NOT_STARTED) */
   periodStartsAt: number | null;
   /** 지금 교시가 시작 전(준비 중·준비 완료)이라 시험 시작을 누를 수 있다 */
@@ -207,7 +207,7 @@ function ServerHqView({ organizationId, userKey, children }: { organizationId: s
       activeLabel: period ? periodLabel(period) : '',
       activeTime: period ? `${hhmm(period.scheduledStart)} – ${hhmm(period.scheduledEnd)}` : '',
       rooms, incidents,
-      periodSessionIds: period?.sessions.map((s) => s.sessionId) ?? [],
+      periodSessions: period?.sessions ?? [],
       periodStartsAt: period ? Date.parse(period.scheduledStart) : null,
       startable: period?.status === 'PREPARING' || period?.status === 'READY',
       live: !!period && LIVE_PERIOD.has(period.status),
